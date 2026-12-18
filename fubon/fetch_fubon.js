@@ -51,7 +51,8 @@ function* chunks(start, end) {
   try {
     ({ FubonSDK } = require(SDK_PATH));
   } catch (e) {
-    console.error('找不到富邦 SDK，請確認位置：' + SDK_PATH);
+    console.error('載入富邦 SDK 失敗，請確認位置：' + SDK_PATH);
+    console.error('原始錯誤：' + (e && e.message ? e.message : e));
     console.error('可用環境變數 FUBON_SDK_PATH 指定 package 資料夾位置。');
     process.exit(1);
   }
