@@ -81,7 +81,9 @@ function* chunks(start, end) {
       const resp = await reststock.historical.candles({
         symbol, from: segFrom, to: segTo, timeframe: 'D', adjusted: 'true',
       });
-      for (const bar of (resp && resp.data) || []) {
+      const bars = (resp && resp.data) || [];
+      console.log(`  ${symbol} ${segFrom}~${segTo}：${bars.length} 筆`);
+      for (const bar of bars) {
         if (bar.date) rows.set(String(bar.date).slice(0, 10), bar);
       }
     }
