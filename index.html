@@ -2353,7 +2353,7 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   capitalImport:{busy:false,text:"",pct:null,msg:""}, capitalClearArmed:false,
   director:{status:"loading",count:0,parsedCount:0,generated:"",importedAt:null,summaries:{}},
   directorImport:{busy:false,text:"",pct:null,msg:""}, directorClearArmed:false,
-  btRunning:false, btText:"", btPct:0,
+  btRunning:false, btText:"", btPct:0, manualTrials:{},
   aiOpt:{running:false,direction:"",progress:"",results:null,note:"",fieldCheck:null},
   autoOptLoop:{running:false,stopRequested:false,rounds:10,progress:"",note:"",session:null,confirmApply:false,instruction:"",model:"gemini",branchTop:3},
   walkForward:{running:false,stopRequested:false,progress:"",note:"",error:"",result:null,confirmApplyLatest:false,applyingLatest:false,applyLatestMsg:"",detailOpen:false,detailKey:"",foldAllOpen:false,foldOpen:{}},
@@ -7194,7 +7194,7 @@ function wfSyncDetailDOM(){
   if(typeof enhanceTableScrollHints==="function")
     enhanceTableScrollHints(document);
 }
-function wfFoldTableHTML(folds){
+function wfFoldTableHTML(folds,strategyId){
   if(!folds||!folds.length) return "";
   function pct(v){ return v==null||!isFinite(v)?"—":fmtPct(v); }
   function periodHTML(f){
@@ -7241,6 +7241,21 @@ function wfFoldTableHTML(folds){
       '、最大回撤 '+pct(f.test&&f.test.maxDD)+
       '；目前版本固定訊號實戰報酬 '+
       pct(f.origTest&&f.origTest.total)+'。</span>'+
+      (strategyId&&f.conditions&&f.test&&f.origTest&&
+       f.test.cagr!=null&&f.origTest.cagr!=null&&
+       f.test.cagr>f.origTest.cagr
+        ?'<div style="margin-top:8px">'+
+          versionApplyBtnHTML(strategyId,
+            {conditions:f.conditions,params:f.params},
+            "滾動第 "+f.n+" 輪選出版",
+            "滾動前向第 "+f.n+" 輪選出版一鍵套用（"+f.label+"）",
+            "一鍵套用第 "+f.n+" 輪參數並回測","btn primary")+
+          ' <span class="small muted">這一輪實戰年化比目前版本固定訊號高；套用的是這一輪學習期選出的條件與參數，覆蓋目前策略並自動回測。</span></div>'
+        :(strategyId&&!f.conditions&&f.test&&f.origTest&&
+          f.test.cagr!=null&&f.origTest.cagr!=null&&
+          f.test.cagr>f.origTest.cagr
+          ?'<div class="small muted" style="margin-top:8px">這一輪實戰年化比目前版本固定訊號高，但這是舊結果、沒存這一輪的條件與參數，無法一鍵套用；按開始自動優化自動重跑滾動驗證後，每一輪都能一鍵套用。</div>'
+          :""))+
       '</td></tr>';
     return '<tr><td data-label="輪次・期間" class="l">'+
       foldToggleHTML(f,open)+'<b>第 '+f.n+' 輪</b><br>'+
@@ -7422,7 +7437,7 @@ function wfResultHTML(result,reportMode,fallbackFairStart){
       '滾動尋優與目前版本固定訊號對照。</p>';
   }
   wfDetailStateFor(result);
-  var foldTable=wfFoldTableHTML(result.folds);
+  var foldTable=wfFoldTableHTML(result.folds,result.strategyId);
   var origEquity=(result.originalEquity&&
       result.originalEquity.length>1)?result.originalEquity:null;
   var derivedOrig=false;
@@ -7443,7 +7458,7 @@ function wfResultHTML(result,reportMode,fallbackFairStart){
     '複利接續。紅漲綠跌。反覆看整合結果改策略，實戰段仍會被污染，'+
     '定版後建議紙上前向驗證；過去績效不代表未來，非投資建議。</p>';
 }
-/* ---------- 套用最新一輪參數 ----------
+/* ---------- 一鍵套用最新一輪參數 ----------
    最新一輪＝最後一輪完成學習期尋優選出的條件與參數（跑滾動
    回測時存進 result.latest）。套用後自動跑回測，持股頁顯示
    目前持股（回測期末持股）與下次重新尋優日期（最新一輪實戰
@@ -7491,7 +7506,7 @@ function wfAppliedBannerHTML(st){
     (a.backtestDone
       ?wfHoldingsSummaryHTML(st)
       :'尚未完成套用後回測：下方持股仍是套用前的舊回測結果，'+
-        '不要當成最新一輪參數的持股；到報告頁「滾動式前向回測」的最新一輪參數區按「現在跑回測」（那顆按鈕在套用最新一輪參數後、尚未回測時出現）。')+'</p></div></section>';
+        '不要當成最新一輪參數的持股；到報告頁「滾動式前向回測」的最新一輪參數區按「現在跑回測」（那顆按鈕在一鍵套用最新一輪參數後、尚未回測時出現）。')+'</p></div></section>';
 }
 function wfLatestPanelHTML(st,result){
   var wf=ui.walkForward;
@@ -7565,18 +7580,18 @@ function wfLatestPanelHTML(st,result){
   if(!latest)
     return head+'<div class="row" style="margin-top:12px">'+
       '<button type="button" class="btn primary" disabled>'+
-      '套用最新一輪參數</button></div>'+
+      '一鍵套用最新一輪參數</button></div>'+
       '<p class="small muted wf-latest-note">'+
       '<b>這顆按鈕現在按不了，原因：</b>'+
-      '這份結果是加「套用最新一輪參數」'+
+      '這份結果是加「一鍵套用最新一輪參數」'+
       '之前跑的，只存了最新一輪摘要、沒存它的條件與參數，無法'+
       '套用，不拿摘要硬湊。按開始自動優化自動跑一次滾動前向驗證後，這顆按鈕'+
-      '就能套用最新一輪參數，套用後顯示目前持股與下次重新'+
+      '就能一鍵套用最新一輪參數，套用後顯示目前持股與下次重新'+
       '尋優日期。</p></div>';
   if(wf.confirmApplyLatest)
     return head+'<div class="auto-opt-confirm" role="alertdialog" '+
-      'aria-label="確認套用最新一輪參數" style="margin-top:10px">'+
-      '<b>套用最新一輪參數？</b><br>第 '+foldNo+' 輪選出「'+
+      'aria-label="確認一鍵套用最新一輪參數" style="margin-top:10px">'+
+      '<b>一鍵套用最新一輪參數？</b><br>第 '+foldNo+' 輪選出「'+
       esc(label||"")+'」：'+esc(summary||"")+'<br>'+
       '選「覆蓋目前策略並回測」會以最新一輪的條件與參數（含當時'+
       '回測起訖與成本）覆蓋「'+esc(st.name)+'」，自動跑回測、'+
@@ -7597,7 +7612,7 @@ function wfLatestPanelHTML(st,result){
       '</div></div></div>';
   return head+'<div class="row" style="margin-top:12px">'+
     '<button type="button" class="btn primary" id="applyWfLatest"'+
-    (busy?" disabled":"")+'>套用最新一輪參數</button></div>'+
+    (busy?" disabled":"")+'>一鍵套用最新一輪參數</button></div>'+
     '<p class="small muted wf-latest-note">'+
     '按一下先確認，可覆蓋目前策略或另存'+
     '新策略；套用後自動跑回測，跳持股頁顯示目前持股與下次'+
@@ -7746,7 +7761,16 @@ function fixedSignalResultHTML(st,includeRules){
     '連續回測；切分日前數字含選版期間，只作對照。</p>'+
     (stale?'<p class="small muted">注意：目前條件或切分日已與這次'+
       '鎖定時不同，以下是先前鎖定版的固定訊號結果；要看目前版本，'+
-      '請重跑固定訊號回測。</p>':"")+
+      '請重跑固定訊號回測。</p>'+
+      (r.conditions&&r.conditions.length
+        ?'<div class="row" style="margin:8px 0">'+
+          versionApplyBtnHTML(st.id,
+            {conditions:r.conditions,params:r.params||{}},
+            "固定訊號鎖定版",
+            "固定訊號鎖定版一鍵套用",
+            "一鍵套用鎖定版並回測","btn primary")+
+          '<span class="small muted">套用先前鎖定版的條件與參數，覆蓋目前策略並自動回測。</span></div>'
+        :""):"")+
     wfMetricsTableHTML("固定訊號（鎖定目前版本）",[
       {label:"固定訊號（切分日後）",m:v,
        sub:fmtFullDate(r.lockDate)+" 起・未參與選版・乾淨成績"},
@@ -8362,6 +8386,10 @@ function runWalkForward(st,opts){
                 summary:versionSummaryText(opt.best),
                 kept:opt.kept,
                 train:slimSplitMetrics(opt.best.metrics),
+                /* 每輪選出版的條件與參數也存：實戰年化贏原版的
+                   輪次，每輪明細要能一鍵套用那一輪（King 定版） */
+                conditions:cloneCondList(opt.best.conditions),
+                params:Object.assign({},opt.best.params),
                 test:bestTest.metrics||null,
                 origTest:origTest.metrics||null,
                 error:bestTest.error||""};
@@ -8372,7 +8400,7 @@ function runWalkForward(st,opts){
                 origSegments.push({n:win.n,testStart:win.testStart,
                   testEnd:win.testEnd,equity:origTest.equity});
               /* 最新一輪參數：最後一輪完成學習期尋優選出的條件與
-                 參數，存下來供「套用最新一輪參數」；下次重新尋優
+                 參數，存下來供「一鍵套用最新一輪參數」；下次重新尋優
                  日期＝本輪實戰段起日＋一格實戰期長度 */
               result.latest={fold:win.n,label:fold.label,
                 summary:fold.summary,kept:opt.kept,
@@ -8429,9 +8457,9 @@ function runWalkForward(st,opts){
             "含切分日前已看過行情，有偷看成分，不要直接比高低":"")+
         (result.latest
           ?"；最新一輪是第 "+result.latest.fold+
-            " 輪，可按下方「套用最新一輪參數」，下次重新尋優日期 "+
+            " 輪，可按下方「一鍵套用最新一輪參數」，下次重新尋優日期 "+
             fmtFullDate(result.latest.nextReoptDate):"")+
-        "。整合走勢與每輪明細在報告頁「滾動式前向回測」，套用最新一輪參數也在那裡。";
+        "。整合走勢與每輪明細在報告頁「滾動式前向回測」，一鍵套用最新一輪參數也在那裡。";
     });
   }).catch(function(e){
     wf.error="滾動前向驗證沒有跑成："+
@@ -9114,7 +9142,7 @@ function runAiOptimization(st,direction){
    失敗換方向照 FinLab：連續 6 次執行失敗或同一錯誤 3 次換
    下一個方向，連續 5 個方向無成功回測才停止。
    回合可選 10／30／50／100／300，網頁要開著跑、關掉就停止，
-   可隨時按停止，保留目前最佳版；結束按「套用並回測」確認後
+   可隨時按停止，保留目前最佳版；結束按「一鍵套用最佳版並回測」確認後
    代入（可另存新策略）並自動回測跳報告，不自動覆蓋原版。
    資料未匯入或條件缺資料時明說無法真跑，不假裝。 */
 function cfgSignature(cfg){
@@ -10754,7 +10782,16 @@ function runAutoOptLoop(st,rounds,opts){
                     ?aiOptScore(res.metrics,res.avgHoldDays,goal):null;
                   var sub={name:candidate.name,status:res.status,
                     metrics:res.metrics,avgHoldDays:res.avgHoldDays,
-                    score:score,note:res.note||""};
+                    score:score,note:res.note||"",
+                    /* 子候選也存完整版：年化比原版好時，回合紀錄
+                       那一列要能一鍵套用這一組（King 定版） */
+                    version:res.status==="done"?{
+                      conditions:cloneCondList(candidate.conditions),
+                      params:Object.assign({},candidate.params),
+                      metrics:res.metrics,
+                      avgHoldDays:res.avgHoldDays,score:score,
+                      label:"第 "+roundNo+" 回合・"+picked.cat.name+
+                        "・"+candidate.name}:null};
                   subResults.push(sub);
                   if(res.status==="done"){
                     evaluated.push({candidate:candidate,result:res,
@@ -10825,10 +10862,11 @@ function runAutoOptLoop(st,rounds,opts){
                   score:top.score,bestScoreBefore:bestBefore.score,
                   source:picked.source,reason:picked.reason||"",
                   subResults:subResults,
-                  /* 留下的版本存完整條件與參數：之後從研究方向詳情
-                     按「套用最佳版並回測」時，要套的是這個方向自己
-                     的最佳版，不是後來其他研究覆蓋掉的 session。 */
-                  version:kept?{
+                  /* 每回合都存完整條件與參數（不只留下的）：研究
+                     方向詳情套用的是該方向自己的最佳版；年化比
+                     原版好但綜合評分被捨棄的回合，回合紀錄那一列
+                     也要能一鍵套用（King 定版）。 */
+                  version:{
                     conditions:cloneCondList(top.candidate.conditions),
                     params:Object.assign({},top.candidate.params),
                     metrics:top.result.metrics,
@@ -10836,7 +10874,7 @@ function runAutoOptLoop(st,rounds,opts){
                     avgHoldings:top.result.avgHoldings,
                     score:top.score,
                     label:"第 "+roundNo+" 回合・"+picked.cat.name+"・"+
-                      top.candidate.name}:null,
+                      top.candidate.name},
                   note:kept
                     ?"綜合評分高於目前最佳版，留下成為新最佳版，下一回合在此基礎上繼續。"
                     :"綜合評分沒有高於目前最佳版"+
@@ -10860,7 +10898,7 @@ function runAutoOptLoop(st,rounds,opts){
       summary=session.stopReason+"完成 "+session.completedRounds+"／"+
         rounds+" 回合，留下 "+session.keptCount+" 次改進。"+
         (session.keptCount
-          ?"最佳版是「"+session.best.label+"」，按「套用並回測」直接代入並自動跑回測跳報告（套用前會確認，也可另存新策略）。"
+          ?"最佳版是「"+session.best.label+"」，按「一鍵套用最佳版並回測」直接代入並自動跑回測跳報告（套用前會確認，也可另存新策略）。"
           :"沒有方向贏過原版，原版仍是最佳版，不需套用。");
     }else if(session.stopped){
       summary="已停止：完成 "+session.completedRounds+"／"+rounds+
@@ -10870,7 +10908,7 @@ function runAutoOptLoop(st,rounds,opts){
       summary="自動優化完成：共 "+session.completedRounds+" 回合，留下 "+
         session.keptCount+" 次改進。"+
         (session.keptCount
-          ?"最佳版是「"+session.best.label+"」，按「套用並回測」直接代入並自動跑回測跳報告（套用前會確認，也可另存新策略）。"
+          ?"最佳版是「"+session.best.label+"」，按「一鍵套用最佳版並回測」直接代入並自動跑回測跳報告（套用前會確認，也可另存新策略）。"
           :"沒有方向贏過原版，原版仍是最佳版，不需套用。");
     }
     if(goal.avoidOverfit)
@@ -11330,7 +11368,7 @@ function autoOptApplyHTML(session){
     var busy=ui.btRunning||ui.aiOpt.running;
     if(loop.confirmApply)
       return '<div class="auto-opt-confirm" role="alertdialog" '+
-        'aria-label="確認套用最佳版並回測"><b>套用最佳版並回測？</b><br>'+
+        'aria-label="確認一鍵套用最佳版並回測"><b>一鍵套用最佳版並回測？</b><br>'+
         '最佳版（'+esc(b.label)+'）：'+esc(versionSummaryText(b))+'<br>'+
         (session.split?'訓練期':'')+'年化 <b class="'+cls(b.metrics.cagr)+'">'+fmtPct(b.metrics.cagr)+
         '</b>，原版 '+fmtPct(session.original.metrics.cagr)+'。'+
@@ -11368,7 +11406,7 @@ function autoOptApplyHTML(session){
         '</div></div>';
     return '<div class="auto-opt-apply">'+
       '<button type="button" class="btn primary" id="applyAutoOptBest"'+
-      (busy?" disabled":"")+'>套用並回測</button>'+
+      (busy?" disabled":"")+'>一鍵套用最佳版並回測</button>'+
       '<span class="small muted">按一下代入最佳條件與參數、自動跑回測跳報告；套用前會確認，也可另存新策略，不自動覆蓋原策略。</span></div>';
   }
   if(session.finished){
@@ -11378,7 +11416,7 @@ function autoOptApplyHTML(session){
     if(g&&g.original&&g.strategyId===session.strategyId&&
        g.label!==session.best.label)
       return '<div class="auto-opt-apply">'+
-        '<button type="button" class="btn primary" data-apply-global-best>套用最佳版並回測</button>'+
+        '<button type="button" class="btn primary" data-apply-global-best>一鍵套用最佳版並回測</button>'+
         '<span class="small muted">這一輪沒有贏過原版；先前研究留下的最佳版「'+
         esc(g.label)+'」（年化 '+fmtPct(g.metrics.cagr)+'）還在，按一下先確認再代入、自動跑回測跳報告，也可另存新策略。</span></div>';
     return '<p class="small muted" style="margin-top:12px">最佳版就是原版，沒有需要套用的改進。</p>';
@@ -11566,7 +11604,7 @@ function autoOptSessionHTML(st,opts){
               fmtPct(swf.fairOriginalAggregate.cagr):"")+'。'
         :"")+
       (swf.note?esc(swf.note):"")+
-      ' 每輪明細、整合走勢與套用最新一輪參數，'+
+      ' 每輪明細、整合走勢與一鍵套用最新一輪參數，'+
       '在報告頁「滾動式前向回測」。</p>';
   }
   if(opts.showLog&&session.roundsLog&&session.roundsLog.length){
@@ -11580,6 +11618,7 @@ function autoOptSessionHTML(st,opts){
           :(log.status==="dropped"
             ?'<span class="result-tag dropped">捨棄</span>'
             :'<span class="result-tag skipped">跳過</span>');
+        var origCagr=session.original?session.original.metrics.cagr:null;
         var subs=(log.subResults&&log.subResults.length>1)
           ?'<div class="sub-results">本回合依序試：'+
             log.subResults.map(function(sub){
@@ -11589,7 +11628,14 @@ function autoOptSessionHTML(st,opts){
                     (sub.metrics.sharpe==null?"—":sub.metrics.sharpe.toFixed(2))+
                     "・回撤 "+fmtPct(sub.metrics.maxDD)+
                     "・評分 "+sub.score.toFixed(3)
-                  :"跳過："+esc(sub.note))+"）";
+                  :"跳過："+esc(sub.note))+"）"+
+                (sub.status==="done"&&sub.version&&origCagr!=null&&
+                 sub.metrics.cagr>origCagr
+                  ?" "+versionApplyBtnHTML(st.id,sub.version,
+                      sub.version.label,
+                      "AI 自動優化子候選一鍵套用（"+sub.version.label+"）",
+                      "一鍵套用","btn")
+                  :"");
             }).join("；")+'</div>':"";
         var singleSkip=(log.subResults&&log.subResults.length===1&&
             log.subResults[0].status!=="done")
@@ -11610,7 +11656,14 @@ function autoOptSessionHTML(st,opts){
           '<br><span class="small muted">最佳版 '+
           (log.bestScoreBefore==null?"—":log.bestScoreBefore.toFixed(3))+
           '</span></td>'+
-          '<td data-label="留下／捨棄">'+tag+'</td></tr>';
+          '<td data-label="留下／捨棄">'+tag+
+          (log.version&&log.metrics&&origCagr!=null&&
+           log.metrics.cagr>origCagr
+            ?'<div style="margin-top:6px">'+
+              versionApplyBtnHTML(st.id,log.version,log.version.label,
+                "AI 自動優化回合版一鍵套用（"+log.version.label+"）",
+                "一鍵套用這版","btn")+'</div>'
+            :"")+'</td></tr>';
       }).join("")+'</tbody></table></div>'+
       '<p class="small muted">紅漲綠跌。'+
       (session.split?'每回合數字全部是訓練期（至 '+
@@ -11628,7 +11681,7 @@ function autoOptCardHTML(st){
   return '<section class="auto-opt-card auto-opt" aria-label="讓 AI 自動優化">'+
     '<div class="auto-opt-head"><div>'+
     '<div class="auto-opt-title">'+sparkle+'讓 AI 自動優化</div>'+
-    '<p class="auto-opt-desc">AI 連續做 '+(loop.rounds||10)+' 回合：'+(loop.model==="gemini"?"Gemini 每回合看前回合結果、依交代的研究目標在條件庫與參數範圍內提新組合":"本機引擎在 25 個研究方向逐回合挑組合")+'，真回測留下比之前更好的版本；最佳版鎖定後跑驗證期對照，接著自動跑滾動前向驗證（以原版為起點、每輪重新尋優）跑完才結束，進行中即時走勢圖會跟著更新，明細在下方紀錄與報告頁「滾動式前向回測」，不用另外按。隨時可以停止；網頁要開著跑，關掉就停止；無金鑰或額度用完自動退回本機引擎並明說。交代文字與模型在「AI 優化」頁籤總覽設定，這裡也能直接開始；優化完按「套用並回測」直接代入跑回測跳報告。</p>'+
+    '<p class="auto-opt-desc">AI 連續做 '+(loop.rounds||10)+' 回合：'+(loop.model==="gemini"?"Gemini 每回合看前回合結果、依交代的研究目標在條件庫與參數範圍內提新組合":"本機引擎在 25 個研究方向逐回合挑組合")+'，真回測留下比之前更好的版本；最佳版鎖定後跑驗證期對照，接著自動跑滾動前向驗證（以原版為起點、每輪重新尋優）跑完才結束，進行中即時走勢圖會跟著更新，明細在下方紀錄與報告頁「滾動式前向回測」，不用另外按。隨時可以停止；網頁要開著跑，關掉就停止；無金鑰或額度用完自動退回本機引擎並明說。交代文字與模型在「AI 優化」頁籤總覽設定，這裡也能直接開始；優化完按「一鍵套用最佳版並回測」直接代入跑回測跳報告。</p>'+
     '</div>'+
     (loop.running
       ?'<button type="button" class="auto-opt-stop" id="stopAutoOpt"'+
@@ -11648,7 +11701,7 @@ function autoOptCardHTML(st){
     ' 檔・回測 '+fmtShortDate(goal.start||"資料起點")+" 至 "+fmtShortDate(goal.end||"迄今")+
     (splitCfgOf(goal)?'・訓練／驗證切分 '+fmtFullDate(splitCfgOf(goal).date)+'（只用訓練期選版，鎖定後才跑驗證期）':'・訓練／驗證切分已關')+
     '・滑價 '+(goal.slippage||0)+'%<br>'+esc(aiOptScoreText(goal))+
-    '<br>全市場逐回合真跑需要一段時間，網頁要開著跑，關掉或重新整理就停止；失敗換方向照 FinLab 規則（連續 6 次執行失敗或同一錯誤 3 次換方向，連續 5 個方向無成功回測才停止）。停止後保留目前最佳版，按「套用並回測」確認後代入並自動回測跳報告，也可另存新策略。</div>'+
+    '<br>全市場逐回合真跑需要一段時間，網頁要開著跑，關掉或重新整理就停止；失敗換方向照 FinLab 規則（連續 6 次執行失敗或同一錯誤 3 次換方向，連續 5 個方向無成功回測才停止）。停止後保留目前最佳版，按「一鍵套用最佳版並回測」確認後代入並自動回測跳報告，也可另存新策略。</div>'+
     '</div>'+autoOptSessionHTML(st,{showLog:true})+'</section>';
 }
 /* ---------- AI 優化・對話子頁：每回合紀錄像對話一樣列 ---------- */
@@ -11688,6 +11741,28 @@ var OPT_DIR_QUESTION={
  "量能天數":"量能天數與倍數改多少比較好？","波動天數":"波動上限設多少比較好？",
  "營收期間":"營收期間改幾個月比較好？","籌碼天數":"籌碼天數改幾天比較好？",
  "動量期間":"動量期間改幾個月比較好？","財報期間":"財報期間改幾季比較好？"};
+/* 該方向年化最高的一版（含被捨棄的回合與子候選）：年化比原版
+   好時，方向卡與詳情要能一鍵套用這一版（King 定版）。舊紀錄
+   沒存 version 時回 null，畫面明說重跑後可套用，不硬湊。 */
+function optDirCagrVersionOf(log,session){
+  var cands=[];
+  if(log.version&&log.metrics&&log.metrics.cagr!=null)
+    cands.push(log.version);
+  (log.subResults||[]).forEach(function(sub){
+    if(sub.version&&sub.metrics&&sub.metrics.cagr!=null)
+      cands.push(sub.version); });
+  if(!cands.length||!session.original) return null;
+  cands.sort(function(a,b){return b.metrics.cagr-a.metrics.cagr;});
+  var v=cands[0];
+  return {version:v,
+    original:{conditions:cloneCondList(session.original.conditions),
+      params:Object.assign({},session.original.params),
+      metrics:session.original.metrics,
+      avgHoldDays:session.original.avgHoldDays,
+      score:session.original.score,label:"原版"},
+    strategyId:session.strategyId,strategyName:session.strategyName,
+    split:session.split?{date:session.split.date}:null};
+}
 function optDirHistoryMerge(session){
   if(!session||session.merged||!session.roundsLog)return;
   session.merged=true;
@@ -11699,7 +11774,7 @@ function optDirHistoryMerge(session){
   if(!ui.optDirHistory)ui.optDirHistory={};
   session.roundsLog.forEach(function(log){
     var h=ui.optDirHistory[log.category]||
-      (ui.optDirHistory[log.category]={rounds:0,bestCagr:null,improved:false,skipped:0,logs:[],bestVersion:null});
+      (ui.optDirHistory[log.category]={rounds:0,bestCagr:null,improved:false,skipped:0,logs:[],bestVersion:null,bestCagrVersion:null});
     h.rounds++;h.logs.push(log);
     if(log.status==="kept")h.improved=true;
     if(log.status==="skipped")h.skipped++;
@@ -11709,8 +11784,13 @@ function optDirHistoryMerge(session){
       if(s.metrics&&s.metrics.cagr!=null&&
          (h.bestCagr==null||s.metrics.cagr>h.bestCagr))h.bestCagr=s.metrics.cagr;});
     /* 每個方向保留自己評分最高的留下版（含原版對照與所屬策略），
-       詳情按「套用最佳版並回測」套的就是這一版；切到別的策略時
+       詳情按「一鍵套用最佳版並回測」套的就是這一版；切到別的策略時
        不可誤套，所以要記 strategyId。 */
+    var cagrVer=optDirCagrVersionOf(log,session);
+    if(cagrVer&&(!h.bestCagrVersion||
+       cagrVer.version.metrics.cagr>
+         h.bestCagrVersion.version.metrics.cagr))
+      h.bestCagrVersion=cagrVer;
     if(log.status==="kept"&&log.version&&session.original&&
        (!h.bestVersion||log.version.score>h.bestVersion.version.score))
       h.bestVersion={version:log.version,
@@ -11752,13 +11832,18 @@ function optDirStats(){
           h.bestCagr=oldH.bestCagr;
         if(oldH.bestVersion&&(!h.bestVersion||
            oldH.bestVersion.version.score>h.bestVersion.version.score))
-          h.bestVersion=oldH.bestVersion; }
+          h.bestVersion=oldH.bestVersion;
+        if(oldH.bestCagrVersion&&(!h.bestCagrVersion||
+           oldH.bestCagrVersion.version.metrics.cagr>
+             h.bestCagrVersion.version.metrics.cagr))
+          h.bestCagrVersion=oldH.bestCagrVersion; }
       delete ui.optDirHistory["時損"];
     }
     map[c.name]={name:c.name,rounds:h?h.rounds:0,
       bestCagr:h?h.bestCagr:null,improved:h?h.improved:false,
       skipped:h?h.skipped:0,logs:h?h.logs.slice():[],
-      bestVersion:h?(h.bestVersion||null):null};});
+      bestVersion:h?(h.bestVersion||null):null,
+      bestCagrVersion:h?(h.bestCagrVersion||null):null};});
   if(session&&!session.merged)(session.roundsLog||[]).forEach(function(log){
     var d=map[log.category]; if(!d)return;
     d.rounds++;d.logs.push(log);
@@ -11769,6 +11854,11 @@ function optDirStats(){
     (log.subResults||[]).forEach(function(s){
       if(s.metrics&&s.metrics.cagr!=null&&
          (d.bestCagr==null||s.metrics.cagr>d.bestCagr))d.bestCagr=s.metrics.cagr;});
+    var cagrVer2=optDirCagrVersionOf(log,session);
+    if(cagrVer2&&(!d.bestCagrVersion||
+       cagrVer2.version.metrics.cagr>
+         d.bestCagrVersion.version.metrics.cagr))
+      d.bestCagrVersion=cagrVer2;
     if(log.status==="kept"&&log.version&&session.original&&
        (!d.bestVersion||log.version.score>d.bestVersion.version.score))
       d.bestVersion={version:log.version,
@@ -11817,6 +11907,15 @@ function optDirCardHTML(d,origCagr,opts){ opts=opts||{};
        '<span class="muted">・'+d.rounds+' 回合</span>'
       :'<span class="muted">'+(d.rounds?d.rounds+' 回合':"")+'</span>')+'</span>'+
     '<span class="fin-dir-actions"><span class="fin-tag '+st[1]+'">'+st[0]+'</span>'+
+    (origCagr!=null&&d.bestCagr!=null&&d.bestCagr>origCagr&&
+     d.bestCagrVersion&&opts.strategyId&&
+     d.bestCagrVersion.strategyId===opts.strategyId
+      ?versionApplyBtnHTML(opts.strategyId,d.bestCagrVersion.version,
+          d.bestCagrVersion.version.label,
+          "研究方向「"+d.name+"」年化最高版一鍵套用（"+
+            d.bestCagrVersion.version.label+"）",
+          "一鍵套用","fin-research-btn")
+      :"")+
     (st[0]==="研究中"
       ?'<button type="button" class="fin-research-btn" disabled>研究中…</button>'
       :st[0].indexOf("佇列中")===0
@@ -11826,7 +11925,7 @@ function optDirCardHTML(d,origCagr,opts){ opts=opts||{};
     '<span class="fin-chev" aria-hidden="true">›</span></span></div>';
 }
 /* 研究方向詳情的套用狀態：有進步的方向，主列直接給
-   「套用最佳版並回測」，不要藏在更多操作裡讓人找不到。
+   「一鍵套用最佳版並回測」，不要藏在更多操作裡讓人找不到。
    套用來源優先用目前 session（同策略、最佳版就是這個方向的），
    否則用該方向自己保存的最佳版（後續研究覆蓋 session 也還在）；
    別的策略研究出的最佳版不可誤套到目前策略。 */
@@ -11936,7 +12035,9 @@ function optDirDetailHTML(st){
   if(!d)return "";
   var status=optDirStatus(d);
   var session=ui.autoOptLoop.session;
-  var origCagr=session&&session.original?session.original.metrics.cagr:null;
+  var origCagr=session&&session.original?session.original.metrics.cagr
+    :(d.bestCagrVersion&&d.bestCagrVersion.original
+      ?d.bestCagrVersion.original.metrics.cagr:null);
   var kept=d.logs.filter(function(l){return l.status==="kept";});
   var body="";
   if(d.improved){
@@ -11975,7 +12076,12 @@ function optDirDetailHTML(st){
         (l.metrics?'・年化 '+fmtPct(l.metrics.cagr,1)+'・夏普 '+
           (l.metrics.sharpe==null?"—":l.metrics.sharpe.toFixed(2))+
           '・回檔 '+fmtPct(l.metrics.maxDD,1):"")+
-        '<br>'+esc(l.note)+'</p>';}).join("")
+        '<br>'+esc(l.note)+
+        (l.version&&l.metrics&&origCagr!=null&&l.metrics.cagr>origCagr
+          ?' '+versionApplyBtnHTML(st.id,l.version,l.version.label,
+              "研究方向「"+name+"」回合版一鍵套用（"+l.version.label+"）",
+              "一鍵套用這版","btn")
+          :"")+'</p>';}).join("")
       :'<p class="fin-sub">尚無分析過程，研究後會寫入對話紀錄。</p>')+'</details>'+
     '<details class="fin-fold2"><summary>方向 ▾</summary>'+
     '<p class="fin-sub">'+esc(name)+'：'+esc(OPT_DIR_DESC[name]||"")+'</p></details>';
@@ -11986,8 +12092,8 @@ function optDirDetailHTML(st){
   var applyBtn="",applyNote="";
   if(applyState){
     if(applyState.kind==="apply"){
-      applyBtn='<button type="button" class="btn primary" id="optDirApplyBest">套用最佳版並回測</button>';
-      applyNote='<p class="fin-sub" style="margin-top:10px">下一步：按「套用最佳版並回測」會先跳確認，可覆蓋原策略或另存新策略，代入後自動跑回測、完成跳報告頁，不會未經確認自動覆蓋。</p>';
+      applyBtn='<button type="button" class="btn primary" id="optDirApplyBest">一鍵套用最佳版並回測</button>';
+      applyNote='<p class="fin-sub" style="margin-top:10px">下一步：按「一鍵套用最佳版並回測」會先跳確認，可覆蓋原策略或另存新策略，代入後自動跑回測、完成跳報告頁，不會未經確認自動覆蓋。</p>';
     }else if(applyState.kind==="applying"){
       applyBtn='<button type="button" class="btn primary" disabled>最佳版回測中…</button>';
     }else if(applyState.kind==="applied-done"){
@@ -11997,15 +12103,28 @@ function optDirDetailHTML(st){
       applyBtn='<button type="button" class="btn primary" id="optDirAppliedRetry">現在跑回測（最佳版已套用）</button>';
       applyNote='<p class="fin-sub" style="margin-top:10px">最佳版已套用但尚未完成回測，按「現在跑回測」跑完跳報告頁。</p>';
     }else if(applyState.kind==="running"){
-      applyBtn='<button type="button" class="btn" disabled>套用最佳版並回測（研究／回測中）</button>';
+      applyBtn='<button type="button" class="btn" disabled>一鍵套用最佳版並回測（研究／回測中）</button>';
       applyNote='<p class="fin-sub" style="margin-top:10px">研究或回測進行中，先等它完成才能套用最佳版。</p>';
     }else if(applyState.kind==="other-strategy"){
-      applyBtn='<button type="button" class="btn" disabled>套用最佳版並回測</button>';
+      applyBtn='<button type="button" class="btn" disabled>一鍵套用最佳版並回測</button>';
       applyNote='<p class="fin-sub" style="margin-top:10px">這個最佳版是策略「'+esc(applyState.strategyName)+'」研究出來的，切回該策略才能套用，不會誤套到目前策略。</p>';
     }else{
-      applyBtn='<button type="button" class="btn" disabled>套用最佳版並回測</button>';
+      applyBtn='<button type="button" class="btn" disabled>一鍵套用最佳版並回測</button>';
       applyNote='<p class="fin-sub" style="margin-top:10px">最佳版參數不在目前工作階段，按「再研究（加入佇列）」重跑這個方向後就能套用。</p>';
     }
+  }
+  if(!d.improved&&origCagr!=null&&d.bestCagr!=null&&
+     d.bestCagr>origCagr&&d.bestCagrVersion&&
+     d.bestCagrVersion.strategyId===st.id){
+    applyBtn=versionApplyBtnHTML(st.id,d.bestCagrVersion.version,
+      d.bestCagrVersion.version.label,
+      "研究方向「"+name+"」年化最高版一鍵套用（"+
+        d.bestCagrVersion.version.label+"）",
+      "一鍵套用年化最高版並回測","btn primary");
+    applyNote='<p class="fin-sub" style="margin-top:10px">這個方向綜合評分沒有贏原版（評分同時看夏普與最大回撤），所以列未採用；但最佳年化 '+fmtPct(d.bestCagr,1)+' 比原版 '+fmtPct(origCagr,1)+' 高，你要用這一版，按「一鍵套用年化最高版並回測」直接覆蓋目前策略並自動回測跳報告。</p>';
+  }else if(!d.improved&&origCagr!=null&&d.bestCagr!=null&&
+     d.bestCagr>origCagr&&!d.bestCagrVersion){
+    applyNote='<p class="fin-sub" style="margin-top:10px">這個方向最佳年化 '+fmtPct(d.bestCagr,1)+' 比原版 '+fmtPct(origCagr,1)+' 高，但這是舊紀錄、沒存那一版的條件與參數，無法一鍵套用；按「再研究」重跑這個方向後，年化較高的版本就能一鍵套用。</p>';
   }
   var researchPrimary=!d.improved||
     status[0]==="研究中"||status[0].indexOf("佇列中")===0;
@@ -12189,7 +12308,7 @@ function optDirectionsHTML(st){
     if(log.status==="kept"){
       branches.push({label:log.name,sub:"由「"+(log.baseLabel||"原版")+
         "」經「"+log.category+"」方向進步衍生",metrics:log.metrics,
-        version:{metrics:log.metrics,daily:log.daily||null},
+        version:log.version||{metrics:log.metrics,daily:log.daily||null},
         dirs:[],gen:[],root:false});
     }
   });
@@ -12217,18 +12336,25 @@ function optDirectionsHTML(st){
     var dirByName={};
     dirs.forEach(function(d){dirByName[d.name]=d;});
     var cards=br.dirs.map(function(d){
-      return optDirCardHTML(d,origCagr);}).join("")+
+      return optDirCardHTML(d,origCagr,{strategyId:st.id});}).join("")+
       br.gen.map(function(g){
         var d=dirByName[g.dir];
         return d?optDirCardHTML(d,origCagr,
-          {question:g.q,desc:g.why,gen:true}):"";}).join("");
+          {question:g.q,desc:g.why,gen:true,strategyId:st.id}):"";}).join("");
     return '<div class="fin-branch">'+
       '<div class="fin-node'+(br.root?"":" branch-root")+'">'+
       '<div class="fin-node-name"><b>'+esc(br.label)+'</b>'+
       (br.root?'<span class="fin-using">根節點</span>'
         :'<span class="fin-tag kept">↗ 有進步・新分支</span>')+
       '<span class="muted">'+esc(br.sub||"")+'</span></div>'+
-      optNodeMetricsHTML(br.metrics,br.version,st)+'</div>'+
+      optNodeMetricsHTML(br.metrics,br.version,st)+
+      (!br.root&&br.version&&br.version.conditions&&
+       origCagr!=null&&br.metrics&&br.metrics.cagr>origCagr
+        ?'<div style="margin-top:8px">'+
+          versionApplyBtnHTML(st.id,br.version,br.version.label||br.label,
+            "研究方向分支版一鍵套用（"+(br.version.label||br.label)+"）",
+            "一鍵套用這一版並回測","btn primary")+'</div>'
+        :"")+'</div>'+
       (cards
         ?(br.dirs.length+br.gen.length>1
           ?sortBarHTML("optTreeBranch"+bi,[
@@ -12281,7 +12407,7 @@ function optDirectionsHTML(st){
           {key:"cagr",label:"最佳年化",dir:-1},
           {key:"rounds",label:"回合數",dir:-1},{key:"name",label:"方向名稱"}])+
         '<div class="fin-dirs" id="optDirsFailed">'+
-        failed.map(function(d){return optDirCardHTML(d,origCagr);}).join("")+
+        failed.map(function(d){return optDirCardHTML(d,origCagr,{strategyId:st.id});}).join("")+
         '</div></details>':"")+
     '</section>'+optDirDetailHTML(st);
 }
@@ -12457,7 +12583,7 @@ function optBestHTML(st){
   if(!best){
     return '<section class="fin-best-wrap" aria-label="目前最好">'+
       '<div class="fin-best-head"><h3>目前最好</h3></div>'+
-      '<div class="fin-card"><p class="fin-sub">尚無回測結果。匯入股價資料庫後按「開始自動優化」，AI 逐方向研究、跟原版比較，並自動跑滾動前向驗證（不用另外按、沒有獨立字卡）；進行中上方即時走勢圖會跟著更新，滾動明細與套用最新一輪參數在報告頁「滾動式前向回測」，不假裝有成績。</p>'+
+      '<div class="fin-card"><p class="fin-sub">尚無回測結果。匯入股價資料庫後按「開始自動優化」，AI 逐方向研究、跟原版比較，並自動跑滾動前向驗證（不用另外按、沒有獨立字卡）；進行中上方即時走勢圖會跟著更新，滾動明細與一鍵套用最新一輪參數在報告頁「滾動式前向回測」，不假裝有成績。</p>'+
       fixedSignalHTML(st)+'</div></section>';
   }
   var luck=optLuckText(best,st);
@@ -12519,6 +12645,11 @@ function optBestHTML(st){
     (session&&session.original?autoOptParamTableHTML(session):"")+
     '</details>'+
     (session?autoOptApplyHTML(session):"")+
+    (!session&&globalBest&&bestImproved&&!inUse
+      ?'<div class="auto-opt-apply">'+
+        '<button type="button" class="btn primary" data-apply-global-best>一鍵套用最佳版並回測</button>'+
+        '<span class="small muted">先前研究留下的最佳版，按一下先確認再代入、自動跑回測跳報告，也可另存新策略。</span></div>'
+      :"")+
     fixedSignalHTML(st)+
     '</div></section>';
 }
@@ -12990,7 +13121,7 @@ function computeDiag(st,id,data){
             "），下次重新尋優日期 "+
             fmtFullDate(wfLatest.nextReoptDate)+
             (st.wfApplied&&st.wfApplied.fold===wfLatest.fold
-              ?"，已套用最新一輪參數":"，尚未套用最新一輪參數")+"。"
+              ?"，已套用最新一輪參數":"，尚未一鍵套用最新一輪參數")+"。"
           :"這份結果沒存最新一輪參數，按開始自動優化自動跑滾動驗證後才能套用最新一輪。"),
         "warn");
     }
@@ -13393,7 +13524,7 @@ function nextStepPlanText(st,id,queued){
     body="我啟動參數研究：突破天數（目前 "+(p.breakoutDays||20)+" 日）、均線天數（目前 "+
       (p.maDays||60)+" 日）與組合搭配參數逐一換值真回測比較，較好才留下。";
   var tail="\n"+queued.join("\n")+
-    "\n研究進度與結果會即時顯示在下方「進度與研究紀錄」；研究完成後回總覽看最佳版，要套用再按「套用並回測」，不會自動覆蓋原策略。";
+    "\n研究進度與結果會即時顯示在下方「進度與研究紀錄」；研究完成後回總覽看最佳版，要套用再按「一鍵套用最佳版並回測」，不會自動覆蓋原策略。";
   return head+body+tail;
 }
 function nextStepGeminiSystem(){
@@ -13512,8 +13643,8 @@ function optTryHTML(st){
       '<span>最大跌幅 <b class="'+cls(r.metrics.maxDD)+'">'+fmtPct(r.metrics.maxDD)+'</b></span>'+
       '<span>平均持有 '+(r.avgHoldDays!=null?Math.round(r.avgHoldDays)+" 天":"—")+'</span></div>'+
       (origCagr!=null?'<p class="fin-sub">跟原版比：年化 '+(r.metrics.cagr>=origCagr?"較高":"較低")+
-        '（原版 '+fmtPct(origCagr)+'）。試算版不會自動套用。</p>':"")+
-      '<button type="button" class="btn primary" id="optTryApply">套用試算版設定</button></div>';
+        '（原版 '+fmtPct(origCagr)+'）。試算版不會自動套用，按下方一鍵套用才覆蓋目前策略並自動回測。</p>':"")+
+      '<button type="button" class="btn primary" id="optTryApply">一鍵套用試算版並回測</button></div>';
   }
   return '<section class="fin-card" aria-label="自己試一版">'+
     '<div class="fin-card-head"><h3>自己試一版</h3></div>'+
@@ -13742,7 +13873,14 @@ function optDialogHTML(st){
         (log.avgHoldDays!=null?Math.round(log.avgHoldDays)+" 天":"—")+'</td>'+
         '<td data-label="起訖" class="num">'+
         (log.metrics&&log.metrics.startDate?esc(log.metrics.startDate+" 至 "+log.metrics.endDate):"—")+'</td>'+
-        '<td data-label="結果">'+tag+'</td></tr>';
+        '<td data-label="結果">'+tag+
+        (log.version&&log.metrics&&session.original&&
+         log.metrics.cagr>session.original.metrics.cagr
+          ?'<div style="margin-top:6px">'+
+            versionApplyBtnHTML(st.id,log.version,log.version.label,
+              "AI 自動優化回合版一鍵套用（"+log.version.label+"）",
+              "一鍵套用這版","btn")+'</div>'
+          :"")+'</td></tr>';
     });
     if(tableRows)
       msgs+='<section class="fin-card" aria-label="執行輸出"><div class="fin-card-head">'+
@@ -13914,7 +14052,7 @@ function localOptAnswer(st,text){
       ?(session.appliedBacktestDone
         ?"最佳版已套用到「"+(session.appliedStrategyName||session.strategyName)+"」並回測完成，報告頁顯示的是最佳版結果。"
         :"最佳版已套用到「"+(session.appliedStrategyName||session.strategyName)+"」，尚未完成回測；按「現在跑回測」會自動跑完跳報告。")
-      :"最佳版還沒套用。按「套用並回測」會先跳確認，可覆蓋原策略或另存新策略，代入後自動跑回測、完成跳報告，不用另外點回去按回測，也不會未經確認自動覆蓋。";
+      :"最佳版還沒套用。按「一鍵套用最佳版並回測」會先跳確認，可覆蓋原策略或另存新策略，代入後自動跑回測、完成跳報告，不用另外點回去按回測，也不會未經確認自動覆蓋。";
   return "目前檢查的版本是「"+optCheckingLabel(st)+"」。原版 "+optMetricLine(o.metrics,o.avgHoldDays)+"；最佳版 "+optMetricLine(b.metrics,b.avgHoldDays)+"，留下 "+session.keptCount+" 次改進。你可以問我：最佳版為什麼留下、哪些回合被捨棄、回撤怎麼降、下一回合試什麼。";
 }
 function askOptAI(st,text){
@@ -14095,7 +14233,8 @@ function bindAiTab(st){
 
   document.querySelectorAll("[data-opt-dir]").forEach(function(b){
     b.addEventListener("click",function(e){
-      if(e.target.closest("[data-opt-research]"))return;
+      if(e.target.closest("[data-opt-research]")||
+         e.target.closest("[data-version-apply]"))return;
       ui.optDirDetail=b.getAttribute("data-opt-dir");renderContent();});
     b.addEventListener("keydown",function(e){
       if(e.key==="Enter"||e.key===" "){e.preventDefault();
@@ -14192,11 +14331,10 @@ function bindAiTab(st){
   var tryApply=document.getElementById("optTryApply");
   if(tryApply) tryApply.addEventListener("click",function(){
     var r=ui.optTry.result; if(!r)return;
-    researchOf(st).conditions=cloneCondList(r.conditions);
-    Object.assign(st.params,r.params);
-    st.code=generatedCode(st);st.updatedAt=Date.now();save();
-    toast("已套用試算版設定，到 AI 研究按跑回測寫入報告");
-    renderContent();});
+    applyVersionOneClick({strategyId:st.id,
+      conditions:r.conditions,params:r.params,
+      label:"試算版（"+r.label+"）",
+      source:"自己試一版一鍵套用（"+r.label+"）"});});
   var bottomForm=document.getElementById("optBottomForm");
   var bottomInput=document.getElementById("optBottomInput");
   if(bottomInput) bottomInput.addEventListener("input",function(){
@@ -14245,7 +14383,7 @@ function aiOptPanelHTML(st){
         '<td class="num">'+(row.avgHoldDays!=null?Math.round(row.avgHoldDays)+" 天":"—")+'</td>'+
         '<td>'+(row.status==="done"
           ?'<button type="button" class="btn'+(row.best?" primary":"")+
-            '" data-ai-apply="'+i+'" style="padding:4px 12px">套用定稿</button>'
+            '" data-ai-apply="'+i+'" style="padding:4px 12px">一鍵套用定稿並回測</button>'
           :'<span class="small muted">已跳過</span>')+'</td></tr>';
     }).join("");
     tableHTML='<h4 style="margin:16px 0 6px">變體比較表（研究方向：'+
@@ -14258,7 +14396,7 @@ function aiOptPanelHTML(st){
       '<p class="small muted">紅漲綠跌。四指標比較：年化／夏普／最大回撤／平均持有天數。'+
       (res.split?'變體只跑訓練期（至 '+fmtFullDate(res.split.trainEnd)+
         '），最穩版本用訓練期鎖定後才跑下方驗證期對照，驗證結果不回頭改參數。':"")+
-      '最穩版本以綜合評分（夏普−|最大回撤|，並依研究目標的可接受回撤與目標年化調整）最高者標記；定稿前請看鄰近參數變體表現是否接近，避免挑到單一尖峰。變體回測不會改動目前策略，按「套用定稿」才寫回條件與參數。</p>'+
+      '最穩版本以綜合評分（夏普−|最大回撤|，並依研究目標的可接受回撤與目標年化調整）最高者標記；定稿前請看鄰近參數變體表現是否接近，避免挑到單一尖峰。變體回測不會改動目前策略，按「一鍵套用定稿並回測」才寫回條件與參數並自動跑回測跳報告。</p>'+
       (res.split?splitValidationHTML(res.split,
         res.goal?res.goal.start:"",res.goal?res.goal.end:"",
         res.validation
@@ -14562,7 +14700,7 @@ function researchHTML(st){
       '<div class="cond-grid">'+condBtns+'</div>'+
       paramChipsHTML(st)+
       '<button type="button" class="builder-cta'+(ready?" ready":"")+'" id="applyConditions" '+(ready&&!ui.btRunning&&!ui.autoOptLoop.running?"":"disabled")+'>'+
-        (ui.btRunning?"回測計算中…":(ready?(ui.priceDb&&ui.priceDb.count?"用股價資料庫跑回測（比先前好才套用）":"套用條件（尚未匯入股價資料庫）"):"先選一個條件"))+'</button>'+
+        (ui.btRunning?"回測計算中…":(ready?(ui.priceDb&&ui.priceDb.count?"用股價資料庫跑回測（結果可一鍵套用）":"套用條件（尚未匯入股價資料庫）"):"先選一個條件"))+'</button>'+
       '<div class="builder-sub">'+
         '<button type="button" class="btn" id="runBacktestBtn"'+(ui.btRunning||ui.autoOptLoop.running?" disabled":"")+'>跑回測</button>'+
         '<button type="button" class="btn" id="createFromConditions">用這組條件建立新策略</button>'+
@@ -14851,12 +14989,12 @@ function localReplyHTML(st,text){
   if(parsed.action==="growthPreset"){
     applyGrowthPreset(st);
     return '<p>已套用「<b>成長股波段正式版</b>」：流動性門檻（前70%・60日平均成交值）、收盤 &gt;10 元、營收年增 &gt;20%、稅後淨利成長 &gt;0（需歷史基本面，未匯入會明說未納入）、站上均線（60日）、依平均營收年增排序（近3月）取前 20 檔等權、每月底換股、無固定停損、無大盤濾網。</p>'+
-      '<p class="small muted">下一步：按「用股價資料庫跑回測（比先前好才套用）」看單版結果，或到上方「AI 優化流程」按「試出最好設定（自動優化）」，依序比較持股檔數／換股頻率／成長與流動性門檻／排序取股／條件增減／出場方式變體再定稿。</p>';
+      '<p class="small muted">下一步：按「用股價資料庫跑回測（結果可一鍵套用）」看單版結果，或到上方「AI 優化流程」按「試出最好設定（自動優化）」，依序比較持股檔數／換股頻率／成長與流動性門檻／排序取股／條件增減／出場方式變體再定稿。</p>';
   }
   if(parsed.action==="candidatePreset"){
     applyCandidatePreset(st);
     return '<p>已套用「<b>未命名1最佳候選</b>」：四碼普通股（排除 00／91 開頭）、流動性門檻（前50%・60日平均成交值）、收盤 &gt;10 元、營收年增 &gt;20%、營業利益成長 &gt;0（需補充資料庫，未匯入會明說未納入）、雙均線趨勢（20＋60日）、依營收年增排序取前 20 檔等權、每月換股、跌破均線出場（60日）、無固定停損。</p>'+
-      '<p class="small muted">下一步：按「用股價資料庫跑回測（比先前好才套用）」看單版結果，或到上方「AI 優化流程」比較變體再定稿。</p>';
+      '<p class="small muted">下一步：按「用股價資料庫跑回測（結果可一鍵套用）」看單版結果，或到上方「AI 優化流程」比較變體再定稿。</p>';
   }
   if(parsed.action==="clear"){
     researchOf(st).conditions=[]; ui.researchSel=null;
@@ -14884,7 +15022,7 @@ function localReplyHTML(st,text){
     st.code=generatedCode(st);
     queueBacktest(st,st,{manual:true});
     return (res1&&res1.applied.length?'<p>這次要試的條件：<b>'+res1.applied.map(esc).join("、")+'</b>。</p>':"")+
-      '<p>準備用回測引擎跑回測（全市場逐檔計算，進度顯示在上方「股價資料庫・回測引擎」面板）。比先前好就直接套用並跳視窗通知，較差只顯示結果、不套用。訓練／驗證切分開啟時，套用判定只看訓練期，驗證期只顯示對照。</p>';
+      '<p>準備用回測引擎跑回測（全市場逐檔計算，進度顯示在上方「股價資料庫・回測引擎」面板）。比先前好就直接套用並跳視窗通知；較差不自動覆蓋，但結果會留「一鍵套用這次條件」按鈕，想用按一下就套用。訓練／驗證切分開啟時，套用判定只看訓練期，驗證期只顯示對照。</p>';
   }
   if(hasWork){
     var res=applyParsed(st,parsed);
@@ -14905,7 +15043,7 @@ function localReplyHTML(st,text){
     return (res.applied.length?'<p>已填入條件空位：<b>'+res.applied.map(esc).join("、")+'</b>（目前 '+researchOf(st).conditions.length+'/'+MAX_CONDITIONS+'）。</p>':"")+
       (paramNotes.length?'<p>參數更新：'+paramNotes.map(esc).join("、")+'。</p>':"")+
       (res.overflow.length?'<p>條件空位已滿，<b>'+res.overflow.map(esc).join("、")+'</b> 沒放進去；先移除一個空位再加。</p>':"")+
-      '<p class="small muted">下一步：按「用股價資料庫跑回測（比先前好才套用）」，或打「跑回測」「建立新策略」。</p>';
+      '<p class="small muted">下一步：按「用股價資料庫跑回測（結果可一鍵套用）」，或打「跑回測」「建立新策略」。</p>';
   }
   return '<p>這句我解析不出可執行的條件，不假裝理解。</p>'+helpHTML();
 }
@@ -15170,7 +15308,7 @@ function submitChat(st,raw,after){
       ui.pendingTab="report";
     }else if(applied.action==="backtest"){
       queueBacktest(st,st,{manual:true});
-      html+='<p>準備用回測引擎跑回測，結果接著回報；比先前好就直接套用並跳視窗通知，較差只顯示結果、不套用。訓練／驗證切分開啟時，套用判定只看訓練期，驗證期只顯示對照。未納入的條件會逐項明說原因。</p>';
+      html+='<p>準備用回測引擎跑回測，結果接著回報；比先前好就直接套用並跳視窗通知；較差不自動覆蓋，但結果會留「一鍵套用這次條件」按鈕，想用按一下就套用。訓練／驗證切分開啟時，套用判定只看訓練期，驗證期只顯示對照。未納入的條件會逐項明說原因。</p>';
     }else if(applied.action==="create"&&researchOf(st).conditions.length){
       html+=localReplyHTML(st,"建立新策略");
     }
@@ -15271,7 +15409,7 @@ function bindResearch(st){
     pushChat(st,"bot",null,'<p>手動改的條件：<b>'+
       (r.conditions.length?r.conditions.map(function(c){return esc(condLabel(c,st.params));}).join("、"):"（尚未選條件）")+
       '</b>，'+freqSwap(st.params.rebalance)+'。準備用回測引擎跑回測：比先前好就直接套用到「'+
-      esc(st.name)+'」並跳視窗通知，較差只顯示結果、不套用，報告維持先前結果。訓練／驗證切分開啟時，套用判定只看訓練期，驗證期只顯示對照。</p>');
+      esc(st.name)+'」並跳視窗通知；較差不自動覆蓋、報告維持先前結果，但結果會留「一鍵套用這次條件」按鈕，想用按一下就套用。訓練／驗證切分開啟時，套用判定只看訓練期，驗證期只顯示對照。</p>');
     queueBacktest(st,st,{manual:true});
     touch();
     maybeRunPendingBacktest(function(){ renderAll(); scrollChat(); });
@@ -15348,15 +15486,13 @@ function bindResearch(st){
       var rows=(ui.aiOpt.results&&ui.aiOpt.results.rows)||[];
       var row=rows[idx];
       if(!row) return;
-      var conds=row.conditions.slice(0,MAX_CONDITIONS);
-      researchOf(st).conditions=conds.map(function(c){
-        return Object.assign({},c); });
-      Object.assign(st.params,row.params);
-      st.code=generatedCode(st);
-      touch(); renderContent();
-      toast(row.conditions.length>MAX_CONDITIONS
-        ?"已套用定稿（條件超過 "+MAX_CONDITIONS+" 個，只保留前 "+MAX_CONDITIONS+" 個）"
-        :"已套用定稿，按跑回測寫入報告");
+      if(row.conditions.length>MAX_CONDITIONS)
+        toast("條件超過 "+MAX_CONDITIONS+" 個，只保留前 "+MAX_CONDITIONS+" 個套用");
+      applyVersionOneClick({strategyId:st.id,
+        conditions:row.conditions.slice(0,MAX_CONDITIONS),
+        params:row.params,
+        label:"變體定稿（"+row.group+"・"+row.name+"）",
+        source:"AI 優化流程變體定稿一鍵套用（"+row.group+"・"+row.name+"）"});
     });
   });
   var clearBtn=document.getElementById("clearConditions");
@@ -18348,13 +18484,109 @@ function setBtProgress(text,pct){
   if(t) t.textContent=ui.btText;
   if(bar) bar.style.width=Math.round(ui.btPct*100)+"%";
 }
-/* ---------- 手動改條件回測：較好才套用，較差只顯示不套用 ----------
+/* ---------- 一鍵套用任一版本（年化比原版好的結果處共用） ----------
+   King 定版：所有年化比原本好的結果處都要有一鍵套用，含手改、
+   AI 最佳版、研究方向、滾動每一輪等。顯示處用 versionApplyBtnHTML
+   登記該版條件與參數，按下直接覆蓋目前策略並自動跑回測跳報告，
+   不用重新選條件、不用再按跑回測。登記表只在記憶體，畫面重繪
+   時重新登記（key 由內容雜湊，同版同 key）。 */
+function versionApplyKey(strategyId,version,label){
+  var raw=JSON.stringify({s:strategyId,l:label||"",
+    c:version.conditions,p:version.params});
+  var h=5381;
+  for(var i=0;i<raw.length;i++) h=((h<<5)+h+raw.charCodeAt(i))>>>0;
+  return "va"+h.toString(36)+"-"+raw.length;
+}
+function versionApplyBtnHTML(strategyId,version,label,source,text,clsName){
+  if(!version||!version.conditions||!version.conditions.length)
+    return "";
+  if(!ui.versionApply) ui.versionApply={};
+  var key=versionApplyKey(strategyId,version,label);
+  ui.versionApply[key]={strategyId:strategyId,
+    conditions:cloneCondList(version.conditions),
+    params:Object.assign({},version.params||{}),
+    label:label||"",source:source||""};
+  var busy=ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running||
+    ui.walkForward.running||ui.fixedSignal.running;
+  return '<button type="button" class="'+(clsName||"btn primary")+
+    '" data-version-apply="'+key+'"'+(busy?" disabled":"")+
+    ' title="一鍵套用這一版：覆蓋目前策略的條件與參數，自動跑回測並跳報告頁">'+
+    esc(text||"一鍵套用這版並回測")+'</button>';
+}
+function applyVersionOneClick(entry){
+  if(!entry) return;
+  if(ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running||
+      ui.walkForward.running||ui.fixedSignal.running){
+    toast("回測或 AI 優化進行中，先等它完成再套用"); return;
+  }
+  var st=null;
+  state.strategies.forEach(function(s){
+    if(s.id===entry.strategyId) st=s; });
+  if(!st){ toast("找不到這個版本所屬的策略，沒有套用"); return; }
+  if(!ui.priceDb||!ui.priceDb.count){
+    toast("尚未匯入股價資料庫，無法套用後自動回測；先匯入再按一鍵套用");
+    return;
+  }
+  researchOf(st).conditions=cloneCondList(entry.conditions)
+    .slice(0,MAX_CONDITIONS);
+  Object.assign(st.params,entry.params);
+  st.code=generatedCode(st);
+  if(entry.source) st.source=entry.source;
+  delete st.pendingManualTrial;
+  ui.optDirDetail=null;
+  state.activeId=st.id;
+  st.updatedAt=Date.now(); save();
+  toast("已一鍵套用「"+(entry.label||"這一版")+"」，自動跑回測中…");
+  renderAll();
+  runBacktestFlow(st).then(function(html){
+    st.updatedAt=Date.now(); save();
+    if(html.indexOf("回測完成")>=0){
+      pushChat(st,"bot",null,'<p><b>已一鍵套用「'+
+        esc(entry.label||"這一版")+'」並回測完成</b>，報告、持股與'+
+        '交易紀錄已更新為這一版結果。</p>'+
+        '<div class="msg-actions"><button type="button" '+
+        'class="btn primary" data-goto-report="1">看完整報告</button></div>');
+      save();
+      ui.tab="report"; ui.monthFilter=null; ui.tradePage=1;
+      ui.hoverIdx=null;
+      renderAll(); window.scrollTo(0,0);
+      toast("已一鍵套用並回測完成，看報告");
+    }else{
+      pushChat(st,"bot",null,'<p>已一鍵套用「'+
+        esc(entry.label||"這一版")+'」的條件與參數，但回測沒有跑成，'+
+        '報告仍是套用前的舊結果，不要當成這一版績效。</p>'+html);
+      save(); renderAll();
+      toast("已套用，但回測沒有跑成，原因在研究對話");
+    }
+  }).catch(function(e){
+    toast("已套用，但回測沒有跑成："+((e&&e.message)||"未知錯誤"));
+    renderAll();
+  });
+}
+document.addEventListener("click",function(e){
+  if(!e.target.closest) return;
+  var b=e.target.closest("[data-version-apply]");
+  if(!b||b.disabled) return;
+  e.stopPropagation();
+  var entry=(ui.versionApply||{})[b.getAttribute("data-version-apply")];
+  if(!entry){
+    toast("這一版的條件已不在目前工作階段，請重跑該研究後再一鍵套用");
+    return;
+  }
+  applyVersionOneClick(entry);
+});
+
+/* ---------- 手動改條件回測：較好自動套用，較差留一鍵套用 ----------
    比較基準＝目前策略既有回測的綜合評分（年化／夏普／最大回撤，
    aiOptScore，與 AI 自動優化同一口徑）。每次回測結果被套用時，
    把當時的條件、參數與指標存成 appliedSnapshot；手動改條件後
-   跑回測，綜合評分高於先前才覆寫報告並跳視窗，較差（或相同）
-   只顯示這次結果，報告／持股／交易維持先前，條件與參數恢復
-   快照。沒有先前回測時照常套用（無基準可比），不跳視窗。 */
+   跑回測，綜合評分高於先前就覆寫報告並跳視窗，較差（或相同）
+   不自動覆蓋，報告／持股／交易維持先前，條件與參數恢復快照，
+   但結果訊息永遠留「一鍵套用這次條件」按鈕：年化好看但綜合
+   評分沒贏時，King 按一下就能套用，不用重新選條件。試跑結果
+   存在 ui.manualTrials（同頁面直接套用、不用重跑），條件與
+   參數另存 st.pendingManualTrial，重新整理後按按鈕會用保留的
+   條件重跑回測再套用。沒有先前回測時照常套用，不跳視窗。 */
 function cloneJSON(v){ return v==null?v:JSON.parse(JSON.stringify(v)); }
 function captureAppliedSnapshot(st,metrics,avgHoldDays){
   if(!metrics) return;
@@ -18449,6 +18681,98 @@ function showManualApplyModal(st,baseline,newM,newScore,splitInfo){
     save(); renderAll(); window.scrollTo(0,0);
   });
 }
+/* 手改試跑一鍵套用：同頁面直接寫入試跑結果（數字與顯示一致、
+   不重跑）；重新整理後試跑結果不在記憶體，改用保留的條件與
+   參數重跑回測再套用。兩條路都只按一下。 */
+function applyManualTrial(trialId){
+  if(ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running||
+      ui.walkForward.running||ui.fixedSignal.running){
+    toast("回測或 AI 優化進行中，先等它完成再套用"); return;
+  }
+  var trial=(ui.manualTrials||{})[trialId]||null;
+  var st=null;
+  state.strategies.forEach(function(s){
+    if(trial&&s.id===trial.strategyId) st=s;
+    if(!trial&&s.pendingManualTrial&&
+       s.pendingManualTrial.id===trialId) st=s;
+  });
+  if(!st){
+    toast("這次試跑結果已套用或已過期，請重新跑一次手改回測");
+    return;
+  }
+  state.activeId=st.id;
+  if(trial){
+    researchOf(st).conditions=cloneJSON(trial.conditions);
+    st.params=cloneJSON(trial.params);
+    var MAX_TRADES=8000;
+    var storedTrades=trial.result.trades.slice(0,MAX_TRADES);
+    trial.result.meta.tradesStored=storedTrades.length;
+    st.equity=trial.result.equity;
+    st.trades=storedTrades;
+    st.holdings=trial.result.holdings;
+    st.backtestMeta=trial.result.meta;
+    st.source="股價資料庫回測（全市場 "+
+      fmtNum(trial.result.meta.universeCount)+" 檔）";
+    st.benchName=trial.benchName;
+    delete st.oos;
+    delete st.pendingManualTrial;
+    st.code=generatedCode(st);
+    captureAppliedSnapshot(st,trial.metrics,
+      trial.result.meta.avgHoldDays);
+    delete ui.manualTrials[trialId];
+    ui.hoverIdx=null; ui.monthFilter=null; ui.tradePage=1;
+    pushChat(st,"bot",null,'<p><b>已一鍵套用這次手改條件</b>：'+
+      esc(trial.cmpLabel)+'年化 <b class="'+cls(trial.cmpMetrics.cagr)+'">'+
+      fmtPct(trial.cmpMetrics.cagr)+'</b>、夏普 '+
+      (trial.cmpMetrics.sharpe==null?"—"
+        :trial.cmpMetrics.sharpe.toFixed(2))+
+      '、最大回撤 '+fmtPct(trial.cmpMetrics.maxDD)+
+      '。報告、持股與交易紀錄已更新為這次結果，不用重新選條件。</p>'+
+      '<div class="msg-actions"><button type="button" '+
+      'class="btn primary" data-goto-report="1">看完整報告</button></div>');
+    st.updatedAt=Date.now(); save();
+    ui.tab="report"; renderAll(); window.scrollTo(0,0);
+    toast("已一鍵套用這次手改條件，看報告");
+    return;
+  }
+  /* 重新整理後：用保留的條件與參數重跑，跑完直接套用 */
+  if(!ui.priceDb||!ui.priceDb.count){
+    toast("尚未匯入股價資料庫，無法重跑套用；先匯入再按一鍵套用");
+    return;
+  }
+  var pend=st.pendingManualTrial;
+  researchOf(st).conditions=cloneJSON(pend.conditions);
+  st.params=cloneJSON(pend.params);
+  st.code=generatedCode(st);
+  delete st.pendingManualTrial;
+  pushChat(st,"bot",null,'<p>已一鍵套用這次手改條件（重新整理後'+
+    '用保留的條件重跑回測確認），正在自動跑回測，完成後跳報告頁。</p>');
+  st.updatedAt=Date.now(); save();
+  ui.tab="research"; renderAll();
+  runBacktestFlow(st).then(function(html){
+    pushChat(st,"bot",null,html);
+    st.updatedAt=Date.now(); save();
+    if(html.indexOf("回測完成")>=0){
+      ui.tab="report"; ui.monthFilter=null; ui.tradePage=1;
+      ui.hoverIdx=null;
+      renderAll(); window.scrollTo(0,0);
+      toast("已一鍵套用並回測完成，看報告");
+    }else{
+      renderAll();
+      toast("已套用條件，但回測沒有跑成，原因在研究對話");
+    }
+  }).catch(function(e){
+    toast("已套用條件，但回測沒有跑成："+((e&&e.message)||"未知錯誤"));
+    renderAll();
+  });
+}
+document.addEventListener("click",function(e){
+  if(!e.target.closest) return;
+  var b=e.target.closest("[data-manual-apply]");
+  if(!b||b.disabled) return;
+  e.stopPropagation();
+  applyManualTrial(b.getAttribute("data-manual-apply"));
+});
 function runBacktestFlow(st,opts){
   opts=opts||{};
   var manual=!!opts.manual;
@@ -18560,8 +18884,23 @@ function runBacktestFlow(st,opts){
         '）。報告頁「訓練期／驗證期」表有完整對照。</p>';
     }
     if(manual&&baseline&&cmpNewM&&!manualBetter){
-      /* 較差（或相同）：只顯示這次結果，不套用。報告／持股／交易
-         維持先前結果，條件與參數恢復先前套用的快照 */
+      /* 較差（或相同）：不自動覆蓋，報告／持股／交易維持先前，
+         條件與參數恢復快照；但試跑結果保留下來，訊息永遠留
+         「一鍵套用這次條件」按鈕，年化好看想用就按一下套用，
+         不用重新選條件（King 定版）。 */
+      var trialId="mt"+Date.now().toString(36)+
+        Math.floor(Math.random()*1e6).toString(36);
+      var trialConds=cloneJSON(researchOf(st).conditions);
+      var trialParams=cloneJSON(st.params);
+      if(!ui.manualTrials) ui.manualTrials={};
+      ui.manualTrials[trialId]={strategyId:st.id,
+        conditions:trialConds,params:trialParams,
+        result:{equity:result.equity,trades:result.trades,
+          holdings:result.holdings,meta:result.meta},
+        benchName:calSymbol==="0050"?"0050 元大台灣50":null,
+        metrics:newM,cmpMetrics:cmpNewM,cmpLabel:cmpLabel};
+      st.pendingManualTrial={id:trialId,conditions:trialConds,
+        params:trialParams,createdAt:new Date().toISOString()};
       var reverted=false;
       if(baseline.snapshot){
         researchOf(st).conditions=cloneJSON(baseline.snapshot.conditions);
@@ -18570,7 +18909,7 @@ function runBacktestFlow(st,opts){
         ui.researchSel=null;
         reverted=true;
       }
-      var worseHtml='<p>回測完成，這次手動改的條件<b>沒有比先前好，未套用</b>：'+
+      var worseHtml='<p>回測完成，這次手動改的條件<b>綜合評分沒有贏先前，尚未自動套用</b>：'+
         cmpLabel+'綜合評分 '+newScore.toFixed(3)+'，先前 '+
         cmpOldScore.toFixed(3)+
         (useTrain?'（判定只看訓練期，驗證期只顯示、不參與判定）'
@@ -18588,12 +18927,15 @@ function runBacktestFlow(st,opts){
         '<p>這次試的條件：<b>'+result.meta.used.map(esc).join("、")+'</b>，'+
         '全市場 '+fmtNum(result.meta.universeCount)+' 檔、'+
         fmtShortDate(result.meta.periodStart)+' 至 '+fmtShortDate(result.meta.periodEnd)+
-        '，成本跟參數一致（'+esc(costText(st.params))+'）已計入。</p>'+
-        skippedNoteHTML(split.skipped,st.params)+
+        '，成本跟參數一致（'+esc(costText(trialParams))+'）已計入。</p>'+
+        skippedNoteHTML(split.skipped,trialParams)+
         '<p class="small muted">綜合評分與 AI 自動優化同一口徑（年化／夏普／最大回撤）'+
         (useTrain?'，判定只看訓練期':"")+
-        '。想保留這組條件再調整，重新選一次即可；下次跑出比先前好的結果會直接套用並跳視窗通知。</p>'+
-        '<div class="msg-actions"><button type="button" class="btn primary" data-goto-report="1">看完整報告（先前結果）</button></div>';
+        '。年化好看但綜合評分沒贏，是因為評分同時看夏普與最大回撤；'+
+        '你要用這組條件，按下方「一鍵套用這次條件」就直接套用並更新報告，不用重新選條件。'+
+        '下次跑出綜合評分比先前好的結果會直接自動套用並跳視窗通知。</p>'+
+        '<div class="msg-actions"><button type="button" class="btn primary" data-manual-apply="'+trialId+'">一鍵套用這次條件</button>'+
+        '<button type="button" class="btn" data-goto-report="1">看完整報告（先前結果）</button></div>';
       return worseHtml;
     }
     var MAX_TRADES=8000;
@@ -18606,6 +18948,7 @@ function runBacktestFlow(st,opts){
     st.source="股價資料庫回測（全市場 "+fmtNum(result.meta.universeCount)+" 檔）";
     st.benchName=calSymbol==="0050"?"0050 元大台灣50":null;
     delete st.oos;
+    delete st.pendingManualTrial;
     st.code=generatedCode(st);
     captureAppliedSnapshot(st,newM,result.meta.avgHoldDays);
     ui.hoverIdx=null; ui.monthFilter=null; ui.tradePage=1;
@@ -18639,7 +18982,9 @@ function runBacktestFlow(st,opts){
       '成本跟參數一致（'+esc(costText(st.params))+'）已計入，持股與交易紀錄同一口徑。</p>'+
       skippedNoteHTML(split.skipped,st.params)+
       '<p class="small muted">限制：股票池是目前上市櫃名單，含存活者偏差，絕對報酬高估；滑價已依參數計入，但低流動性股票的成交困難未計；以金額權重模擬，未計整股取整。完整假設在報告頁。</p>'+
-      '<div class="msg-actions"><button type="button" class="btn primary" data-goto-report="1">看完整報告</button></div>';
+      '<div class="msg-actions">'+
+      (manual?'<button type="button" class="btn" disabled>已一鍵套用</button>':"")+
+      '<button type="button" class="btn primary" data-goto-report="1">看完整報告</button></div>';
     if(manualBetter) showManualApplyModal(st,{metrics:cmpOldM},cmpNewM,
       newScore,{useTrain:useTrain,cmpLabel:cmpLabel,splitData:splitData});
     return html;
