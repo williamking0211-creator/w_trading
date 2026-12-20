@@ -1304,8 +1304,8 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 .fin-version{border:1px solid var(--line-soft);border-radius:14px;padding:14px 16px;margin:12px 0;background:#fbfcfb}
 .fin-version-grid{display:flex;gap:22px;flex-wrap:wrap;margin-top:8px;font-size:14.5px}
 .fin-try-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0}
-.fin-try-field{display:flex;flex-direction:column;gap:6px;font-size:13.5px;font-weight:600;color:var(--muted)}
-.fin-try-field select{border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:#fff;font-size:15px;color:var(--ink)}
+.fin-try-field{display:flex;flex-direction:column;gap:6px;font-size:13.5px;font-weight:600;color:var(--muted);min-width:0}
+.fin-try-field select{border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:#fff;font-size:15px;color:var(--ink);width:100%;min-width:0}
 .fin-bottom{position:sticky;bottom:calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));z-index:5;background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px 16px 10px;box-shadow:0 8px 28px rgba(20,30,50,.12);margin:0 0 max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
 .fin-bottom textarea{width:100%;border:none;outline:none;resize:vertical;min-height:44px;font-size:16px;background:transparent}
 .fin-bottom-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -1389,7 +1389,7 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 @media(max-width:680px){
  .fin-dir{grid-template-columns:1fr auto}
  .fin-dir-meta{grid-column:1/-1;text-align:left;order:3}
- .fin-try-grid{grid-template-columns:1fr 1fr}
+ .fin-try-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .fin-dir-cards,.fin-try-cards{grid-template-columns:1fr}
  .fin-card{padding:17px 16px}
  .fin-best-grid{gap:22px}
@@ -2014,7 +2014,7 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   btRunning:false, btText:"", btPct:0,
   aiOpt:{running:false,direction:"",progress:"",results:null,note:"",fieldCheck:null},
   autoOptLoop:{running:false,stopRequested:false,rounds:10,progress:"",note:"",session:null,confirmApply:false,instruction:"",model:"gemini",branchTop:3},
-  walkForward:{running:false,stopRequested:false,progress:"",note:"",error:"",result:null},
+  walkForward:{running:false,stopRequested:false,progress:"",note:"",error:"",result:null,confirmApplyLatest:false,applyingLatest:false,applyLatestMsg:""},
   optSub:"overview", optRulesOpen:false, optBranchOpen:false, optAdvOpen:false, optFailedOpen:true,
   optAsk:{msgs:[],busy:false,draft:""}, optChat:[], optTry:{holdings:null,rebalance:null,liquidity:"keep",sort:"keep",running:false,progress:"",error:"",result:null}, optBottomDraft:"", optBottomImageName:"", optLuckCache:null, optQueue:[], optQueueActive:null, optQueueLog:[], optQueueNotice:"", optQueueTimer:null, optQueuePaused:"", optDirFail:{}, optDirHistory:{}, optGlobalBest:null, optDirShowAll:true, optDirDetail:null, optDiag:{results:{},busy:{},open:{}}, optCapacity:null, optTreeQuestions:[], optTreeQKey:"", optTreeQSource:"", optTreeQBusy:false,
   genMode:"ai", reportPro:false, tradeSort:"recent", tradePage:1, holdSort:"pnl", holdShowAll:false, holdPeriod:"cum", holdColor:"ret",
@@ -4342,7 +4342,7 @@ detail+'</div>'+order+'</section>';
 }
 function holdingsHTML(st){
 if(!st.holdings.length){
-return '<section class="block"><div class="block-head"><h2>持股明細</h2><span class="note">富邦 API 尚未連線</span></div>'+
+return wfAppliedBannerHTML(st)+'<section class="block"><div class="block-head"><h2>持股明細</h2><span class="note">富邦 API 尚未連線</span></div>'+
 '<div class="card empty"><h3>尚無持股資料</h3>'+
 '<p>跑一次股價資料庫回測，這裡會顯示回測期末持股明細；或從富邦資料庫匯出持股（代號、名稱、股數、成本價、現價）後匯入。公開頁面不連線即時帳戶，持股只保存在此瀏覽器。</p>'+
 '<div class="row"><button type="button" class="btn primary" data-open-import="holdings">匯入持股資料</button></div></div></section>';
@@ -4513,7 +4513,7 @@ var detailSection='<section class="block"><div class="block-head hold-head"><h2>
 (st.oos?'<p class="small muted" style="margin-top:12px">目前持有 '+st.oos.currentSymbol+'（'+(WF_NAMES[st.oos.currentSymbol]||"")+'），自 '+fmtShortDate(st.oos.currentSince)+' 起，依回測最後一筆持倉切換。進場價未提供，盈虧不顯示假數字；股數以初始資金 100 萬元 × 期末淨值倍數 ÷ 現價估算。這是回測持倉，不是即時帳戶持股。</p>':"")+
 (!st.backtestMeta&&!st.oos?'<p class="small muted" style="margin-top:12px">資料來源：'+esc(st.source||"富邦 API 資料庫匯出")+'。匯入持股沒有進場日／訊號日欄位時明說未提供，盈虧以成本價為基準。</p>':"")+
 '</section>';
-return mapSection+nextRebHTML(st,data)+detailSection;
+return wfAppliedBannerHTML(st)+mapSection+nextRebHTML(st,data)+detailSection;
 }
 function nextRebalanceDate(st){
   var last=st.equity&&st.equity.length?st.equity[st.equity.length-1].date:null;
@@ -5067,7 +5067,11 @@ function splitReportHTML(st){
    每一輪只用學習期尋優（本機引擎逐回合真回測、只看學習期評分），
    鎖定選出策略後，空手跑下一段未參與尋優的實戰行情；窗口往前
    移動一格實戰期長度，逐輪重複，最後把每輪實戰段淨值整合為
-   樣本外成績，並與原版（不尋優）同一批實戰段對照。
+   樣本外成績，並與目前版本固定不尋優同一批實戰段對照。但目前
+   版本是看著切分日前的訓練期選出來的，全段固定版整合含已看過
+   行情的偷看成分、年化偏高，不可直接跟滾動尋優比高低；所以
+   另外加切分日（驗證期起，預設 2021/1/1）起同期間公平對照：
+   兩邊只截切分日起的同批實戰段，那段沒參與目前版本選版。
    週期四種：學習 6 月／實戰 1 月、12／3、24／3（預設）、36／6。
    實戰段在實戰期前一交易日收盤以學習期末資料選股進場（訊號只用
    當下以前資料），段與段之間重新空手，換倉成本每段重計。 */
@@ -5134,6 +5138,74 @@ function wfAggregateSegments(segments){
     });
   });
   return rows;
+}
+/* 公平對照起點：切分日（驗證期起，預設 2021/1/1）。跑滾動回測
+   當下把切分日存進結果；舊結果沒存，用目前研究目標切分日，
+   再沒有就用預設 2021/1/1。跨切分日的那一輪整輪不計入公平
+   對照（兩邊一致），實際起訖照納入輪次標明，不假裝從切分日
+   當天開始。 */
+function wfFairStartOf(result,fallback){
+  var s=result&&result.fairStart;
+  if(s&&/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if(fallback&&/^\d{4}-\d{2}-\d{2}$/.test(fallback)) return fallback;
+  return "2021-01-01";
+}
+function wfFairFolds(result,fairStart){
+  return ((result&&result.folds)||[]).filter(function(f){
+    return !f.error&&f.test&&f.origTest&&f.testStart>=fairStart;
+  });
+}
+/* 舊結果（加公平對照表之前跑的）沒存逐日淨值：年化／累計／0050
+   由每輪實戰報酬逐輪複利推算，累計與整合淨值算法完全一致；
+   年化年數以日曆年×244/252 估（台股一年約 244 個交易日，
+   整合淨值以 252 日為一年年化），與整合淨值年化口徑接近，
+   仍可能差約 0.1 個百分點，兩邊同口徑比高低不受影響；
+   夏普與最大回撤推不出來，回 null 顯示 —，不假裝。 */
+function wfDerivedFairMetrics(folds,key){
+  if(!folds.length) return null;
+  var multiple=1,benchMultiple=1,benchOk=true;
+  for(var i=0;i<folds.length;i++){
+    var f=folds[i],m=f[key];
+    if(!m||m.total==null||!isFinite(m.total)||!(1+m.total>0))
+      return null;
+    multiple*=1+m.total;
+    var b=f.test&&f.test.benchCagr;
+    var yrs=(parseDate(f.testEnd)-parseDate(prevDayStr(f.testStart)))/
+      86400000/365.25*(244/252);
+    if(b==null||!isFinite(b)||!(yrs>0)) benchOk=false;
+    else benchMultiple*=Math.pow(1+b,yrs);
+  }
+  var first=folds[0],last=folds[folds.length-1];
+  var years=(parseDate(last.testEnd)-
+    parseDate(prevDayStr(first.testStart)))/86400000/365.25*(244/252);
+  if(!(years>0)||!(multiple>0)) return null;
+  return {cagr:Math.pow(multiple,1/years)-1,total:multiple-1,
+    sharpe:null,maxDD:null,
+    benchCagr:benchOk?Math.pow(benchMultiple,1/years)-1:null,
+    startDate:first.testStart,endDate:last.testEnd};
+}
+/* 公平對照一份：新結果用跑的時候由實戰段淨值真算的指標，
+   舊結果由每輪報酬推算並標 derived，畫面要明說。 */
+function wfFairOf(result,fallbackStart){
+  if(!result||!result.folds||!result.folds.length) return null;
+  var fairStart=wfFairStartOf(result,fallbackStart);
+  var folds=wfFairFolds(result,fairStart);
+  var base={fairStart:fairStart,folds:folds.length,
+    startDate:folds.length?folds[0].testStart:null,
+    endDate:folds.length?folds[folds.length-1].testEnd:null};
+  if(result.fairAggregate&&result.fairOriginalAggregate){
+    base.aggregate=result.fairAggregate;
+    base.originalAggregate=result.fairOriginalAggregate;
+    base.derived=false;
+    if(result.fairStartDate) base.startDate=result.fairStartDate;
+    if(result.fairEndDate) base.endDate=result.fairEndDate;
+    if(result.fairFolds!=null) base.folds=result.fairFolds;
+    return base;
+  }
+  base.aggregate=wfDerivedFairMetrics(folds,"test");
+  base.originalAggregate=wfDerivedFairMetrics(folds,"origTest");
+  base.derived=true;
+  return base;
 }
 function wfChartSVG(rows){
   if(!rows||rows.length<2) return "";
@@ -5207,21 +5279,23 @@ function wfFoldTableHTML(folds){
       pct(f.test&&f.test.cagr)+'<br>夏普 '+
       (f.test&&f.test.sharpe!=null?f.test.sharpe.toFixed(2):"—")+
       '<br>回撤 '+pct(f.test&&f.test.maxDD)+'</td>'+
-      '<td data-label="原版實戰報酬" class="num '+
+      '<td data-label="目前版本固定不尋優實戰報酬" class="num '+
       (f.origTest?cls(f.origTest.total):"")+'">'+
       pct(f.origTest&&f.origTest.total)+'</td></tr>';
   }).join("");
   return '<div class="fund-table-wrap"><table class="fund-table">'+
     '<thead><tr><th class="l">輪次・學習／實戰期間</th>'+
     '<th class="l">選出策略</th><th>學習年化</th><th>實戰報酬</th>'+
-    '<th>實戰年化／夏普／回撤</th><th>原版實戰報酬</th></tr></thead>'+
+    '<th>實戰年化／夏普／回撤</th><th>目前版本固定不尋優實戰報酬</th></tr></thead>'+
     '<tbody>'+body+'</tbody></table></div>';
 }
-function wfAggregateTableHTML(result){
-  function row(label,m){
+function wfMetricsTableHTML(headLabel,rows){
+  function row(r){
+    var m=r.m;
     if(!m) return "";
-    return '<tr><td data-label="版本" class="l"><b>'+esc(label)+
-      '</b></td>'+
+    return '<tr><td data-label="版本" class="l"><b>'+esc(r.label)+
+      '</b>'+(r.sub?'<br><span class="small muted">'+esc(r.sub)+
+      '</span>':"")+'</td>'+
       '<td data-label="年化報酬" class="num '+cls(m.cagr)+'"><b>'+
       fmtPct(m.cagr)+'</b></td>'+
       '<td data-label="夏普比率" class="num">'+
@@ -5235,18 +5309,19 @@ function wfAggregateTableHTML(result){
       (m.benchCagr==null?"—":fmtPct(m.benchCagr))+'</td></tr>';
   }
   return '<div class="fund-table-wrap"><table class="fund-table">'+
-    '<thead><tr><th class="l">整合實戰（樣本外）</th><th>年化報酬</th>'+
+    '<thead><tr><th class="l">'+esc(headLabel)+'</th><th>年化報酬</th>'+
     '<th>夏普比率</th><th>最大回撤</th><th>累計報酬</th>'+
     '<th>0050 年化</th></tr></thead><tbody>'+
-    row("滾動尋優整合",result.aggregate)+
-    row("原版不尋優整合",result.originalAggregate)+
-    '</tbody></table></div>';
+    rows.map(row).join("")+'</tbody></table></div>';
 }
-function wfResultHTML(result,reportMode){
+function wfResultHTML(result,reportMode,fallbackFairStart){
   if(!result||!result.folds||!result.folds.length) return "";
   var done=result.folds.filter(function(f){return !f.error&&f.test;});
   var wins=done.filter(function(f){return f.test.total>0;}).length;
   var agg=result.aggregate,orig=result.originalAggregate;
+  var fair=wfFairOf(result,fallbackFairStart);
+  var fairStart=fair?fair.fairStart:"2021-01-01";
+  var hasPreFair=done.some(function(f){return f.testStart<fairStart;});
   var verdict="";
   if(agg){
     verdict='<p class="oos-verdict">結論：<b>'+result.presetLabel+
@@ -5254,13 +5329,88 @@ function wfResultHTML(result,reportMode){
       '</b>（夏普 '+(agg.sharpe==null?"—":agg.sharpe.toFixed(2))+
       '、最大回撤 '+fmtPct(agg.maxDD)+'、累計 '+fmtPct(agg.total)+
       '）；實戰正報酬 '+wins+'／'+done.length+' 輪'+
-      (orig?'；原版不尋優同批實戰段年化 '+fmtPct(orig.cagr):"")+
+      (orig?'；目前版本固定不尋優同批實戰段年化 '+fmtPct(orig.cagr)+
+        (hasPreFair?'（含切分日前已看過行情，見下方警語，'+
+          '不要直接跟滾動尋優比高低）':""):"")+
       (agg.benchCagr!=null?'；同期 0050 年化 '+fmtPct(agg.benchCagr):"")+
-      '。'+(result.partial?'（已停止，以下是已完成輪次的部分結果）':"")+
-      '</p>';
+      '。'+(result.partial
+        ?'（已停止，以下是已完成輪次的部分結果）'
+        :'（已跑完全部輪次，不是中途停止）')+'</p>';
+  }
+  var mainTable=wfMetricsTableHTML("整合實戰（全部實戰段）",[
+    {label:"滾動尋優整合",m:agg,
+     sub:"每輪實戰段未參與該輪尋優（樣本外）"},
+    {label:"目前版本固定不尋優",m:orig,
+     sub:hasPreFair
+       ?"含切分日前已看過行情，有偷看成分，見警語"
+       :"實戰段都在切分日後"}]);
+  var warn=hasPreFair
+    ?'<div class="oos-limit" style="margin-top:14px"><b>警語：</b>'+
+      '「目前版本固定不尋優」的全段整合含切分日（'+
+      esc(fmtFullDate(fairStart))+'，驗證期起）之前的實戰段；'+
+      '目前版本是看著切分日前的訓練期行情選出來的，那段對它'+
+      '不是未知行情，有偷看成分，年化會偏高，<b>不能拿全段數字'+
+      '證明固定版比滾動尋優好</b>。要公平比高低，看下方'+
+      esc(fmtFullDate(fairStart))+' 起同期間對照：只截切分日起的'+
+      '實戰段，兩邊同批、同期間，那段沒參與目前版本選版。</div>'
+    :'<p class="small muted">全部實戰段都在切分日（'+
+      esc(fmtFullDate(fairStart))+'）之後，全段對照就是同期間對照，'+
+      '目前版本固定版在這段沒有偷看成分。</p>';
+  var fairHTML="";
+  if(fair&&fair.folds>0&&fair.aggregate&&fair.originalAggregate){
+    var fa=fair.aggregate,fo=fair.originalAggregate;
+    var diff=fa.cagr-fo.cagr;
+    var fairVerdict=Math.abs(diff)<=0.005
+      ?'同期間兩者年化接近（差 '+(Math.abs(diff)*100).toFixed(1)+
+        ' 個百分點以內），每輪重新尋優在這段沒有明顯加分或拖累。'
+      :(diff>0
+        ?'同期間滾動尋優年化高於目前版本固定不尋優 '+
+          (diff*100).toFixed(1)+' 個百分點，代表每輪重新尋優'+
+          '在這段有加分；但這是過去同期間的結果，不保證未來。'
+        :'同期間目前版本固定不尋優年化高於滾動尋優 '+
+          (-diff*100).toFixed(1)+' 個百分點，代表每輪重新尋優'+
+          '在這段沒有加分、反而拖累；這才是公平比較的結論，'+
+          '不要拿上方全段固定版數字比。');
+    fairHTML='<h4 style="margin:18px 0 6px">'+
+      esc(fmtFullDate(fairStart))+' 起同期間公平對照</h4>'+
+      '<p class="small muted" style="margin:0 0 4px">只截切分日（'+
+      esc(fmtFullDate(fairStart))+'，驗證期起）起的實戰段，'+
+      '滾動尋優與目前版本固定不尋優用同批 '+fair.folds+' 輪、'+
+      '同期間（實際 '+esc(fmtFullDate(fair.startDate))+' 至 '+
+      esc(fmtFullDate(fair.endDate))+'）對照。目前版本是看著'+
+      '切分日前的訓練期選出來的，這段行情沒參與選版；滾動尋優'+
+      '每一輪也只用學習期。這張表才是兩者公平比高低的地方。'+
+      '跨切分日的那一輪整輪不計，兩邊一致，所以實際起日可能'+
+      '晚於切分日。</p>'+
+      wfMetricsTableHTML(fmtFullDate(fairStart)+" 起同期間（同批 "+
+        fair.folds+" 輪）",[
+        {label:"滾動尋優整合",m:fa,sub:"同期間樣本外"},
+        {label:"目前版本固定不尋優",m:fo,
+         sub:"這段未參與目前版本選版"}])+
+      '<p class="oos-verdict" style="margin-top:12px">公平對照結論：'+
+      '<b>滾動尋優年化 '+fmtPct(fa.cagr)+'、目前版本固定不尋優年化 '+
+      fmtPct(fo.cagr)+'</b>'+
+      (fa.benchCagr!=null?'、同期 0050 年化 '+fmtPct(fa.benchCagr):"")+
+      '。'+fairVerdict+'</p>'+
+      (fair.derived
+        ?'<p class="small muted">這份結果是加同期間對照表之前跑的：'+
+          '年化／累計／0050 由每輪實戰報酬逐輪複利推算，累計與'+
+          '整合淨值算法完全一致；年化年數以日曆年×244/252 估'+
+          '（台股一年約 244 個交易日，整合淨值以 252 日為一年），'+
+          '與整合淨值年化接近、仍可能差約 0.1 個百分點，'+
+          '兩邊同口徑、比高低不受影響；'+
+          '夏普與最大回撤舊結果沒存逐日淨值，顯示 —，重跑滾動'+
+          '回測會補上，不假裝。</p>':"");
+  }else if(fair){
+    fairHTML='<h4 style="margin:18px 0 6px">'+
+      esc(fmtFullDate(fairStart))+' 起同期間公平對照</h4>'+
+      '<p class="small muted">切分日（'+esc(fmtFullDate(fairStart))+
+      '）起還沒有完成的實戰段，算不出同期間對照，不假裝。'+
+      '實戰段跑到切分日之後，這裡會自動出現同批、同期間的'+
+      '滾動尋優與目前版本固定不尋優對照。</p>';
   }
   var foldTable=wfFoldTableHTML(result.folds);
-  return verdict+wfAggregateTableHTML(result)+
+  return verdict+mainTable+warn+fairHTML+
     wfChartSVG(result.equity)+
     (reportMode
       ?'<details style="margin-top:12px"><summary>每輪明細（學習期間／實戰期間／選出策略／實戰報酬）</summary>'+
@@ -5271,6 +5421,257 @@ function wfResultHTML(result,reportMode){
     '資料選股進場，段與段重新空手、換倉成本每段重計，整合淨值逐段'+
     '複利接續。紅漲綠跌。反覆看整合結果改策略，實戰段仍會被污染，'+
     '定版後建議紙上前向驗證；過去績效不代表未來，非投資建議。</p>';
+}
+/* ---------- 套用最新一輪參數 ----------
+   最新一輪＝最後一輪完成學習期尋優選出的條件與參數（跑滾動
+   回測時存進 result.latest）。套用後自動跑回測，持股頁顯示
+   目前持股（回測期末持股）與下次重新尋優日期（最新一輪實戰
+   段起日＋一格實戰期長度）。舊結果沒存最新一輪條件與參數，
+   按鈕停用並明說要重跑，不拿摘要文字硬湊參數。 */
+function wfLatestOf(result){
+  var l=result&&result.latest;
+  return (l&&l.conditions&&l.conditions.length&&l.params)?l:null;
+}
+function wfNextReoptText(next){
+  if(!next) return "";
+  var today=dateStr(new Date());
+  return '下次重新尋優日期：<b class="num">'+
+    esc(fmtFullDate(next))+'</b>'+
+    (next<=today
+      ?'（已到期：先更新資料、重跑滾動回測取得新一輪，再套用新參數）'
+      :'（到那天先更新資料、重跑滾動回測，再套用新一輪參數）')+
+    '。網頁關閉不會自動尋優或下單。';
+}
+function wfHoldingsSummaryHTML(st){
+  var end=holdEndDate(st);
+  if(!st.holdings||!st.holdings.length)
+    return '目前持股：回測期末無持股（空手）'+
+      (end?'，算到 '+esc(fmtFullDate(end)):"")+
+      '。這是回測期末持股，不是即時帳戶持股。';
+  return '目前持股（回測期末'+
+    (end?'，算到 '+esc(fmtFullDate(end)):"")+'，共 '+
+    st.holdings.length+' 檔）：'+
+    st.holdings.map(function(h){
+      return esc(h.symbol)+' '+esc(h.name||"");
+    }).join('、')+
+    '。這是回測期末持股，不是即時帳戶持股；股數、比重與盈虧明細在「持股」頁。';
+}
+function wfAppliedBannerHTML(st){
+  var a=st&&st.wfApplied;
+  if(!a) return "";
+  return '<section class="block"><div class="card oos-card">'+
+    '<p class="oos-verdict" style="margin:0">已套用滾動前向'+
+    '最新一輪參數：第 '+a.fold+' 輪（學習 '+
+    esc(fmtFullDate(a.trainStart))+' 至 '+esc(fmtFullDate(a.trainEnd))+
+    '，選出「'+esc(a.label)+'」；實戰段 '+
+    esc(fmtFullDate(a.testStart))+' 至 '+esc(fmtFullDate(a.testEnd))+
+    '）。'+wfNextReoptText(a.nextReoptDate)+'</p>'+
+    '<p class="small muted" style="margin:8px 0 0">'+
+    (a.backtestDone
+      ?wfHoldingsSummaryHTML(st)
+      :'尚未完成套用後回測：下方持股仍是套用前的舊回測結果，'+
+        '不要當成最新一輪參數的持股；到「AI 優化」滾動式前向回測'+
+        '卡片按「現在跑回測」。')+'</p></div></section>';
+}
+function wfLatestPanelHTML(st,result){
+  var wf=ui.walkForward;
+  if(!result||!result.folds||!result.folds.length||wf.running)
+    return "";
+  var done=result.folds.filter(function(f){return !f.error&&f.test;});
+  var lastFold=done.length?done[done.length-1]
+    :result.folds[result.folds.length-1];
+  var latest=wfLatestOf(result);
+  var foldNo=latest?latest.fold:lastFold.n;
+  var label=latest?latest.label:lastFold.label;
+  var summary=latest?latest.summary:lastFold.summary;
+  var trainStart=latest?latest.trainStart:lastFold.trainStart;
+  var trainEnd=latest?latest.trainEnd:lastFold.trainEnd;
+  var testStart=latest?latest.testStart:lastFold.testStart;
+  var testEnd=latest?latest.testEnd:lastFold.testEnd;
+  var nextReopt=(latest&&latest.nextReoptDate)||
+    addMonthsStr(testStart,result.testMonths||3);
+  var busy=ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running||
+    wf.applyingLatest;
+  var head='<div class="auto-opt-apply" style="margin-top:14px">'+
+    '<p class="small" style="margin:0"><b>最新一輪參數（第 '+
+    foldNo+' 輪）</b>：學習 '+esc(fmtFullDate(trainStart))+' 至 '+
+    esc(fmtFullDate(trainEnd))+' 選出「'+esc(label||"")+'」'+
+    (summary?'，'+esc(summary):"")+'；實戰段 '+
+    esc(fmtFullDate(testStart))+' 至 '+esc(fmtFullDate(testEnd))+
+    '。'+wfNextReoptText(nextReopt)+'</p>';
+  if(wf.applyingLatest)
+    return head+'<p class="small" style="margin:10px 0 0">'+
+      '<b>最新一輪參數已代入，正在自動跑回測…</b>'+
+      '完成後跳持股頁顯示目前持股與下次重新尋優日期，請保持網頁開著。</p>'+
+      '<div id="btProgressWrap" style="margin-top:10px">'+
+      '<div class="small muted" id="btProgressText">'+
+      esc(ui.btText||"準備回測…")+'</div>'+
+      '<div class="progress-track"><div class="progress-fill" '+
+      'id="btBarFill" style="width:'+
+      Math.round((ui.btPct||0)*100)+'%"></div></div></div></div>';
+  var applied=st.wfApplied&&latest&&
+    st.wfApplied.fold===latest.fold&&
+    st.wfApplied.testStart===latest.testStart;
+  if(applied){
+    if(wf.applyLatestMsg)
+      return head+'<p class="small" style="margin:10px 0 0">'+
+        '<b>最新一輪參數已套用到「'+esc(st.name)+'」，但回測沒有跑成。</b>'+
+        '目前持股仍是舊回測結果，不要當成最新一輪參數的持股。</p>'+
+        '<div class="auto-opt-warn" role="alert" style="margin-top:10px">'+
+        wf.applyLatestMsg+'</div>'+
+        '<div class="row" style="margin-top:10px">'+
+        '<button type="button" class="btn primary" id="retryWfLatestBacktest"'+
+        (busy?" disabled":"")+'>重新跑回測</button>'+
+        '<button type="button" class="btn" id="gotoWfHoldings">看目前持股（舊結果）</button>'+
+        '</div></div>';
+    if(st.wfApplied.backtestDone)
+      return head+'<p class="small" style="margin:10px 0 0">'+
+        '<b>最新一輪參數已套用到「'+esc(st.name)+'」並回測完成。</b>'+
+        wfHoldingsSummaryHTML(st)+'</p>'+
+        '<div class="row" style="margin-top:10px">'+
+        '<button type="button" class="btn primary" id="gotoWfHoldings">看目前持股</button>'+
+        '</div></div>';
+    return head+'<p class="small" style="margin:10px 0 0">'+
+      '<b>最新一輪參數已套用到「'+esc(st.name)+'」，尚未回測。</b>'+
+      '目前持股仍是套用前的舊回測結果，跑完回測才會更新成'+
+      '最新一輪參數的持股。</p>'+
+      '<div class="row" style="margin-top:10px">'+
+      '<button type="button" class="btn primary" id="retryWfLatestBacktest"'+
+      (busy?" disabled":"")+'>現在跑回測</button>'+
+      '<button type="button" class="btn" id="gotoWfHoldings">看目前持股（舊結果）</button>'+
+      '</div></div>';
+  }
+  if(!latest)
+    return head+'<div class="row" style="margin-top:10px">'+
+      '<button type="button" class="btn primary" disabled>'+
+      '套用最新一輪參數</button>'+
+      '<span class="small muted">這份結果是加「套用最新一輪參數」'+
+      '之前跑的，只存了最新一輪摘要、沒存它的條件與參數，無法'+
+      '套用，不拿摘要硬湊。重跑一次滾動前向回測後，這顆按鈕'+
+      '就能套用最新一輪參數，套用後顯示目前持股與下次重新'+
+      '尋優日期。</span></div></div>';
+  if(wf.confirmApplyLatest)
+    return head+'<div class="auto-opt-confirm" role="alertdialog" '+
+      'aria-label="確認套用最新一輪參數" style="margin-top:10px">'+
+      '<b>套用最新一輪參數？</b><br>第 '+foldNo+' 輪選出「'+
+      esc(label||"")+'」：'+esc(summary||"")+'<br>'+
+      '選「覆蓋目前策略並回測」會以最新一輪的條件與參數（含當時'+
+      '回測起訖與成本）覆蓋「'+esc(st.name)+'」，自動跑回測、'+
+      '完成跳持股頁顯示目前持股與下次重新尋優日期；選「另存新'+
+      '策略並回測」原策略不動。套用的是最新一輪學習期選出的'+
+      '參數，不是把整段滾動績效搬過來；回測績效不代表未來。'+
+      (latest.kept===0
+        ?'<br>注意：最新一輪尋優無改進，選出的就是目前版本參數，'+
+          '套用等於不變。':"")+
+      '<div class="row"><button type="button" class="btn primary" '+
+      'id="confirmApplyWfLatest"'+(busy?" disabled":"")+
+      '>覆蓋目前策略並回測</button>'+
+      '<button type="button" class="btn" id="confirmApplyWfLatestNew"'+
+      (busy?" disabled":"")+'>另存新策略並回測</button>'+
+      '<button type="button" class="btn" id="applyWfLatestOnly"'+
+      (busy?" disabled":"")+'>只套用不回測</button>'+
+      '<button type="button" class="btn" id="cancelApplyWfLatest">取消</button>'+
+      '</div></div></div>';
+  return head+'<div class="row" style="margin-top:10px">'+
+    '<button type="button" class="btn primary" id="applyWfLatest"'+
+    (busy?" disabled":"")+'>套用最新一輪參數</button>'+
+    '<span class="small muted">按一下先確認，可覆蓋目前策略或另存'+
+    '新策略；套用後自動跑回測，跳持股頁顯示目前持股與下次'+
+    '重新尋優日期，不會未經確認自動覆蓋。</span></div></div>';
+}
+function runWfLatestBacktest(target){
+  var wf=ui.walkForward;
+  wf.applyingLatest=true; wf.applyLatestMsg="";
+  wf.note="已把最新一輪參數套用到「"+target.name+
+    "」，正在自動跑回測，完成後跳持股頁顯示目前持股與"+
+    "下次重新尋優日期…";
+  renderAll();
+  return runBacktestFlow(target).then(function(html){
+    wf.applyingLatest=false;
+    if(html.indexOf("回測完成")>=0){
+      if(target.wfApplied) target.wfApplied.backtestDone=true;
+      target.updatedAt=Date.now(); save();
+      state.activeId=target.id;
+      ui.tab="holdings";
+      wf.note="最新一輪參數已套用並回測完成，持股頁顯示目前"+
+        "持股與下次重新尋優日期。";
+      renderAll(); window.scrollTo(0,0);
+      toast("最新一輪參數已套用，看目前持股");
+    }else{
+      wf.applyLatestMsg=html;
+      wf.note="最新一輪參數已代入「"+target.name+
+        "」，但回測沒有跑成，原因在下方；目前持股仍是舊回測"+
+        "結果，不要當成最新一輪參數的持股。";
+      renderAll();
+      toast("已套用，但回測沒有跑成");
+    }
+  }).catch(function(e){
+    wf.applyingLatest=false;
+    wf.applyLatestMsg="<p>回測沒有跑成："+
+      esc((e&&e.message)||"未知錯誤")+"</p>";
+    wf.note="最新一輪參數已代入「"+target.name+
+      "」，但回測沒有跑成；目前持股仍是舊回測結果。";
+    renderAll();
+  });
+}
+function applyWfLatest(st,mode){
+  mode=mode||"overwrite";
+  var wf=ui.walkForward;
+  var result=(wf.result&&wf.result.strategyId===st.id)
+    ?wf.result:st.walkForward;
+  var latest=wfLatestOf(result);
+  if(!latest){
+    toast("這份結果沒存最新一輪參數，重跑滾動回測後再套用");
+    return;
+  }
+  if(wf.running||ui.btRunning||ui.autoOptLoop.running||
+      ui.aiOpt.running||wf.applyingLatest){
+    toast("回測或優化進行中，先等它完成"); return;
+  }
+  var target;
+  if(mode==="new"){
+    target=newStrategy(uniqueStrategyName(st.name+" 滾動最新一輪"));
+    target.params=Object.assign({},st.params,latest.params);
+    target.research={conditions:cloneCondList(latest.conditions),
+      chat:[],goal:JSON.parse(JSON.stringify(goalOf(st)))};
+    target.source="滾動式前向回測最新一輪（第 "+latest.fold+
+      " 輪）另存自「"+st.name+"」";
+    state.strategies.push(target);
+  }else{
+    target=st;
+    researchOf(target).conditions=cloneCondList(latest.conditions);
+    Object.assign(target.params,latest.params);
+  }
+  target.code=generatedCode(target);
+  target.wfApplied={fold:latest.fold,label:latest.label,
+    summary:latest.summary,trainStart:latest.trainStart,
+    trainEnd:latest.trainEnd,testStart:latest.testStart,
+    testEnd:latest.testEnd,nextReoptDate:latest.nextReoptDate,
+    presetLabel:result.presetLabel,
+    appliedAt:new Date().toISOString(),backtestDone:false,
+    fromStrategyName:st.name};
+  target.updatedAt=Date.now();
+  state.activeId=target.id;
+  save();
+  wf.confirmApplyLatest=false; wf.applyLatestMsg="";
+  if(mode==="applyOnly"){
+    wf.note="已把最新一輪（第 "+latest.fold+" 輪）參數套用到「"+
+      target.name+"」，尚未回測；目前持股仍是舊回測結果，"+
+      "按「現在跑回測」更新持股。下次重新尋優日期 "+
+      fmtFullDate(latest.nextReoptDate)+"。";
+    toast("已套用最新一輪參數，尚未回測");
+    renderAll(); return;
+  }
+  runWfLatestBacktest(target);
+}
+function retryWfLatestBacktest(st){
+  var wf=ui.walkForward;
+  if(!st.wfApplied||wf.applyingLatest) return;
+  if(wf.running||ui.btRunning||ui.autoOptLoop.running||
+      ui.aiOpt.running){
+    toast("回測或優化進行中，先等它完成"); return;
+  }
+  runWfLatestBacktest(st);
 }
 function walkForwardHTML(st){
   var wf=ui.walkForward,goal=goalOf(st);
@@ -5289,8 +5690,13 @@ function walkForwardHTML(st){
     '<p class="fin-sub">每一輪只用學習期尋優（本機引擎逐回合真回測、'+
     '只看學習期評分），鎖定選出策略後空手跑下一段未參與尋優的實戰'+
     '行情，再把窗口往前移動一格實戰期長度重複；最後整合每輪實戰段'+
-    '淨值，就是樣本外成績，並與原版不尋優同批實戰段對照。'+
-    '與單次訓練／驗證切分不同：這裡每一輪的實戰段都沒被該輪尋優看過。</p>'+
+    '淨值，就是樣本外成績，並與目前版本固定不尋優同批實戰段對照。'+
+    '但目前版本是看著切分日前的訓練期選出來的，全段對照含已看過'+
+    '行情的偷看成分，所以結果另外加切分日（驗證期起，預設 '+
+    '2021/1/1）起同期間公平對照，那張表才是兩者公平比高低的地方。'+
+    '跑完可按「套用最新一輪參數」，套用後顯示目前持股與下次重新'+
+    '尋優日期。與單次訓練／驗證切分不同：這裡每一輪的實戰段都沒'+
+    '被該輪尋優看過。</p>'+
     '<div class="fin-try-grid">'+
     '<label class="fin-try-field"><span>週期（學習／實戰）</span>'+
     '<select id="wfPresetSel"'+(wf.running?" disabled":"")+'>'+
@@ -5320,7 +5726,9 @@ function walkForwardHTML(st){
     (wf.error?'<div class="auto-opt-warn" role="alert"><b>無法真跑：</b>'+
       esc(wf.error)+'</div>':"")+
     (wf.note&&!wf.running?'<p class="fin-sub">'+esc(wf.note)+'</p>':"")+
-    (result?wfResultHTML(result,false):"")+
+    (result?wfLatestPanelHTML(st,result):"")+
+    (result?wfResultHTML(result,false,
+      (splitCfgOf(goal)||{}).date):"")+
     '</section>';
 }
 function wfReportHTML(st){
@@ -5335,7 +5743,7 @@ function wfReportHTML(st){
     '<div class="card oos-card">'+
     (stale?'<p class="small muted">注意：目前條件摘要與跑滾動回測時不同，'+
       '以下結果是先前組合的滾動成績；改完條件請重跑滾動前向回測再看。</p>':"")+
-    wfResultHTML(r,true)+
+    wfResultHTML(r,true,(splitCfgOf(goalOf(st))||{}).date)+
     '</div></section>';
 }
 function stopWalkForward(){
@@ -5377,13 +5785,14 @@ function runWalkForward(st,opts){
   }
   var splitConds=splitConditions(origConds);
   if(splitConds.skipped.length){
-    wf.error="原版有條件缺資料，無法完整真跑，先不跑滾動回測以免拿少了條件的版本冒充原版："+
+    wf.error="目前版本有條件缺資料，無法完整真跑，先不跑滾動回測以免拿少了條件的版本冒充目前版本："+
       splitConds.skipped.map(function(x){
         return condLabel(x.cond,origParams)+"（"+x.reason+"）";
       }).join("；")+"。匯入對應資料庫或移除該條件後再開始。";
     renderContent(); return Promise.resolve();
   }
   wf.running=true; wf.stopRequested=false;
+  wf.confirmApplyLatest=false; wf.applyLatestMsg="";
   wf.progress="滾動式前向回測：確認資料欄位可用，載入全市場資料中…";
   renderContent();
   var need={chip:false,hist:false,extra:false,capital:false,director:false};
@@ -5400,7 +5809,13 @@ function runWalkForward(st,opts){
     start:origParams.start,end:origParams.end,partial:false,
     baseSummary:versionSummaryText(
       {conditions:origConds,params:origParams}),
-    folds:[],aggregate:null,originalAggregate:null,equity:[]};
+    /* 公平對照起點存跑的當下切分日（驗證期起，預設 2021/1/1）：
+       目前版本是看著切分日前的訓練期選出來的，只截切分日起
+       實戰段，兩邊同批同期間才公平 */
+    fairStart:(splitCfgOf(goal)||{}).date||"2021-01-01",
+    folds:[],aggregate:null,originalAggregate:null,equity:[],
+    fairAggregate:null,fairOriginalAggregate:null,
+    fairFolds:0,fairStartDate:null,fairEndDate:null,latest:null};
   wf.result=result;
   var bestSegments=[],origSegments=[];
   function refreshAggregate(){
@@ -5410,6 +5825,26 @@ function runWalkForward(st,opts){
     result.aggregate=slimSplitMetrics(computeMetrics(aggRows));
     result.originalAggregate=
       slimSplitMetrics(computeMetrics(origRows));
+    /* 同期間公平對照：只截切分日起、兩邊都有跑出來的同批輪次，
+       跨切分日那一輪整輪不計，實際起訖照納入輪次存 */
+    var origByFold={};
+    origSegments.forEach(function(seg){ origByFold[seg.n]=seg; });
+    var fairBest=[],fairOrig=[];
+    bestSegments.forEach(function(seg){
+      if(seg.testStart>=result.fairStart&&origByFold[seg.n]){
+        fairBest.push(seg); fairOrig.push(origByFold[seg.n]);
+      }
+    });
+    result.fairFolds=fairBest.length;
+    result.fairStartDate=fairBest.length?fairBest[0].testStart:null;
+    result.fairEndDate=fairBest.length
+      ?fairBest[fairBest.length-1].testEnd:null;
+    result.fairAggregate=fairBest.length
+      ?slimSplitMetrics(computeMetrics(
+          wfAggregateSegments(fairBest))):null;
+    result.fairOriginalAggregate=fairOrig.length
+      ?slimSplitMetrics(computeMetrics(
+          wfAggregateSegments(fairOrig))):null;
   }
   return loadUniverseForOpt(need,function(msg){
     wf.progress="滾動式前向回測："+msg;
@@ -5473,12 +5908,12 @@ function runWalkForward(st,opts){
       return runVariantOnUniverse(st,uni,origConds,trainParams,cache)
       .then(function(base){
         if(base.status!=="done")
-          return {error:"學習期原版無法真跑："+base.note};
+          return {error:"學習期目前版本無法真跑："+base.note};
         var baseScore=aiOptScore(base.metrics,base.avgHoldDays,goal);
         var original={conditions:origConds,
           params:Object.assign({},origParams),
           metrics:base.metrics,avgHoldDays:base.avgHoldDays,
-          score:baseScore,label:"原版"};
+          score:baseScore,label:"目前版本"};
         var best=Object.assign({},original);
         var pool=[original],kept=0,tried={},catAttempts={};
         tried[cfgSignature(base.cfg)]=true;
@@ -5609,7 +6044,7 @@ function runWalkForward(st,opts){
               var fold={n:win.n,trainStart:win.trainStart,
                 trainEnd:win.trainEnd,testStart:win.testStart,
                 testEnd:win.testEnd,partialTest:win.partialTest,
-                label:opt.kept?opt.best.label:"原版（尋優無改進）",
+                label:opt.kept?opt.best.label:"目前版本（尋優無改進）",
                 summary:versionSummaryText(opt.best),
                 kept:opt.kept,
                 train:slimSplitMetrics(opt.best.metrics),
@@ -5617,9 +6052,21 @@ function runWalkForward(st,opts){
                 origTest:origTest.metrics||null,
                 error:bestTest.error||""};
               if(!bestTest.error&&bestTest.equity)
-                bestSegments.push({equity:bestTest.equity});
+                bestSegments.push({n:win.n,testStart:win.testStart,
+                  testEnd:win.testEnd,equity:bestTest.equity});
               if(!origTest.error&&origTest.equity)
-                origSegments.push({equity:origTest.equity});
+                origSegments.push({n:win.n,testStart:win.testStart,
+                  testEnd:win.testEnd,equity:origTest.equity});
+              /* 最新一輪參數：最後一輪完成學習期尋優選出的條件與
+                 參數，存下來供「套用最新一輪參數」；下次重新尋優
+                 日期＝本輪實戰段起日＋一格實戰期長度 */
+              result.latest={fold:win.n,label:fold.label,
+                summary:fold.summary,kept:opt.kept,
+                conditions:cloneCondList(opt.best.conditions),
+                params:Object.assign({},opt.best.params),
+                trainStart:win.trainStart,trainEnd:win.trainEnd,
+                testStart:win.testStart,testEnd:win.testEnd,
+                nextReoptDate:addMonthsStr(win.testStart,preset.test)};
               result.folds.push(fold);
               refreshAggregate();
               renderContent();
@@ -5646,15 +6093,27 @@ function runWalkForward(st,opts){
       st.walkForward=result;
       st.updatedAt=Date.now();
       save();
-      wf.note="滾動式前向回測"+(result.partial?"已停止（部分結果）":"完成")+
+      wf.note="滾動式前向回測"+(result.partial
+          ?"已停止（部分結果）":"完成（已跑完全部輪次，不是中途停止）")+
         "："+preset.label+"，共 "+done.length+" 輪實戰整合年化 "+
         fmtPct(result.aggregate.cagr)+"、夏普 "+
         (result.aggregate.sharpe==null?"—"
           :result.aggregate.sharpe.toFixed(2))+
         "、最大回撤 "+fmtPct(result.aggregate.maxDD)+
         (result.originalAggregate
-          ?"；原版不尋優同批實戰段年化 "+
-            fmtPct(result.originalAggregate.cagr):"")+
+          ?"；目前版本固定不尋優同批實戰段年化 "+
+            fmtPct(result.originalAggregate.cagr)+
+            "（含切分日前已看過行情，有偷看成分，不要直接比高低）":"")+
+        (result.fairAggregate&&result.fairOriginalAggregate
+          ?"；"+fmtFullDate(result.fairStart)+
+            " 起同期間公平對照（同批 "+result.fairFolds+
+            " 輪）：滾動尋優年化 "+fmtPct(result.fairAggregate.cagr)+
+            "、目前版本固定不尋優年化 "+
+            fmtPct(result.fairOriginalAggregate.cagr):"")+
+        (result.latest
+          ?"；最新一輪是第 "+result.latest.fold+
+            " 輪，可按下方「套用最新一輪參數」，下次重新尋優日期 "+
+            fmtFullDate(result.latest.nextReoptDate):"")+
         "。每輪明細與整合走勢在下方，報告頁也有同一份結果。";
     });
   }).catch(function(e){
@@ -9598,7 +10057,10 @@ function computeDiag(st,id,data){
         :"訓練／驗證切分已關：這版是在同一段期間反覆比較挑出來的，屬探索性；還沒用沒看過的期間驗證，未來成績通常會比回測差一些。到研究目標開啟切分（預設訓練 2015–2020、驗證 2021 起）後重跑優化，建議紙上前向驗證。","warn");
     else{ missing.push("回測來源說明（跑一次股價資料庫回測後才有）");
       row("樣本外驗證","缺資料：這版淨值不是股價資料庫回測產生的，無法判斷有沒有偷看未來挑參數。","na"); }
-    if(st.walkForward&&st.walkForward.aggregate)
+    if(st.walkForward&&st.walkForward.aggregate){
+      var wfFair=wfFairOf(st.walkForward,
+        (splitCfgOf(goalOf(st))||{}).date);
+      var wfLatest=wfLatestOf(st.walkForward);
       row("滾動前向驗證",st.walkForward.presetLabel+"，共 "+
         st.walkForward.folds.filter(function(f){return !f.error&&f.test;}).length+
         " 輪實戰整合年化 "+fmtPct(st.walkForward.aggregate.cagr)+
@@ -9606,8 +10068,27 @@ function computeDiag(st,id,data){
           :st.walkForward.aggregate.sharpe.toFixed(2))+
         "、最大回撤 "+fmtPct(st.walkForward.aggregate.maxDD)+
         "）。每輪學習期尋優、鎖定後跑未參與尋優的實戰段，"+
-        "是比單次切分更嚴格的樣本外檢查；反覆看整合結果改策略仍會污染實戰段。",
+        "是比單次切分更嚴格的樣本外檢查；反覆看整合結果改策略仍會污染實戰段。"+
+        (st.walkForward.originalAggregate
+          ?"目前版本固定不尋優全段整合年化 "+
+            fmtPct(st.walkForward.originalAggregate.cagr)+
+            "含切分日前已看過行情，有偷看成分，不可直接跟滾動尋優比高低；":"")+
+        (wfFair&&wfFair.folds>0&&wfFair.aggregate&&
+            wfFair.originalAggregate
+          ?fmtFullDate(wfFair.fairStart)+" 起同期間公平對照（同批 "+
+            wfFair.folds+" 輪）：滾動尋優年化 "+
+            fmtPct(wfFair.aggregate.cagr)+
+            "、目前版本固定不尋優年化 "+
+            fmtPct(wfFair.originalAggregate.cagr)+"。":"")+
+        (wfLatest
+          ?"最新一輪是第 "+wfLatest.fold+" 輪（"+wfLatest.label+
+            "），下次重新尋優日期 "+
+            fmtFullDate(wfLatest.nextReoptDate)+
+            (st.wfApplied&&st.wfApplied.fold===wfLatest.fold
+              ?"，已套用最新一輪參數":"，尚未套用最新一輪參數")+"。"
+          :"這份結果沒存最新一輪參數，重跑滾動回測後才能套用最新一輪。"),
         "warn");
+    }
     else{ missing.push("滾動前向回測（到 AI 優化頁按開始滾動前向回測）");
       row("滾動前向驗證","缺資料：還沒跑滾動式前向回測。跑完會逐輪顯示學習期間、實戰期間、選出策略與實戰報酬，並整合樣本外成績。","na"); }
     if(m){
@@ -10596,6 +11077,29 @@ function bindAutoOptControls(st){
   });
   var wfStop=document.getElementById("stopWalkForward");
   if(wfStop) wfStop.addEventListener("click",stopWalkForward);
+  var wfApply=document.getElementById("applyWfLatest");
+  if(wfApply) wfApply.addEventListener("click",function(){
+    ui.walkForward.confirmApplyLatest=true; renderContent();
+  });
+  var wfConfirm=document.getElementById("confirmApplyWfLatest");
+  if(wfConfirm) wfConfirm.addEventListener("click",function(){
+    applyWfLatest(st,"overwrite"); });
+  var wfConfirmNew=document.getElementById("confirmApplyWfLatestNew");
+  if(wfConfirmNew) wfConfirmNew.addEventListener("click",function(){
+    applyWfLatest(st,"new"); });
+  var wfApplyOnly=document.getElementById("applyWfLatestOnly");
+  if(wfApplyOnly) wfApplyOnly.addEventListener("click",function(){
+    applyWfLatest(st,"applyOnly"); });
+  var wfCancel=document.getElementById("cancelApplyWfLatest");
+  if(wfCancel) wfCancel.addEventListener("click",function(){
+    ui.walkForward.confirmApplyLatest=false; renderContent();
+  });
+  var wfRetry=document.getElementById("retryWfLatestBacktest");
+  if(wfRetry) wfRetry.addEventListener("click",function(){
+    retryWfLatestBacktest(st); });
+  var wfGotoHold=document.getElementById("gotoWfHoldings");
+  if(wfGotoHold) wfGotoHold.addEventListener("click",function(){
+    ui.tab="holdings"; renderAll(); window.scrollTo(0,0); });
 }
 function bindAiTab(st){
   document.querySelectorAll("[data-opt-sub]").forEach(function(b){
