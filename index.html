@@ -6551,7 +6551,7 @@ function aiHTML(st){
   else if(loop.note&&!loop.running)
     sessionNote='<p class="small" style="margin:0 0 22px">'+esc(loop.note)+'</p>';
   return '<div class="opt-wrap">'+subtabs+hero+sessionNote+optBestHTML(st)+
-    walkForwardHTML(st)+sortCompareHTML(st)+
+    walkForwardHTML(st)+
     optAskHTML(st)+optNextHTML(st)+optDirectionsHTML(st)+optTryHTML(st).replace(/<\/section>$/,advanced+'</section>')+optBottomHTML()+'</div>';
 }
 
@@ -12951,112 +12951,11 @@ function runNextStep(st,id){
   ui.optSub="dialog"; renderContent(); scrollOptChat();
   answerWithGeminiOrLocal(nextStepPlanText(st,id,queued));
 }
-/* ---------- 選股排序比較（十種排序＋隨機 1000 次） ----------
-   已取消手動開始：AI 自動優化啟動時自動跑，結果顯示在這張卡。
-   相同選股條件、資金、倉位、成本與進出場，只換排序逐日模擬。
-   有訓練／驗證切分時只跑訓練期比較，不拿驗證期挑排序。 */
-function sortCompareHTML(st){
-  var sc=ui.sortCompare, goal=goalOf(st), split=splitCfgOf(goal);
-  var head='<section class="fin-card" aria-label="選股排序比較">'+
-    '<div class="fin-card-head"><h3>選股排序比較</h3>'+
-    '<span class="muted">十種排序＋隨機 1000 次對照・AI 自動優化時自動跑</span></div>'+
-    '<p class="fin-sub">不用另外按開始：按上方「開始自動優化」後，AI 會先自動跑這張排序比較，'+
-    '把排名與最佳排序交給「排序鍵」方向優先試（Gemini 提案也看得到排名），'+
-    '逐回合真回測、綜合評分較好才留下，最佳版會顯示抓到的排序條件，'+
-    '不會直接套用、不自動覆蓋原策略。'+
-    '同一策略、條件、參數與資料沒變時沿用上次排名，不重跑隨機 1000 次；條件或資料改了會自動重跑。</p>'+
-    '<p class="fin-sub">相同選股條件、初始資金、持股檔數與每檔權重、'+
-    '交易成本、進出場規則，只換「符合條件者誰先進場」的排序，'+
-    '逐日模擬比較：高價／低價／爆量／強勢／低風險／高風報比／'+
-    '低乖離／趨勢／AI歷史期望值／隨機選股（另含原有依漲幅）。'+
-    '隨機選股換種子跑 1000 次，給中位數與 10–90 百分位分布，'+
-    '看每種排序贏過隨機的程度，不只看單次運氣。'+
-    (split?'只跑訓練期（至 '+fmtFullDate(split.trainEnd)+
-      '）比較，不拿驗證期挑排序。'
-      :'目前未開訓練／驗證切分，整段期間比較屬探索性，'+
-       '挑出的排序建議紙上前向驗證。')+
-    'AI歷史期望值是該股過去同樣符合條件時其後 20 日的平均報酬（只計訊號日前已完成紀錄），'+
-    '不是未來保證。</p>'+
-    (sc.running
-      ?'<p class="fin-sub"><b>AI 自動優化正在自動跑排序比較…</b>'+
-        '跑完會把最佳排序交給 AI 優先試；要停止按上方「停止優化」。</p>'
-      :(ui.autoOptLoop.running
-        ?'<p class="fin-sub">AI 自動優化進行中，排序比較已自動交給 AI，不用另外操作。</p>'
-        :'<p class="fin-sub">目前沒有手動開始按鈕：按上方「開始自動優化」就會自動跑排序比較並交最佳排序給 AI。</p>'))+
-    (sc.progress?'<p class="fin-sub" role="status">'+
-      esc(sc.progress)+'</p>':"")+
-    (sc.error?'<div class="auto-opt-warn" role="alert"><b>無法真跑：</b>'+
-      esc(sc.error)+'</div>':"");
-  var r=sc.result;
-  if(!r) return head+'</section>';
-  var rows=r.rows.slice().sort(function(a,b){
-    return (b.score==null?-Infinity:b.score)-
-      (a.score==null?-Infinity:a.score);
-  });
-  var best=rows.length?rows[0]:null;
-  var body=rows.map(function(row,i){
-    var m=row.metrics;
-    var isCurrent=(st.params.sortBy||"")===row.id||
-      (!(st.params.sortBy)&&row.id==="momentum"&&!r.hasSortCond);
-    return '<tr><td data-label="排序" class="l"><b>'+(i+1)+'. '+
-      esc(row.name)+'</b>'+(isCurrent?
-        ' <span class="fin-using">目前排序</span>':"")+
-      '<br><span class="small muted">'+esc(row.desc)+'</span></td>'+
-      '<td data-label="年化報酬" class="num '+(m?cls(m.cagr):"")+'"><b>'+
-      (m?fmtPct(m.cagr):"—")+'</b></td>'+
-      '<td data-label="夏普比率" class="num">'+
-      (m&&m.sharpe!=null?m.sharpe.toFixed(2):"—")+'</td>'+
-      '<td data-label="最大回撤" class="num '+(m?cls(m.maxDD):"")+'">'+
-      (m?fmtPct(m.maxDD):"—")+'</td>'+
-      '<td data-label="累計報酬" class="num '+(m?cls(m.total):"")+'">'+
-      (m?fmtPct(m.total):"—")+'</td>'+
-      '<td data-label="勝過隨機" class="num">'+
-      (row.randomPercentile!=null
-        ?Math.round(row.randomPercentile*100)+"%":"—")+'</td>'+
-      '<td data-label="套用" class="num">'+
-      (isCurrent?'<button type="button" class="btn" data-apply-sort="'+
-          esc(row.id)+'" title="已是目前排序，點了會說明無需改變並可重新回測">使用中（已是目前排序）</button>'
-        :'<button type="button" class="btn" data-apply-sort="'+
-          esc(row.id)+'">套用此排序</button>')+'</td></tr>';
-  }).join("");
-  var rnd=r.random;
-  function distText(d){
-    if(!d||d.p50==null) return "—";
-    return fmtPct(d.p50)+"（10–90 百分位 "+
-      fmtPct(d.p10)+" 至 "+fmtPct(d.p90)+"）";
-  }
-  return head+
-    '<p class="oos-verdict">結論：綜合評分（年化／夏普／最大回撤，'+
-    '與 AI 自動優化同一口徑）最高的是<b>「'+
-    esc(best?best.name:"—")+'」年化 '+
-    (best&&best.metrics?fmtPct(best.metrics.cagr):"—")+'</b>'+
-    (best&&best.randomPercentile!=null
-      ?'，勝過 '+Math.round(best.randomPercentile*100)+
-       '% 的隨機選股結果':"")+
-    '。比較期間 '+esc(fmtFullDate(r.periodStart))+' 至 '+
-    esc(fmtFullDate(r.periodEnd))+'，條件「'+esc(r.condLabel)+
-    '」，平均每天符合條件 '+r.avgEligible.toFixed(1)+' 檔；'+
-    '資金、倉位、成本與進出場全部相同，只換排序。</p>'+
-    '<p class="fin-sub"><b>最佳排序「'+esc(best?best.name:"—")+
-    '」已交給 AI 自動優化。</b>AI 會依上表排名優先試前面的排序，'+
-    '逐回合真回測跟目前最佳版比，較好才留下並在最佳版顯示排序條件；'+
-    '不會直接套用、不自動覆蓋原策略。想直接用某種排序，也可按該列「套用此排序」。</p>'+
-    '<div class="fund-table-wrap"><table class="fund-table">'+
-    '<thead><tr><th class="l">選股排序（依綜合評分）</th><th>年化報酬</th>'+
-    '<th>夏普比率</th><th>最大回撤</th><th>累計報酬</th>'+
-    '<th>勝過隨機</th><th>套用</th></tr></thead><tbody>'+body+
-    '</tbody></table></div>'+
-    '<p class="fin-sub"><b>隨機選股對照（'+fmtNum(rnd.runs)+' 次'+
-    (rnd.partial?'，已停止、未跑滿 '+fmtNum(rnd.requestedRuns)+' 次':"")+
-    '）：</b>年化中位數 '+distText(rnd.cagr)+
-    '；夏普中位數 '+(rnd.sharpe.p50!=null?rnd.sharpe.p50.toFixed(2):"—")+
-    '；最大回撤中位數 '+fmtPct(rnd.maxDD.p50)+
-    '。「勝過隨機」是該排序年化高於多少比例的隨機結果；'+
-    '接近 50% 代表跟亂選差不多，排序沒有明顯選股眼光。'+
-    '按「套用此排序」會自動回測、跳報告頁並跳窗確認已套用；已是目前排序會明說無需改變。'+
-    '同一段期間反覆挑排序屬探索性，建議紙上前向驗證，'+
-    '過去績效不代表未來，非投資建議。</p></section>';
-}
+/* 選股排序比較字卡已刪除（King 指定）：不再顯示獨立字卡，
+   排序比較仍由 AI 自動優化啟動時自動跑（autoSortCompareOnUniverse，
+   十種排序＋隨機 1000 次、只用訓練期），排名交「排序鍵」方向
+   優先試、Gemini 提案看得到排名，最佳版顯示抓到的排序條件與
+   排序比較名次，進度與結果摘要顯示在上方自動優化區。 */
 /* 排序比較已取消手動開始：AI 自動優化啟動、載入全市場資料後，
    先在同一份資料上自動跑排序比較，把排名與最佳排序交給
    「排序鍵」方向（本機引擎優先試、Gemini 提案看得到排名）。
@@ -13147,9 +13046,6 @@ function autoSortCompareOnUniverse(st,uni,opts){
       sc.progress="AI 自動優化自動跑排序比較："+
         String(text||"").replace(/^排序比較：/,"");
       onProgress(sc.progress);
-      var el=document.querySelector(
-        '[aria-label="選股排序比較"] [role="status"]');
-      if(el) el.textContent=sc.progress;
     },
     forEachStock:function(cb){
       var inner=Promise.resolve(),idx=0;
@@ -13200,105 +13096,6 @@ function autoSortCompareOnUniverse(st,uni,opts){
     renderContent();
     return {status:"skipped",note:sc.error};
   });
-}
-/* 套用排序：套用後自動回測、跳報告並跳窗確認已套用；
-   已是目前排序明說無需改變（可重新回測讓報告用此排序重算）。
-   回測沒跑成跳窗明說原因，報告舊結果不冒充新排序績效。 */
-function showSortApplyModal(title,bodyHtml){
-  var modal=document.getElementById("manualApplyModal");
-  var body=document.getElementById("manualApplyBody");
-  if(!modal||!body){ toast(title); return; }
-  body.innerHTML='<h2 id="manualApplyTitle">'+esc(title)+'</h2>'+bodyHtml;
-  modal.classList.add("open");
-  var closeBtn=document.getElementById("sortApplyClose");
-  if(closeBtn) closeBtn.addEventListener("click",closeManualApplyModal);
-}
-function applySortFlow(st,sortId){
-  var sd=sortDefOf(sortId);
-  if(!sd) return;
-  if(ui.btRunning||ui.aiOpt.running||ui.autoOptLoop.running||
-     ui.walkForward.running||ui.sortCompare.running){
-    showSortApplyModal("先等目前工作完成",
-      '<p class="desc">回測或 AI 自動優化正在進行中（排序比較已併入自動優化自動跑），'+
-      '排序「'+esc(sd.name)+'」尚未套用。等它完成或停止後再按一次套用。</p>'+
-      '<div class="actions"><button type="button" class="btn primary" '+
-      'id="sortApplyClose">知道了</button></div>');
-    return;
-  }
-  var hasSortCond=researchOf(st).conditions.some(function(c){
-    return c.id==="sortRevYoy"||c.id==="sortRevYoy3m"; });
-  var already=(st.params.sortBy||"")===sortId||
-    (!(st.params.sortBy)&&sortId==="momentum"&&!hasSortCond);
-  function runAndReport(appliedText){
-    showSortApplyModal("回測中…",
-      '<p class="desc">'+appliedText+'正在用新排序自動回測，'+
-      '完成後跳報告頁並跳窗確認，請保持網頁開著。</p>'+
-      '<p class="small muted" id="sortApplyProgress" role="status">準備回測…</p>');
-    var timer=setInterval(function(){
-      var el=document.getElementById("sortApplyProgress");
-      if(el&&ui.btText) el.textContent=ui.btText;
-      if(!ui.btRunning&&!document.getElementById("sortApplyProgress"))
-        clearInterval(timer);
-    },300);
-    return runBacktestFlow(st).then(function(html){
-      clearInterval(timer);
-      if(html.indexOf("回測完成")>=0){
-        state.activeId=st.id; ui.tab="report";
-        ui.monthFilter=null; ui.tradePage=1; ui.hoverIdx=null;
-        save(); renderAll(); window.scrollTo(0,0);
-        var m=computeMetrics(filteredEquity(st));
-        showSortApplyModal("已套用排序「"+sd.name+"」",
-          '<p class="desc">排序已套用到「'+esc(st.name)+'」並自動回測完成，'+
-          '報告、持股與交易紀錄已更新為新排序結果（目前就在報告頁）。</p>'+
-          (m?'<p class="small">新排序回測：年化 <b class="'+cls(m.cagr)+'">'+
-            fmtPct(m.cagr)+'</b>・夏普 '+
-            (m.sharpe==null?"—":m.sharpe.toFixed(2))+
-            '・最大回撤 <b class="'+cls(m.maxDD)+'">'+fmtPct(m.maxDD)+
-            '</b>。同一段期間反覆挑排序屬探索性，建議紙上前向驗證。</p>':"")+
-          '<div class="actions"><button type="button" class="btn primary" '+
-          'id="sortApplyClose">看完整報告</button></div>');
-        toast("已套用排序「"+sd.name+"」並回測完成");
-      }else{
-        renderContent();
-        showSortApplyModal("已套用排序「"+sd.name+"」，但回測沒有跑成",
-          '<p class="desc">排序參數已寫入「'+esc(st.name)+'」，'+
-          '但這次回測沒有跑成，報告仍是舊結果，不要當成新排序績效。原因：</p>'+
-          html+
-          '<div class="actions"><button type="button" class="btn primary" '+
-          'id="sortApplyClose">知道了</button></div>');
-      }
-    }).catch(function(e){
-      clearInterval(timer);
-      renderContent();
-      showSortApplyModal("已套用排序「"+sd.name+"」，但回測沒有跑成",
-        '<p class="desc">回測沒有跑成：'+esc((e&&e.message)||"未知錯誤")+
-        '。排序參數已寫入，報告仍是舊結果。</p>'+
-        '<div class="actions"><button type="button" class="btn primary" '+
-        'id="sortApplyClose">知道了</button></div>');
-    });
-  }
-  if(already){
-    showSortApplyModal("已是目前排序，無需改變",
-      '<p class="desc">「'+esc(sd.name)+'」已經是「'+esc(st.name)+
-      '」目前的選股排序（使用中），所以按套用不會有任何改變，'+
-      '報告數字也不會因此變動。</p>'+
-      '<p class="small muted">如果報告還沒用這個排序重新計算，'+
-      '按「重新回測跳報告」會用目前排序自動回測並跳到報告頁。</p>'+
-      '<div class="actions">'+
-      '<button type="button" class="btn primary" id="sortApplyRerun">重新回測跳報告</button>'+
-      '<button type="button" class="btn" id="sortApplyClose">關閉</button></div>');
-    var rerun=document.getElementById("sortApplyRerun");
-    if(rerun) rerun.addEventListener("click",function(){
-      runAndReport("目前排序「"+esc(sd.name)+"」無需改變，");
-    });
-    return;
-  }
-  st.params.sortBy=sortId;
-  /* 排序改由 sortBy 決定，移除營收排序條件避免兩套排序混淆 */
-  researchOf(st).conditions=researchOf(st).conditions.filter(
-    function(c){ return c.id!=="sortRevYoy"&&c.id!=="sortRevYoy3m"; });
-  st.code=generatedCode(st); st.updatedAt=Date.now(); save();
-  runAndReport("已套用排序「"+esc(sd.name)+"」，");
 }
 function optTryHTML(st){
   var t=ui.optTry, p=st.params;
@@ -14008,12 +13805,6 @@ function bindAiTab(st){
     st.code=generatedCode(st);st.updatedAt=Date.now();save();
     toast("已套用試算版設定，到 AI 研究按跑回測寫入報告");
     renderContent();});
-  /* 排序比較已取消手動開始：AI 自動優化啟動時自動跑並交最佳排序，
-     這裡只保留結果表「套用此排序」的綁定。 */
-  document.querySelectorAll("[data-apply-sort]").forEach(function(b){
-    b.addEventListener("click",function(){
-      applySortFlow(st,b.getAttribute("data-apply-sort"));
-    });});
   var bottomForm=document.getElementById("optBottomForm");
   var bottomInput=document.getElementById("optBottomInput");
   if(bottomInput) bottomInput.addEventListener("input",function(){
