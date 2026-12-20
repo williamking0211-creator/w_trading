@@ -235,7 +235,7 @@ code.inline{background:#f1f3f1;border-radius:6px;padding:1px 6px;font-size:13px}
 /* ---------- 每月熱力圖 ---------- */
 .heat{padding:18px 20px 16px}
 .heat .hint{font-size:13.5px;color:var(--muted);margin-bottom:12px}
-/* 每年一列（.heat-row）：交替列底＋滑過/點選整列亮起，眼睛可沿列對到全年合計 */
+/* 每年一列（.heat-row）：交替列底＋滑過/點選整列亮起，眼睛可沿列對到年化報酬率欄 */
 .heat-grid{display:flex;flex-direction:column;gap:2px}
 .heat-row{
   display:grid;grid-template-columns:48px repeat(12,minmax(0,1fr)) 120px;column-gap:3px;
@@ -261,7 +261,7 @@ code.inline{background:#f1f3f1;border-radius:6px;padding:1px 6px;font-size:13px}
 .heat-cell:hover{outline:2px solid rgba(28,30,28,.35);outline-offset:-2px}
 .heat-cell.sel{outline:2px solid var(--ink);outline-offset:-2px;font-weight:700}
 .heat-cell.blank{background:transparent;pointer-events:none}
-/* 全年合計欄：與 12 月之間留間距＋粗分隔線，灰底粗體，與月份格明顯區分 */
+/* 年化報酬率欄：與 12 月之間留間距＋粗分隔線，灰底粗體，與月份格明顯區分 */
 .heat-grid .mh-total,.heat-year{position:relative;margin-left:14px;background:#eef1ee;border-radius:6px}
 .heat-grid .mh-total::before,.heat-year::before{
   content:"";position:absolute;left:-9px;top:3px;bottom:3px;width:2px;border-radius:2px;background:#b9c2b9;
@@ -574,7 +574,7 @@ textarea.new-code-area{min-height:220px}
   .mc-card{padding:20px 16px 10px}
   .mc-big .v{font-size:25px}
   .heat{padding:14px 10px 12px}
-  /* 手機：一年一張卡，月份 6 格一排（格內標月份），全年合計整列置底，不擠壓 */
+  /* 手機：一年一張卡，月份 6 格一排（格內標月份），年化報酬率整列置底，不擠壓 */
   .heat-grid{gap:0}
   .heat-row{
     grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;padding:10px;margin-bottom:10px;
@@ -3909,7 +3909,8 @@ function displayPairs(st){
   return pairs;
 }
 function emptyAmountBucket(){
-  return {known:0,knownCount:0,missing:0,count:0,closed:0,open:0,gain:null,ret:null};
+  return {known:0,knownCount:0,missing:0,count:0,closed:0,open:0,gain:null,ret:null,
+    annRet:null,annStart:null,annEnd:null,annReason:null};
 }
 function addToBucket(b,x){
   b.count++;
@@ -3951,6 +3952,28 @@ function monthlyTradeAmounts(st,m){
     finishBucket(byKey[k],capital);
   });
   Object.keys(byYear).forEach(function(y){ finishBucket(byYear[y],capital); });
+  /* 該年年化報酬率（King 公式，只算一年）：
+     年化報酬率＝[(期末資產÷期初本金)^(1÷投資年數)−1]×100%，投資年數＝1。
+     期初本金＝該年年初資產＝起始本金＋以前年度累計交易損益；
+     期末資產＝期初本金＋該年交易損益。金額與每月／交易紀錄同一口徑，
+     不拿舊股數淨值；該年或以前年度有缺金額、或期初資產≤0 時無法計算，
+     不把不完整金額硬算成年化。 */
+  var priorGain=0, priorIncomplete=false;
+  Object.keys(byYear).sort().forEach(function(y){
+    var b=byYear[y];
+    b.annStart=capital+priorGain;
+    b.annEnd=(b.gain!=null)?b.annStart+b.gain:null;
+    if(priorIncomplete||b.gain==null||b.missing>0){
+      b.annRet=null; b.annReason="missing";
+    }else if(!(b.annStart>0)){
+      b.annRet=null; b.annReason="nonpositive";
+    }else{
+      b.annRet=Math.pow(b.annEnd/b.annStart,1/1)-1;
+      b.annReason=null;
+    }
+    if(b.gain==null||b.missing>0) priorIncomplete=true;
+    priorGain+=(b.gain||0);
+  });
   finishBucket(total,capital);
   finishBucket(unassigned,capital);
   var monthsTotal=emptyAmountBucket();
@@ -3986,6 +4009,28 @@ function bucketAmountHtml(b){
   return '<b class="'+cls(b.gain)+'">'+fmtSignedMoney(b.gain)+' 元</b>'+
     (b.missing>0?'（已知部分合計，另有 '+fmtNum(b.missing)+' 筆缺金額未計入）':"");
 }
+/* 年化報酬率懸停說明：把公式的期初本金、期末資產、投資年數
+   與該年損益金額全部寫出，數字可直接對照每月金額加總核對 */
+function yearAnnualTitle(y,ya,capital){
+  if(ya.annRet==null){
+    if(ya.annReason==="nonpositive")
+      return y+' 年年化報酬率無法計算：該年期初資產 '+
+        fmtNum(Math.round(ya.annStart))+' 元（起始本金＋以前年度累計損益）≤ 0，'+
+        '分母不成立；該年交易紀錄金額加總 '+
+        (ya.gain==null?"無法計算":fmtSignedMoney(ya.gain)+' 元')+
+        '，計入 '+fmtNum(ya.count)+' 筆';
+    return y+' 年年化報酬率無法計算：該年或以前年度有交易紀錄缺金額，'+
+      '期初／期末資產不完整，不硬算；該年計入 '+fmtNum(ya.count)+' 筆'+
+      (ya.missing>0?'，其中 '+fmtNum(ya.missing)+' 筆缺金額':"");
+  }
+  return y+' 年年化報酬率 '+fmtPct(ya.annRet)+
+    '＝[(期末資產 '+fmtNum(Math.round(ya.annEnd))+' 元÷期初本金 '+
+    fmtNum(Math.round(ya.annStart))+' 元)^(1÷1)−1]×100%，只算一年；'+
+    '期初本金＝起始本金 '+fmtNum(Math.round(capital))+' 元＋以前年度累計損益 '+
+    fmtSignedMoney(ya.annStart-capital)+' 元，期末資產＝期初本金＋該年損益 '+
+    fmtSignedMoney(ya.gain)+' 元（約 '+fmtWan(ya.gain)+'），計入 '+
+    fmtNum(ya.count)+' 筆';
+}
 function monthlyHTML(st,m){
   var amts=monthlyTradeAmounts(st,m);
   var head='<section class="block"><div class="block-head"><h2>每月交易損益</h2>'+
@@ -4002,7 +4047,7 @@ function monthlyHTML(st,m){
     var r=amts.byKey[k].ret; return r==null?0:Math.abs(r); }).concat([0.03]));
   var grid='<div class="heat-grid"><div class="heat-row head"><div class="yh"></div>'+
     [1,2,3,4,5,6,7,8,9,10,11,12].map(function(mo){return '<div class="mh">'+mo+'月</div>';}).join("")+
-    '<div class="mh mh-total">全年合計</div></div>';
+    '<div class="mh mh-total">年化報酬率</div></div>';
   years.forEach(function(y,ri){
     var rowCls="heat-row"+(ri%2?" alt":"")+
       ((ui.monthFilter&&ui.monthFilter.slice(0,4)===String(y))?" row-sel":"");
@@ -4029,15 +4074,13 @@ function monthlyHTML(st,m){
     }
     var ya=amts.byYear[y];
     if(!ya||monthCount===0){
-      grid+='<div class="heat-year none num" title="'+y+' 年尚無資料">'+
-        '<span class="yt-label">全年合計</span><span class="yt-val"><span>—</span></span></div>';
+      grid+='<div class="heat-year none num" title="'+y+' 年尚無資料，年化報酬率無法計算">'+
+        '<span class="yt-label">年化報酬率</span><span class="yt-val"><span>—</span></span></div>';
     }else{
-      grid+='<div class="heat-year '+cls(ya.gain)+' num" title="'+y+' 年交易紀錄金額加總 '+
-        (ya.gain==null?"無法計算（"+fmtNum(ya.missing)+" 筆缺金額）":
-          fmtSignedMoney(ya.gain)+" 元（約 "+fmtWan(ya.gain)+"）")+
-        '，計入 '+fmtNum(ya.count)+' 筆，損益率＝全年金額÷起始本金＝'+fmtPct(ya.ret)+
-        '"><span class="yt-label">全年合計</span>'+
-        '<span class="yt-val"><span>'+fmtPct(ya.ret)+'</span>'+
+      grid+='<div class="heat-year '+cls(ya.annRet)+' num" title="'+
+        esc(yearAnnualTitle(y,ya,amts.capital))+
+        '"><span class="yt-label">年化報酬率</span>'+
+        '<span class="yt-val"><span>'+fmtPct(ya.annRet)+'</span>'+
         '<span class="amt">'+(ya.gain==null?"無法計算":fmtWan(ya.gain))+'</span></span></div>';
     }
     grid+='</div>';
@@ -4137,7 +4180,7 @@ function monthlyHTML(st,m){
         '<span class="wan">已平倉 '+fmtNum(a2.closed)+'・持有中 '+fmtNum(a2.open)+'</span></td></tr>';
   }
   var ya2=amts.byYear[amtYear];
-  rows+='<tr class="year-total"><td data-label="年月">'+amtYear+' 年全年合計</td>'+
+  rows+='<tr class="year-total"><td data-label="年月">'+amtYear+' 年全年金額合計</td>'+
     '<td data-label="損益率" class="num '+cls(ya2.ret)+'">'+fmtPct(ya2.ret)+'</td>'+
     '<td data-label="交易紀錄金額加總" class="num '+cls(ya2.gain)+'">'+
       (ya2.gain==null?"無法計算":fmtSignedMoney(ya2.gain)+' 元'+
@@ -4159,11 +4202,12 @@ function monthlyHTML(st,m){
     '<div class="year-chips" role="group" aria-label="切換年份">'+chips+'</div></div>'+
     '<p class="ma-note">每月金額＝下方計入該月的交易紀錄逐筆相加（已平倉照賣出月份、持有中照現價月份），'+
     '每筆淨損益＝（賣出價／現價－買入價）×'+fmtNum(recordSharesOf(st))+' 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），紅色賺錢、綠色賠錢；'+
-    '損益率＝金額÷起始本金 '+fmtNum(Math.round(amts.capital))+' 元，逐月損益率相加＝全年損益率。'+
+    '損益率＝金額÷起始本金 '+fmtNum(Math.round(amts.capital))+' 元，逐月損益率相加＝全年損益率；'+
+    '上方熱力圖最右欄的年化報酬率分母是該年期初資產（起始本金＋以前年度累計損益），與這裡的全年損益率不同。'+
     '點清單任一列，下方只列計入該月的紀錄，加總與該列金額相等。</p>'+
     '<table><thead><tr><th>年月</th><th>損益率（金額÷起始本金）</th><th>交易紀錄金額加總</th><th>計入筆數</th></tr></thead>'+
     '<tbody>'+rows+'</tbody></table></div>';
-  return head+'<div class="card heat"><div class="hint">點一個月份，下方只列計入該月的交易紀錄（已平倉照賣出月份、持有中照現價月份），每月金額就是下方那些紀錄逐筆相加；全年合計＝當年每月金額相加，損益率＝金額÷起始本金</div>'+
+  return head+'<div class="card heat"><div class="hint">點一個月份，下方只列計入該月的交易紀錄（已平倉照賣出月份、持有中照現價月份），每月金額就是下方那些紀錄逐筆相加，每月損益率＝每月金額÷起始本金；最右欄是該年年化報酬率＝[(期末資產÷期初本金)^(1÷1)−1]×100%，只算一年，期初本金＝起始本金＋以前年度累計損益、期末資產＝期初本金＋該年損益，下方小字是該年損益金額</div>'+
     grid+detail+monthRecon+total+reconTotal+list+'</div></section>';
 }
 
@@ -22263,8 +22307,8 @@ function parseSortValue(text){
   if(dm) return {n:(+dm[1])*10000+(+dm[2])*100+(dm[3]?+dm[3]:0),t:t};
   dm=t.match(/^(\d{1,2})\/(\d{1,2})(?:\D|$)/);
   if(dm) return {n:(+dm[1])*100+(+dm[2]),t:t};
-  /* 百分比優先：標籤前綴也認得，如熱力圖全年合計格
-     「全年合計-28.4%-123.4萬」取 -28.4，不可把負值當文字比，
+  /* 百分比優先：標籤前綴也認得，如熱力圖年化報酬率格
+     「年化報酬率-28.4%-123.4萬」取 -28.4，不可把負值當文字比，
      否則 -28.4 會排到 -4.7 前面。 */
   var pm=t.match(/([+\-]?\d+(?:\.\d+)?)\s*%/);
   if(pm) return {n:parseFloat(pm[1]),t:t};
@@ -22276,7 +22320,7 @@ function parseSortValue(text){
     var wv=parseFloat(wm[1]);
     return {n:wv*(wm[2]==="億"?100000000:10000),t:t};
   }
-  /* 帶正負號的數字出現在任何位置都認，如「收益 -1,234」「全年合計-28.4」 */
+  /* 帶正負號的數字出現在任何位置都認，如「收益 -1,234」「年化報酬率-28.4」 */
   var sm=t.match(/([+\-]\d+(?:\.\d+)?)/);
   if(sm) return {n:parseFloat(sm[1]),t:t};
   /* 開頭數字，如「346.50」「29 筆」「0.1425」 */
@@ -22318,7 +22362,7 @@ function applyTableSort(table,col,dir){
   if(!tbody) return;
   var rows=Array.prototype.slice.call(tbody.rows);
   /* 每輪明細的展開列（wf-fold-detail）跟著它上面那一輪一起移動，
-     排序後不可和該輪拆開；全年合計列仍固定在最後。 */
+     排序後不可和該輪拆開；全年金額合計列仍固定在最後。 */
   var units=[],pinned=[];
   rows.forEach(function(r){
     if(r.classList.contains("year-total")){ pinned.push(r); return; }
