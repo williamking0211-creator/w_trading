@@ -1469,14 +1469,6 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 .wf-fold-toggle{width:30px;height:30px;min-height:30px;border:1px solid var(--line);border-radius:8px;background:#fff;color:#2563eb;font-weight:800;line-height:1;margin-right:6px;vertical-align:middle}
 .wf-fold-toggle:hover{border-color:#2563eb}
 .wf-fold-detail td{background:#f7f9fc;line-height:1.75}
-.wf-sort-tourney{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px}
-.wf-sort-row{display:flex;flex-wrap:wrap;gap:4px 10px;padding:3px 0;font-size:13.5px;line-height:1.65}
-.wf-sort-row .wf-sort-rank{flex:none;width:52px;color:var(--muted);font-weight:700}
-.wf-sort-row .wf-sort-name{font-weight:800;min-width:118px}
-.wf-sort-row.winner{background:#eef4ff;border-radius:8px;padding-left:6px;padding-right:6px}
-.wf-sort-tag{border-radius:999px;background:#2563eb;color:#fff;font-size:12px;font-weight:800;padding:1px 9px;white-space:nowrap}
-.wf-sort-tag.control{background:#eef1f6;color:#47536b}
-@media(max-width:680px){.wf-sort-row .wf-sort-name{min-width:0}}
 @media(max-width:680px){
   .wf-detail-head{padding:10px 12px}
   .wf-detail-actions{margin-left:0}
@@ -2044,10 +2036,7 @@ function defaultParams(){
     revNewHighMonths:12, revStreakMonths:3,
     chipBuyDays:5, chipBuyStreak:2, holderCompareDays:20,
     growthQuarters:4, roeQuarters:4,
-    maAbovePct:100, grossMarginMin:20, growthRateMin:0,
-    /* 選股排序：空字串＝沿用目前（條件排序／近 rankDays 日漲幅）；
-       sortSeed 只供隨機選股固定種子重現同一組隨機排序 */
-    sortBy:"", sortSeed:1 };
+    maAbovePct:100, grossMarginMin:20, growthRateMin:0 };
 }
 /* 時損三件套的白話標籤（參數摘要／規則列／版本摘要共用） */
 function timeStopParts(p){
@@ -2061,92 +2050,20 @@ function timeStopParts(p){
   return parts;
 }
 function timeStopText(p){ return timeStopParts(p).join("；"); }
-/* ---------- 選股排序（十種新增＋原有依漲幅） ----------
-   排序只決定符合條件者誰先進場（取前 N 檔／逐日遞補順序），
-   不改變選股條件、資金、倉位、成本與進出場規則；所有分數
-   只用訊號日（含）以前的資料，不偷看未來。params.sortBy
-   為空＝沿用目前排序（依營收年增／平均營收年增條件，或
-   近 rankDays 日漲幅）。隨機選股用固定種子雜湊，同種子
-   同結果可重現；排序比較另外跑隨機 1000 次分布對照。 */
-var SORT_DEFS=[
-  {id:"momentum",name:"依漲幅優先",short:"依漲幅",
-   desc:"近 126 日漲幅由高到低（期間為排序漲幅期間參數）"},
-  {id:"highPrice",name:"高價股優先",short:"高價",
-   desc:"訊號日收盤價由高到低"},
-  {id:"lowPrice",name:"低價股優先",short:"低價",
-   desc:"訊號日收盤價由低到高"},
-  {id:"volBurst",name:"爆量優先",short:"爆量",
-   desc:"當日成交量／前 20 日平均量由高到低"},
-  {id:"strong",name:"強勢股優先",short:"強勢",
-   desc:"近期相對強度最高：近 21 日漲幅由高到低（減大盤同期間漲幅不改名次）"},
-  {id:"lowRisk",name:"低風險優先",short:"低風險",
-   desc:"距離停損點最近：停損參考點為前 20 日最低收盤，現價距該點跌幅最小者優先（錯了賠最少）"},
-  {id:"riskReward",name:"高風報比優先",short:"高風報比",
-   desc:"預估獲利空間相對風險最大：（前 252 日最高收盤距現價的漲幅空間）／（現價距前 20 日最低收盤的跌幅風險）由高到低"},
-  {id:"lowBias",name:"低乖離優先",short:"低乖離",
-   desc:"距 20 日均線乖離率絕對值由小到大（不追高、不接刀）"},
-  {id:"trend",name:"趨勢優先",short:"趨勢",
-   desc:"20MA 向上斜率最大：20 日均線近 10 日上升幅度由大到小"},
-  {id:"aiExpectancy",name:"AI歷史期望值優先",short:"AI歷史期望值",
-   desc:"過往相似條件期望收益最高：這檔股票過去同樣符合選股條件時，其後 20 日平均報酬由高到低（只計訊號日前已完成的紀錄，至少 5 次，否則排最後；歷史統計，不是未來保證）"},
-  {id:"random",name:"隨機選股",short:"隨機",
-   desc:"固定種子隨機排序（同種子可重現）；排序比較另跑隨機 1000 次分布"}
-];
-function sortDefOf(id){
-  for(var i=0;i<SORT_DEFS.length;i++)
-    if(SORT_DEFS[i].id===id) return SORT_DEFS[i];
-  return null;
-}
-function sortLabelOf(p){
-  var d=p&&sortDefOf(p.sortBy);
-  return d?d.name:"沿用目前排序";
-}
-/* King 指定的十組選股排序（排列組合全比）：滾動式前向回測每一輪
-   學習期，十組全部同場比完才鎖定實戰段，不再只試少數幾組就換
-   排序（舊版排序候選每回合只露出 4 組、最多跑 3 組，低價股
-   優先就是在那個小窗口勝出，沒跟其他組比過）。第 10 組隨機
-   選股是對照組：照樣跑、照樣排名，但不參選鎖定；另外換種子
-   跑多次隨機給分布，看勝出排序勝過隨機的比例。原有「依漲幅
-   優先」不在這十組內，滾動尋優不再用它當候選。 */
-var WF_SORT_IDS=["highPrice","lowPrice","volBurst","strong",
-  "lowRisk","riskReward","lowBias","trend","aiExpectancy","random"];
-function wfSortNamesText(){
-  return WF_SORT_IDS.map(function(id,i){
-    return (i+1)+"."+sortDefOf(id).name; }).join("、");
-}
-/* 選股排序比較併入 AI 自動優化（取消手動開始）：AI 自動優化
-   啟動時自動跑排序比較，排名交給「排序鍵」方向優先試，
-   Gemini 提案也看得到排名；留下與否仍以逐回合真回測綜合
-   評分決定，排名只是優先序、不是直接套用。 */
-function sortCompareRanking(){
-  var r=(typeof ui!=="undefined"&&ui.sortCompare)?ui.sortCompare.result:null;
-  if(!r||!r.rows||!r.rows.length) return [];
-  return r.rows.slice().sort(function(a,b){
-    return (b.score==null?-Infinity:b.score)-
-      (a.score==null?-Infinity:a.score);
-  });
-}
-function sortCompareRankOf(sortId){
-  var rows=sortCompareRanking();
-  for(var i=0;i<rows.length;i++)
-    if(rows[i].id===sortId) return i+1;
-  return null;
-}
-function sortComparePromptText(){
-  var rows=sortCompareRanking();
-  if(!rows.length) return "";
-  return "選股排序比較結果（本次 AI 自動優化開始時已自動跑完，"+
-    "最佳排序已交給你優先試；相同條件只換排序、"+
-    "綜合評分排名，勝過隨機為年化高於隨機選股的比例）："+
-    rows.map(function(row,i){
-      return (i+1)+". "+row.id+"（"+row.name+"）年化 "+
-        (row.metrics?fmtPct(row.metrics.cagr):"—")+
-        (row.randomPercentile!=null
-          ?"、勝過隨機 "+Math.round(row.randomPercentile*100)+"%":"");
-    }).join("；")+
-    "。請在前幾回合優先提案「排序鍵」方向、試排名最前面的排序"+
-    "（sortBy 設該 id），但留下與否以真回測綜合評分決定，"+
-    "不要只因排名就宣稱較好，也不要直接覆蓋原策略。\n";
+/* ---------- 選股順序（原本順序） ----------
+   符合條件者誰先進場（取前 N 檔／逐日遞補順序）：有「依營收
+   年增排序／依平均營收年增排序」條件就依該條件排序；只有
+   低波動／量比條件時依波動率由低到高；其餘依近 rankDays 日
+   漲幅由高到低。回測引擎的排序分數與這裡同一口徑。 */
+function originalSortLabel(conds,params){
+  var ids=(conds||[]).map(function(c){ return c.id; });
+  var p=params||{};
+  if(ids.indexOf("sortRevYoy3m")>=0) return "依平均營收年增排序";
+  if(ids.indexOf("sortRevYoy")>=0) return "依營收年增排序";
+  if(ids.length&&ids.every(function(id){
+      return id==="lowVol"||id==="volRatio"; }))
+    return "依波動率由低到高";
+  return "依近 "+(p.rankDays||126)+" 日漲幅由高到低";
 }
 function defaultCode(){
   return [
@@ -2343,6 +2260,38 @@ function loadState(){
         s.strategies.forEach(function(x){
           /* 舊策略補齊新參數預設值（例如時損），不覆蓋既有設定 */
           x.params=Object.assign(defaultParams(),x.params||{});
+          /* 選股排序條件已刪除、恢復原本選股順序：舊存檔的排序
+             參數清掉；用舊排序跑出的滾動／固定訊號結果與快照
+             不再代表目前順序，一併清掉，下次跑自動優化／固定
+             訊號回測會用原本順序重算，不拿舊數字冒充。 */
+          var hadSort=!!x.params.sortBy;
+          delete x.params.sortBy; delete x.params.sortSeed;
+          if(x.appliedSnapshot){
+            if(hadSort||(x.appliedSnapshot.params&&
+                x.appliedSnapshot.params.sortBy))
+              delete x.appliedSnapshot;
+            else if(x.appliedSnapshot.params){
+              delete x.appliedSnapshot.params.sortBy;
+              delete x.appliedSnapshot.params.sortSeed; }
+          }
+          if(x.backtestMeta){
+            delete x.backtestMeta.sortBy;
+            delete x.backtestMeta.sortSeed;
+            if(Array.isArray(x.backtestMeta.definitions))
+              x.backtestMeta.definitions=
+                x.backtestMeta.definitions.filter(function(d){
+                  return String(d).indexOf("選股排序：")!==0; });
+          }
+          if(x.walkForward&&(((x.walkForward.folds||[])
+                .some(function(f){ return f&&f.sortTournament; }))||
+              (x.walkForward.latest&&
+               (x.walkForward.latest.sortTournament||
+                (x.walkForward.latest.params&&
+                 x.walkForward.latest.params.sortBy)))))
+            delete x.walkForward;
+          if(x.fixedSignal&&x.fixedSignal.params&&
+              x.fixedSignal.params.sortBy)
+            delete x.fixedSignal;
           while(!x.id||seenIds[x.id]) x.id=uid();
           seenIds[x.id]=true;
         });
@@ -2407,7 +2356,6 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   autoOptLoop:{running:false,stopRequested:false,rounds:10,progress:"",note:"",session:null,confirmApply:false,instruction:"",model:"gemini",branchTop:3},
   walkForward:{running:false,stopRequested:false,progress:"",note:"",error:"",result:null,confirmApplyLatest:false,applyingLatest:false,applyLatestMsg:"",detailOpen:false,detailKey:"",foldAllOpen:false,foldOpen:{}},
   fixedSignal:{running:false,progress:"",note:"",error:""},
-  sortCompare:{running:false,stopRequested:false,progress:"",error:"",result:null},
   optSub:"overview", optRulesOpen:false, optBranchOpen:false, optAdvOpen:false, optFailedOpen:true,
   optAsk:{msgs:[],busy:false,draft:""}, optChat:[], optTry:{holdings:null,rebalance:null,liquidity:"keep",sort:"keep",running:false,progress:"",error:"",result:null}, optBottomDraft:"", optBottomImageName:"", optLuckCache:null, optQueue:[], optQueueActive:null, optQueueLog:[], optQueueNotice:"", optQueueTimer:null, optQueuePaused:"", optDirFail:{}, optDirHistory:{}, optGlobalBest:null, optDirShowAll:true, optDirDetail:null, optDiag:{results:{},busy:{},open:{}}, optCapacity:null, optTreeQuestions:[], optTreeQKey:"", optTreeQSource:"", optTreeQBusy:false,
   genMode:"ai", reportPro:false, tradeSort:"recent", tradePage:1, holdSort:"pnl", holdShowAll:false, holdPeriod:"cum", holdColor:"ret",
@@ -4112,7 +4060,7 @@ function rulesBarHTML(st){
   var plain;
   if(conds.length){
     plain="白話規則："+(p.rebalance==="daily"?"不定期（逐日訊號）：每個交易日收盤檢查條件，符合且有空位就進場，不等換股日，挑符合「":freqLabel(p.rebalance)+"選股，挑符合「")+conds.join("、")+
-      "」的股票，依排序（"+sortLabelOf(p)+"）取前 "+p.holdingsCount+" 檔等權持有"+
+      "」的股票，依原本選股順序（"+originalSortLabel(r.conditions,p)+"）取前 "+p.holdingsCount+" 檔等權持有"+
       (p.fourDigitOnly?"，只買四碼普通股（排除 00／91 開頭）":"")+
       (p.minClose?"，收盤價要高於 "+p.minClose+" 元":"")+
       (p.exitBelowQuarter?"；持有期間跌破 "+(p.exitMaDays||60)+" 日均線就出場":"")+
@@ -6462,14 +6410,7 @@ function aiHTML(st){
       field("liquidityDays","流動性成交值期間（日）","number","1","預設 60 日，比例在條件參數調整")+
       field("exitMaDays","跌破均線出場天數（日）","number","1","預設 60 日（季線）")+
       field("rankDays","排序漲幅期間（日）","number","1","預設 126 日")+
-      '<div class="field"><label for="param-sortBy">選股排序</label>'+
-      '<select id="param-sortBy" data-param="sortBy">'+
-      '<option value=""'+(!p.sortBy?" selected":"")+'>沿用目前（條件排序／依漲幅）</option>'+
-      SORT_DEFS.map(function(sd){
-        return '<option value="'+sd.id+'"'+
-          (p.sortBy===sd.id?" selected":"")+'>'+sd.name+'</option>';
-      }).join("")+'</select>'+
-      '<div class="help">符合條件者誰先進場；按「開始自動優化」時 AI 會先自動跑排序比較（隨機 1000 次對照），把最佳排序交給「排序鍵」方向優先試，不用另外按</div></div>'+
+      '<div class="help" style="margin:2px 0 8px">選股順序（原本順序）：有「依營收年增排序／依平均營收年增排序」條件就依該條件排序；只有低波動／量比條件時依波動率由低到高；其餘依近「排序漲幅期間」日漲幅由高到低取前幾檔。</div>'+
       field("volExpandDays","成交量放大均量天數（日）","number","1","預設 20 日")+
       field("volExpandMultiple","成交量放大倍數","number","0.1","預設 1.5 倍")+
       field("maAbovePct","站上均線比例（%）","number","1","收盤價須達均線的此比例，100 表示站上均線")+
@@ -6511,13 +6452,13 @@ function aiHTML(st){
     return '<div class="opt-wrap">'+subtabs+optDialogHTML(st)+optBottomHTML()+'</div>';
   var loop=ui.autoOptLoop, session=loop.session, goal=goalOf(st);
   var busy=loop.running||ui.aiOpt.running||ui.btRunning||
-    ui.walkForward.running||ui.fixedSignal.running||ui.sortCompare.running;
+    ui.walkForward.running||ui.fixedSignal.running;
   var conds=researchOf(st).conditions;
   var roundsOpts=[10,30,50,100,300];
   if(roundsOpts.indexOf(loop.rounds||10)<0) roundsOpts.push(loop.rounds);
   var hero='<section class="opt-hero" aria-label="讓 AI 自動優化">'+
     '<h2>讓 AI 自動優化</h2>'+
-    '<p class="opt-lead">AI 連續做 '+(loop.rounds||10)+' 回合：開始時先自動跑選股排序比較、把最佳排序交給 AI 優先試，再每回合看前回合結果提新條件組合、真回測，留下比之前更好的版本；最佳版鎖定後跑驗證期對照，接著<b>自動跑滾動前向驗證</b>（以原版為起點、每輪重新尋優，結果顯示在下方目前最好內的滾動前向驗證區，不用另外按），跑完才結束。網頁要開著跑，關掉或重新整理就停止；可隨時按停止。</p>'+
+    '<p class="opt-lead">AI 連續做 '+(loop.rounds||10)+' 回合：每回合看前回合結果提新條件組合、真回測，留下比之前更好的版本；最佳版鎖定後跑驗證期對照，接著<b>自動跑滾動前向驗證</b>（以原版為起點、每輪重新尋優，結果顯示在下方目前最好內的滾動前向驗證區，不用另外按），跑完才結束。網頁要開著跑，關掉或重新整理就停止；可隨時按停止。</p>'+
     '<p class="opt-sub">目前策略「'+esc(st.name)+'」'+
     (conds.length?'，條件：'+esc(conds.map(function(c){return condLabel(c,p);}).join("、"))+'。':'，還沒有選股條件，先到「AI 研究」選條件（例如「突破高點」）再開始。')+'</p>'+
     '<div class="opt-instruct-label">每回合交代 AI（選填・研究目標）</div>'+
@@ -6561,8 +6502,7 @@ function aiHTML(st){
     (ui.optRulesOpen
       ?'<div class="opt-rules-body"><ul>'+
         '<li>「每回合交代 AI」就是研究目標：留空由 AI 自己挑方向，寫了每回合都照這個目標提案；例如「不要多加買進條件」就不新增條件、「只換選股用的資料」只動排序／門檻／資料期間、「不要改出場」跳過出場方向、「只調天數」只試期間參數、「降低回撤」改回撤優先評分。解析出的硬限制會寫在對話紀錄裡。</li>'+
-        '<li>開始後先自動跑選股排序比較（十種排序＋隨機 1000 次對照，只用訓練期），把排名與最佳排序交給「排序鍵」方向優先試，不用另外按開始排序比較；同一條件、參數與資料沒變時沿用上次排名，改了會自動重跑。交代不改排序或只研究其他單一方向時不跑。</li>'+
-        '<li>逐回合尋優與最佳版鎖定後驗證期對照跑完後，自動接著跑滾動前向驗證才結束，不用另外按開始滾動回測、也不另拉字卡：以開始優化時的原版為起點，每一輪只用學習期重新尋優（條件組合與參數都改、十組排序全比，隨機只作對照），鎖定後跑未參與尋優的實戰段，整合樣本外成績並與原版固定訊號同批段對照（公平比高低看切分日起同期間表）。驗證的是「每輪重新尋優」的做法，不是最佳版固定不改的成績；滾動結果不回頭改最佳版、也不交給 Gemini 選版。週期（學習／實戰）與每輪尋優回合在下方目前最好內的滾動前向驗證區或研究目標改；同一原版、週期、每輪回合與資料沒變時沿用上次結果不重跑，改了自動重跑。單獨研究一個方向（研究佇列）不跑滾動驗證；交代寫「不要跑滾動」可跳過。停止時若已進入滾動驗證，正在跑的這一輪跑完就停，保留已完成輪次的部分結果。</li>'+
+        '<li>逐回合尋優與最佳版鎖定後驗證期對照跑完後，自動接著跑滾動前向驗證才結束，不用另外按開始滾動回測、也不另拉字卡：以開始優化時的原版為起點，每一輪只用學習期重新尋優（條件組合與參數都改，選股順序維持原本順序），鎖定後跑未參與尋優的實戰段，整合樣本外成績並與原版固定訊號同批段對照（公平比高低看切分日起同期間表）。驗證的是「每輪重新尋優」的做法，不是最佳版固定不改的成績；滾動結果不回頭改最佳版、也不交給 Gemini 選版。週期（學習／實戰）與每輪尋優回合在下方目前最好內的滾動前向驗證區或研究目標改；同一原版、週期、每輪回合與資料沒變時沿用上次結果不重跑，改了自動重跑。單獨研究一個方向（研究佇列）不跑滾動驗證；交代寫「不要跑滾動」可跳過。停止時若已進入滾動驗證，正在跑的這一輪跑完就停，保留已完成輪次的部分結果。</li>'+
         '<li>接著以目前策略為原版真回測當基準，再連續跑 '+(loop.rounds||10)+' 回合（可選 10／30／50／100／300 回合）。選 Gemini 且有金鑰時，Gemini 每回合看前回合結果、目前最佳版與年化前 '+(loop.branchTop||3)+' 名版本，依研究目標在 W Pro 條件庫（最多 '+MAX_CONDITIONS+' 個條件）與參數範圍內提一組新條件組合，本機引擎真回測後跟目前最佳版比綜合評分，較好才留下、較差捨棄，下一回合再看結果提下一步；績效不由 Gemini 編。選本機引擎時，改在 25 個研究方向的候選池逐回合真回測（每回合最多 3 組候選）。</li>'+
         '<li>每回合輪流從年化報酬前 '+(loop.branchTop||3)+' 名的版本接著改（上方「調整」可改名數），改完仍跟目前最佳版比；留下／捨棄看綜合評分（年化／夏普／最大回撤／平均持有），不是只看年化。</li>'+
         '<li>失敗換方向照 FinLab 規則：一個方向連續 6 次執行失敗、或同一個錯誤出現 3 次，就換下一個方向不再研究它；連續 5 個方向都沒有成功的回測才停止。執行失敗指提案無法解析、提案與已試組合重複、條件缺資料或回測跑不出來；成功回測但沒進步不算失敗。</li>'+
@@ -6915,18 +6855,16 @@ function splitReportHTML(st){
 }
 
 /* ---------- 滾動式前向回測（Walk-Forward） ----------
-   每一輪只用學習期尋優（本機引擎逐回合真回測、只看學習期評分），
-   排序不在逐回合小窗口試：每輪學習期最後把 King 十組排序
-   （高價／低價／爆量／強勢／低風險／高風報比／低乖離／趨勢／
-   AI歷史期望值／隨機對照）全部同場比完，隨機只作對照不參選，
-   其餘九組勝出且勝過尋優後最佳版才換排序，鎖定選出策略後，
-   空手跑下一段未參與尋優的實戰行情；窗口往前
-   移動一格實戰期長度，逐輪重複，最後把每輪實戰段淨值整合為
-   樣本外成績，並與目前版本固定訊號（不尋優、不改進出訊號）同一批實戰段對照。但目前
-   版本是看著切分日前的訓練期選出來的，全段固定版整合含已看過
-   行情的偷看成分、年化偏高，不可直接跟滾動尋優比高低；所以
-   另外加切分日（驗證期起，預設 2021/1/1）起同期間公平對照：
-   兩邊只截切分日起的同批實戰段，那段沒參與目前版本選版。
+   每一輪只用學習期尋優（本機引擎逐回合真回測、只看學習期評分，
+   條件組合與參數都改，選股順序維持原本順序：營收排序條件或
+   依近 rankDays 日漲幅），鎖定選出策略後，空手跑下一段未參與
+   尋優的實戰行情；窗口往前移動一格實戰期長度，逐輪重複，
+   最後把每輪實戰段淨值整合為樣本外成績，並與目前版本固定
+   訊號（不尋優、不改進出訊號）同一批實戰段對照。但目前版本是
+   看著切分日前的訓練期選出來的，全段固定版整合含已看過行情的
+   偷看成分、年化偏高，不可直接跟滾動尋優比高低；所以另外加
+   切分日（驗證期起，預設 2021/1/1）起同期間公平對照：兩邊只截
+   切分日起的同批實戰段，那段沒參與目前版本選版。
    週期四種：學習 6 月／實戰 1 月、12／3、24／3（預設）、36／6。
    實戰段在實戰期前一交易日收盤以學習期末資料選股進場（訊號只用
    當下以前資料），段與段之間重新空手，換倉成本每段重計。 */
@@ -7233,48 +7171,6 @@ function wfSyncDetailDOM(){
   if(typeof enhanceTableScrollHints==="function")
     enhanceTableScrollHints(document);
 }
-/* 每輪十組排序全比明細：十組同學習期、相同條件只換排序的排名，
-   勝出者標明是否已鎖定；舊結果沒存這份資料就不顯示，不假裝比過 */
-function wfSortTournamentHTML(t){
-  if(!t) return "";
-  if(t.error)
-    return '<div class="wf-sort-tourney"><b>十組排序全比：</b>'+
-      '這一輪沒比成（'+esc(t.error)+'），排序維持尋優後最佳版的'+
-      '「'+esc(t.keptSortName||"沿用目前排序")+'」鎖定實戰段，'+
-      '不要把這一輪當成十組比過的結果。</div>';
-  if(!t.rows||!t.rows.length) return "";
-  var rows=t.rows.slice().sort(function(a,b){
-    return (a.rank||99)-(b.rank||99); }).map(function(r){
-    var isWinner=r.id===t.winnerId;
-    return '<div class="wf-sort-row'+(isWinner?" winner":"")+'">'+
-      '<span class="wf-sort-rank">第 '+(r.rank||"—")+' 名</span>'+
-      '<span class="wf-sort-name">'+esc(r.name)+'</span>'+
-      '<span>學習年化 <b class="num '+cls(r.cagr)+'">'+
-      (r.cagr==null?"—":fmtPct(r.cagr))+'</b></span>'+
-      '<span>夏普 '+(r.sharpe==null?"—":r.sharpe.toFixed(2))+'</span>'+
-      '<span>最大回撤 <span class="num '+cls(r.maxDD)+'">'+
-      (r.maxDD==null?"—":fmtPct(r.maxDD))+'</span></span>'+
-      (r.randomPercentile!=null
-        ?'<span>勝過隨機 '+Math.round(r.randomPercentile*100)+'%</span>':"")+
-      (isWinner?'<span class="wf-sort-tag">'+
-        (t.applied?"十組全比勝出・已鎖定實戰":"十組全比勝出")+'</span>':"")+
-      (r.id==="random"
-        ?'<span class="wf-sort-tag control">對照組・不參選鎖定</span>':"")+
-      '</div>';
-  }).join("");
-  return '<div class="wf-sort-tourney"><b>十組排序全比</b>'+
-    '<span class="small muted">（同一學習期、相同選股條件與進出場，'+
-    '只換排序，依綜合評分排名；隨機選股另外換種子跑 '+
-    fmtNum(t.randomRuns||0)+' 次作對照'+
-    (t.randomCagrP50!=null?'，隨機年化中位數 '+
-      fmtPct(t.randomCagrP50):"")+'）</span>'+rows+
-    '<div class="small muted">'+(t.applied
-      ?'勝出的是「'+esc(t.winnerName)+'」，已鎖定這個排序跑'+
-       '下一段實戰行情；實戰段未參與這一輪比對。'
-      :'勝出的是「'+esc(t.winnerName)+'」，但綜合評分沒有勝過'+
-       '尋優後最佳版（排序「'+esc(t.keptSortName||"沿用目前排序")+
-       '」），這一輪保留原排序鎖定實戰段，不硬換。')+'</div></div>';
-}
 function wfFoldTableHTML(folds){
   if(!folds||!folds.length) return "";
   function pct(v){ return v==null||!isFinite(v)?"—":fmtPct(v); }
@@ -7322,7 +7218,7 @@ function wfFoldTableHTML(folds){
       '、最大回撤 '+pct(f.test&&f.test.maxDD)+
       '；目前版本固定訊號實戰報酬 '+
       pct(f.origTest&&f.origTest.total)+'。</span>'+
-      wfSortTournamentHTML(f.sortTournament)+'</td></tr>';
+      '</td></tr>';
     return '<tr><td data-label="輪次・期間" class="l">'+
       foldToggleHTML(f,open)+'<b>第 '+f.n+' 輪</b><br>'+
       periodHTML(f)+'</td>'+
@@ -7515,12 +7411,10 @@ function wfResultHTML(result,reportMode,fallbackFairStart){
     wfChartSVG(result.equity,origEquity,fairStart,derivedOrig)+
     wfDetailHTML(result,foldTable,reportMode)+
     '<p class="small muted">固定訊號規定：目前版本的條件、參數、'+
-    '排序與進出場在整段期間鎖定，不尋優、不改訊號，直接依原訊號'+
+    '選股順序與進出場在整段期間鎖定，不尋優、不改訊號，直接依原訊號'+
     '進出；每個訊號只用至訊號日收盤為止的資料判定，不用之後的'+
-    '行情回頭挑股或改出場。滾動尋優每輪只用學習期尋優，排序'+
-    '每輪把十組（高價／低價／爆量／強勢／低風險／高風報比／'+
-    '低乖離／趨勢／AI歷史期望值／隨機對照）全部比完、隨機只作'+
-    '對照不參選，勝出才鎖定，鎖定後才'+
+    '行情回頭挑股或改出場。滾動尋優每輪只用學習期尋優（條件'+
+    '組合與參數都改，選股順序維持原本順序），鎖定後才'+
     '跑實戰段，實戰行情未參與該輪尋優；實戰段在實戰期前一交易日收盤以學習期末'+
     '資料選股進場，段與段重新空手、換倉成本每段重計，整合淨值逐段'+
     '複利接續。紅漲綠跌。反覆看整合結果改策略，實戰段仍會被污染，'+
@@ -7602,22 +7496,7 @@ function wfLatestPanelHTML(st,result){
     (summary?'，'+esc(summary):"")+'；實戰段 '+
     esc(fmtFullDate(testStart))+' 至 '+esc(fmtFullDate(testEnd))+
     '。'+wfNextReoptText(nextReopt)+'</p>'+
-    (function(){
-      var t=(latest&&latest.sortTournament)||
-        (lastFold&&lastFold.sortTournament);
-      if(!t) return "";
-      if(t.error)
-        return '<p class="small muted" style="margin:8px 0 0">'+
-          '最新一輪十組排序全比沒比成（'+esc(t.error)+'），'+
-          '排序維持「'+esc(t.keptSortName||"沿用目前排序")+'」。</p>';
-      return '<p class="small muted" style="margin:8px 0 0">'+
-        '最新一輪十組排序全比（'+esc(wfSortNamesText())+'）'+
-        '勝出「<b>'+esc(t.winnerName)+'</b>」'+
-        (t.applied?'，已鎖定這個排序跑實戰段'
-          :'，但未勝過尋優後最佳版，保留「'+
-           esc(t.keptSortName||"沿用目前排序")+'」鎖定實戰段')+
-        '；十組排名在下方每輪明細展開最新一輪看。</p>';
-    })();
+    '';
   if(wf.applyingLatest)
     return head+'<p class="small" style="margin:10px 0 0">'+
       '<b>最新一輪參數已代入，正在自動跑回測…</b>'+
@@ -7796,7 +7675,7 @@ function retryWfLatestBacktest(st){
   runWfLatestBacktest(st);
 }
 /* ---------- 目前版本固定訊號回測（不尋優、不看未來） ----------
-   按下時把目前版本的條件、參數、排序、持股檔數、換股頻率、
+   按下時把目前版本的條件、參數、選股順序、持股檔數、換股頻率、
    停損停利／移動停利／時損與成本原樣鎖定，整段不尋優、不改
    進出訊號，直接依原訊號進出。每個訊號只用至訊號日收盤為止
    的資料判定（月營收次月 11 日後、財報公布期限後才可用，
@@ -7807,7 +7686,7 @@ function retryWfLatestBacktest(st){
    只建立持股與暖身，該段數字僅供對照、不作結論。 */
 function fixedSignalRulesHTML(lockDate){
   return '<ul class="fixed-signal-rules">'+
-    '<li><b>鎖定不改：</b>按下時鎖定目前版本的條件、參數、排序、'+
+    '<li><b>鎖定不改：</b>按下時鎖定目前版本的條件、參數、選股順序、'+
     '持股檔數、換股頻率、停損停利／移動停利／時損與成本；整段'+
     '不尋優、不改進出訊號，不因後來漲跌增刪交易，直接依原訊號進出。</li>'+
     '<li><b>不看未來行情：</b>每個訊號只用至訊號日收盤為止的資料'+
@@ -7878,7 +7757,7 @@ function fixedSignalResultHTML(st,includeRules){
 function fixedSignalHTML(st){
   var fs=ui.fixedSignal,goal=goalOf(st),split=splitCfgOf(goal);
   var busy=fs.running||ui.walkForward.running||ui.autoOptLoop.running||
-    ui.aiOpt.running||ui.btRunning||ui.sortCompare.running;
+    ui.aiOpt.running||ui.btRunning;
   return '<div class="fixed-signal">'+
     '<h4>目前版本固定訊號回測（不尋優、不看未來）</h4>'+
     '<p class="fin-sub">可以這樣規定，而且這裡直接照規定真跑：'+
@@ -7912,7 +7791,7 @@ function fixedSignalReportHTML(st){
 function runFixedSignalBacktest(st){
   var fs=ui.fixedSignal;
   if(fs.running||ui.walkForward.running||ui.autoOptLoop.running||
-      ui.aiOpt.running||ui.btRunning||ui.sortCompare.running){
+      ui.aiOpt.running||ui.btRunning){
     toast("回測或 AI 優化進行中，先等它完成");
     return Promise.resolve();
   }
@@ -8034,12 +7913,12 @@ function runFixedSignalBacktest(st){
   });
 }
 /* ---------- 滾動前向驗證併入 AI 自動優化（不另拉卡） ----------
-   按「開始自動優化」後流程依序跑：選股排序比較 → 逐回合尋優
+   按「開始自動優化」後流程依序跑：逐回合尋優
    → 最佳版鎖定後驗證期對照 → 滾動前向驗證自動跑完才結束，
    結果顯示在 AI 優化頁「目前最好」卡內的滾動前向驗證區，
    不再有獨立字卡與手動開始按鈕。滾動驗證以開始優化時的
    原版為起點，每一輪只用學習期重新尋優（條件組合與參數
-   都改、十組排序全比），鎖定後跑未參與尋優的實戰段；
+   都改，選股順序維持原本順序），鎖定後跑未參與尋優的實戰段；
    驗證的是「每輪重新尋優」這個做法，不是最佳版固定不改
    的成績。滾動結果不回頭改最佳版、也不交給 Gemini 選版。
    單獨研究一個方向（研究佇列）不跑滾動驗證，完整自動
@@ -8135,7 +8014,7 @@ function wfFlowHTML(st){
   var start=goal.start||st.params.start||"2015-01-01";
   var endEst=goal.end||dateStr(new Date());
   var estFolds=walkForwardWindows(start,endEst,preset).length;
-  var estRuns=estFolds*(1+rounds*3+2+1);
+  var estRuns=estFolds*(1+rounds*3+2);
   var result=(wf.result&&wf.result.strategyId===st.id)
     ?wf.result:st.walkForward;
   var sessWf=(session&&session.strategyId===st.id)
@@ -8156,14 +8035,11 @@ function wfFlowHTML(st){
   return '<div class="wf-flow" aria-label="滾動前向驗證（AI 自動優化自動跑）">'+
     '<h4>滾動前向驗證（AI 自動優化自動跑，不用另外按）</h4>'+
     '<p class="fin-sub">按上方「開始自動優化」後，流程依序是：'+
-    '選股排序比較 → 逐回合尋優 → 最佳版鎖定後驗證期對照 → '+
+    '逐回合尋優 → 最佳版鎖定後驗證期對照 → '+
     '<b>滾動前向驗證自動跑完才結束</b>，結果就顯示在這裡，'+
     '不另外拉卡、也沒有手動開始按鈕。滾動驗證以開始優化時的'+
     '<b>原版</b>為起點，每一輪只用學習期重新尋優（條件組合與'+
-    '參數都改；<b>排序用十組排列組合全比</b>：'+
-    esc(wfSortNamesText())+'，隨機選股只作對照、不參選鎖定，'+
-    '其餘九組勝出且綜合評分勝過尋優後最佳版才換排序，'+
-    '沒勝過就保留原排序並在每輪明細寫明），鎖定選出策略後'+
+    '參數都改，選股順序維持原本順序），鎖定選出策略後'+
     '空手跑下一段未參與尋優的實戰行情，再把窗口往前移動一格'+
     '實戰期長度重複；最後整合每輪實戰段淨值，就是樣本外成績，'+
     '並與原版固定訊號同批實戰段對照。驗證的是「每輪重新尋優」'+
@@ -8196,7 +8072,7 @@ function wfFlowHTML(st){
       }).join("")+'</select></label></div>'+
     '<p class="fin-sub">依目前研究目標起訖（'+esc(fmtFullDate(start))+
     ' 至 '+esc(fmtFullDate(endEst))+'）約 '+estFolds+' 輪、最多約 '+
-    fmtNum(estRuns)+' 次全市場掃描（每輪含一次十組排序全比掃描），'+
+    fmtNum(estRuns)+' 次全市場掃描，'+
     '加上逐回合尋優，整段自動優化可能跑很久，請保持網頁開著；'+
     '可隨時停止，保留已完成輪次的部分結果。學習期尋優用本機引擎，'+
     '不呼叫 Gemini。週期與每輪回合在這裡或「AI 研究」研究目標改，'+
@@ -8224,7 +8100,7 @@ function wfReportHTML(st){
   var stale=r.baseSummary&&r.baseSummary!==curSummary;
   return '<section class="block"><div class="block-head">'+
     '<h2>滾動式前向回測</h2><span class="note">'+esc(r.presetLabel)+
-    '・每輪學習期尋優＋十組排序全比、鎖定跑實戰段</span></div>'+
+    '・每輪學習期尋優、鎖定跑實戰段</span></div>'+
     '<div class="card oos-card">'+
     (stale?'<p class="small muted">注意：目前條件摘要與跑滾動回測時不同，'+
       '以下結果是先前組合的滾動成績；改完條件請按開始自動優化，流程會自動重跑滾動前向驗證再看。</p>':"")+
@@ -8247,7 +8123,7 @@ function runWalkForward(st,opts){
      全市場資料一併傳入，不重載）；沒有手動開始入口。 */
   if(wf.running||ui.fixedSignal.running||
       (ui.autoOptLoop.running&&!opts.fromAutoOpt)||
-      ui.aiOpt.running||ui.btRunning||ui.sortCompare.running){
+      ui.aiOpt.running||ui.btRunning){
     toast("回測或 AI 優化進行中，先等它完成");
     return Promise.resolve(null);
   }
@@ -8434,10 +8310,6 @@ function runWalkForward(st,opts){
             var cat=AUTO_OPT_CATEGORIES[
               catPointer%AUTO_OPT_CATEGORIES.length];
             catPointer++; scanned++;
-            /* 排序不在逐回合小窗口裡試：每一輪學習期最後把
-               King 十組排序全部同場比完（sortTournament），
-               勝出才鎖定實戰段，避免只試 3 組就換成低價股優先 */
-            if(cat.name==="排序鍵") continue;
             var attempt=catAttempts[cat.name]||0;
             var gen=autoOptCandidates(cat.name,baseVersion,goal,attempt);
             if(!gen.applicable||!gen.candidates.length) continue;
@@ -8523,147 +8395,8 @@ function runWalkForward(st,opts){
             return tick().then(nextRound);
           });
         }
-        /* 十組排序全比：尋優回合結束後，在同一學習期、尋優後
-           最佳版的相同條件與進出場下，只換排序把 King 十組
-           全部跑完（一次掃描同時算十組分數，隨機另外換種子
-           跑多次作對照分布），依綜合評分排名；隨機是對照組
-           不參選，其餘九組勝出者綜合評分勝過尋優後最佳版才
-           換排序鎖定實戰段，沒勝過就保留原排序並在明細寫明，
-           不硬換。比對只用學習期，實戰段未參與。 */
-        function sortTournament(){
-          var tourneyConds=best.conditions.filter(function(c){
-            return c.id!=="sortRevYoy"&&c.id!=="sortRevYoy3m"; });
-          var keptSortName=sortDefOf(best.params.sortBy)
-            ?sortDefOf(best.params.sortBy).name
-            :(best.conditions.some(function(c){
-                return c.id==="sortRevYoy3m"; })
-              ?"依平均營收年增排序"
-              :(best.conditions.some(function(c){
-                  return c.id==="sortRevYoy"; })
-                ?"依營收年增排序":"沿用目前排序"));
-          var params=evalParams(best.params);
-          var cfg=btConfig(st,{conditions:tourneyConds,
-            params:params,compareSorts:true});
-          if(!cfg.used.length||cfg.skipped.length){
-            return Promise.resolve({error:"條件缺資料："+
-              cfg.skipped.map(function(x){
-                return condLabel(x.cond,params)+"（"+x.reason+"）";
-              }).join("；"),keptSortName:keptSortName});
-          }
-          /* 隨機對照次數：輪次多或逐日訊號時減少，避免整批
-             滾動跑不完；實際次數寫進明細，不假裝跑滿 1000 次 */
-          var randomRuns=params.rebalance==="daily"?50
-            :(windows.length>80?100:200);
-          setProgress("滾動前向驗證：第 "+win.n+"／"+
-            windows.length+" 輪・學習期 "+win.trainStart+" 至 "+
-            win.trainEnd+" 十組排序全比中（"+wfSortNamesText()+
-            "；隨機對照 "+randomRuns+" 次），比完才鎖定實戰段…");
-          renderContent();
-          return runBacktestCore({
-            cfg:cfg,calendarStock:uni.calendarStock,
-            randomRuns:randomRuns,
-            minRebalances:1,minSpanDays:3,
-            onProgress:function(text){
-              setProgress("滾動前向驗證：第 "+win.n+"／"+
-                windows.length+" 輪・十組排序全比："+
-                String(text||"").replace(/^排序比較：/,""));
-              renderContent();
-            },
-            forEachStock:function(cb){
-              var inner=Promise.resolve(),idx=0;
-              uni.stocks.forEach(function(stock){
-                inner=inner.then(function(){
-                  cb(stock); idx++;
-                  if(idx%200===0) return tick();
-                });
-              });
-              return inner;
-            },
-            getStock:function(sym){
-              return Promise.resolve(uni.bySymbol[sym]||null);
-            }
-          }).then(function(result){
-            var compare=result.sortCompare;
-            if(!compare||!compare.rows)
-              throw new Error("排序全比沒有產生結果");
-            function r6(v){
-              return v==null||!isFinite(v)?null
-                :Math.round(v*1000000)/1000000; }
-            var rows=compare.rows.filter(function(r){
-              return WF_SORT_IDS.indexOf(r.id)>=0;
-            }).map(function(r){
-              return {id:r.id,name:r.name,
-                cagr:r6(r.metrics?r.metrics.cagr:null),
-                sharpe:r6(r.metrics?r.metrics.sharpe:null),
-                maxDD:r6(r.metrics?r.metrics.maxDD:null),
-                total:r6(r.metrics?r.metrics.total:null),
-                score:r.metrics
-                  ?aiOptScore(r.metrics,r.avgHoldDays,goal):null,
-                avgHoldDays:r.avgHoldDays,
-                randomPercentile:r6(r.randomPercentile)};
-            });
-            rows.sort(function(a,b){
-              return (b.score==null?-Infinity:b.score)-
-                (a.score==null?-Infinity:a.score); });
-            rows.forEach(function(r,i){ r.rank=i+1; });
-            var winner=null;
-            rows.forEach(function(r){
-              if(!winner&&r.id!=="random"&&r.score!=null)
-                winner=r; });
-            if(!winner)
-              throw new Error("十組排序都算不出學習期成績");
-            var tournament={rows:rows.map(function(r){
-                return {id:r.id,name:r.name,rank:r.rank,
-                  cagr:r.cagr,sharpe:r.sharpe,maxDD:r.maxDD,
-                  total:r.total,
-                  randomPercentile:r.randomPercentile}; }),
-              winnerId:winner.id,winnerName:winner.name,
-              winnerRank:winner.rank,
-              randomRuns:compare.random?compare.random.runs:0,
-              randomCagrP50:r6(compare.random&&compare.random.cagr
-                ?compare.random.cagr.p50:null),
-              keptSortName:keptSortName,applied:false};
-            var winnerMetrics={cagr:winner.cagr,
-              sharpe:winner.sharpe,maxDD:winner.maxDD,
-              total:winner.total};
-            if(winner.id===(best.params.sortBy||"")){
-              /* 勝出的就是目前排序：鎖定的就是十組全比勝出者 */
-              tournament.applied=true;
-              best=Object.assign({},best,{
-                conditions:cloneCondList(tourneyConds),
-                metrics:winnerMetrics,
-                avgHoldDays:winner.avgHoldDays,
-                score:winner.score,
-                label:(best.label==="目前版本"
-                  ?"十組排序全比勝出「"+winner.name+"」鎖定"
-                  :best.label+"・十組排序全比勝出「"+
-                   winner.name+"」鎖定")});
-              kept++;
-            }else if(winner.score>best.score+epsilon){
-              tournament.applied=true;
-              best={conditions:cloneCondList(tourneyConds),
-                params:Object.assign({},best.params,
-                  {sortBy:winner.id,
-                   start:origParams.start,end:origParams.end}),
-                metrics:winnerMetrics,
-                avgHoldDays:winner.avgHoldDays,
-                score:winner.score,
-                label:(best.label==="目前版本"
-                  ?"十組排序全比勝出「"+winner.name+"」鎖定"
-                  :best.label+"・十組排序全比勝出「"+
-                   winner.name+"」鎖定")};
-              kept++;
-            }
-            return tournament;
-          }).catch(function(e){
-            return {error:(e&&e.message)||"未知錯誤",
-              keptSortName:keptSortName};
-          });
-        }
-        return nextRound().then(sortTournament)
-        .then(function(tournament){
-          return {original:original,best:best,kept:kept,
-            sortTournament:tournament};
+        return nextRound().then(function(){
+          return {original:original,best:best,kept:kept};
         });
       });
     }
@@ -8697,7 +8430,6 @@ function runWalkForward(st,opts){
                 label:opt.kept?opt.best.label:"目前版本（尋優無改進）",
                 summary:versionSummaryText(opt.best),
                 kept:opt.kept,
-                sortTournament:opt.sortTournament||null,
                 train:slimSplitMetrics(opt.best.metrics),
                 test:bestTest.metrics||null,
                 origTest:origTest.metrics||null,
@@ -8713,7 +8445,6 @@ function runWalkForward(st,opts){
                  日期＝本輪實戰段起日＋一格實戰期長度 */
               result.latest={fold:win.n,label:fold.label,
                 summary:fold.summary,kept:opt.kept,
-                sortTournament:opt.sortTournament||null,
                 conditions:cloneCondList(opt.best.conditions),
                 params:Object.assign({},opt.best.params),
                 trainStart:win.trainStart,trainEnd:win.trainEnd,
@@ -8769,9 +8500,7 @@ function runWalkForward(st,opts){
           ?"；最新一輪是第 "+result.latest.fold+
             " 輪，可按下方「套用最新一輪參數」，下次重新尋優日期 "+
             fmtFullDate(result.latest.nextReoptDate):"")+
-        "。每一輪學習期都把十組排序全部比完才鎖定實戰段"+
-        "（隨機只作對照），十組排名在每輪明細展開看；"+
-        "整合走勢在 AI 優化頁目前最好內的滾動前向驗證區，報告頁也有同一份結果。";
+        "。整合走勢在 AI 優化頁目前最好內的滾動前向驗證區，報告頁也有同一份結果。";
     });
   }).catch(function(e){
     wf.error="滾動前向驗證沒有跑成："+
@@ -9239,8 +8968,7 @@ function loadUniverseForOpt(need,onProgress){
 }
 function runAiOptimization(st,direction){
   if(ui.aiOpt.running||ui.btRunning||ui.autoOptLoop.running||
-      ui.walkForward.running||ui.fixedSignal.running||
-      ui.sortCompare.running){
+      ui.walkForward.running||ui.fixedSignal.running){
     toast("回測或 AI 優化進行中，先等它完成"); return Promise.resolve();
   }
   direction=String(direction||"").trim();
@@ -9479,7 +9207,7 @@ function cfgSignature(cfg){
     vn:[cfg.volEnoughDays,cfg.volEnoughMin],
     lv:[cfg.lowVolDays,cfg.lowVolMax],
     lq:[cfg.liquidityDays,cfg.liquidityPct],
-    rank:cfg.rankDays,sort:[cfg.sortBy||"",cfg.sortSeed||1],
+    rank:cfg.rankDays,
     rev:[cfg.revYoyMin,cfg.revMomMin,cfg.revNewHighMonths,cfg.revStreakMonths],
     chip:[cfg.chipBuyDays,cfg.chipBuyStreak],holder:cfg.holderCompareDays,
     fin:[cfg.growthQuarters,cfg.roeQuarters,cfg.sortRevMonths],
@@ -9538,8 +9266,7 @@ function versionSummaryText(version){
   var conds=version.conditions.map(function(c){
     return condLabel(c,p); }).join("、")||"（無條件）";
   return conds+"；持股 "+(p.holdingsCount||10)+" 檔・"+
-    freqSwap(p.rebalance)+"・"+exitModeLabel(p)+
-    (sortDefOf(p.sortBy)?"・排序："+sortDefOf(p.sortBy).name:"");
+    freqSwap(p.rebalance)+"・"+exitModeLabel(p);
 }
 var AUTO_OPT_CATEGORIES=[
   {name:"組合搭配",multi:true},{name:"突破天數",multi:true},
@@ -9566,8 +9293,9 @@ function autoOptCandidates(category,best,goal,attempt){
   }
   function cloneC(){ return cloneCondList(conds); }
   function cand(name,newConds,patch){
-    return {name:name,conditions:newConds||cloneC(),
-      params:Object.assign({},params,patch||{})};
+    var cp=Object.assign({},params,patch||{});
+    delete cp.sortBy; delete cp.sortSeed; /* 選股排序條件已刪除 */
+    return {name:name,conditions:newConds||cloneC(),params:cp};
   }
   function setVal(id,value){
     return cloneC().map(function(c){
@@ -9763,30 +9491,8 @@ function autoOptCandidates(category,best,goal,attempt){
     return some(out);
   }
   if(category==="排序鍵"){
-    /* 十種選股排序納入 AI 尋優：只換排序參數、移除營收排序
-       條件（避免兩套排序混淆），其他條件與進出場不動；
-       每回合露出 4 組、後續回合輪替接著試。AI 自動優化開始時
-       已自動跑排序比較，
-       依排名優先試前面的排序，候選名稱標名次讓紀錄看得到
-       AI 抓到了哪個排序條件。 */
-    var sortConds=conds.filter(function(c){
-      return c.id!=="sortRevYoy"&&c.id!=="sortRevYoy3m"; });
-    var rankRows=sortCompareRanking();
-    var orderedSorts=SORT_DEFS.slice().sort(function(a,b){
-      var ra=sortCompareRankOf(a.id), rb=sortCompareRankOf(b.id);
-      return (ra==null?999:ra)-(rb==null?999:rb);
-    });
-    orderedSorts.forEach(function(sd){
-      if((params.sortBy||"")!==sd.id){
-        var rank=sortCompareRankOf(sd.id);
-        out.push(cand("排序改為"+sd.name+
-          (rank?"（排序比較第 "+rank+" 名）":""),
-          cloneCondList(sortConds),{sortBy:sd.id}));
-      }
-    });
-    if(params.sortBy)
-      out.push(cand("排序改回沿用目前（條件排序／依漲幅）",
-        cloneC(),{sortBy:""}));
+    /* 原本選股順序內的排序調整：依營收年增／平均營收年增排序
+       條件與排序漲幅期間，其他條件與進出場不動。 */
     if(has("sortRevYoy3m")){
       var curS=get("sortRevYoy3m").value!=null?+get("sortRevYoy3m").value:3;
       [2,6,3,12].forEach(function(m){
@@ -10485,7 +10191,7 @@ function optPickParams(params){
   var out={};
   Object.keys(OPT_PARAM_RANGES).forEach(function(k){
     if(params&&params[k]!=null) out[k]=params[k]; });
-  ["rebalance","oddLot","exitBelowQuarter","fourDigitOnly","sortBy","sortSeed"].forEach(function(k){
+  ["rebalance","oddLot","exitBelowQuarter","fourDigitOnly"].forEach(function(k){
     if(params&&params[k]!=null) out[k]=params[k]; });
   return out;
 }
@@ -10583,7 +10289,6 @@ function optProposalPrompt(st,session,baseVersion,roundNo,rounds,goal,restrictio
     "基準版參數 JSON："+JSON.stringify(optPickParams(baseVersion.params))+"\n\n"+
     "前回合結果（看完再提下一步，不要重複已試過的組合）：\n"+history+"\n"+
     "方向統計：\n"+dirStats+"\n"+
-    sortComparePromptText()+
     "最近已試提案名稱："+triedNames+"\n\n"+
     "條件庫（id（名稱；參數規格））：\n"+library+"\n"+
     (unavailable.length
@@ -10591,9 +10296,7 @@ function optProposalPrompt(st,session,baseVersion,roundNo,rounds,goal,restrictio
     "\n可調參數與範圍："+paramRanges+
     "；rebalance 只能是 daily（不定期逐日訊號：每天檢查條件、符合且有空位進場、停損停利移動停利時損出場）／weekly／monthly／quarterly／semiannual／annual；"+
     "oddLot（零股）、exitBelowQuarter（跌破均線出場）、fourDigitOnly（四碼普通股）是 true／false。"+
-    "選股排序 sortBy 可在 params 設定（字串）：空字串沿用目前排序，或 "+
-    SORT_DEFS.map(function(sd){return sd.id+"（"+sd.name+"）";}).join("、")+
-    "；sortBy 有值時排序由它決定、依營收年增排序條件會被移除，排序只決定符合條件者誰先進場。"+
+    "選股順序維持原本順序：有依營收年增排序／依平均營收年增排序條件就依該條件排序，其餘依近 rankDays 日漲幅由高到低；不要提案其他排序方式。"+
     "長抱低報酬改善方向（持股天數太長又沒什麼賺錢的慢牛佔位）參數：timeStopDays＋timeStopReturn（持有達天數且報酬低於此%出場）、maxHoldDays（最長持有上限天數、到期不論報酬出場）、slowDays＋slowGainMax＋slowTrailingStop（慢牛收緊停利：持有達 slowDays 天且報酬不超過 slowGainMax% 時自持有期高點回落 slowTrailingStop% 出場）；0 表示不設，時損／最長持有出場後須等訊號曾不符合才可再進場；此方向也含資金周轉，可同時調 holdingsCount／positionPct（例如時損 365 天／報酬低於 10%＋持股 20 檔・每檔 5%，出場空位遞補新訊號）。"+
     "參數只在對應條件存在時才有作用，改無關參數會被正規化回基準值。\n\n"+
     "輸出格式（只輸出這個 JSON）："+
@@ -10675,6 +10378,7 @@ function sanitizeGeminiProposal(text,baseVersion,restrictions,goal,session){
     }
   }
   var params=Object.assign({},baseVersion.params);
+  delete params.sortBy; delete params.sortSeed; /* 選股排序條件已刪除 */
   var provided={};
   if(obj.params&&typeof obj.params==="object"){
     Object.keys(OPT_PARAM_RANGES).forEach(function(k){
@@ -10694,14 +10398,6 @@ function sanitizeGeminiProposal(text,baseVersion,restrictions,goal,session){
       if(typeof obj.params[k]==="boolean"){
         params[k]=obj.params[k]; provided[k]=params[k]; }
     });
-    if(typeof obj.params.sortBy==="string"&&
-       (obj.params.sortBy===""||sortDefOf(obj.params.sortBy))){
-      params.sortBy=obj.params.sortBy;
-      provided.sortBy=params.sortBy;
-      if(params.sortBy)
-        conds=conds.filter(function(c){
-          return c.id!=="sortRevYoy"&&c.id!=="sortRevYoy3m"; });
-    }
   }
   var cap=goal.holdingsCap||30;
   params.holdingsCount=Math.min(cap,Math.max(1,
@@ -10763,8 +10459,7 @@ function sanitizeGeminiProposal(text,baseVersion,restrictions,goal,session){
     if(!need.some(function(id){ return condIds.indexOf(id)>=0; }))
       params[k]=baseVersion.params[k];
   });
-  if(condIds.indexOf("sortRevYoy")>=0||condIds.indexOf("sortRevYoy3m")>=0||
-     (params.sortBy&&params.sortBy!=="momentum"))
+  if(condIds.indexOf("sortRevYoy")>=0||condIds.indexOf("sortRevYoy3m")>=0)
     params.rankDays=baseVersion.params.rankDays;
   var candidate={name:name||conds.map(function(c){
       return condLabel(c,params); }).join("、"),
@@ -10777,8 +10472,7 @@ function sanitizeGeminiProposal(text,baseVersion,restrictions,goal,session){
 function runAutoOptLoop(st,rounds,opts){
   var loop=ui.autoOptLoop;
   if(loop.running||ui.aiOpt.running||ui.btRunning||
-      ui.walkForward.running||ui.fixedSignal.running||
-      ui.sortCompare.running){
+      ui.walkForward.running||ui.fixedSignal.running){
     toast("回測或 AI 優化進行中，先等它完成"); return Promise.resolve();
   }
   rounds=Math.round(+rounds)||10;
@@ -10816,12 +10510,6 @@ function runAutoOptLoop(st,rounds,opts){
     return splitCfg?Object.assign({},p,{end:splitCfg.trainEnd}):p;
   }
   var fieldCheck=aiOptFieldCheck(origConds.concat(CONDITIONS));
-  /* 排序比較取消手動開始：AI 自動優化啟動時自動跑並交最佳排序。
-     交代不改排序、或只研究其他單一方向時不跑（佇列輪到「排序鍵」
-     方向時會自動跑）；其餘情況（含只研究排序鍵）都自動跑。 */
-  var shouldAutoSort=restrictions.blocked.indexOf("排序鍵")<0&&
-    (!restrictions.allowed||
-     restrictions.allowed.indexOf("排序鍵")>=0);
   /* 滾動前向驗證併入 AI 自動優化：完整自動優化逐回合與
      鎖定後驗證期對照跑完後，自動接著跑滾動前向驗證才結束；
      單獨研究一個方向（研究佇列）不跑（每方向都跑會把佇列
@@ -10841,7 +10529,6 @@ function runAutoOptLoop(st,rounds,opts){
     consecutiveFailedDirs:0,stopReason:"",proposalErrors:0,
     appliedStrategyId:null,appliedStrategyName:"",applyingBacktest:false,
     applyBacktestMsg:"",split:splitCfg,validation:null,validating:false,
-    sortCompareNote:"",sortCompareAuto:shouldAutoSort,
     walkForwardAuto:shouldAutoWf,
     walkForward:{status:shouldAutoWf?"pending":"skipped",
       note:opts.onlyDirection
@@ -10855,11 +10542,8 @@ function runAutoOptLoop(st,rounds,opts){
       :"本機優化引擎在 25 個研究方向的候選池逐回合真回測比對；交代文字解析成方向限制，留空就由 AI 自己挑方向。網頁要開著跑，關掉或重新整理就停止。")+
       (splitCfg?" 訓練／驗證切分已開（切分日 "+splitCfg.date+"）：每一回合只跑訓練期、只用訓練期評分挑最佳版，Gemini 也只看訓練期結果；最佳版鎖定後才跑驗證期對照，驗證結果不回頭改參數。"
         :" 訓練／驗證切分已關：整段期間選版屬探索性，過度配適風險高。")+
-      (shouldAutoSort
-        ?" 開始時先自動跑選股排序比較（十種排序＋隨機 1000 次對照），把最佳排序交給「排序鍵」方向優先試，不用另外按開始排序比較；同一條件、參數與資料沒變時沿用上次排名。"
-        :" 本次交代不改排序或只研究其他方向，不自動跑排序比較。")+
       (shouldAutoWf
-        ?" 逐回合尋優與鎖定後驗證期對照跑完後，會自動接著跑滾動前向驗證（以開始優化時的原版為起點，每輪只用學習期重新尋優、十組排序全比，鎖定跑實戰段），跑完才結束，結果顯示在 AI 優化頁目前最好內的滾動前向驗證區，不用另外按；同一原版、週期、每輪回合與資料沒變時沿用上次結果不重跑。滾動結果只作驗證，不回頭改最佳版。"
+        ?" 逐回合尋優與鎖定後驗證期對照跑完後，會自動接著跑滾動前向驗證（以開始優化時的原版為起點，每輪只用學習期重新尋優，鎖定跑實戰段），跑完才結束，結果顯示在 AI 優化頁目前最好內的滾動前向驗證區，不用另外按；同一原版、週期、每輪回合與資料沒變時沿用上次結果不重跑。滾動結果只作驗證，不回頭改最佳版。"
         :(opts.onlyDirection
           ?" 單獨研究一個方向不跑滾動前向驗證，完整自動優化才會自動跑。"
           :" 本次交代跳過滾動前向驗證。")),
@@ -10871,18 +10555,6 @@ function runAutoOptLoop(st,rounds,opts){
       if(c.name===restrictions.prioritize) priCat=c; });
     if(priCat) session.catOrder=[priCat].concat(
       session.catOrder.filter(function(c){ return c!==priCat; }));
-  }
-  if(shouldAutoSort&&!opts.onlyDirection){
-    var sortCat=null;
-    session.catOrder.forEach(function(c){
-      if(c.name==="排序鍵") sortCat=c; });
-    if(sortCat){
-      var restCats=session.catOrder.filter(function(c){
-        return c!==sortCat; });
-      session.catOrder=restrictions.prioritize
-        ?[restCats[0],sortCat].concat(restCats.slice(1))
-        :[sortCat].concat(restCats);
-    }
   }
   loop.session=session;
   if(splitErr){
@@ -10904,13 +10576,6 @@ function runAutoOptLoop(st,rounds,opts){
         return condLabel(x.cond,origParams)+"（"+x.reason+"）"; }).join("；")+
       "。匯入對應資料庫或移除該條件後再開始。";
     session.finished=true; renderContent(); return Promise.resolve();
-  }
-  /* 舊排名若不是目前策略／條件／參數／資料的結果，先清掉，
-     免得 AI 抓到舊排序；shouldAutoSort 時載入資料後會自動重跑。 */
-  if(ui.sortCompare.result&&
-     ui.sortCompare.result.signature!==
-       sortCompareSignature(st,origConds,evalParams(origParams),goal)){
-    ui.sortCompare.result=null; ui.sortCompare.error="";
   }
   loop.running=true; loop.stopRequested=false;
   loop.progress="讓 AI 自動優化：確認資料欄位可用，載入全市場資料中…";
@@ -10947,34 +10612,19 @@ function runAutoOptLoop(st,rounds,opts){
       finish("已停止：還沒跑原版基準，沒有最佳版可保留，原策略未被改動。");
       return null;
     }
-    var sortStep=shouldAutoSort
-      ?autoSortCompareOnUniverse(st,uni,{
-          conds:origConds,evalParams:evalParams(origParams),goal:goal,
-          isStopped:function(){ return loop.stopRequested; },
-          onProgress:function(msg){
-            loop.progress="讓 AI 自動優化："+msg;
-            var el=document.querySelector(".auto-opt-progress");
-            if(el&&el.childNodes.length)
-              el.childNodes[0].textContent=loop.progress;
-          }})
-      :Promise.resolve(null);
-    return sortStep.then(function(sortRes){
-      if(sortRes&&sortRes.note) session.sortCompareNote=sortRes.note;
-      if(loop.stopRequested){
-        session.stopped=true;
-        finish("已停止："+(session.sortCompareNote
-          ?session.sortCompareNote+" ":"")+
-          "還沒跑原版基準，沒有最佳版可保留，原策略未被改動。");
-        return null;
-      }
+    if(loop.stopRequested){
+      session.stopped=true;
+      finish("已停止：還沒跑原版基準，沒有最佳版可保留，原策略未被改動。");
+      return null;
+    }
+    return Promise.resolve().then(function(){
       loop.progress="讓 AI 自動優化：先回測原版基準（"+st.name+"）"+
         (splitCfg?"，只跑訓練期（至 "+splitCfg.trainEnd+"）":"")+"…";
       renderContent();
       return runVariantOnUniverse(st,uni,origConds,evalParams(origParams),cache)
       .then(function(base){
         if(base.status!=="done"){
-          session.error="原版基準無法真跑："+base.note+
-            (session.sortCompareNote?" "+session.sortCompareNote:"");
+          session.error="原版基準無法真跑："+base.note;
           finish("");
           return null;
         }
@@ -11270,14 +10920,6 @@ function runAutoOptLoop(st,rounds,opts){
           ?"最佳版是「"+session.best.label+"」，按「套用並回測」直接代入並自動跑回測跳報告（套用前會確認，也可另存新策略）。"
           :"沒有方向贏過原版，原版仍是最佳版，不需套用。");
     }
-    if(session.sortCompareNote)
-      summary=session.sortCompareNote+" "+summary;
-    if(session.keptCount&&session.best&&session.best.params&&
-       session.best.params.sortBy)
-      summary+=" 最佳版選股排序為「"+sortLabelOf(session.best.params)+"」"+
-        (sortCompareRankOf(session.best.params.sortBy)
-          ?"（排序比較第 "+sortCompareRankOf(session.best.params.sortBy)+" 名）":"")+
-        "，套用時排序條件一併寫入策略。";
     if(goal.avoidOverfit)
       summary+=splitCfg
         ?" 避免過度最佳化已開啟：選版只看訓練期，驗證期鎖定後才跑；但反覆看著驗證期改版重跑會污染驗證期，建議紙上前向驗證，不要直接當定版。"
@@ -11681,7 +11323,6 @@ function autoOptParamRows(version){
     ["流動性成交值期間",(p.liquidityDays||60)+" 日"],
     ["跌破均線出場",(p.exitBelowQuarter
       ?("跌破 "+(p.exitMaDays||60)+" 日均線出場"):"不設")],
-    ["選股排序",sortLabelOf(p)],
     ["排序漲幅期間",(p.rankDays||126)+" 日"],
     ["成交量放大天數／倍數","前 "+(p.volExpandDays||20)+" 日／"+(p.volExpandMultiple||1.5)+" 倍"],
     ["量比均量天數／下限／上限","前 "+(p.volRatioDays||20)+" 日／"+
@@ -11827,7 +11468,7 @@ function autoOptSessionHTML(st,opts){
       '<p class="small muted" style="margin:0 0 8px">'+
       '完整自動優化逐回合尋優與鎖定後驗證期對照跑完後，'+
       '自動接著跑滾動前向驗證（以原版為起點、每輪只用學習期'+
-      '重新尋優、十組排序全比，鎖定跑實戰段），不用另外按；'+
+      '重新尋優，鎖定跑實戰段），不用另外按；'+
       '驗證的是每輪重新尋優的做法，不是最佳版固定不改的成績，'+
       '結果不回頭改最佳版。'+
       (swf.aggregate
@@ -11844,7 +11485,7 @@ function autoOptSessionHTML(st,opts){
               fmtPct(swf.fairOriginalAggregate.cagr):"")+'。'
         :"")+
       (swf.note?esc(swf.note):"")+
-      ' 每輪明細、十組排序排名、整合走勢與套用最新一輪參數，'+
+      ' 每輪明細、整合走勢與套用最新一輪參數，'+
       '在「AI 優化」頁目前最好內的滾動前向驗證區。</p>';
   }
   if(opts.showLog&&session.roundsLog&&session.roundsLog.length){
@@ -11901,12 +11542,12 @@ function autoOptCardHTML(st){
   var loop=ui.autoOptLoop;
   var goal=goalOf(st);
   var busy=loop.running||ui.aiOpt.running||ui.btRunning||
-    ui.walkForward.running||ui.fixedSignal.running||ui.sortCompare.running;
+    ui.walkForward.running||ui.fixedSignal.running;
   var sparkle='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>';
   return '<section class="auto-opt-card auto-opt" aria-label="讓 AI 自動優化">'+
     '<div class="auto-opt-head"><div>'+
     '<div class="auto-opt-title">'+sparkle+'讓 AI 自動優化</div>'+
-    '<p class="auto-opt-desc">開始時先自動跑選股排序比較、把最佳排序交給 AI 優先試（不用另外按），接著 AI 連續做 '+(loop.rounds||10)+' 回合：'+(loop.model==="gemini"?"Gemini 每回合看前回合結果、依交代的研究目標在條件庫與參數範圍內提新組合":"本機引擎在 25 個研究方向逐回合挑組合")+'，真回測留下比之前更好的版本；最佳版鎖定後跑驗證期對照，接著自動跑滾動前向驗證（以原版為起點、每輪重新尋優）跑完才結束，結果顯示在下方紀錄與「AI 優化」頁目前最好內的滾動前向驗證區，不用另外按。隨時可以停止；網頁要開著跑，關掉就停止；無金鑰或額度用完自動退回本機引擎並明說。交代文字與模型在「AI 優化」頁籤總覽設定，這裡也能直接開始；優化完按「套用並回測」直接代入跑回測跳報告。</p>'+
+    '<p class="auto-opt-desc">AI 連續做 '+(loop.rounds||10)+' 回合：'+(loop.model==="gemini"?"Gemini 每回合看前回合結果、依交代的研究目標在條件庫與參數範圍內提新組合":"本機引擎在 25 個研究方向逐回合挑組合")+'，真回測留下比之前更好的版本；最佳版鎖定後跑驗證期對照，接著自動跑滾動前向驗證（以原版為起點、每輪重新尋優）跑完才結束，結果顯示在下方紀錄與「AI 優化」頁目前最好內的滾動前向驗證區，不用另外按。隨時可以停止；網頁要開著跑，關掉就停止；無金鑰或額度用完自動退回本機引擎並明說。交代文字與模型在「AI 優化」頁籤總覽設定，這裡也能直接開始；優化完按「套用並回測」直接代入跑回測跳報告。</p>'+
     '</div>'+
     (loop.running
       ?'<button type="button" class="auto-opt-stop" id="stopAutoOpt"'+
@@ -11945,7 +11586,7 @@ var OPT_DIR_DESC={
  "均線天數":"比較均線天數與站上比例","出場方式":"比較跌破均線、停損等出場方式",
  "移動停利":"比較移動停利啟動與回落幅度","長抱低報酬改善":"持股天數太長又沒什麼賺錢的慢牛佔位：比較時損（持有達天數且報酬低於門檻出場）、慢牛收緊停利、最長持有上限與資金周轉（出場空位遞補新訊號、持股檔數與每檔權重）",
  "流動性門檻":"比較成交值流動性門檻與期間",
- "趨勢條件":"加入或調整趨勢過濾條件","排序鍵":"換選股排序方式（高價／低價／爆量／強勢／低風險／高風報比／低乖離／趨勢／AI歷史期望值／隨機／漲幅／營收）；AI 自動優化開始時自動跑排序比較，依排名優先試前面的排序，不用另外按",
+ "趨勢條件":"加入或調整趨勢過濾條件","排序鍵":"調整原本選股順序：依營收年增／平均營收年增排序，或排序漲幅期間",
  "條件增減":"加入或拿掉選股條件","權重與單位":"比較每檔權重與整股／零股",
  "量比區間":"比較量比下限與上限","價值門檻":"調整本益比／殖利率等價值門檻",
  "RSI天數":"比較 RSI 天數與門檻","高點期間":"比較接近高點／創高期間",
@@ -12353,7 +11994,7 @@ function localTreeQuestions(st){
   add("剔除震盪股、只留趨勢明確的，會比較好嗎？","趨勢條件",
     "加入或調整趨勢過濾，試震盪盤少被來回洗的版本。");
   add("換一種排序挑股票，選股眼光會比較好嗎？","排序鍵",
-    "換排序方式（高價／低價／爆量／強勢／低風險／高風報比／低乖離／趨勢／AI歷史期望值／隨機／漲幅／營收），跟目前排序真回測比較。");
+    "調整原本選股順序（依營收年增／平均營收年增排序，或排序漲幅期間），跟目前順序真回測比較。");
   add("拿掉一個條件，策略會比較乾淨嗎？","條件增減",
     "逐一加減條件，看哪個條件真的出力、哪個只是噪音。");
   add("多個參數一起搭配，哪一組最好？","組合搭配",
@@ -12631,8 +12272,7 @@ function resumeOptQueue(st){
 function pumpOptQueue(st){
   if(ui.optQueueActive||ui.optQueuePaused)return;
   if(ui.autoOptLoop.running||ui.aiOpt.running||ui.btRunning||
-      ui.walkForward.running||ui.fixedSignal.running||
-      ui.sortCompare.running){
+      ui.walkForward.running||ui.fixedSignal.running){
     /* 忙碌時加入的佇列不能遺失：延後重試，
        等目前工作結束後自動逐一研究。 */
     if((ui.optQueue||[]).length&&!ui.optQueueTimer)
@@ -12648,9 +12288,7 @@ function pumpOptQueue(st){
     (ui.autoOptLoop.model==="gemini"&&getGeminiKey()
       ?"Gemini 逐回合依研究目標提新組合（限此方向）"
       :"本機引擎逐回合挑組合")+
-    "，真回測 3 回合並跟原版比較，較好才留下。"+
-    (name==="排序鍵"
-      ?"開始時會先自動跑選股排序比較，把最佳排序交給 AI 優先試，不用另外按。":""));
+    "，真回測 3 回合並跟原版比較，較好才留下。");
   renderContent();
   var done=function(){
     var session=ui.autoOptLoop.session;
@@ -12745,15 +12383,6 @@ function optBestHTML(st){
     ?(String(best.metrics.startDate).slice(0,4)+"–"+String(best.metrics.endDate).slice(0,4)):"回測期間";
   var bestImproved=!!(best&&best.label&&best.label!=="原版");
   var inUse=!!(session&&session.applied&&session.best===best);
-  var bestSortId=best&&best.params?best.params.sortBy||"":"";
-  var bestSortRank=bestSortId?sortCompareRankOf(bestSortId):null;
-  var origSortId=orig&&orig.params?orig.params.sortBy||"":null;
-  var sortLine=best&&best.params
-    ?'<p class="fin-sub">選股排序：<b>'+esc(sortLabelOf(best.params))+'</b>'+
-      (bestSortRank?'（排序比較第 '+bestSortRank+' 名，AI 尋優已抓到此排序條件）':"")+
-      (origSortId!=null&&origSortId!==bestSortId
-        ?'；原版排序：'+esc(sortLabelOf(orig.params)):"")+'</p>'
-    :"";
   return '<section class="fin-best-wrap" aria-label="目前最好">'+
     '<div class="fin-best-head"><h3>目前最好</h3>'+
     '<button type="button" class="opt-link" id="optViewAll">看全部 '+experiments+' 次實驗 ›</button></div>'+
@@ -12762,7 +12391,6 @@ function optBestHTML(st){
     '<span class="fin-using">★ '+(inUse?"正在用":(bestImproved?"最佳版（未套用）":"原版"))+'</span>'+
     (bestImproved?'<span class="fin-tag kept">↗ 有進步</span>':"")+
     '<button type="button" class="opt-link" id="optBestResult">看結果 ›</button></div>'+
-    sortLine+
     '<div class="fin-best-grid">'+
     '<div><span class="fin-label">年化報酬'+
     (session&&session.split?'（訓練期）':"")+'</span>'+
@@ -13611,7 +13239,7 @@ var OPT_NEXT=[
  {id:"rules",t:"瞭解進出場規則",d:"白話整理目前進場、換股與出場規則"},
  {id:"best",t:"試出最好的設定",d:"研究「組合搭配」方向，真回測找最佳組合"},
  {id:"trim",t:"拿掉多餘的條件",d:"研究「條件增減」，看哪個條件只是噪音"},
- {id:"sort",t:"換個排序挑股票",d:"研究「排序鍵」，比較不同排序的選股眼光"},
+ {id:"sort",t:"換個排序挑股票",d:"研究「排序鍵」，比較原本選股順序的調整"},
  {id:"retune",t:"重調既有參數",d:"研究突破天數、均線天數與組合搭配參數"}];
 function optNextHTML(st){
   return '<section class="fin-card" aria-label="下一步可以試">'+
@@ -13672,7 +13300,7 @@ function nextStepPlanText(st,id,queued){
       ?"目前只有 "+f.conds.length+" 個條件，能拿掉的空間不大，但我還是啟動「條件增減」研究，逐一加減條件真回測比較，看現有條件是不是真的出力、要不要補條件。"
       :"我啟動「條件增減」研究：逐一拿掉或加入條件真回測比較，看哪個條件真的出力、哪個拿掉後成績不變甚至更好（只是噪音），較好的組合才留下。");
   else if(id==="sort")
-    body="我啟動「排序鍵」研究：開始時先自動跑選股排序比較（十種排序＋隨機 1000 次對照），把最佳排序交給 AI 優先試，再換不同的選股排序方式（高價／低價／爆量／強勢／低風險／高風報比／低乖離／趨勢／AI歷史期望值／隨機／依漲幅／營收年增）逐回合真回測跟目前排序比，看哪種排序的選股眼光比較好，不用另外按開始排序比較。";
+    body="我啟動「排序鍵」研究：調整原本選股順序（依營收年增／平均營收年增排序，或排序漲幅期間）逐回合真回測跟目前順序比，看哪種順序的選股眼光比較好。";
   else if(id==="retune")
     body="我啟動參數研究：突破天數（目前 "+(p.breakoutDays||20)+" 日）、均線天數（目前 "+
       (p.maDays||60)+" 日）與組合搭配參數逐一換值真回測比較，較好才留下。";
@@ -13764,152 +13392,8 @@ function runNextStep(st,id){
   ui.optSub="dialog"; renderContent(); scrollOptChat();
   answerWithGeminiOrLocal(nextStepPlanText(st,id,queued));
 }
-/* 選股排序比較字卡已刪除（King 指定）：不再顯示獨立字卡，
-   排序比較仍由 AI 自動優化啟動時自動跑（autoSortCompareOnUniverse，
-   十種排序＋隨機 1000 次、只用訓練期），排名交「排序鍵」方向
-   優先試、Gemini 提案看得到排名，最佳版顯示抓到的排序條件與
-   排序比較名次，進度與結果摘要顯示在上方自動優化區。 */
-/* 排序比較已取消手動開始：AI 自動優化啟動、載入全市場資料後，
-   先在同一份資料上自動跑排序比較，把排名與最佳排序交給
-   「排序鍵」方向（本機引擎優先試、Gemini 提案看得到排名）。
-   同一策略、條件、參數、評分口徑與資料庫狀態沒變、且上次
-   隨機對照跑滿 1000 次時，沿用上次排名不重跑；任一項改了
-   就自動重跑。跑不起來明說原因並讓 AI 繼續逐回合（排序鍵
-   仍照原順序試），不假裝有排名，也不擋住整個自動優化。 */
-function sortCompareSignature(st,conds,evalParams,goal){
-  var cfg=btConfig(st,{conditions:conds,params:evalParams,
-    compareSorts:true});
-  /* 目前排序本身不影響十一種排序的比較結果，簽名不計 sortBy，
-     套用最佳排序後再跑 AI 優化不會因此白重跑隨機 1000 次。 */
-  cfg.sortBy="";
-  function dbMark(db){
-    if(!db||!db.count) return "";
-    return [db.count||0,db.totalRows||db.revRows||0,
-      db.updatedAt||db.generated||"",db.last||""].join("/");
-  }
-  return JSON.stringify({
-    strategyId:st.id,cfg:cfgSignature(cfg),
-    scoring:(goal&&(goal.autoOptMode||goal.scoring))||"",
-    targetCagr:goal?goal.targetCagr:null,
-    maxDrawdown:goal?goal.maxDrawdown:null,
-    db:[dbMark(ui.priceDb),dbMark(ui.hist),dbMark(ui.chip),
-      dbMark(ui.extra),dbMark(ui.capital),dbMark(ui.director)]});
-}
-function sortCompareBestRow(){
-  var rows=sortCompareRanking();
-  return rows.length?rows[0]:null;
-}
-function autoSortCompareOnUniverse(st,uni,opts){
-  opts=opts||{};
-  var sc=ui.sortCompare;
-  var conds=cloneCondList(opts.conds||researchOf(st).conditions);
-  var goal=opts.goal||goalOf(st);
-  var evalParams=opts.evalParams||Object.assign({},st.params);
-  var onProgress=opts.onProgress||function(){};
-  var isStopped=opts.isStopped||function(){ return false; };
-  function bestNote(prefix){
-    var best=sortCompareBestRow();
-    if(!best) return prefix;
-    return prefix+"最佳排序是「"+best.name+"」"+
-      (best.metrics?"（年化 "+fmtPct(best.metrics.cagr)+"）":"")+
-      (best.randomPercentile!=null
-        ?"，勝過 "+Math.round(best.randomPercentile*100)+
-         "% 的隨機選股結果":"")+
-      "，已交給 AI 自動優化優先試，逐回合真回測較好才留下。";
-  }
-  if(sc.running){
-    return Promise.resolve({status:"skipped",
-      note:"排序比較已在進行中，本次 AI 自動優化沿用進行中的結果。"});
-  }
-  if(!conds.length||!uni||!uni.calendarStock){
-    sc.error="目前策略還沒有選股條件或全市場資料未載入，"+
-      "排序比較無法真跑，不假裝有排名。";
-    return Promise.resolve({status:"skipped",note:sc.error});
-  }
-  var cfg=btConfig(st,{conditions:conds,params:evalParams,
-    compareSorts:true});
-  if(!cfg.used.length||cfg.skipped.length){
-    sc.error="條件缺資料，無法真跑排序比較："+
-      cfg.skipped.map(function(x){
-        return condLabel(x.cond,evalParams)+"（"+x.reason+"）";
-      }).join("；")+"。AI 自動優化先照原順序試排序，"+
-      "匯入對應資料庫後下次會自動重跑排序比較。";
-    return Promise.resolve({status:"skipped",note:sc.error});
-  }
-  var signature=sortCompareSignature(st,conds,evalParams,goal);
-  var prev=sc.result;
-  if(prev&&prev.signature===signature&&prev.rows&&prev.rows.length&&
-     prev.random&&!prev.random.partial&&
-     (prev.random.runs||0)>=(prev.random.requestedRuns||1000)){
-    sc.error=""; sc.progress="";
-    return Promise.resolve({status:"reused",
-      note:bestNote("排序比較沿用上次結果（條件、參數與資料沒變，"+
-        "不重跑隨機 1000 次）：")});
-  }
-  if(prev&&prev.signature!==signature) sc.result=null;
-  sc.running=true; sc.stopRequested=false; sc.error="";
-  sc.progress="AI 自動優化自動跑排序比較：一次掃描全市場，"+
-    "算全部排序分數中…";
-  onProgress(sc.progress);
-  renderContent();
-  return runBacktestCore({
-    cfg:cfg,calendarStock:uni.calendarStock,randomRuns:1000,
-    isStopped:function(){ return sc.stopRequested||isStopped(); },
-    onProgress:function(text){
-      sc.progress="AI 自動優化自動跑排序比較："+
-        String(text||"").replace(/^排序比較：/,"");
-      onProgress(sc.progress);
-    },
-    forEachStock:function(cb){
-      var inner=Promise.resolve(),idx=0;
-      uni.stocks.forEach(function(stock){
-        inner=inner.then(function(){
-          cb(stock); idx++;
-          if(idx%200===0) return tick();
-        });
-      });
-      return inner;
-    },
-    getStock:function(sym){
-      return Promise.resolve(uni.bySymbol[sym]||null);
-    }
-  }).then(function(result){
-    sc.running=false; sc.progress="";
-    var compare=result.sortCompare;
-    if(!compare) throw new Error("排序比較沒有產生結果");
-    compare.rows.forEach(function(row){
-      row.score=row.metrics
-        ?aiOptScore(row.metrics,row.avgHoldDays,goal):null;
-    });
-    compare.condLabel=conds.map(function(c){
-      return condLabel(c,evalParams); }).join("、");
-    compare.hasSortCond=conds.some(function(c){
-      return c.id==="sortRevYoy"||c.id==="sortRevYoy3m"; });
-    compare.ranAt=new Date().toISOString();
-    compare.autoByAutoOpt=true;
-    /* 簽名標明這份排名對應的條件／參數／資料；隨機對照未跑滿
-       時沿用判斷不成立，下次 AI 優化會自動重跑補滿。 */
-    compare.signature=signature;
-    sc.result=compare;
-    renderContent();
-    if(compare.random&&compare.random.partial){
-      return {status:"stopped",
-        note:bestNote("排序比較已停止（隨機對照跑了 "+
-          fmtNum(compare.random.runs)+"／"+
-          fmtNum(compare.random.requestedRuns||1000)+
-          " 次，未跑滿，下次 AI 自動優化會自動重跑補滿）：")};
-    }
-    return {status:"done",
-      note:bestNote("AI 自動優化已自動跑完排序比較（隨機對照 "+
-        fmtNum(compare.random.runs)+" 次）：")};
-  }).catch(function(e){
-    sc.running=false; sc.progress="";
-    sc.error="排序比較沒有跑成："+((e&&e.message)||"未知錯誤")+
-      "。AI 自動優化先照原順序試排序，不假裝有排名。";
-    renderContent();
-    return {status:"skipped",note:sc.error};
-  });
-}
+/* 選股排序條件已刪除（King 指定）：恢復原本選股順序，
+   AI 自動優化不再跑排序比較、也不再抓排序條件。 */
 function optTryHTML(st){
   var t=ui.optTry, p=st.params;
   var session=ui.autoOptLoop.session;
@@ -13959,10 +13443,8 @@ function optTryHTML(st){
     sel("optTryHoldings","持股檔數",[[5,"5 檔"],[10,"10 檔"],[15,"15 檔"],[20,"20 檔"],[30,"30 檔"]],t.holdings||p.holdingsCount||10)+
     sel("optTryRebalance","換股頻率",[["daily","不定期（逐日訊號）"],["weekly","每週"],["monthly","每月"],["quarterly","每季"],["semiannual","每半年"]],t.rebalance||p.rebalance||"monthly")+
     sel("optTryLiquidity","流動性",[["keep","沿用目前"],["none","不設門檻"],["70","前 70%"],["50","前 50%"]],t.liquidity||"keep")+
-    sel("optTrySort","選股排序",[["keep","沿用目前"],["momentum","依漲幅"],
-      ["revYoy","依營收年增"],["revYoy3m","依平均營收年增"],["lowVol","依低波動"]]
-      .concat(SORT_DEFS.filter(function(sd){return sd.id!=="momentum";})
-        .map(function(sd){return [sd.id,sd.name];})),t.sort||"keep")+
+    sel("optTrySort","選股順序",[["keep","沿用目前"],["momentum","依漲幅"],
+      ["revYoy","依營收年增"],["revYoy3m","依平均營收年增"],["lowVol","依低波動"]],t.sort||"keep")+
     '</div>'+
     '<button type="button" class="opt-start" id="optTryRun" style="margin-left:0"'+
     (t.running||ui.autoOptLoop.running?" disabled":"")+'>試算並比較</button>'+res+'</section>';
@@ -13970,8 +13452,7 @@ function optTryHTML(st){
 function runOptTry(st){
   var t=ui.optTry;
   if(t.running||ui.autoOptLoop.running||ui.btRunning||
-      ui.walkForward.running||ui.fixedSignal.running||
-      ui.sortCompare.running){
+      ui.walkForward.running||ui.fixedSignal.running){
     toast("回測或 AI 優化進行中，先等它完成");return;}
   var conds=cloneCondList(researchOf(st).conditions);
   var params=Object.assign({},st.params);
@@ -13989,17 +13470,13 @@ function runOptTry(st){
       conds.push({id:+t.liquidity<=50?"liquidityTop50":"liquidityTop70",value:+t.liquidity});
   }
   if(t.sort&&t.sort!=="keep"){
+    /* 原本選股順序內的試算：依漲幅＝拿掉營收排序條件；
+       營收排序／低波動＝換上對應條件 */
     drop(["sortRevYoy","sortRevYoy3m"]);
-    if(t.sort==="revYoy"||t.sort==="revYoy3m"||t.sort==="lowVol"){
-      params.sortBy="";
-      if(t.sort==="lowVol") drop(["lowVol"]);
-      if(t.sort==="revYoy"&&conds.length<MAX_CONDITIONS)conds.push({id:"sortRevYoy"});
-      if(t.sort==="revYoy3m"&&conds.length<MAX_CONDITIONS)conds.push({id:"sortRevYoy3m",value:3});
-      if(t.sort==="lowVol"&&conds.length<MAX_CONDITIONS)conds.push({id:"lowVol"});
-    }else if(sortDefOf(t.sort)){
-      /* 十種新排序＋依漲幅：排序參數決定，不動選股條件 */
-      params.sortBy=t.sort;
-    }
+    if(t.sort==="lowVol") drop(["lowVol"]);
+    if(t.sort==="revYoy"&&conds.length<MAX_CONDITIONS)conds.push({id:"sortRevYoy"});
+    if(t.sort==="revYoy3m"&&conds.length<MAX_CONDITIONS)conds.push({id:"sortRevYoy3m",value:3});
+    if(t.sort==="lowVol"&&conds.length<MAX_CONDITIONS)conds.push({id:"lowVol"});
   }
   if(!conds.length){t.error="目前策略還沒有選股條件，先到「AI 研究」選條件再試算。";renderContent();return;}
   if(!ui.priceDb||!ui.priceDb.count){
@@ -14023,7 +13500,7 @@ function runOptTry(st){
       avgHoldDays:res.avgHoldDays,
       label:"持股 "+params.holdingsCount+" 檔・"+freqSwap(params.rebalance)+"・"+
         conds.map(function(c){return condLabel(c,params);}).join("、")+
-        "・排序："+sortLabelOf(params)};
+        "・選股順序："+originalSortLabel(conds,params)};
     renderContent();
   }).catch(function(e){
     t.running=false;t.error="試算沒有跑成："+((e&&e.message)||"未知錯誤");
@@ -14130,7 +13607,7 @@ function optDialogHTML(st){
         :"確認資料欄位可用中")+'</span></div>'+
       '<div class="fin-step"><b>滾動前向驗證</b><span>'+
       (session.walkForward
-        ?esc({pending:"逐回合尋優與鎖定後驗證期對照跑完後自動跑，以原版為起點、每輪只用學習期重新尋優（十組排序全比），鎖定跑實戰段；結果在總覽目前最好內的滾動前向驗證區。",
+        ?esc({pending:"逐回合尋優與鎖定後驗證期對照跑完後自動跑，以原版為起點、每輪只用學習期重新尋優，鎖定跑實戰段；結果在總覽目前最好內的滾動前向驗證區。",
           running:"進行中：以原版為起點逐輪學習期尋優、鎖定跑實戰段，跑完才結束。",
           reused:"沿用上次結果（原版、週期、每輪回合與資料沒變，不重跑），明細在總覽目前最好內的滾動前向驗證區。",
           done:"已自動跑完，明細在總覽目前最好內的滾動前向驗證區；結果不回頭改最佳版。",
@@ -14205,7 +13682,7 @@ function optDialogHTML(st){
       '<pre class="fin-code">'+esc(st.code||"")+'</pre></details>';
   }
   var busy=loop.running||ui.aiOpt.running||ui.btRunning||
-    ui.walkForward.running||ui.fixedSignal.running||ui.sortCompare.running;
+    ui.walkForward.running||ui.fixedSignal.running;
   var autoCard='<section class="opt-hero fin-auto-mini" aria-label="讓 AI 自動優化">'+
     '<h2>讓 AI 自動優化</h2>'+
     '<p class="opt-lead">AI 連續做 '+(loop.rounds||10)+' 回合：每回合看前回合結果提新條件組合、真回測，留下比之前更好的版本；鎖定後驗證期對照跑完，接著自動跑滾動前向驗證才結束，結果在總覽目前最好內的滾動前向驗證區，不用另外按。網頁要開著跑，關掉就停止；可隨時按停止。</p>'+
@@ -14266,14 +13743,10 @@ function optContextText(st){
             "・最大回撤 "+fmtPct(v.valid.maxDD));
       });
     }
-    if(session.sortCompareNote)
-      lines.push("自動排序比較："+session.sortCompareNote);
     if(session.walkForward)
       lines.push("滾動前向驗證（自動優化逐回合後自動跑，以原版為起點、每輪重新尋優；只作驗證，不回頭改最佳版）："+
         session.walkForward.status+
         (session.walkForward.note?"；"+session.walkForward.note:""));
-    else if(sortComparePromptText())
-      lines.push(sortComparePromptText().trim());
     if(session.modelNote) lines.push("引擎狀態："+session.modelNote);
     if(session.exhaustedDirs&&Object.keys(session.exhaustedDirs).length)
       lines.push("已因連續失敗換掉的方向："+
@@ -14296,14 +13769,14 @@ function localOptAnswer(st,text){
   var session=ui.autoOptLoop.session;
   var t=String(text||"");
   if(!session||!session.original)
-    return "還沒有自動優化紀錄可以檢查。先在總覽按「開始自動優化」：AI 會先自動跑選股排序比較並把最佳排序交給「排序鍵」方向優先試，再連續跑回合、每回合改一個方向真回測並跟最佳版比對，留下比較好的版本，鎖定後驗證期對照跑完再自動跑滾動前向驗證；跑完我就能依紀錄回答哪個版本為什麼留下、滾動驗證結果如何。";
+    return "還沒有自動優化紀錄可以檢查。先在總覽按「開始自動優化」：AI 連續跑回合、每回合改一個方向真回測並跟最佳版比對，留下比較好的版本，鎖定後驗證期對照跑完再自動跑滾動前向驗證；跑完我就能依紀錄回答哪個版本為什麼留下、滾動驗證結果如何。";
   var o=session.original,b=session.best;
   var phase=session.split?"（訓練期）":"";
   if(/滾動|前向/.test(t)){
     var swf=session.walkForward;
     var wr=st.walkForward;
     if(swf&&swf.status==="running")
-      return "滾動前向驗證正在自動跑：以開始優化時的原版為起點，每一輪只用學習期重新尋優（條件與參數都改、十組排序全比），鎖定後跑實戰段，跑完才結束；進度看上方自動優化區，結果顯示在總覽目前最好內的滾動前向驗證區。";
+      return "滾動前向驗證正在自動跑：以開始優化時的原版為起點，每一輪只用學習期重新尋優（條件與參數都改），鎖定後跑實戰段，跑完才結束；進度看上方自動優化區，結果顯示在總覽目前最好內的滾動前向驗證區。";
     if(wr&&wr.aggregate)
       return "滾動前向驗證"+(swf&&swf.status==="reused"?"沿用上次結果（原版、週期、每輪回合與資料沒變）":"已自動跑完")+"："+wfSummaryText(wr)+"。驗證的是每輪重新尋優的做法，不是最佳版固定不改的成績；結果不回頭改最佳版。公平比高低看切分日起同期間表，不要拿全段固定訊號數字比。";
     if(swf&&swf.status==="skipped")
@@ -15255,7 +14728,7 @@ function generatedCode(st){
     '    "均線天數": '+(p.maDays||60)+', "雙均線天數": ['+(p.dualMaShort||20)+', '+(p.dualMaLong||60)+'],',
     '    "RSI天數": '+(p.rsiDays||14)+', "RSI門檻": '+(p.rsiMin||60)+',',
     '    "跌破均線出場": '+(p.exitBelowQuarter?"True":"False")+', "出場均線天數": '+(p.exitMaDays||60)+',' ,
-    '    "選股排序": "'+sortLabelOf(p)+'"'+(sortDefOf(p.sortBy)?'  # '+sortDefOf(p.sortBy).desc:''),
+    '    "選股順序": "'+originalSortLabel(r.conditions,p)+'",  # 原本順序：營收排序條件或依漲幅',
     '    "四碼普通股": '+(p.fourDigitOnly?"True":"False")+'  # 排除 00／91 開頭',
     '    "最低收盤價": '+(p.minClose||0)+',' ,
     (split?'    "訓練驗證切分日": "'+split.date+'",  # AI 只用訓練期（切分日前）選版，鎖定後才跑驗證期，不偷看驗證選參數'
@@ -17789,6 +17262,7 @@ function btConfig(st,overrides){
   var r=researchOf(st);
   var conds=overrides.conditions||r.conditions;
   var p=Object.assign({},st.params,overrides.params||{});
+  delete p.sortBy; delete p.sortSeed; /* 選股排序條件已刪除，恢復原本順序 */
   var split=splitConditions(conds);
   function num(v,def,min,max,round){
     var n=(v!=null&&isFinite(+v)&&+v!==0)?+v:def;
@@ -17925,18 +17399,6 @@ function btConfig(st,overrides){
   cfg.rankByRevYoy=ids.indexOf("sortRevYoy")>=0;
   cfg.rankByRevYoy3m=ids.indexOf("sortRevYoy3m")>=0;
   if(cfg.rankByRevYoy||cfg.rankByRevYoy3m) cfg.rankByVol=false;
-  /* 選股排序參數：sortBy 有值時排序分數改用該排序（蓋過營收
-     排序條件與低波動排序），條件本身仍照常篩選。compareSorts
-     是排序比較模式：一次掃描同時算全部排序分數，相同條件、
-     資金、倉位、成本與進出場，只換排序公平比較；暖身拉到
-     252 日讓 AI歷史期望值等長窗排序與其他排序同起點。 */
-  cfg.sortBy=sortDefOf(p.sortBy)?p.sortBy:"";
-  cfg.sortSeed=(p.sortSeed!=null&&isFinite(+p.sortSeed))
-    ?Math.round(+p.sortSeed):1;
-  cfg.compareSorts=!!overrides.compareSorts;
-  if(cfg.compareSorts||cfg.sortBy==="aiExpectancy"||
-     cfg.sortBy==="trend"||cfg.sortBy==="riskReward")
-    cfg.lookback=Math.max(cfg.lookback,252);
   return cfg;
 }
 function btDefinitions(cfg){
@@ -17984,16 +17446,6 @@ function btDefinitions(cfg){
     if(c.id==="sortRevYoy3m") defs.push("依平均營收年增排序：符合其他條件者依近 "+cfg.sortRevMonths+" 個已公布月份平均營收年增率（次月 11 日後才可用）由高到低排序取前 "+cfg.holdingsCount+" 檔等權（歷史基本面 FinMind 月營收）");
     if(c.id==="insider") defs.push("董監持股高：匯入時解析到的董監持股比例 ≥ "+cfg.insiderMin+"%（董監持股資料庫；匯入當下快照、無歷史日期，回測全期間套用同一比例，有前視限制；解析不到比例的股票不通過，不用假數字）");
   });
-  if(cfg.sortBy){
-    var sd=sortDefOf(cfg.sortBy);
-    defs.push("選股排序："+sd.name+"——符合條件者依"+sd.desc+
-      "排序取前 "+cfg.holdingsCount+" 檔（逐日模式依此順序遞補）；"+
-      "排序只決定誰先進場，不改條件、資金、倉位、成本與進出場"+
-      (cfg.rankByRevYoy||cfg.rankByRevYoy3m
-        ?"；原依營收年增排序條件改由這個排序取代，不再依營收排序":"")+
-      (cfg.sortBy==="random"
-        ?"；固定種子 "+cfg.sortSeed+"，同種子同結果可重現":""));
-  }
   if(cfg.fourDigitOnly) defs.push("股票池：四碼普通股（排除 00／91 開頭）");
   if(cfg.minClose) defs.push("股票池：訊號日收盤價 > "+cfg.minClose+" 元");
   if(cfg.rebalance==="daily") defs.push("換股方式：不定期（逐日訊號）——每個交易日收盤檢查條件，符合且持股未滿 "+cfg.holdingsCount+" 檔（有空位）才依排序遞補進場，不等換股日；已持有者不因條件不符合自動賣出，也不加碼／減碼再平衡，出場只靠停損／停利／移動停利／時損"+(cfg.exitBelowQuarter?"／跌破均線":"")+"；當日出場的股票當天不買回，隔日訊號仍符合才再進場（時損／最長持有出場者須等訊號曾不符合才可再進場）");
@@ -18002,8 +17454,7 @@ function btDefinitions(cfg){
   if(cfg.maxHoldDays) defs.push("最長持有上限：持有達 "+cfg.maxHoldDays+" 天不論報酬一律以收盤價出場；出場後同樣須等訊號重置才可再進場");
   if(cfg.slowDays) defs.push("慢牛收緊停利：持有達 "+cfg.slowDays+" 天且報酬不超過 "+cfg.slowGainMax+"%（慢牛佔位）時，改以自持有期高點回落 "+cfg.slowTrailingStop+"% 出場（比一般移動停利緊）；賺超過門檻者不收緊，讓趨勢跑");
   if(cfg.exitBelowQuarter) defs.push("出場：持有期間收盤跌破 "+cfg.exitMaDays+" 日均線即以收盤價出場，"+(cfg.rebalance==="daily"?"賣出後隔日檢查訊號遞補":"賣出後現金等下次換股"));
-  var rankDesc=cfg.sortBy?sortDefOf(cfg.sortBy).desc
-    :cfg.rankByRevYoy3m?"近 "+cfg.sortRevMonths+" 月平均營收年增率由高到低"
+  var rankDesc=cfg.rankByRevYoy3m?"近 "+cfg.sortRevMonths+" 月平均營收年增率由高到低"
     :cfg.rankByRevYoy?"營收年增率由高到低"
     :cfg.rankByVol?"近 "+cfg.lowVolDays+" 日波動率由低到高"
     :"近 "+cfg.rankDays+" 日漲幅由高到低";
@@ -18080,13 +17531,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt){
   var max252Prev=ids.indexOf("newHigh1y")>=0?rollingMaxClose(c,cfg.newHighDays,true):null;
   var volPrefix=null, retPrefix=null, ret2Prefix=null, closePrefix=null;
   var down2Prefix=null, gainPrefix=null, lossPrefix=null, winPrefix=null;
-  /* 選股排序需要的序列：比較模式一次算全部排序，單一排序只算需要的 */
-  var needSort=cfg.compareSorts||!!cfg.sortBy;
-  function sortNeeds(list){
-    return cfg.compareSorts||list.indexOf(cfg.sortBy)>=0;
-  }
-  if(ids.indexOf("aboveQuarter")>=0||ids.indexOf("maBull")>=0||ids.indexOf("dualMA")>=0||
-     sortNeeds(["lowBias","trend"])){
+  if(ids.indexOf("aboveQuarter")>=0||ids.indexOf("maBull")>=0||ids.indexOf("dualMA")>=0){
     closePrefix=new Float64Array(n+1);
     for(var ci=0;ci<n;ci++) closePrefix[ci+1]=closePrefix[ci]+(c[ci]||0);
   }
@@ -18094,13 +17539,11 @@ function stockSignalSeries(stock,cfg,rebDatesInt){
     if(idx<days-1) return null;
     return (closePrefix[idx+1]-closePrefix[idx+1-days])/days;
   }
-  if(ids.indexOf("volRatio")>=0||ids.indexOf("volExpand")>=0||ids.indexOf("volEnough")>=0||
-     sortNeeds(["volBurst"])){
+  if(ids.indexOf("volRatio")>=0||ids.indexOf("volExpand")>=0||ids.indexOf("volEnough")>=0){
     volPrefix=new Float64Array(n+1);
     for(var i=0;i<n;i++) volPrefix[i+1]=volPrefix[i]+(v[i]||0);
   }
-  if(ids.indexOf("lowVol")>=0||cfg.rankByVol||
-     sortNeeds(["lowRisk","riskReward","aiExpectancy"])){
+  if(ids.indexOf("lowVol")>=0||cfg.rankByVol){
     retPrefix=new Float64Array(n+1); ret2Prefix=new Float64Array(n+1);
     down2Prefix=new Float64Array(n+1);
     gainPrefix=new Float64Array(n+1); lossPrefix=new Float64Array(n+1);
@@ -18114,12 +17557,6 @@ function stockSignalSeries(stock,cfg,rebDatesInt){
       winPrefix[j+1]=winPrefix[j]+(r>0?1:0);
     }
   }
-  /* 低風險／高風報比：停損參考點＝前 20 日最低收盤，
-     預估獲利空間＝前 252 日最高收盤（皆不含訊號日） */
-  var stopRef=sortNeeds(["lowRisk","riskReward"])
-    ?rollingMinClose(c,20,true):null;
-  var spaceRef=sortNeeds(["riskReward"])
-    ?rollingMaxClose(c,252,true):null;
   var tradedPrefix=null;
   if(ids.indexOf("liquidityTop50")>=0||ids.indexOf("liquidityTop70")>=0){
     tradedPrefix=new Float64Array(n+1);
@@ -18370,76 +17807,6 @@ function stockSignalSeries(stock,cfg,rebDatesInt){
     /* 解析不到比例（ratio 為 null）不通過，絕不用假數字 */
     return !!(dir&&dir.ratio!=null&&isFinite(dir.ratio)&&dir.ratio>=cfg.insiderMin);
   }
-  /* 隨機排序雜湊：代號＋訊號日＋種子，同種子同結果可重現；
-     排序比較的隨機 1000 次換種子重算，不重掃全市場 */
-  var symHash=2166136261;
-  var symStr=String(stock.symbol||"");
-  for(var hi=0;hi<symStr.length;hi++){
-    symHash^=symStr.charCodeAt(hi);
-    symHash=Math.imul(symHash,16777619);
-  }
-  function randomScore(rd,seed){
-    var h=symHash^Math.imul(rd|0,2654435761)^
-      Math.imul((seed|0)||1,40503);
-    h=Math.imul(h^(h>>>15),2246822519);
-    h^=h>>>13; h=Math.imul(h,3266489917); h^=h>>>16;
-    return (h>>>0)/4294967296;
-  }
-  function downVolAt(idx,days){
-    if(!down2Prefix||idx<days) return null;
-    var sum2=down2Prefix[idx+1]-down2Prefix[idx+1-days];
-    return Math.sqrt(Math.max(0,sum2/days))*Math.sqrt(252);
-  }
-  /* 十種排序分數：全部只用訊號日（含）以前資料；
-     資料不足回 -Infinity 排最後，不假裝有分數 */
-  function sortScore(id,idx,rd){
-    switch(id){
-      case "momentum":
-        return idx>=(cfg.rankDays||126)&&c[idx-(cfg.rankDays||126)]>0
-          ?c[idx]/c[idx-(cfg.rankDays||126)]-1:-Infinity;
-      case "highPrice": return c[idx];
-      case "lowPrice": return -c[idx];
-      case "volBurst": {
-        if(!volPrefix||idx<20) return -Infinity;
-        var avg20=(volPrefix[idx]-volPrefix[idx-20])/20;
-        return avg20>0?(v[idx]||0)/avg20:-Infinity;
-      }
-      case "strong":
-        return idx>=21&&c[idx-21]>0?c[idx]/c[idx-21]-1:-Infinity;
-      case "lowRisk": {
-        /* 距離停損點最近：現價距前 20 日最低收盤跌幅最小 */
-        if(!stopRef||idx<20||!(stopRef[idx]>0)) return -Infinity;
-        return -(c[idx]/stopRef[idx]-1);
-      }
-      case "riskReward": {
-        /* 預估獲利空間／風險：漲到前 252 日高點的空間，
-           除以跌到前 20 日低點（停損參考）的風險 */
-        if(!stopRef||!spaceRef||idx<252||!(stopRef[idx]>0))
-          return -Infinity;
-        var upside=Math.max(0,spaceRef[idx]/c[idx]-1);
-        var risk=Math.max(c[idx]/stopRef[idx]-1,0.001);
-        return upside/risk;
-      }
-      case "lowBias": {
-        var ma20b=maAt(idx,20);
-        return ma20b!=null&&ma20b>0
-          ?-Math.abs(c[idx]/ma20b-1):-Infinity;
-      }
-      case "trend": {
-        /* 20MA 向上斜率最大：20 日均線近 10 日上升幅度 */
-        var ma20Now=maAt(idx,20), ma20Prev=maAt(idx-10,20);
-        return ma20Now!=null&&ma20Prev!=null&&ma20Prev>0
-          ?ma20Now/ma20Prev-1:-Infinity;
-      }
-      case "aiExpectancy":
-        /* 過往相似條件期望收益：在訊號迴圈後依「過去同樣
-           符合條件、其後 20 日已走完」的紀錄回填，這裡先給
-           -Infinity 佔位（見下方回填段） */
-        return -Infinity;
-      case "random": return randomScore(rd,cfg.sortSeed);
-      default: return -Infinity;
-    }
-  }
   var out=new Array(rebDatesInt.length), ptr=-1;
   var outPtr=new Array(rebDatesInt.length);
   for(var k=0;k<rebDatesInt.length;k++){
@@ -18526,43 +17893,19 @@ function stockSignalSeries(stock,cfg,rebDatesInt){
     if(pass&&cfg.needsExtra&&!extraPass(rd,ptr)) pass=false;
     if(pass&&cfg.needsCapital&&!capitalPass(c[ptr])) pass=false;
     if(pass&&cfg.needsDirector&&!directorPass()) pass=false;
-    var score=cfg.sortBy?sortScore(cfg.sortBy,ptr,rd)
-      :cfg.rankByRevYoy3m?(revYoy3mValue()==null?-Infinity:revYoy3mValue())
+    var score=cfg.rankByRevYoy3m?(revYoy3mValue()==null?-Infinity:revYoy3mValue())
       :cfg.rankByRevYoy?(revYoyValue()==null?-Infinity:revYoyValue())
       :cfg.rankByVol?(vol==null?-Infinity:-vol):(c[ptr]/c[ptr-(cfg.rankDays||126)]-1);
     outPtr[k]=ptr;
     out[k]={pass:pass,score:score,close:c[ptr],
-      scores:cfg.compareSorts?SORT_DEFS.map(function(sd){
-        return sortScore(sd.id,ptr,rd); }):null,
-      symHash:symHash,
       liq:(ids.indexOf("liquidityTop50")>=0||ids.indexOf("liquidityTop70")>=0)
         ?avgTraded60(ptr):null};
-  }
-  /* AI歷史期望值回填：過往相似條件（同一組選股條件過去曾
-     符合）其後 20 日平均報酬；只用訊號日前已走完的紀錄，
-     不偷看未來，至少 5 次紀錄才有分數，否則排最後 */
-  if(sortNeeds(["aiExpectancy"])){
-    var aiIdx=SORT_DEFS.findIndex(function(sd){
-      return sd.id==="aiExpectancy"; });
-    var episodes=[], epSum=0, epCount=0, epHead=0;
-    for(var ak=0;ak<out.length;ak++){
-      if(!out[ak]) continue;
-      var aptr=outPtr[ak];
-      while(epHead<episodes.length&&episodes[epHead].doneIdx<=aptr){
-        epSum+=episodes[epHead].ret; epCount++; epHead++;
-      }
-      var expScore=epCount>=5?epSum/epCount:-Infinity;
-      if(cfg.sortBy==="aiExpectancy") out[ak].score=expScore;
-      if(out[ak].scores) out[ak].scores[aiIdx]=expScore;
-      if(out[ak].pass&&aptr+20<n&&c[aptr]>0)
-        episodes.push({doneIdx:aptr+20,ret:c[aptr+20]/c[aptr]-1});
-    }
   }
   return out;
 }
 function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
-  /* lite：隨機 1000 次對照用，只回淨值數字序列不建交易紀錄，
-     進出場邏輯與一般回測完全同一份程式，不另寫一套 */
+  /* lite：只回淨值數字序列不建交易紀錄，進出場邏輯與一般
+     回測完全同一份程式，不另寫一套 */
   var lite=!!(simOpts&&simOpts.lite);
   function picksAt(dayIdx){
     return typeof picksByReb==="function"
@@ -18818,159 +18161,6 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       holdDaysList.reduce(function(a,b){return a+b;},0)/holdDaysList.length:null,
     finalCash:cash, weightEach:weightEach };
 }
-/* ---------- 選股排序比較核心 ----------
-   相同選股條件、資金、倉位、成本與進出場，只換排序：
-   一次掃描全市場算好每檔在每個訊號日的全部排序分數，
-   再逐種排序逐日模擬（simulateBacktest 同一份進出場邏輯）。
-   隨機選股另外換種子跑 1000 次 lite 模擬（只算淨值），
-   給中位數與 10–90 百分位分布對照，避免只看單次隨機運氣。 */
-function liteMetrics(values){
-  if(!values||values.length<2||!(values[0]>0)) return null;
-  var years=Math.max((values.length-1)/252,1/252);
-  var total=values[values.length-1]/values[0]-1;
-  var cagr=Math.pow(values[values.length-1]/values[0],1/years)-1;
-  var peak=-Infinity,maxDD=0,mean=0,count=values.length-1;
-  var rets=new Float64Array(count);
-  for(var i=0;i<values.length;i++){
-    if(values[i]>peak) peak=values[i];
-    var dd=peak>0?values[i]/peak-1:0;
-    if(dd<maxDD) maxDD=dd;
-    if(i>0){ rets[i-1]=values[i]/values[i-1]-1; mean+=rets[i-1]; }
-  }
-  mean/=Math.max(count,1);
-  var variance=0;
-  for(var j=0;j<count;j++) variance+=(rets[j]-mean)*(rets[j]-mean);
-  variance/=Math.max(count-1,1);
-  var sd=Math.sqrt(variance);
-  return {cagr:cagr,total:total,maxDD:maxDD,
-    sharpe:sd>0?mean/sd*Math.sqrt(252):null,vol:sd*Math.sqrt(252)};
-}
-function percentileOf(sortedAsc,q){
-  if(!sortedAsc.length) return null;
-  var idx=Math.min(sortedAsc.length-1,
-    Math.max(0,Math.floor(q*sortedAsc.length)));
-  return sortedAsc[idx];
-}
-function runSortCompareCore(args){
-  var cfg=args.cfg, cal=args.cal, rebIdxList=args.rebIdxList,
-      candidates=args.candidates, seriesMap=args.seriesMap;
-  var pickCount=cfg.rebalance==="daily"
-    ?cfg.holdingsCount*2:cfg.holdingsCount;
-  /* 每種排序的 picks：候選清單依該排序分數取前 pickCount，
-     同分以代號排序確保可重現（與一般回測同口徑） */
-  function picksForSort(sortIdx){
-    var picksByReb={};
-    rebIdxList.forEach(function(dayIdx,k){
-      var list=candidates[k].slice().sort(function(a,b){
-        var sa=a.scores?a.scores[sortIdx]:-Infinity;
-        var sb=b.scores?b.scores[sortIdx]:-Infinity;
-        if(sb!==sa) return sb-sa;
-        return a.symbol<b.symbol?-1:1;
-      });
-      picksByReb[dayIdx]=list.slice(0,pickCount);
-    });
-    return picksByReb;
-  }
-  var rows=SORT_DEFS.map(function(sd,si){
-    var sim=simulateBacktest(cal,rebIdxList,picksForSort(si),
-      seriesMap,cfg);
-    var m=computeMetrics(sim.equity);
-    return {id:sd.id,name:sd.name,short:sd.short,desc:sd.desc,
-      metrics:m?{cagr:m.cagr,sharpe:m.sharpe,maxDD:m.maxDD,
-        total:m.total,vol:m.vol,benchCagr:m.benchCagr}:null,
-      avgHoldings:sim.avgHoldings,avgHoldDays:sim.avgHoldDays,
-      avgCashRatio:sim.avgCashRatio,tradesTotal:sim.trades.length};
-  });
-  /* 隨機 1000 次：每種子在每個訊號日以雜湊分數取前 pickCount，
-     lite 模擬只算淨值；分段讓出主執行緒顯示進度、可停止 */
-  var runs=args.randomRuns||1000;
-  var rebPos={};
-  rebIdxList.forEach(function(dayIdx,k){ rebPos[dayIdx]=k; });
-  var cagrs=[],sharpes=[],dds=[],totals=[];
-  var doneRuns=0, stopped=false;
-  /* 候選代號雜湊先抽成 typed array，隨機 1000 次逐日取前
-     pickCount 時只比門檻分數，全市場候選多也不會卡太久 */
-  var candHashes=candidates.map(function(list){
-    var arr=new Int32Array(list.length);
-    list.forEach(function(cand,i){ arr[i]=cand.symHash||0; });
-    return arr;
-  });
-  function randomPicksProvider(seed){
-    var buffer=[],scores=new Float64Array(pickCount);
-    var seedMix=Math.imul(seed|0,40503);
-    return function(dayIdx){
-      var k=rebPos[dayIdx];
-      if(k==null) return buffer;
-      var list=candidates[k],hashes=candHashes[k];
-      var dateMix=Math.imul(cal.dates[dayIdx]|0,2654435761)^seedMix;
-      buffer.length=0;
-      var filled=0,minScore=Infinity,minIdx=0;
-      for(var i=0;i<list.length;i++){
-        var h=hashes[i]^dateMix;
-        h=Math.imul(h^(h>>>15),2246822519);
-        h^=h>>>13; h=Math.imul(h,3266489917); h^=h>>>16;
-        var score=(h>>>0)/4294967296;
-        if(filled<pickCount){
-          buffer.push(list[i]); scores[filled]=score; filled++;
-          if(score<minScore){ minScore=score; minIdx=filled-1; }
-        }else if(score>minScore){
-          buffer[minIdx]=list[i]; scores[minIdx]=score;
-          minScore=Infinity;
-          for(var j=0;j<filled;j++)
-            if(scores[j]<minScore){ minScore=scores[j]; minIdx=j; }
-        }
-      }
-      var order=buffer.map(function(cand,i){return i;})
-        .sort(function(a,b){ return scores[b]-scores[a]; });
-      var out=order.map(function(i){ return buffer[i]; });
-      buffer=out;
-      return out;
-    };
-  }
-  function runChunk(){
-    var end=Math.min(runs,doneRuns+25);
-    while(doneRuns<end){
-      if(args.isStopped&&args.isStopped()){ stopped=true; break; }
-      var seed=100000+doneRuns+1;
-      var sim=simulateBacktest(cal,rebIdxList,
-        randomPicksProvider(seed),seriesMap,cfg,{lite:true});
-      var m=liteMetrics(sim.equity);
-      if(m){
-        cagrs.push(m.cagr); totals.push(m.total); dds.push(m.maxDD);
-        if(m.sharpe!=null) sharpes.push(m.sharpe);
-      }
-      doneRuns++;
-    }
-    if(args.onRandomProgress)
-      args.onRandomProgress(doneRuns,runs);
-    if(stopped||doneRuns>=runs) return Promise.resolve();
-    return tick().then(runChunk);
-  }
-  return runChunk().then(function(){
-    function dist(arr){
-      var sorted=arr.slice().sort(function(a,b){return a-b;});
-      return {p10:percentileOf(sorted,0.10),
-        p50:percentileOf(sorted,0.50),
-        p90:percentileOf(sorted,0.90),sorted:sorted};
-    }
-    var cagrDist=dist(cagrs);
-    rows.forEach(function(r){
-      if(r.metrics&&cagrDist.sorted.length){
-        var below=cagrDist.sorted.filter(function(v){
-          return v<r.metrics.cagr; }).length;
-        r.randomPercentile=below/cagrDist.sorted.length;
-      }else r.randomPercentile=null;
-    });
-    return {rows:rows,
-      random:{runs:doneRuns,requestedRuns:runs,partial:stopped,
-        cagr:{p10:cagrDist.p10,p50:cagrDist.p50,p90:cagrDist.p90},
-        sharpe:(function(d){return {p10:d.p10,p50:d.p50,p90:d.p90};})(dist(sharpes)),
-        maxDD:(function(d){return {p10:d.p10,p50:d.p50,p90:d.p90};})(dist(dds)),
-        total:(function(d){return {p10:d.p10,p50:d.p50,p90:d.p90};})(dist(totals))},
-      avgEligible:args.avgEligible,
-      periodStart:args.periodStart,periodEnd:args.periodEnd};
-  });
-}
 function runBacktestCore(opts){
   var cfg=opts.cfg, calStock=opts.calendarStock;
   var calDates=Array.prototype.slice.call(calStock.dates);
@@ -19005,8 +18195,7 @@ function runBacktestCore(opts){
         liqValues[k].push(sig[k].liq);
       if(sig[k]&&sig[k].pass)
         candidates[k].push({symbol:stock.symbol,name:stock.name||"",
-          score:sig[k].score,scores:sig[k].scores,symHash:sig[k].symHash,
-          close:sig[k].close,liq:sig[k].liq});
+          score:sig[k].score,close:sig[k].close,liq:sig[k].liq});
     }
   }).then(function(){
     if(cfg.ids.indexOf("liquidityTop50")>=0||cfg.ids.indexOf("liquidityTop70")>=0){
@@ -19036,9 +18225,6 @@ function runBacktestCore(opts){
         ?cfg.holdingsCount*2:cfg.holdingsCount);
       picksByReb[dayIdx]=picks;
       picks.forEach(function(p){ everPicked[p.symbol]=true; });
-      /* 排序比較：隨機與其他排序可能選到任何候選，價格序列全備 */
-      if(cfg.compareSorts)
-        candidates[k].forEach(function(p){ everPicked[p.symbol]=true; });
     });
     var symbols=Object.keys(everPicked);
     if(opts.onProgress) opts.onProgress("選股完成，正在讀取曾持有股票的價格序列（"+symbols.length+" 檔）…",0.85);
@@ -19082,28 +18268,8 @@ function runBacktestCore(opts){
           fourDigitOnly:cfg.fourDigitOnly, minClose:cfg.minClose,
           used:cfg.used.map(function(c){return condLabel(c,cfg.params);}),
           skipped:cfg.skipped.map(function(x){return condLabel(x.cond,cfg.params)+"（"+x.reason+"）";}),
-          sortBy:cfg.sortBy||"", sortSeed:cfg.sortSeed||1,
           definitions:btDefinitions(cfg) } };
-      if(!cfg.compareSorts) return result;
-      if(opts.onProgress)
-        opts.onProgress("排序比較：十一種排序逐日模擬完成，隨機選股跑 "+
-          (opts.randomRuns||1000)+" 次對照中…",0.96);
-      return runSortCompareCore({
-        cfg:cfg,cal:cal,rebIdxList:rebIdxList,candidates:candidates,
-        seriesMap:seriesMap,randomRuns:opts.randomRuns||1000,
-        avgEligible:avgEligible,
-        periodStart:result.meta.periodStart,
-        periodEnd:result.meta.periodEnd,
-        isStopped:opts.isStopped,
-        onRandomProgress:function(done,total){
-          if(opts.onProgress) opts.onProgress(
-            "排序比較：隨機選股對照已跑 "+fmtNum(done)+"／"+
-            fmtNum(total)+" 次…",0.96+0.04*done/Math.max(total,1));
-        }
-      }).then(function(sc){
-        result.sortCompare=sc;
-        return result;
-      });
+      return result;
     });
   });
 }
@@ -19238,8 +18404,7 @@ function runBacktestFlow(st,opts){
       '<p>先在你電腦跑 fetch_all.js 下載全市場股價，再把輸出的多份 wpro_股價資料庫_XX.json 一次全選匯入。</p>'+
       '<div class="msg-actions"><button type="button" class="btn primary" data-open-import="prices">匯入股價資料庫</button></div>');
   if(ui.btRunning||ui.aiOpt.running||ui.autoOptLoop.running||
-      ui.walkForward.running||ui.fixedSignal.running||
-      ui.sortCompare.running)
+      ui.walkForward.running||ui.fixedSignal.running)
     return Promise.resolve('<p>回測、AI 自動優化或滾動式前向回測正在計算中，等它完成或停止後再跑下一次。</p>');
   var cfg=btConfig(st);
   ui.btRunning=true; setBtProgress("準備回測：讀取交易日曆…",0.02);
