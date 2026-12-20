@@ -1317,10 +1317,22 @@ details.faq[open] summary::after,details.doc[open] summary::after{content:"－"}
 .fin-diag-card .fin-sub{margin:0}
 .fin-diag-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:auto;padding-top:8px}
 .fin-verdict{border-radius:999px;padding:3px 12px;font-size:13px;font-weight:800;white-space:nowrap}
-.fin-verdict.good{background:var(--red-soft);color:var(--red-dark)}
+/* 燈號是狀態不是漲跌：紅燈＝要注意／有問題（紅色）、黃燈＝留意、
+   綠燈＝良好（綠色），不要套紅漲綠跌，否則「良好」變紅、「紅燈」變綠看不懂 */
+.fin-verdict.good{background:var(--green-soft);color:var(--green-dark)}
 .fin-verdict.warn{background:#fdf6e9;color:#8a6d1f}
-.fin-verdict.bad{background:var(--green-soft);color:var(--green-dark)}
+.fin-verdict.bad{background:var(--red-soft);color:var(--red-dark)}
 .fin-verdict.na{background:#eef0ee;color:var(--muted)}
+.fin-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:baseline}
+.fin-dot.good{background:var(--green)} .fin-dot.warn{background:#e0a100}
+.fin-dot.bad{background:var(--red)} .fin-dot.na{background:#b6bec9}
+.fin-diag-legend{font-size:13px;color:var(--muted);line-height:1.8;margin-top:10px}
+.fin-diag-msg{max-width:96%}
+.fin-diag-verdict{font-size:19px;font-weight:800;line-height:1.5;margin:6px 0}
+.fin-diag-verdict .fin-dot{width:13px;height:13px}
+.fin-diag-narrative{white-space:pre-wrap;line-height:1.8;margin:6px 0}
+.fin-diag-steps{margin:8px 0 2px;padding-left:20px;line-height:1.9;color:#47536b}
+.opt-msg{scroll-margin-bottom:150px;scroll-margin-top:76px}
 .fin-stale{background:#fdf6e9;color:#8a6d1f;border-radius:999px;padding:3px 12px;font-size:13px;font-weight:800;white-space:nowrap}
 .fin-diag-rows{display:flex;flex-direction:column;margin-top:6px}
 .fin-diag-row{display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:10px;padding:8px 0;border-top:1px solid var(--line-soft);font-size:13.5px;line-height:1.65}
@@ -1939,7 +1951,7 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   aiOpt:{running:false,direction:"",progress:"",results:null,note:"",fieldCheck:null},
   autoOptLoop:{running:false,stopRequested:false,rounds:10,progress:"",note:"",session:null,confirmApply:false,instruction:"",model:"gemini",branchTop:3},
   optSub:"overview", optRulesOpen:false, optBranchOpen:false, optAdvOpen:false,
-  optAsk:{msgs:[],busy:false,draft:""}, optTry:{holdings:null,rebalance:null,liquidity:"keep",sort:"keep",running:false,progress:"",error:"",result:null}, optBottomDraft:"", optBottomImageName:"", optLuckCache:null, optQueue:[], optQueueActive:null, optQueueLog:[], optQueueNotice:"", optQueueTimer:null, optQueuePaused:"", optDirFail:{}, optDirHistory:{}, optGlobalBest:null, optDirShowAll:true, optDirDetail:null, optDiag:{results:{},busy:{},open:{}}, optCapacity:null, optTreeQuestions:[], optTreeQKey:"", optTreeQSource:"", optTreeQBusy:false,
+  optAsk:{msgs:[],busy:false,draft:""}, optChat:[], optTry:{holdings:null,rebalance:null,liquidity:"keep",sort:"keep",running:false,progress:"",error:"",result:null}, optBottomDraft:"", optBottomImageName:"", optLuckCache:null, optQueue:[], optQueueActive:null, optQueueLog:[], optQueueNotice:"", optQueueTimer:null, optQueuePaused:"", optDirFail:{}, optDirHistory:{}, optGlobalBest:null, optDirShowAll:true, optDirDetail:null, optDiag:{results:{},busy:{},open:{}}, optCapacity:null, optTreeQuestions:[], optTreeQKey:"", optTreeQSource:"", optTreeQBusy:false,
   genMode:"ai", reportPro:false, tradeSort:"recent", tradePage:1, holdSort:"pnl", holdShowAll:false, holdPeriod:"cum", holdColor:"ret",
   holdHover:true, holdHideName:false, holdZoom:null, holdBin:null, holdRemind:true,
   holdDetailOpen:false, holdOrderOpen:false, holdHist:{}, holdHistLoading:{}, holdHistKey:"", yearSel:null, rangeYears:null, monthAmtYear:null,
@@ -2094,16 +2106,77 @@ function computeMetrics(rows){
     yearsList:yearsList, upYears:upYears, monthsList:monthsList, upMonths:upMonths,
     multiple:last.value/first.value, startDate:first.date, endDate:last.date };
 }
-function tradeStats(trades){
-  var closed=trades.filter(function(t){ return t.pnl!=null && isFinite(t.pnl); });
-  if(!closed.length) return { count:trades.length, closed:0, winRate:null, avgWin:null, avgLoss:null, payoff:null, totalPnl:null };
-  var wins=closed.filter(function(t){return t.pnl>0;}), losses=closed.filter(function(t){return t.pnl<0;});
+/* 交易筆數全站統一口徑：以「配對交易」計（一買一賣配成一筆，
+   持有中未賣出也算一筆）；原始買賣紀錄筆數另列 rawCount，
+   不可把原始紀錄（買＋賣）與配對筆數混為一談。 */
+function tradeStats(trades,params){
+  trades=trades||[];
+  var pairs=(typeof pairTrades==="function")?pairTrades(trades,params):[];
+  var closedPairs=pairs.filter(function(x){ return !!x.sellDate; });
+  var withPnl=closedPairs.filter(function(x){
+    return x.pnl!=null&&isFinite(x.pnl); });
+  var wins=withPnl.filter(function(x){return x.pnl>0;}),
+      losses=withPnl.filter(function(x){return x.pnl<0;});
   var avgWin=wins.length? wins.reduce(function(a,t){return a+t.pnl;},0)/wins.length:null;
   var avgLoss=losses.length? losses.reduce(function(a,t){return a+t.pnl;},0)/losses.length:null;
-  return { count:trades.length, closed:closed.length,
-    winRate:wins.length/closed.length, avgWin:avgWin, avgLoss:avgLoss,
+  return { count:pairs.length, rawCount:trades.length,
+    closed:closedPairs.length, open:pairs.length-closedPairs.length,
+    pnlCount:withPnl.length,
+    winRate:withPnl.length?wins.length/withPnl.length:null,
+    avgWin:avgWin, avgLoss:avgLoss,
     payoff:(avgWin!=null&&avgLoss)? Math.abs(avgWin/avgLoss):null,
-    totalPnl:closed.reduce(function(a,t){return a+t.pnl;},0) };
+    totalPnl:withPnl.length?withPnl.reduce(function(a,t){return a+t.pnl;},0):null };
+}
+/* 交易成本統一口徑：原版成本＝回測已計入淨值的單趟來回成本，
+   情境成本與診斷卡、體檢、成本敏感度表共用同一套算法。
+   動量輪動（oos）原版為每次換倉 0.2% 簡化成本（參數 feeRate=0、
+   taxRate=0.2 只是編碼，不代表手續費免費）；情境改用標準手續費率
+   ＋證交稅 0.3%＋滑價真算，不可四情境同數字。 */
+function costModel(st){
+  var p=st.params||{}, goal=(typeof goalOf==="function")?goalOf(st):{};
+  var slip=(p.slippage!=null?p.slippage:goal.slippage)||0;
+  var feeRate=p.feeRate>0?p.feeRate:(goal.feeRate||0.1425);
+  var discount=p.feeDiscount>0?p.feeDiscount:6;
+  var taxRate=st.oos?0.3:(p.taxRate!=null?p.taxRate:0.3);
+  function cost(disc,sl){
+    return (feeRate*(disc/10)*2+taxRate+2*sl)/100;
+  }
+  var baseCost=st.oos?0.002:cost(discount,slip);
+  return { slip:slip, feeRate:feeRate, discount:discount, taxRate:taxRate,
+    baseCost:baseCost, cost:cost };
+}
+function costScenarios(st,m){
+  var cm=costModel(st), p=st.params||{};
+  var turns={weekly:52,monthly:12,quarterly:4,semiannual:2,annual:1}[p.rebalance]||4;
+  /* 動量輪動用實際切換頻率（切換次數÷年數），不用每月全數換倉高估 */
+  if(st.oos&&m&&m.years>0&&st.oos.switches)
+    turns=st.oos.switches/m.years;
+  var slip2=cm.slip>0?cm.slip*2:0.1;
+  var rows;
+  if(st.oos){
+    rows=[
+      ["原版（換倉 0.2% 已計入淨值）",cm.baseCost],
+      ["手續費六折＋證交稅＋滑價",cm.cost(6,cm.slip)],
+      ["折扣加深（手續費 1 折）＋證交稅＋滑價",cm.cost(1,cm.slip)],
+      ["滑價加倍（六折＋證交稅＋滑價 "+slip2+"%×2）",cm.cost(6,slip2)]
+    ];
+  }else{
+    var deeper=Math.max(0.5,cm.discount/2);
+    rows=[
+      ["原版（目前設定 "+cm.discount+" 折）",cm.baseCost],
+      ["折扣加深（手續費 "+deeper+" 折）",cm.cost(deeper,cm.slip)],
+      ["手續費 1 折",cm.cost(1,cm.slip)],
+      ["滑價加倍（目前折扣＋滑價 "+slip2+"%×2）",cm.cost(cm.discount,slip2)]
+    ];
+  }
+  return { cm:cm, turns:turns,
+    rows:rows.map(function(r){
+      var drag=1-Math.pow(1-r[1],turns);
+      /* 調整後年化只扣與原版的增量，不重複扣原版已計入的成本 */
+      var adj=(m&&m.cagr!=null)
+        ?(1+m.cagr)*Math.pow((1-r[1])/(1-cm.baseCost),turns)-1:null;
+      return {label:r[0],cost:r[1],drag:drag,adj:adj};
+    }) };
 }
 
 /* ---------- 蒙地卡羅：日報酬區塊重抽樣 ---------- */
@@ -2348,7 +2421,7 @@ function renderSidebar(){
     var ann=strategyAnnual(st);
     return '<button type="button" class="strategy-item'+(st.id===state.activeId?" on":"")+'" data-strategy="'+st.id+'">'+
       '<span><span class="sname">'+esc(st.name)+'</span><br><span class="ssub">'+esc(st.source||"富邦 API 資料庫")+
-      (st.equity.length?"・"+fmtNum(st.equity.length)+" 筆資料":"・尚無資料")+'</span></span>'+
+      (st.equity.length?"・"+fmtNum(st.equity.length)+" 個交易日淨值":"・尚無資料")+'</span></span>'+
       sparkline(st)+
       '<span class="sann"><b class="'+cls(ann)+' num">'+(ann==null?"—":fmtPct(ann))+'</b><span>年化</span></span>'+
     '</button>';
@@ -2797,9 +2870,10 @@ function checkIcon(kind){
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+paths[kind]+'</svg>';
 }
 function checkupHTML(st,m){
-  var ts=tradeStats(st.trades);
+  var ts=tradeStats(st.trades,st.params);
   var p=st.params;
-  var roundTripCost=(p.feeRate*(p.feeDiscount/10)*2 + p.taxRate)/100;
+  var cm=costModel(st);
+  var roundTripCost=cm.baseCost;
   var rows=[];
   if(!m){
     rows=[
@@ -2807,7 +2881,7 @@ function checkupHTML(st,m){
       ["fall","跌多深？","匯入後計算最大回撤與恢復時間","na","最大回撤、發生日期與回到前高所需時間，匯入後自動計算。"],
       ["steady","划算嗎？","匯入後計算夏普比率與波動","na","以日報酬計算年化波動與夏普比率。"],
       ["trade","常贏嗎？","匯入交易紀錄後計算勝率與盈虧比","na","勝率、平均獲利、平均虧損與盈虧比由交易紀錄的實現損益計算。"],
-      ["cost","買得到嗎？","依參數估計來回交易成本","na","目前參數下單趟來回成本約 "+fmtPct(roundTripCost,2).replace("+","")+"（手續費 "+p.feeRate+"% × "+p.feeDiscount+" 折 × 2 + 證交稅 "+p.taxRate+"%）。"]
+      ["cost","買得到嗎？","依參數估計來回交易成本","na","目前參數下單趟來回成本約 "+fmtPct(roundTripCost,2).replace("+","")+"（手續費 "+cm.feeRate+"% × "+cm.discount+" 折 × 2 + 證交稅 "+cm.taxRate+"% + 滑價 "+cm.slip+"% × 2）。"]
     ];
   }else{
     var alpha=m.benchCagr!=null? m.cagr-m.benchCagr:null;
@@ -2836,24 +2910,24 @@ function checkupHTML(st,m){
         '<div><span>年化波動</span><b>'+fmtPct(m.vol).replace("+","")+'</b></div>'+
         '<div><span>上漲月份</span><b>'+m.upMonths+" / "+m.monthsList.length+'</b></div></div>'],
       ["trade","常贏嗎？",
-        ts.closed? "勝率 "+fmtPct(ts.winRate,0).replace("+","")+"，共 "+fmtNum(ts.count)+" 筆交易"
-          : (ts.count? "共 "+fmtNum(ts.count)+" 筆交易紀錄，未含實現損益欄位" : "尚無含損益的交易紀錄"),
+        ts.winRate!=null? "勝率 "+fmtPct(ts.winRate,0).replace("+","")+"，共 "+fmtNum(ts.count)+" 筆配對交易"
+          : (ts.count? "共 "+fmtNum(ts.count)+" 筆配對交易，未含實現損益" : "尚無配對交易"),
         ts.winRate==null?"na":(ts.winRate>=0.55?"good":(ts.winRate>=0.45?"ok":"warn")),
-        ts.closed?
-          "已平倉 "+fmtNum(ts.closed)+" 筆，平均獲利 "+fmtMoney(ts.avgWin)+" 元、平均虧損 "+fmtMoney(ts.avgLoss)+" 元"+
+        ts.winRate!=null?
+          "配對交易共 "+fmtNum(ts.count)+" 筆（已平倉 "+fmtNum(ts.closed)+" 筆、持有中 "+fmtNum(ts.open)+" 筆；原始買賣紀錄 "+fmtNum(ts.rawCount)+" 筆），平均獲利 "+fmtMoney(ts.avgWin)+" 元、平均虧損 "+fmtMoney(ts.avgLoss)+" 元"+
           (ts.payoff!=null?"，盈虧比 "+ts.payoff.toFixed(2):"")+"，實現損益合計 "+fmtMoney(ts.totalPnl)+" 元。"+
           '<div class="kv"><div><span>勝率</span><b>'+fmtPct(ts.winRate,0).replace("+","")+'</b></div>'+
           (ts.payoff!=null?'<div><span>盈虧比</span><b>'+ts.payoff.toFixed(2)+'</b></div>':"")+
           '<div><span>實現損益</span><b class="'+cls(ts.totalPnl)+'">'+fmtMoney(ts.totalPnl)+' 元</b></div></div>'
-          : (ts.count? "交易紀錄未含「損益」欄位，勝率與盈虧比無法計算；目前持股見「持股」頁籤。匯入含「損益」欄位的紀錄後，這裡會自動計算。"
+          : (ts.count? "配對交易共 "+fmtNum(ts.count)+" 筆（已平倉 "+fmtNum(ts.closed)+" 筆、持有中 "+fmtNum(ts.open)+" 筆；原始買賣紀錄 "+fmtNum(ts.rawCount)+" 筆），但未含股數／價格／損益，勝率與盈虧比無法計算；目前持股見「持股」頁籤。"
                       : "匯入含「損益」欄位的交易紀錄後，這裡會計算勝率與盈虧比。")],
       ["cost","買得到嗎？",
         st.oos? "每次換倉成本 0.2%（已計入淨值），共切換 "+st.oos.switches+" 次"
               : "單趟來回成本約 "+fmtPct(roundTripCost,2).replace("+","")+"，持股 "+p.holdingsCount+" 檔",
         st.oos? "ok" : (roundTripCost<=0.004?"good":(roundTripCost<=0.006?"ok":"warn")),
         st.oos? "回測以每次換倉 0.2% 的簡化成本直接扣淨值，未逐項計手續費、證交稅與滑價；實際交易成本可能不同，成本愈高，驗證期優勢愈容易被吃掉。"
-              : "依目前參數：手續費 "+p.feeRate+"% × "+p.feeDiscount+" 折（買賣各一次）+ 證交稅 "+p.taxRate+
-        "%，單趟來回約 "+fmtPct(roundTripCost,2).replace("+","")+"。換股愈頻繁、持股愈多，成本拖累愈明顯，可在「AI 優化」調整參數試算。"]
+              : "依目前參數：手續費 "+cm.feeRate+"% × "+cm.discount+" 折（買賣各一次）+ 證交稅 "+cm.taxRate+
+        "% + 滑價 "+cm.slip+"% × 2，單趟來回約 "+fmtPct(roundTripCost,2).replace("+","")+"，與「AI 優化」成本敏感度表、問 AI 診斷卡同一口徑。換股愈頻繁、持股愈多，成本拖累愈明顯，可在「AI 優化」調整參數試算。"]
     ];
   }
   var counts={good:0,ok:0,warn:0};
@@ -3248,6 +3322,10 @@ function tradesHTML(st){
     x.ret=x.pnl/(x.buyPrice*x.qty*(1+hBuyCost));
     x.note="持有中未實現收益，以持股現價估計（含預估賣出成本）";
   });
+  /* 筆數口徑：配對交易（已平倉＋持有中）；月份篩選前先記全部筆數，
+     標題同時標明原始買賣紀錄筆數，三處數字不再互相矛盾 */
+  var totalPairs=pairs.length;
+  var closedPairs=pairs.filter(function(x){return !!x.sellDate;}).length;
   if(ui.monthFilter){
     pairs=pairs.filter(function(x){
       var d=x.sellDate||x.buyDate||"";
@@ -3270,7 +3348,10 @@ function tradesHTML(st){
         '</button>';
     }).join("")+'</span>';
   var head='<section class="block" id="tradesBlock"><div class="block-head trade-head"><h2>交易紀錄'+
-    (pairs.length?'<span class="trade-count">共 '+fmtNum(pairs.length)+' 筆</span>':"")+'</h2>'+
+    (totalPairs?'<span class="trade-count">共 '+fmtNum(totalPairs)+' 筆配對交易（已平倉 '+
+      fmtNum(closedPairs)+'＋持有中 '+fmtNum(totalPairs-closedPairs)+
+      '；原始買賣紀錄 '+fmtNum(st.trades.length)+' 筆）'+
+      (ui.monthFilter?'・本月 '+fmtNum(pairs.length)+' 筆':"")+'</span>':"")+'</h2>'+
     (filterNote||st.oos?'<span class="note">'+filterNote+
       (st.oos?"由持倉切換產生，股數與價格未提供以 — 表示，換倉成本 0.2% 已計入淨值":"")+
       '</span>':"")+sortSeg+'</div>';
@@ -3360,7 +3441,7 @@ function tradesHTML(st){
     pager='<nav class="trade-pager" aria-label="交易紀錄分頁">'+
       '<span class="pager-info">顯示第 '+fmtNum(startIdx+1)+'–'+
       fmtNum(startIdx+shown.length)+' 筆，共 '+fmtNum(sorted.length)+
-      ' 筆・第 '+page+'／'+totalPages+' 頁（每頁 '+PAGE_SIZE+' 筆）</span>'+
+      ' 筆配對交易・第 '+page+'／'+totalPages+' 頁（每頁 '+PAGE_SIZE+' 筆）</span>'+
       '<button type="button" data-trade-page="'+(page-1)+'"'+
       (page<=1?" disabled":"")+'>上一頁</button>'+
       pageNums.map(function(n){
@@ -4082,9 +4163,24 @@ var more=sorted.length>8
 ?'<div class="hold-more"><button type="button" id="holdShowAll">'+
 (showAll?"收合（只顯示前 8 檔）":"顯示全部 "+sorted.length+" 檔")+
 '</button></div>':"";
+/* 總市值與報告期末淨值對帳：同一基準（初始資金×期末淨值÷起點淨值）。
+   股數取整未買滿的餘額是未投入現金，總市值＋未投入現金＝期末淨值，
+   不可讓兩處數字差幾十元卻不說明。 */
+var endNet=null,endDiff=null;
+if(st.equity&&st.equity.length>1&&st.equity[0].value>0){
+var cap0=(st.params&&st.params.capital>0)?st.params.capital:1000000;
+endNet=cap0*(st.equity[st.equity.length-1].value/st.equity[0].value);
+endDiff=endNet-data.totalMv-(data.cash||0);
+}
 var summary='<p class="hold-summary">總市值 '+fmtNum(Math.round(data.totalMv))+' 元'+
 (data.cash!=null?'・現金 '+fmtNum(Math.round(data.cash))+' 元，比重以期末總資產（含現金）計'
 :'・比重以持股市值計（無現金資料）')+
+(endNet!=null?'・期末淨值金額 '+fmtNum(Math.round(endNet))+' 元（與報告同一基準）':"")+
+(endDiff!=null&&Math.abs(endDiff)>=1
+?(data.cash==null&&endDiff>0&&endDiff<data.totalMv*0.01
+?'・未投入現金 '+fmtNum(Math.round(endDiff))+' 元（股數取整餘額），總市值＋未投入現金＝期末淨值'
+:'・與期末淨值差 '+fmtSignedMoney(endDiff)+' 元（現價日期或股數取整造成）')
+:"")+
 (data.totalCost&&!st.oos?'・未實現損益 <span class="'+cls(data.totalPnl)+'">'+
 fmtSignedMoney(data.totalPnl)+' 元（'+fmtPct(data.totalPnl/data.totalCost)+'，以成本價計）</span>':"")+
 '</p>';
@@ -4156,22 +4252,24 @@ function aiHTML(st){
   var m=computeMetrics(filteredEquity(st));
   var sens="";
   if(m){
-    var turns={weekly:52,monthly:12,quarterly:4,semiannual:2,annual:1}[p.rebalance]||4;
-    var scenarios=[["目前設定",p.feeDiscount],["手續費 1 折",1],["手續費無折扣",10]];
-    var rowsHtml=scenarios.map(function(sc){
-      var cost=(p.feeRate*(sc[1]/10)*2+p.taxRate)/100;
-      var drag=1-Math.pow(1-cost,turns);
-      var adj=(1+m.cagr)*(1-drag)-1;
-      return '<tr><td data-label="情境" class="l"><b>'+sc[0]+'</b></td>'+
-        '<td data-label="單趟來回成本" class="num">'+fmtPct(cost,2).replace("+","")+'</td>'+
-        '<td data-label="每年成本拖累" class="num down">-'+fmtPct(drag,2).replace("+","")+'</td>'+
-        '<td data-label="調整後年化" class="num '+cls(adj)+'"><b>'+fmtPct(adj)+'</b></td></tr>';
+    /* 四情境真算：原版／折扣加深／1 折／滑價加倍（動量輪動原版為
+       換倉 0.2%，情境改標準手續費＋證交稅＋滑價），與體檢、診斷卡同口徑 */
+    var scen=costScenarios(st,m);
+    var rowsHtml=scen.rows.map(function(r){
+      return '<tr><td data-label="情境" class="l"><b>'+esc(r.label)+'</b></td>'+
+        '<td data-label="單趟來回成本" class="num">'+fmtPct(r.cost,2).replace("+","")+'</td>'+
+        '<td data-label="每年成本拖累" class="num down">-'+fmtPct(r.drag,2).replace("+","")+'</td>'+
+        '<td data-label="調整後年化" class="num '+cls(r.adj)+'"><b>'+fmtPct(r.adj)+'</b></td></tr>';
     }).join("");
     sens='<section class="block"><div class="block-head"><h2>成本敏感度試算</h2>'+
       '<span class="note">以目前淨值序列與換股頻率估計</span></div>'+
       '<div class="card table-card"><table><thead><tr><th class="l">情境</th><th>單趟來回成本</th><th>每年成本拖累</th><th>調整後年化</th></tr></thead>'+
       '<tbody>'+rowsHtml+'</tbody></table></div>'+
-      '<p class="small muted" style="margin-top:10px">假設每次換股全數換倉；實際拖累視換股比例而定。</p></section>';
+      '<p class="small muted" style="margin-top:10px">單趟來回成本＝手續費 '+scen.cm.feeRate+
+      '% × 折扣 × 2＋證交稅 '+scen.cm.taxRate+'%＋滑價×2（原版滑價 '+scen.cm.slip+
+      '%）；每年約換倉 '+scen.turns.toFixed(1)+' 次'+
+      (st.oos?"（依實際切換次數÷年數）":"（假設每次換股全數換倉，實際視換股比例而定）")+
+      '。調整後年化只扣與原版成本的增量，不重複扣原版已計入淨值的成本，所以原版調整後年化等於報告年化。</p></section>';
   }
   var advanced='<details class="opt-adv" id="optAdv"'+(ui.optAdvOpen?" open":"")+'>'+
     '<summary>進階參數 <span class="muted">不用自己調，AI 回合會自動改；這裡只看目前值或手動微調</span></summary>'+
@@ -7617,14 +7715,32 @@ function optBestHTML(st){
     (session?autoOptApplyHTML(session):"")+
     '</div></section>';
 }
-/* ---------- 問 AI：版本診斷四卡（FinLab 設計） ----------
-   四張檢查卡用回測淨值、交易紀錄、持股與資料庫真算，缺資料
-   明說；結果綁正在用版本，版本變更後舊結果標過期。 */
+/* ---------- 問 AI：版本診斷六卡（FinLab 設計） ----------
+   照 FinLab 總覽順序：最近為什麼賠錢／回測可信嗎／靠什麼賺錢／
+   眼光是真的嗎／偷藏什麼風格／未來還會像回測一樣好嗎。
+   點卡片跳「對話」頁：使用者泡泡顯示問題，AI（有 Gemini 金鑰走
+   Gemini、無金鑰本機數據分析）依最新回測／持股／交易數據生成
+   回答，每次重跑都用當下數據，不是固定字卡；結論與燈號回寫
+   總覽卡。結果綁正在用版本，版本變更後舊結果標過期。
+   燈號意思：紅燈＝要注意／有問題、黃燈＝留意、綠燈＝良好。 */
 var OPT_DIAG_CARDS=[
+ {id:"loss",q:"最近為什麼賠錢？",sub:"從高點跌多少／大盤一起跌嗎／哪幾檔拖累",act:"開始檢查"},
  {id:"cred",q:"這個回測可信嗎？",sub:"偷看未來／成本／買得到／下市股",act:"開始檢查"},
  {id:"earn",q:"這個策略靠什麼賺錢？",sub:"哪個條件出力／分數分不分得出",act:"開始試算"},
  {id:"eye",q:"選股的眼光是真的嗎？",sub:"時機／偏好類股／運氣",act:"開始試算"},
- {id:"style",q:"這個策略偷藏了什麼風格？",sub:"八大風格偏食／紅燈因子",act:"開始試算"}];
+ {id:"style",q:"這個策略偷藏了什麼風格？",sub:"八大風格偏食／紅燈因子",act:"開始試算"},
+ {id:"future",q:"未來還會像回測一樣好嗎？",sub:"樣本外驗證／運氣機率／未來一年可能跌多深",act:"開始試算"}];
+function diagLevelLabel(level){
+  return {good:"綠燈・良好",warn:"黃燈・留意",
+    bad:"紅燈・要注意",na:"缺資料"}[level]||"缺資料";
+}
+function diagLegendHTML(){
+  return '<p class="fin-diag-legend">燈號意思：'+
+    '<span class="fin-dot bad"></span>紅燈＝要注意／有問題，先處理再定稿；'+
+    '<span class="fin-dot warn"></span>黃燈＝留意，不用馬上改，但要知道；'+
+    '<span class="fin-dot good"></span>綠燈＝良好，這項沒問題；'+
+    '<span class="fin-dot na"></span>灰色＝缺資料，沒算不假裝。</p>';
+}
 function optVersionKey(st){
   var session=ui.autoOptLoop.session;
   var eq=st.equity||[];
@@ -7740,13 +7856,23 @@ function computeDiag(st,id,data){
       "），是匯入當下快照回推全期間，有前視限制；月營收次月 11 日後、財報依公布期限估可用日，其餘用訊號日當日或之前資料。","bad");
     else row("偷看未來",
       "月營收次月 11 日後才可用、財報依公布期限估可用日、估值與籌碼取訊號日當日或之前最近一筆；但訊號與進場同日收盤成交，實盤隔日進場價會不同。","warn");
-    var roundTrip=(p.feeRate*(p.feeDiscount/10)*2+p.taxRate)/100+
-      2*((goal.slippage||0)/100);
-    var turns={weekly:52,monthly:12,quarterly:4,semiannual:2,annual:1}[p.rebalance]||4;
-    var drag=1-Math.pow(1-roundTrip,turns);
-    row("交易成本","單趟來回約 "+fmtPct(roundTrip,2).replace("+","")+
-      "（含滑價 "+(goal.slippage||0)+"%×2）；若每次換股全數換倉，一年成本拖累約 "+
-      fmtPct(drag,1).replace("+","")+"，實際視換股比例而定。回測引擎買 0.1925%／賣 0.4925% 已計入淨值。",
+    /* 與體檢、成本敏感度表同一口徑：原版成本已計入淨值，
+       情境（六折＋稅＋滑價）真算，不再出現 0.2% 與 0.3% 兩種數字 */
+    var scen=costScenarios(st,m), cm=scen.cm;
+    var roundTrip=cm.baseCost;
+    var drag=1-Math.pow(1-roundTrip,scen.turns);
+    var realRow=scen.rows[1];
+    row("交易成本",st.oos?
+      "原版單趟來回約 "+fmtPct(roundTrip,2).replace("+","")+
+      "（每次換倉 0.2% 簡化成本，已計入淨值；每年約切換 "+scen.turns.toFixed(1)+
+      " 次，一年拖累約 "+fmtPct(drag,1).replace("+","")+"）。若改用真實成本（手續費六折＋證交稅 "+
+      cm.taxRate+"%＋滑價 "+cm.slip+"%×2）單趟約 "+fmtPct(realRow.cost,2).replace("+","")+
+      "，調整後年化約 "+fmtPct(realRow.adj,1)+"，詳見「AI 優化」成本敏感度表，四情境同口徑。"
+      :"單趟來回約 "+fmtPct(roundTrip,2).replace("+","")+
+      "（手續費 "+cm.feeRate+"% × "+cm.discount+" 折 × 2＋證交稅 "+cm.taxRate+
+      "%＋滑價 "+cm.slip+"%×2）；每年約換倉 "+scen.turns.toFixed(1)+
+      " 次，一年成本拖累約 "+fmtPct(drag,1).replace("+","")+
+      "，實際視換股比例而定。與體檢、成本敏感度表同一口徑。",
       drag>0.06?"bad":(drag>0.03?"warn":"good"));
     var cap=capacityFrom(data,st);
     if(cap){
@@ -7771,7 +7897,8 @@ function computeDiag(st,id,data){
     else if(st.backtestMeta) row("未納入條件","本次回測條件全數納入。","good");
     if(m) row("樣本長度","回測 "+fmtShortDate(m.startDate)+" 至 "+
       fmtShortDate(m.endDate)+"，約 "+m.years.toFixed(1)+" 年、"+
-      fmtNum((st.trades||[]).length)+" 筆交易紀錄。",
+      fmtNum(pairs.length)+" 筆配對交易（原始買賣紀錄 "+
+      fmtNum((st.trades||[]).length)+" 筆）。",
       m.years>=8?"good":(m.years>=4?"warn":"bad"));
     else{ missing.push("淨值序列"); row("樣本長度","缺資料：尚無淨值序列。","na"); }
     var v1=verdictFrom();
@@ -7913,6 +8040,136 @@ function computeDiag(st,id,data){
         "、年化 "+fmtPct(m.cagr,1)+"；結論："+v3[0]+"。")
         :"尚無回測淨值，先匯入資料或跑回測再試算。"};
   }
+  if(id==="loss"){
+    var eqRows=filteredEquity(st);
+    if(!m||eqRows.length<2){
+      missing.push("淨值序列");
+      row("從高點跌多少","缺資料：尚無回測淨值，先匯入資料或跑回測再檢查。","na");
+      return {verdict:"資料不足先補齊",level:"na",rows:rows,missing:missing,
+        summary:"尚無回測淨值，先匯入資料或跑回測再檢查最近為什麼賠錢。"};
+    }
+    var peakI=0;
+    for(var pi=1;pi<eqRows.length;pi++)
+      if(eqRows[pi].value>eqRows[peakI].value) peakI=pi;
+    var peak=eqRows[peakI], lastEq=eqRows[eqRows.length-1];
+    var ddPeak=lastEq.value/peak.value-1;
+    /* 預期範圍：照過去日報酬推估一年報酬分布，約 10 年有 1 年
+       跌超過的幅度（對數常態近似） */
+    var mu=m.daily.length?m.daily.reduce(function(a,x){return a+Math.log(1+x);},0)/m.daily.length:0; /* 對數報酬平均，避免算術平均高估 */
+    var sdD=m.vol/Math.sqrt(252);
+    var q10=Math.exp(252*mu-1.2816*sdD*Math.sqrt(252))-1;
+    var within=ddPeak>=q10;
+    row("從高點跌多少","從高點（"+fmtShortDate(peak.date)+"）跌了 "+
+      fmtPct(ddPeak,1)+" 到 "+fmtShortDate(lastEq.date)+
+      "。照過去每天的漲跌推估，10 年裡大約有 1 年會跌超過 "+
+      fmtPct(q10,1).replace("+","")+"；這次跌幅"+
+      (ddPeak>=-0.02?"還在高點附近":(within?"還在預期範圍內，沒跌到異常":"已經跌出預期範圍"))+"。",
+      ddPeak>=-0.02||within?"good":(ddPeak>-0.35?"warn":"bad"));
+    if(peak.bench!=null&&lastEq.bench!=null&&peak.bench>0){
+      var benchRet=lastEq.bench/peak.bench-1;
+      row("是大盤一起跌嗎","同期大盤（含股息基準）"+fmtPct(benchRet,1)+
+        "，策略 "+fmtPct(ddPeak,1)+"。"+
+        (benchRet<=-0.02&&benchRet<=ddPeak?"大盤跌得比策略多，主要是大盤一起跌，不是策略自己出問題。"
+        :(benchRet<0?"大盤有跌、策略跌更多，有一部分是選股拖累。"
+        :"大盤沒跌，是策略自己的持股在跌，要看拖累的是哪幾檔。")),
+        benchRet<=-0.02&&benchRet<=ddPeak?"good":(benchRet<0?"warn":"bad"));
+    }else{ missing.push("大盤基準序列");
+      row("是大盤一起跌嗎","缺資料：未匯入大盤基準，無法分辨是大盤一起跌還是策略自己跌。","na"); }
+    function retBack(n){
+      if(eqRows.length<=n) return null;
+      return lastEq.value/eqRows[eqRows.length-1-n].value-1;
+    }
+    var r1m=retBack(21), r3m=retBack(63);
+    if(r1m!=null) row("最近走勢","近一個月 "+fmtPct(r1m,1)+
+      (r3m!=null?"、近三個月 "+fmtPct(r3m,1):"")+
+      "（以淨值交易日推估）。歷史最大回撤 "+fmtPct(m.maxDD,1)+
+      (m.recoverDays!=null?"，那次花了約 "+m.recoverDays+" 天收復":"，至今還沒完全收復")+"。",
+      r1m>=0?"good":(r1m>-0.08?"warn":"bad"));
+    var drags=data.map(function(d){
+      var pct=d.row.periodPct!=null?d.row.periodPct:d.row.cumPct;
+      return {name:(d.row.h.name||d.row.h.symbol)+" "+d.row.h.symbol,
+        pct:pct,contrib:(pct!=null?(d.row.wHold||0)*pct:null)};
+    }).filter(function(x){return x.contrib!=null;})
+      .sort(function(a,b){return a.contrib-b.contrib;});
+    if(drags.length){
+      var negTotal=drags.reduce(function(a,x){return a+Math.min(x.contrib,0);},0);
+      var worst=drags.slice(0,5).filter(function(x){return x.contrib<0;});
+      if(worst.length){
+        var topShare=negTotal<0?worst[0].contrib/negTotal:0;
+        row("是少數股票拖累嗎","拖累最多的是 "+
+          worst.map(function(x){return x.name+"（"+fmtPct(x.pct,1)+"）";}).join("、")+
+          "，依目前持股比重估算。最差一檔占全部拖累約 "+
+          fmtPct(topShare,0).replace("+","")+"；"+
+          (topShare>0.5?"超過一半，賠錢集中在少數股票。":"不到一半，是整體一起跌。"),
+          topShare>0.5?"warn":"good");
+      }else row("是少數股票拖累嗎","目前持股進場以來多數是賺的，最近的跌主要來自淨值高點後的整體回檔，不是單一持股爆掉。","good");
+    }else{ missing.push("目前持股進場價（跑回測產生持股後才能看拖累）");
+      row("是少數股票拖累嗎","缺資料：尚無持股進場價，無法算哪幾檔拖累。","na"); }
+    var vLoss,lvLoss;
+    if(ddPeak>=-0.02){ vLoss="最近沒賠錢，還在高點附近"; lvLoss="good"; }
+    else if(within){ vLoss="正常波動，還在預期範圍內"; lvLoss="good"; }
+    else if(ddPeak>-0.35){ vLoss="跌得比平常深，先小額觀察"; lvLoss="warn"; }
+    else{ vLoss="跌幅異常，先別加碼"; lvLoss="bad"; }
+    if(missing.length>=2&&lvLoss==="good"){ vLoss="資料不足先補齊"; lvLoss="na"; }
+    return {verdict:vLoss,level:lvLoss,rows:rows,missing:missing,
+      summary:"從高點跌了 "+fmtPct(ddPeak,1)+"（"+fmtShortDate(peak.date)+
+        " 至 "+fmtShortDate(lastEq.date)+"）；結論："+vLoss+"。"};
+  }
+  if(id==="future"){
+    if(st.oos) row("樣本外驗證","參數只用訓練期選出並鎖定，驗證期沒參與選參；但標的是事後選定的強勢標的，未來不保證重演。","warn");
+    else if(st.backtestMeta) row("樣本外驗證","這版是在同一段期間反覆比較挑出來的，屬探索性；還沒用沒看過的期間驗證，未來成績通常會比回測差一些，建議紙上前向驗證。","warn");
+    else{ missing.push("回測來源說明（跑一次股價資料庫回測後才有）");
+      row("樣本外驗證","缺資料：這版淨值不是股價資料庫回測產生的，無法判斷有沒有偷看未來挑參數。","na"); }
+    if(m){
+      var luckF=optLuckText({metrics:m,daily:m.daily},st);
+      row("運氣成分",luckF!=null
+        ?"蒙地卡羅重抽樣下，純屬運氣（夏普低於 0）的機率 "+
+          fmtPct(luckF,1).replace("+","")+"。機率愈低，未來愈有機會接近回測；但這是過去分布的推估，不是保證。"
+        :"缺資料：日報酬序列太短，運氣機率無法估算。",
+        luckF==null?"na":(luckF<0.05?"good":(luckF<0.2?"warn":"bad")));
+      if(luckF==null) missing.push("足夠長的日報酬序列");
+      var muF=m.daily.length?m.daily.reduce(function(a,x){return a+Math.log(1+x);},0)/m.daily.length:0;
+      var sdF=m.vol/Math.sqrt(252);
+      var q05=Math.exp(252*muF-1.6449*sdF*Math.sqrt(252))-1;
+      var yrsF=Object.keys(m.byYear).sort();
+      var worstYF=yrsF.reduce(function(a,y){return m.byYear[y]<m.byYear[a]?y:a;},yrsF[0]);
+      row("未來一年可能跌多深","照過去每天的漲跌推估，未來一年約有 5% 機率（大約 20 年有 1 年）跌超過 "+
+        fmtPct(q05,1).replace("+","")+"。回測期間最差一年是 "+worstYF+" 年 "+
+        fmtPct(m.byYear[worstYF],1)+"，最大回撤 "+fmtPct(m.maxDD,1)+
+        "。投入前先確認跌到這個程度抱得住。",
+        q05>-0.25?"good":(q05>-0.4?"warn":"bad"));
+      row("樣本長度","回測 "+fmtShortDate(m.startDate)+" 至 "+fmtShortDate(m.endDate)+
+        "，約 "+m.years.toFixed(1)+" 年、"+m.upYears+"／"+yrsF.length+
+        " 年上漲。樣本愈長、跨過愈多空頭，未來愈有參考價值。",
+        m.years>=8?"good":(m.years>=4?"warn":"bad"));
+    }else{ missing.push("淨值序列");
+      row("運氣成分","缺資料：尚無淨值序列。","na");
+      row("未來一年可能跌多深","缺資料：尚無淨值序列。","na"); }
+    var scenF=costScenarios(st,m);
+    var dragF=1-Math.pow(1-scenF.cm.baseCost,scenF.turns);
+    row("成本拖累","單趟來回約 "+fmtPct(scenF.cm.baseCost,2).replace("+","")+
+      "，每年約換倉 "+scenF.turns.toFixed(1)+" 次，一年拖累約 "+
+      fmtPct(dragF,1).replace("+","")+"。實盤滑價通常比回測假設高，未來淨報酬會再被吃掉一點。",
+      dragF>0.06?"bad":(dragF>0.03?"warn":"good"));
+    var capF=capacityFrom(data,st);
+    if(capF) row("最多能投入","約 "+fmtMoney(capF.amount)+" 元（持股近 60 日平均成交值、單日不超過 10% 估算，瓶頸是 "+
+      capF.bottleneck+"）。投入超過這個金額，成交成本上升，未來成績會和回測脫節。",
+      capF.amount<(p.capital||0)?"bad":(capF.amount<(p.capital||0)*3?"warn":"good"));
+    else{ missing.push("持股成交值（匯入股價資料庫且有持股後才能估容量）");
+      row("最多能投入","缺資料：尚無持股或股價資料庫成交量，容量無法估算，不假裝。","na"); }
+    var logsF=session&&session.roundsLog?session.roundsLog:[];
+    if(logsF.length){
+      var keptN=logsF.filter(function(l){return l.status==="kept";}).length;
+      row("參數穩定性","自動優化跑了 "+logsF.length+" 回合、留下 "+keptN+
+        " 次改進。鄰近參數表現接近才算穩定；只靠單一參數尖峰的版本，未來最容易失靈，可到研究方向看各方向最佳年化是否接近原版。",
+        keptN>0?"good":"warn");
+    }else{ missing.push("自動優化紀錄（跑自動優化看鄰近參數是否穩定）");
+      row("參數穩定性","缺資料：還沒跑自動優化，無法看鄰近參數穩不穩定；單一參數挑到尖峰時，未來最容易失靈。","na"); }
+    var vF=verdictFrom(["可以續看，但別當保證","good"]);
+    return {verdict:vF[0],level:vF[1],rows:rows,missing:missing,
+      summary:m?("年化 "+fmtPct(m.cagr,1)+" 是過去的成績，未來通常打折；結論："+vF[0]+"。")
+        :"尚無回測淨值，先匯入資料或跑回測再試算。"};
+  }
   /* style：八大風格 */
   var factors=data.map(holdingFactors);
   function styleRow(name,key,fmt,judge){
@@ -7956,65 +8213,209 @@ function computeDiag(st,id,data){
       reds+" 個；結論："+v4[0]+"。")
       :"尚無持股，先跑回測產生持股或匯入持股再試算。"};
 }
-function runDiag(st,id){
+/* 點問 AI 卡 → 跳對話頁，使用者泡泡顯示問題，AI 依最新數據回答。
+   有 Gemini 金鑰時由 Gemini 依本機檢查數據生成回答；無金鑰或
+   Gemini 失敗時用本機數據分析生成。每次重跑都用當下數據，
+   不是固定字卡；結論與燈號回寫總覽卡。 */
+function pushOptChat(m){
+  if(!ui.optChat) ui.optChat=[];
+  ui.optChat.push(m);
+  if(ui.optChat.length>60) ui.optChat=ui.optChat.slice(-60);
+}
+function scrollOptChat(){
+  /* 捲到最新一則使用者問題泡泡頂端，回答接在下方看得到；
+     用即時定位避免平滑捲動與重繪捲動保存互相干擾、捲過頭 */
+  requestAnimationFrame(function(){
+    var log=document.getElementById("optChatLog");
+    if(!log||!log.children.length) return;
+    var target=log.lastElementChild;
+    for(var i=log.children.length-1;i>=0;i--){
+      if(log.children[i].classList.contains("user")){
+        target=log.children[i]; break; }
+    }
+    target.scrollIntoView({behavior:"auto",block:"start"});
+  });
+}
+function diagNarrativeLocal(card,res){
+  var reds=res.rows.filter(function(r){return r[2]==="bad";});
+  var warns=res.rows.filter(function(r){return r[2]==="warn";});
+  var greens=res.rows.filter(function(r){return r[2]==="good";});
+  var lines=[];
+  lines.push("我用固定的檢查項目看正在用的那一版「"+res.versionLabel+
+    "」，數字是剛剛用最新回測、持股與交易數據算的。結論是「"+
+    res.verdict+"」。"+res.summary);
+  if(reds.length) lines.push("要注意的是："+
+    reds.map(function(r){return r[0];}).join("、")+
+    "（紅燈＝有問題，建議先處理再定稿）。");
+  if(warns.length) lines.push("需要留意："+
+    warns.map(function(r){return r[0];}).join("、")+
+    "（黃燈＝不用馬上改，但要知道）。");
+  if(greens.length) lines.push("其餘 "+greens.length+" 項是綠燈良好："+
+    greens.map(function(r){return r[0];}).join("、")+"。");
+  if(res.missing.length) lines.push("有 "+res.missing.length+
+    " 項缺資料沒算，補齊資料後按重新檢查，會用新數據再回答一次。");
+  lines.push("想改善的話，回總覽挑研究方向讓 AI 研究；數據更新後再按重新檢查，回答會跟著換，不是固定字卡。");
+  return lines.join("\n");
+}
+function diagGeminiSystem(){
+  return "你是 W Pro 的策略檢查助理，服務對象是台灣投資人 King。"+
+    "一律用繁體中文白話回答，先講結論。只能依提供的檢查數據回答，"+
+    "不可編造任何數字或持股；數據沒有的就明說缺資料。"+
+    "燈號意思：紅燈＝要注意／有問題、黃燈＝留意、綠燈＝良好。"+
+    "不要給買賣建議、不要預測漲跌。用 3 到 6 句話說明：結論是什麼、"+
+    "哪幾項要注意（紅燈／黃燈）、建議下一步；逐項列表會另外顯示，"+
+    "不要重複整份列表。";
+}
+function diagGeminiUser(card,res){
+  var lines=["使用者問："+card.q,
+    "檢查的版本："+res.versionLabel,
+    "結論："+res.verdict+"（"+diagLevelLabel(res.level)+"）",
+    "摘要："+res.summary,"逐項檢查："];
+  res.rows.forEach(function(r){
+    lines.push("・"+r[0]+"（"+diagLevelLabel(r[2])+"）："+r[1]);
+  });
+  if(res.missing.length) lines.push("缺資料："+res.missing.join("；"));
+  lines.push("請依以上數據回答使用者的問題。");
+  return lines.join("\n");
+}
+function diagMsgHTML(msg){
+  var card=OPT_DIAG_CARDS.filter(function(c){return c.id===msg.diagId;})[0];
+  var act=card?card.act:"開始檢查";
+  if(msg.busy&&!msg.verdict)
+    return '<div class="opt-msg ai fin-diag-msg"><div class="opt-msg-head">AI・檢查中…</div>'+
+      '<div class="opt-msg-body">我用固定的檢查看正在用的那一版「'+
+      esc(msg.versionLabel)+'」，用最新回測、持股與交易數據真算，缺資料會明說。</div>'+
+      '<ol class="fin-diag-steps"><li>讀取回測淨值與交易紀錄</li>'+
+      '<li>載入目前持股與成交值</li><li>逐項檢查並判定紅／黃／綠燈</li></ol></div>';
+  if(msg.error)
+    return '<div class="opt-msg ai fin-diag-msg"><div class="opt-msg-head">AI・檢查沒有跑成</div>'+
+      '<div class="opt-msg-body">「'+esc(msg.q)+'」這次沒有跑成：'+
+      esc(msg.error)+'。按重新檢查會立刻重跑。</div>'+
+      '<div class="fin-diag-actions"><button type="button" class="btn primary" data-opt-diag="'+
+      msg.diagId+'">重新'+act.slice(2)+'</button></div></div>';
+  return '<div class="opt-msg ai fin-diag-msg">'+
+    '<div class="opt-msg-head">✓ 檢查「'+esc(msg.q)+'」・'+
+    esc(msg.dateStr||"")+" "+esc(msg.time||"")+'・'+esc(msg.source||"")+'</div>'+
+    '<div class="fin-diag-verdict"><span class="fin-dot '+msg.level+'"></span>'+
+    esc(msg.verdict)+' <span class="fin-verdict '+msg.level+'">'+
+    diagLevelLabel(msg.level)+'</span></div>'+
+    '<p class="fin-diag-narrative">'+esc(msg.narrative||"AI 整理回答中…")+'</p>'+
+    '<div class="fin-diag-rows">'+msg.rows.map(function(r){
+      return '<div class="fin-diag-row"><b>'+esc(r[0])+'</b><span>'+esc(r[1])+
+        '</span><span class="fin-verdict '+r[2]+'"><span class="fin-dot '+r[2]+
+        '"></span>'+diagLevelLabel(r[2])+'</span></div>'; }).join("")+'</div>'+
+    (msg.missing&&msg.missing.length
+      ?'<p class="fin-sub">缺資料明說：'+esc(msg.missing.join("；"))+'。</p>':"")+
+    diagLegendHTML()+
+    '<div class="fin-diag-actions">'+
+    '<button type="button" class="btn primary" data-opt-diag="'+msg.diagId+
+    '">重新'+act.slice(2)+'</button>'+
+    '<button type="button" class="btn" data-opt-back-overview>回總覽看卡片</button>'+
+    '</div></div>';
+}
+function optChatHTML(){
+  if(!ui.optChat||!ui.optChat.length) return "";
+  return '<section aria-label="問 AI 對話"><div class="opt-chat" id="optChatLog">'+
+    ui.optChat.map(function(m){
+      if(m.role==="user")
+        return '<div class="opt-msg user">'+esc(m.text)+'</div>';
+      if(m.diagId) return diagMsgHTML(m);
+      return '<div class="opt-msg ai"><div class="opt-msg-head">AI</div>'+
+        '<div class="opt-msg-body">'+esc(m.busy?"思考中…":m.text)+'</div></div>';
+    }).join("")+'</div></section>';
+}
+function askDiag(st,id){
   if(!ui.optDiag) ui.optDiag={results:{},busy:{},open:{}};
-  if(ui.optDiag.busy[id]) return;
   var card=OPT_DIAG_CARDS.filter(function(c){return c.id===id;})[0];
+  if(!card) return;
+  if(ui.optDiag.busy[id]){
+    toast("「"+card.q+"」正在檢查中，跳到對話頁看進度");
+    ui.optSub="dialog"; renderContent(); scrollOptChat(); return;
+  }
   var key=optVersionKey(st), label=optCheckingLabel(st);
   ui.optDiag.busy[id]=true;
-  optQueueLogAdd("問 AI 診斷：「"+card.q+"」開始檢查版本 "+label+"，用回測與持股數據真算。");
-  renderContent();
-  loadHoldingData(st).then(function(data){
-    var res=computeDiag(st,id,data);
+  pushOptChat({role:"user",text:card.q});
+  var msg={role:"ai",diagId:id,q:card.q,busy:true,versionLabel:label};
+  pushOptChat(msg);
+  ui.optSub="dialog"; renderContent(); scrollOptChat();
+  /* 持股資料載入設逾時：IndexedDB 卡住時不能讓按鈕像沒反應，
+     逾時先用回測與交易數據回答並明說 */
+  var load=loadHoldingData(st).catch(function(){return [];});
+  var timeout=new Promise(function(resolve){
+    setTimeout(function(){ resolve(null); },15000);
+  });
+  Promise.race([load,timeout]).then(function(data){
+    var res=computeDiag(st,id,data||[]);
+    if(data==null) res.missing.push(
+      "持股資料載入逾時（超過 15 秒），這次先用回測與交易數據回答；再按重新檢查可重載持股");
+    var now=new Date();
     res.versionKey=key; res.versionLabel=label;
-    res.time=new Date().toLocaleTimeString("zh-TW",{hour12:false});
-    ui.optDiag.results[id]=res;
+    res.dateStr=(now.getMonth()+1)+"/"+now.getDate();
+    res.time=now.toLocaleTimeString("zh-TW",{hour12:false});
+    ui.optDiag.results[id]=res; /* 結果回寫總覽卡 */
     ui.optDiag.open[id]=true;
+    msg.busy=false; msg.verdict=res.verdict; msg.level=res.level;
+    msg.summary=res.summary; msg.rows=res.rows; msg.missing=res.missing;
+    msg.dateStr=res.dateStr; msg.time=res.time;
+    if(getGeminiKey()){
+      msg.source="Gemini 依本機數據回答中…";
+      renderContent(); scrollOptChat();
+      return callGeminiText(diagGeminiSystem(),diagGeminiUser(card,res),900)
+        .then(function(text){
+          msg.narrative=text; msg.source="Gemini 依本機數據回答"; })
+        .catch(function(e){
+          msg.narrative=diagNarrativeLocal(card,res);
+          msg.source="本機數據分析（Gemini 呼叫失敗："+
+            ((e&&e.message)||"未知錯誤")+"）";
+        });
+    }
+    msg.narrative=diagNarrativeLocal(card,res);
+    msg.source="本機數據分析（尚未填 Gemini 金鑰；填了會改由 Gemini 依同一份數據回答）";
+    return null;
+  }).then(function(){
     ui.optDiag.busy[id]=false;
-    optQueueLogAdd("問 AI 診斷完成：「"+card.q+"」結論「"+res.verdict+"」。"+res.summary);
-    renderContent();
+    renderContent(); scrollOptChat();
   }).catch(function(e){
     ui.optDiag.busy[id]=false;
-    optQueueLogAdd("問 AI 診斷失敗：「"+card.q+"」"+((e&&e.message)||"未知錯誤"));
-    toast("診斷沒有跑成："+((e&&e.message)||"未知錯誤"));
-    renderContent();
+    msg.busy=false; msg.error=(e&&e.message)||"未知錯誤";
+    renderContent(); scrollOptChat();
   });
+}
+function viewDiagInDialog(st,id){
+  var has=(ui.optChat||[]).some(function(m){
+    return m.diagId===id&&!m.busy&&!m.error; });
+  if(!has){ askDiag(st,id); return; }
+  ui.optSub="dialog"; renderContent(); scrollOptChat();
 }
 function optAskHTML(st){
   var ask=ui.optAsk, goal=goalOf(st);
   if(!ui.optDiag) ui.optDiag={results:{},busy:{},open:{}};
   var curKey=optVersionKey(st);
   var session=ui.autoOptLoop.session;
+  /* 總覽卡照 FinLab：只顯示結論與摘要，詳細回答在對話頁；
+     點「開始檢查／重新檢查」跳對話由 AI 依最新數據回答，
+     結果回寫這張卡 */
   var cards=OPT_DIAG_CARDS.map(function(card){
     var res=ui.optDiag.results[card.id];
     var busy=ui.optDiag.busy[card.id];
     var stale=res&&res.versionKey!==curKey;
-    var open=ui.optDiag.open[card.id];
-    var body="";
-    if(res&&open){
-      body='<p class="fin-sub">'+esc(res.summary)+'</p>'+
-        '<div class="fin-diag-rows">'+res.rows.map(function(r){
-          var lv={good:"良好",warn:"留意",bad:"紅燈",na:"缺資料"}[r[2]];
-          return '<div class="fin-diag-row"><b>'+esc(r[0])+'</b><span>'+
-            esc(r[1])+'</span><span class="fin-verdict '+r[2]+'">'+lv+
-            '</span></div>'; }).join("")+'</div>'+
-        (res.missing.length?'<p class="fin-sub">缺資料明說：'+
-          esc(res.missing.join("；"))+'。</p>':"");
-    }
     return '<div class="fin-diag-card"><h4>'+esc(card.q)+'</h4>'+
       '<p class="fin-sub">'+esc(card.sub)+'</p>'+
-      (res?'<p class="fin-sub">檢查版本：'+esc(res.versionLabel)+'・'+
-        esc(res.time)+' <span class="fin-verdict '+res.level+'">'+
-        esc(res.verdict)+'</span>'+
+      (res?'<p class="fin-sub"><span class="fin-dot '+res.level+'"></span>'+
+        '<b>'+esc(res.verdict)+'</b> <span class="fin-verdict '+res.level+'">'+
+        diagLevelLabel(res.level)+'</span></p>'+
+        '<p class="fin-sub">'+esc(res.summary)+'</p>'+
+        '<p class="fin-sub">'+esc(res.dateStr||"")+" "+esc(res.time||"")+
+        ' 的結果・檢查版本：'+esc(res.versionLabel)+
         (stale?' <span class="fin-stale">已過期，正在用版本已變更</span>':"")+
-        '</p>':"")+body+
+        '</p>':"")+
       '<div class="fin-diag-actions">'+
       '<button type="button" class="btn primary" data-opt-diag="'+card.id+'"'+
       (busy?" disabled":"")+'>'+(busy?"檢查中…":
         (stale?"檢查目前版本":(res?"重新"+card.act.slice(2):card.act)))+
       '</button>'+
-      (res?'<button type="button" class="btn" data-opt-diag-toggle="'+card.id+'">'+
-        (open?"收起結果":"看結果")+'</button>':"")+
+      (res?'<button type="button" class="btn" data-opt-diag-view="'+card.id+
+        '">看結果</button>':"")+
       '</div></div>';
   }).join("");
   var tags=[
@@ -8025,28 +8426,21 @@ function optAskHTML(st){
     goal.avoidOverfit?"避免過度最佳化":"未避免過度最佳化",
     "持股上限 "+(goal.holdingsCap||30)+" 檔",
     "滑價 "+(goal.slippage||0)+"%"];
-  var msgs=ask.msgs.map(function(m){
-    return m.role==="user"
-      ?'<div class="opt-msg user">'+esc(m.text)+'</div>'
-      :'<div class="opt-msg ai"><div class="opt-msg-body">'+esc(m.text)+'</div></div>';
-  }).join("");
-  if(ask.busy)msgs+='<div class="opt-msg ai"><div class="opt-msg-body">思考中…</div></div>';
   var qs=["最佳版為什麼留下？","哪些方向沒進步？","下一回合該試什麼？"];
   return '<section class="fin-card" aria-label="問 AI">'+
     '<div class="fin-card-head"><h3>✦ 問 AI</h3>'+
     '<button type="button" class="btn" id="optEditGoal">編輯目標</button></div>'+
     '<p class="fin-sub">檢查的版本：'+esc(optCheckingLabel(st))+
-    '。四張檢查卡用回測與持股數據真算、缺資料明說；結果綁這個版本，正在用版本一變更，舊結果會標過期，要按「檢查目前版本」重跑。'+
+    '。點任一張卡會跳到「對話」頁，AI 依最新回測、持股與交易數據回答（有 Gemini 金鑰由 Gemini 回答、無金鑰本機數據分析），每次重跑都用當下數據，不是固定字卡；結論會回寫到卡片上。結果綁這個版本，正在用版本一變更，舊結果會標過期，要按「檢查目前版本」重跑。'+
     (session&&session.keptCount&&!session.applied
       ?'目前最佳版「'+esc(session.best.label)+'」尚未套用，診斷的是正在用版本，套用後需重新檢查。':"")+
-    '</p>'+
+    '</p>'+diagLegendHTML()+
     '<div class="fin-diag-grid">'+cards+'</div>'+
     '<div class="fin-tags">'+tags.map(function(t){
       return '<span class="fin-goal-tag">'+esc(t)+'</span>';}).join("")+'</div>'+
     '<div class="fin-qs">'+qs.map(function(q){
       return '<button type="button" class="fin-q" data-opt-q="'+esc(q)+'"'+
         (ask.busy?" disabled":"")+'>'+esc(q)+'</button>';}).join("")+'</div>'+
-    (msgs?'<div class="opt-chat">'+msgs+'</div>':"")+
     '</section>';
 }
 /* ---------- 下一步可以試（FinLab 設計） ---------- */
@@ -8259,10 +8653,11 @@ function optDialogHTML(st){
   var loop=ui.autoOptLoop, session=loop.session;
   var dirs=optDirStats();
   var improved=dirs.filter(function(d){return d.improved;}).length;
+  var chat=optChatHTML(); /* 問 AI 對話串放最上方，點卡跳過來立刻看得到 */
   var head=optQueueLogHTML();
-  if(!session&&!head){
-    head='<div class="opt-dialog-empty">還沒有自動優化紀錄。<br>'+
-      '到總覽按「開始自動優化」，AI 每回合改了什麼、回測結果、留下還是捨棄，都會像對話一樣記在這裡。<br>'+
+  if(!session&&!head&&!chat){
+    head='<div class="opt-dialog-empty">還沒有對話紀錄。<br>'+
+      '到總覽點「問 AI」任一張卡（例如「最近為什麼賠錢？」），問題和 AI 的回答會記在這裡；按「開始自動優化」後，每回合改了什麼、回測結果、留下還是捨棄，也會像對話一樣記在這裡。<br>'+
       '<button type="button" class="btn primary" id="optBackOverview" style="margin-top:14px">回總覽開始</button></div>';
   }else if(session){
     var msgs="";
@@ -8374,7 +8769,7 @@ function optDialogHTML(st){
       return '<button type="button" class="fin-dir-card" data-opt-research="'+esc(t[1])+'"'+
         ((tst[0]==="研究中"||tst[0].indexOf("佇列中")===0)?" disabled":"")+'><b>'+esc(t[0])+'</b><span>單獨研究「'+esc(t[1])+'」方向（3 回合）・'+esc(tst[0])+'</span></button>';
     }).join("")+'</div></section>';
-  return head+autoCard+dirCards+also+optDirectionsHTML(st);
+  return chat+head+autoCard+dirCards+also+optDirectionsHTML(st);
 }
 /* ---------- 問 AI（檢查的版本） ---------- */
 function optContextText(st){
@@ -8445,12 +8840,17 @@ function localOptAnswer(st,text){
 function askOptAI(st,text){
   var ask=ui.optAsk;
   text=String(text||"").trim();
-  if(!text||ask.busy) return;
-  ask.msgs.push({role:"user",text:text});
-  ask.draft=""; ask.busy=true; renderContent();
+  if(!text) return;
+  if(ask.busy){ toast("AI 正在回答上一題，跳到對話頁看進度");
+    ui.optSub="dialog"; renderContent(); scrollOptChat(); return; }
+  pushOptChat({role:"user",text:text});
+  var msg={role:"ai",text:"",busy:true};
+  pushOptChat(msg);
+  ask.draft=""; ask.busy=true;
+  ui.optSub="dialog"; renderContent(); scrollOptChat();
   function done(reply){
-    ask.msgs.push({role:"ai",text:reply});
-    ask.busy=false; renderContent();
+    msg.text=reply; msg.busy=false;
+    ask.busy=false; renderContent(); scrollOptChat();
   }
   if(getGeminiKey()){
     callGeminiText(
@@ -8617,12 +9017,13 @@ function bindAiTab(st){
     ui.optSub="dialog";renderContent();window.scrollTo(0,0);});
   document.querySelectorAll("[data-opt-diag]").forEach(function(b){
     b.addEventListener("click",function(){
-      runDiag(st,b.getAttribute("data-opt-diag"));});});
-  document.querySelectorAll("[data-opt-diag-toggle]").forEach(function(b){
+      askDiag(st,b.getAttribute("data-opt-diag"));});});
+  document.querySelectorAll("[data-opt-diag-view]").forEach(function(b){
     b.addEventListener("click",function(){
-      var id=b.getAttribute("data-opt-diag-toggle");
-      if(!ui.optDiag) ui.optDiag={results:{},busy:{},open:{}};
-      ui.optDiag.open[id]=!ui.optDiag.open[id]; renderContent();});});
+      viewDiagInDialog(st,b.getAttribute("data-opt-diag-view"));});});
+  document.querySelectorAll("[data-opt-back-overview]").forEach(function(b){
+    b.addEventListener("click",function(){
+      ui.optSub="overview"; renderContent(); window.scrollTo(0,0);});});
   document.querySelectorAll("[data-opt-next]").forEach(function(b){
     b.addEventListener("click",function(){
       runNextStep(st,b.getAttribute("data-opt-next"));});});
@@ -8688,8 +9089,7 @@ function bindAiTab(st){
       ui.optSub="overview";renderContent();window.scrollTo(0,0);
       toast("已填入「每回合交代 AI」，按開始自動優化照這樣研究");
     }else{
-      ui.optSub="overview";
-      askOptAI(st,text);
+      askOptAI(st,text); /* 提問跳對話頁回答，和 FinLab 一樣 */
     }});
   bindAutoOptControls(st);
 }
@@ -12751,8 +13151,8 @@ function backtestMetaHTML(st){
     meta.rebalanceCount+' 次，目標持有 '+meta.holdingsCount+' 檔（每檔權重約 '+
     fmtPct(meta.weightEach,1).replace("+","")+'），平均實際持有 '+meta.avgHoldings.toFixed(1)+
     ' 檔、平均現金比重 '+fmtPct(meta.avgCashRatio,1).replace("+","")+'，共 '+
-    fmtNum(meta.tradesTotal)+' 筆交易'+
-    (meta.tradesStored<meta.tradesTotal?"（瀏覽器只保存最近 "+fmtNum(meta.tradesStored)+" 筆，勝率等統計以保存的紀錄計算）":"")+'。</p>'+
+    fmtNum(meta.tradesTotal)+' 筆原始買賣紀錄（配對交易筆數見上方交易紀錄）'+
+    (meta.tradesStored<meta.tradesTotal?"（瀏覽器只保存最近 "+fmtNum(meta.tradesStored)+" 筆原始紀錄，勝率等統計以保存的紀錄配對計算）":"")+'。</p>'+
     '<ul class="oos-rules">'+
     '<li><b>實際納入條件：</b>'+meta.used.map(esc).join("、")+'。</li>'+
     (meta.skipped.length?'<li><b>未納入條件：</b>'+meta.skipped.map(esc).join("；")+
@@ -13523,7 +13923,7 @@ function libSpark(st){
 }
 function stratCardHTML(st){
   var m=computeMetrics(filteredEquity(st));
-  var ts=tradeStats(st.trades||[]);
+  var ts=tradeStats(st.trades||[],st.params);
   var conds=researchOf(st).conditions;
   var tags='<span class="tag'+(st.exampleId?" example":"")+'">'+(st.exampleId?"範例策略":"我的策略")+'</span>'+
     strategyCats(st).map(function(c){ return '<span class="tag">'+esc(c)+'</span>'; }).join("")+
@@ -13569,7 +13969,7 @@ function libFilteredStrategies(){
     return hay.indexOf(q)>=0;
   });
   function key(st){
-    var m=computeMetrics(filteredEquity(st)), ts=tradeStats(st.trades||[]);
+    var m=computeMetrics(filteredEquity(st)), ts=tradeStats(st.trades||[],st.params);
     if(ui.libSort==="sharpe") return m?m.sharpe:null;
     if(ui.libSort==="maxDD") return m?m.maxDD:null;
     if(ui.libSort==="winRate") return ts.winRate;
@@ -15030,7 +15430,7 @@ function reportContext(cat,topic){
     var q2=String(topic||"").trim(), st=null;
     if(q2) state.strategies.forEach(function(s){ if(s.name.indexOf(q2)>=0) st=s; });
     if(!st) st=active();
-    var mm=computeMetrics(filteredEquity(st)), ts=tradeStats(st.trades||[]);
+    var mm=computeMetrics(filteredEquity(st)), ts=tradeStats(st.trades||[],st.params);
     var conds=researchOf(st).conditions;
     var text="策略：「"+st.name+"」，來源 "+(st.source||"—")+"。條件："+
       (conds.length?conds.map(condLabel).join("、"):"（未選條件）")+
@@ -15731,27 +16131,41 @@ function bindPhase3(){
    排序狀態以標題簽名記住，重繪後自動套回；空值（—）永遠排最後。 */
 var SORT_STATE={};
 function parseSortValue(text){
-  var t=String(text==null?"":text).trim();
-  if(!t||t==="—"||t==="–"||t==="-"||t==="未回測"||t==="尚未執行"||t==="尚未匯入")
+  var t=String(text==null?"":text).trim()
+    .replace(/[\u2212\u2013]/g,"-").replace(/,/g,"");
+  if(!t||t==="—"||t==="-"||t==="未回測"||t==="尚未執行"||t==="尚未匯入")
     return {empty:true,t:t};
-  /* 日期：2026/12/20、2026-12-20、2026年12月20日、2026/12、2026年12月、12/20 */
+  /* 日期：2026/12/20、2026-12-20、2026年12月20日、2026/12、2026年12月 */
   var dm=t.match(/(\d{4})[\/\-年](\d{1,2})(?:[\/\-月](\d{1,2}))?/);
   if(dm) return {n:(+dm[1])*10000+(+dm[2])*100+(dm[3]?+dm[3]:0),t:t};
-  dm=t.match(/^(\d{1,2})\/(\d{1,2})$/);
+  dm=t.match(/^(\d{1,2})\/(\d{1,2})(?:\D|$)/);
   if(dm) return {n:(+dm[1])*100+(+dm[2]),t:t};
-  /* 數字：取第一個數字，處理千分位、%、萬／億、括號負數 */
-  var nm=t.replace(/,/g,"").match(/([+\-]?\d+(?:\.\d+)?)\s*(億|萬)?/);
-  if(nm && /[\d]/.test(t) && !/^[^\d+\-]*[A-Za-z\u4e00-\u9fff]{2,}/.test(t.replace(/^[+\-]?\d/,""))){
+  /* 百分比優先：標籤前綴也認得，如熱力圖全年合計格
+     「全年合計-28.4%-123.4萬」取 -28.4，不可把負值當文字比，
+     否則 -28.4 會排到 -4.7 前面。 */
+  var pm=t.match(/([+\-]?\d+(?:\.\d+)?)\s*%/);
+  if(pm) return {n:parseFloat(pm[1]),t:t};
+  /* 金額元優先於萬／億約數，取精確值，如「-123,456 元約 -12.3萬」 */
+  var ym=t.match(/([+\-]?\d+(?:\.\d+)?)\s*元/);
+  if(ym) return {n:parseFloat(ym[1]),t:t};
+  var wm=t.match(/([+\-]?\d+(?:\.\d+)?)\s*(億|萬)/);
+  if(wm){
+    var wv=parseFloat(wm[1]);
+    return {n:wv*(wm[2]==="億"?100000000:10000),t:t};
+  }
+  /* 帶正負號的數字出現在任何位置都認，如「收益 -1,234」「全年合計-28.4」 */
+  var sm=t.match(/([+\-]\d+(?:\.\d+)?)/);
+  if(sm) return {n:parseFloat(sm[1]),t:t};
+  /* 開頭數字，如「346.50」「29 筆」「0.1425」 */
+  var nm=t.match(/^([+\-]?\d+(?:\.\d+)?)/);
+  if(nm){
     var v=parseFloat(nm[1]);
-    if(nm[2]==="萬") v*=10000; else if(nm[2]==="億") v*=100000000;
     if(/^\(.*\)$/.test(t)) v=-Math.abs(v);
     return {n:v,t:t};
   }
-  if(nm && /^[\+\-]?\d/.test(t)){
-    var v2=parseFloat(nm[1]);
-    if(nm[2]==="萬") v2*=10000; else if(nm[2]==="億") v2*=100000000;
-    return {n:v2,t:t};
-  }
+  /* 單位數字，如「共 29 筆」「持股 10 檔」「持有 365 天」 */
+  var um=t.match(/(\d+(?:\.\d+)?)\s*(?:筆|檔|股|天|倍|個月|年)/);
+  if(um) return {n:parseFloat(um[1]),t:t};
   return {t:t};
 }
 function compareSortValues(a,b,dir){
@@ -15906,7 +16320,13 @@ function enhanceHeatGrids(root){
     Array.prototype.forEach.call(head.children,function(cell,i){
       if(i===0) return; /* 年份欄不排序 */
       cell.classList.add("sortable");
+      cell.tabIndex=0;
+      cell.setAttribute("role","button");
+      cell.setAttribute("aria-label","依"+cell.textContent.trim()+"排序年份");
       cell.title="點一下依這一欄排序年份，再點切換升／降";
+      cell.addEventListener("keydown",function(e){
+        if(e.key==="Enter"||e.key===" "){ e.preventDefault(); cell.click(); }
+      });
       var arrow=document.createElement("span");
       arrow.className="sort-arrow"; arrow.setAttribute("aria-hidden","true");
       arrow.textContent="↕";
