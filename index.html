@@ -1296,7 +1296,9 @@ details.faq[open] summary::after,details.doc[open] summary::after{content:"－"}
 .fin-dir-card[disabled]{opacity:.6;cursor:not-allowed}
 
 .fin-dir-actions{display:flex;gap:8px;align-items:center}
-.fin-research-btn{border-radius:999px;background:#2563eb;color:#fff;font-weight:800;padding:7px 18px;min-height:38px}
+.fin-research-btn{border-radius:999px;background:#2563eb;color:#fff;font-weight:800;padding:7px 18px;min-height:38px;white-space:nowrap}
+.fin-research-btn[disabled]{background:#e8edf5;color:#5b6b82;cursor:default}
+.fin-dir-fail{display:block;color:var(--amber);font-size:12.5px;line-height:1.6;margin-top:2px}
 .fin-chev{color:var(--muted);font-size:20px}
 .fin-dir{cursor:pointer}
 .fin-failed{margin-top:14px}
@@ -1913,7 +1915,7 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   aiOpt:{running:false,direction:"",progress:"",results:null,note:"",fieldCheck:null},
   autoOptLoop:{running:false,stopRequested:false,rounds:10,progress:"",note:"",session:null,confirmApply:false,instruction:"",model:"local",branchTop:3},
   optSub:"overview", optRulesOpen:false, optBranchOpen:false, optAdvOpen:false,
-  optAsk:{msgs:[],busy:false,draft:""}, optTry:{holdings:null,rebalance:null,liquidity:"keep",sort:"keep",running:false,progress:"",error:"",result:null}, optBottomDraft:"", optBottomImageName:"", optLuckCache:null, optQueue:[], optDirHistory:{}, optGlobalBest:null, optDirShowAll:false, optDirDetail:null,
+  optAsk:{msgs:[],busy:false,draft:""}, optTry:{holdings:null,rebalance:null,liquidity:"keep",sort:"keep",running:false,progress:"",error:"",result:null}, optBottomDraft:"", optBottomImageName:"", optLuckCache:null, optQueue:[], optQueueActive:null, optQueueLog:[], optQueueNotice:"", optQueueTimer:null, optQueuePaused:"", optDirFail:{}, optDirHistory:{}, optGlobalBest:null, optDirShowAll:true, optDirDetail:null,
   genMode:"ai", reportPro:false, tradeSort:"recent", tradePage:1, holdSort:"pnl", holdShowAll:false, holdPeriod:"cum", holdColor:"ret",
   holdHover:true, holdHideName:false, holdZoom:null, holdBin:null, holdRemind:true,
   holdDetailOpen:false, holdOrderOpen:false, holdHist:{}, holdHistLoading:{}, holdHistKey:"", yearSel:null, rangeYears:null, monthAmtYear:null,
@@ -3472,20 +3474,51 @@ function holdAvatarHTML(name,symbol){
 /* 舊回測／匯入持股沒有進場欄位時，從交易紀錄推目前持有期間的
    進場日與加權進場價；推不到就回 null，畫面明說未提供。 */
 function deriveEntryFromTrades(st,symbol){
+  /* 追蹤目前持有期間：淨股數歸零才算出場，下一次買進才是新進場。
+     換股減碼（部分賣出）與加碼都不能把進場日洗成最新換股日，
+     否則進場價＝現價、盈虧永遠 0.00%。進場價＝本持有期間
+     全部買進的加權平均（與引擎 entryPrice 同口徑）。 */
   var rows=(st.trades||[]).filter(function(t){return t.symbol===symbol;})
-    .slice().sort(function(a,b){return a.date<b.date?-1:(a.date>b.date?1:0);});
-  var buys=[];
+    .slice().sort(function(a,b){
+      if(a.date!==b.date) return a.date<b.date?-1:1;
+      return (a.side==="sell"?0:1)-(b.side==="sell"?0:1);});
+  if(!rows.length) return null;
+  var lastRebOverall=null;
+  (st.trades||[]).forEach(function(t){
+    if(t.date&&(!lastRebOverall||t.date>lastRebOverall))lastRebOverall=t.date;});
+  var netQty=0,posStart=null,buyAmt=0,buyQty=0,hasQty=false;
+  var lastActivity=null,lastActivityPrice=null;
   rows.forEach(function(t){
-    if(t.side==="sell") buys=[];
-    else if(t.side==="buy") buys.push(t);
+    var q=(t.qty!=null&&t.qty>0)?+t.qty:null;
+    if(t.side==="buy"){
+      if(posStart==null){posStart=t.date;buyAmt=0;buyQty=0;}
+      if(q!=null){hasQty=true;netQty+=q;
+        if(t.price!=null){buyAmt+=t.price*q;buyQty+=q;}}
+      else if(t.price!=null){buyAmt+=t.price;buyQty+=1;}
+    }else if(t.side==="sell"){
+      if(q!=null){hasQty=true;netQty-=q;}
+      /* 全數賣出（容忍股數四捨五入殘差）才結束持有期間 */
+      if(!hasQty||netQty<=Math.max(0.02,buyQty*0.0001)){
+        netQty=0;posStart=null;buyAmt=0;buyQty=0;}
+    }
+    if(t.date){lastActivity=t.date;
+      if(t.price!=null)lastActivityPrice=+t.price;}
   });
-  if(!buys.length) return null;
-  var qty=0, amt=0, hasPrice=false;
-  buys.forEach(function(t){
-    if(t.price!=null){ hasPrice=true; amt+=t.price*(t.qty||1); qty+=(t.qty||1); }
-  });
-  return {entryDate:buys[0].date,
-    entryPrice:hasPrice&&qty?amt/qty:null};
+  if(posStart==null) return null;
+  var continued=!!(lastRebOverall&&posStart<lastRebOverall);
+  return {entryDate:posStart,
+    entryPrice:buyQty>0?buyAmt/buyQty:null,
+    continued:continued,
+    lastRebDate:continued?lastRebOverall:null,
+    lastRebPrice:(continued&&lastActivity===lastRebOverall)
+      ?lastActivityPrice:null};
+}
+function holdCloseOn(symbol,dateStr){
+  var hist=ui.holdHist&&ui.holdHist[symbol];
+  if(!hist||!hist.dates||!hist.dates.length||!dateStr)return null;
+  var target=ymdIntFromStr(dateStr),i=hist.dates.length-1;
+  while(i>=0&&hist.dates[i]>target)i--;
+  return (i>=0&&hist.c[i]>0)?hist.c[i]:null;
 }
 /* ---------- 持股頁（FinLab 新版一模一樣版面） ----------
 區塊順序：持股地圖（treemap 依產業分組）→ 下次換股 → 持股明細。
@@ -3506,27 +3539,44 @@ return formal&&String(formal).trim()?String(formal).trim():"其他";
 }
 function buildHoldRows(st){
 var rows=st.holdings.map(function(h){
-var mv=(h.price!=null&&h.qty!=null)?h.qty*h.price:null;
 var entryDate=h.entryDate||null, entryPrice=h.entryPrice!=null?h.entryPrice:null;
-var derived=false;
+var derived=false,derivedInfo=null;
 if(!entryDate){
 var d=deriveEntryFromTrades(st,h.symbol);
-if(d){ entryDate=d.entryDate; if(entryPrice==null) entryPrice=d.entryPrice; derived=true;}
+if(d){ entryDate=d.entryDate; if(entryPrice==null) entryPrice=d.entryPrice;
+  derived=true; derivedInfo=d;}
 }
 if(st.oos&&!entryDate) entryDate=st.oos.currentSince||null;
-var continued=!!h.continued;
+var continued=h.continued!=null?!!h.continued
+  :!!(derivedInfo&&derivedInfo.continued);
+var lastRebDate=h.lastRebDate||(derivedInfo?derivedInfo.lastRebDate:null);
+var lastRebPrice=h.lastRebPrice!=null?h.lastRebPrice
+  :(derivedInfo?derivedInfo.lastRebPrice:null);
+if(continued&&lastRebDate&&lastRebPrice==null)
+  lastRebPrice=holdCloseOn(h.symbol,lastRebDate);
+/* 現價：股價資料庫最新收盤優先（ensureHoldHist 載入後重繪），
+   還沒載入才用回測期末價 */
+var hist=ui.holdHist&&ui.holdHist[h.symbol];
+var price=h.price!=null?h.price:null,priceDate=null;
+if(hist&&hist.dates&&hist.dates.length&&hist.c[hist.c.length-1]>0){
+  price=hist.c[hist.c.length-1];
+  priceDate=intToDateStr(hist.dates[hist.dates.length-1]);
+}
+var mv=(price!=null&&h.qty!=null)?h.qty*price:null;
 /* 累計盈虧基準：進場價（加權平均）；舊資料退回成本價 */
 var basePrice=entryPrice!=null?entryPrice:(st.oos?null:h.cost);
-var cumPct=(h.price!=null&&basePrice)?h.price/basePrice-1:null;
+var cumPct=(price!=null&&basePrice)?price/basePrice-1:null;
 /* 本期盈虧（續抱）：最近換股重算價起算 */
-var periodPct=(continued&&h.price!=null&&h.lastRebPrice)
-?h.price/h.lastRebPrice-1:null;
-var pnl=(h.price!=null&&h.cost!=null&&h.qty!=null&&!st.oos)
-?(h.price-h.cost)*h.qty:null;
+var periodPct=(continued&&price!=null&&lastRebPrice)
+?price/lastRebPrice-1:null;
+var pnl=(price!=null&&h.cost!=null&&h.qty!=null&&!st.oos)
+?(price-h.cost)*h.qty:null;
 return {h:h,mv:mv,pnl:pnl,cumPct:cumPct,periodPct:periodPct,
+price:price,priceDate:priceDate,
 entryDate:entryDate,entryPrice:entryPrice,derived:derived,
-continued:continued,industry:holdIndustry(h.symbol),
-sortDate:continued?(h.lastRebDate||entryDate):entryDate};
+continued:continued,lastRebDate:lastRebDate,lastRebPrice:lastRebPrice,
+industry:holdIndustry(h.symbol),
+sortDate:continued?(lastRebDate||entryDate):entryDate};
 });
 var totalMv=rows.reduce(function(a,r){return a+(r.mv||0);},0);
 var cash=(st.backtestMeta&&st.backtestMeta.finalCash!=null)
@@ -3541,7 +3591,7 @@ var totalCost=rows.reduce(function(a,r){
 return a+((r.h.cost!=null&&r.h.qty!=null)?r.h.qty*r.h.cost:0);},0);
 var lastReb=null;
 rows.forEach(function(r){
-var d=r.h.lastRebDate||null;
+var d=r.lastRebDate||null;
 if(d&&(!lastReb||d>lastReb)) lastReb=d;
 });
 return {rows:rows,totalMv:totalMv,cash:cash,denom:denom,totalPnl:totalPnl,
@@ -3737,7 +3787,7 @@ var tip=(r.h.name||r.h.symbol)+" "+r.h.symbol+"・"+r.industry+"\n"+
 "比重 "+fmtPct(r.weight,1).replace("+","")+
 "・"+(HOLD_PERIODS.filter(function(p){return p[0]===period;})[0][1])+
 "報酬 "+(r.ret!=null?fmtPct(r.ret,1):"無資料")+"\n"+
-"現價 "+(r.h.price!=null?fmtNum(r.h.price,2):"—")+
+"現價 "+(r.price!=null?fmtNum(r.price,2):"—")+
 (r.entryPrice!=null?"・進場 "+fmtNum(r.entryPrice,2):"")+
 (r.continued?"・續抱":"");
 return '<div class="hm-cell'+(dim?" dim":"")+'" data-hold-cell="1" '+
@@ -3944,7 +3994,7 @@ var sorted=rows.slice().sort(function(a,b){
 if(sort==="weight") return b.weight-a.weight;
 if(sort==="name") return String(a.h.name||a.h.symbol)
   .localeCompare(String(b.h.name||b.h.symbol),"zh-Hant",{numeric:true});
-if(sort==="price") return (b.h.price==null?-Infinity:b.h.price)-(a.h.price==null?-Infinity:a.h.price);
+if(sort==="price") return (b.price==null?-Infinity:b.price)-(a.price==null?-Infinity:a.price);
 if(sort==="entry"){
 var da=a.sortDate||"", db=b.sortDate||"";
 if(da!==db) return da<db?1:-1;
@@ -3958,19 +4008,20 @@ var shown=showAll?sorted:sorted.slice(0,8);
 function dTxt(date){ return fmtShortDate(date); }
 var body=shown.map(function(r){
 var h=r.h, line2, title2="";
-var priceTxt=h.price!=null?fmtNum(h.price,2):"—";
-if(r.continued&&h.lastRebDate&&h.lastRebPrice!=null){
+var priceTxt=(r.price!=null?fmtNum(r.price,2):"—")+
+(r.priceDate?"（"+dTxt(r.priceDate)+"收盤）":"");
+if(r.continued&&r.lastRebDate&&r.lastRebPrice!=null){
 if(r.entryDate&&r.entryPrice!=null){
 line2=dTxt(r.entryDate)+" 進場 "+fmtNum(r.entryPrice,2)+
-" · "+dTxt(h.lastRebDate)+" 重算 "+fmtNum(h.lastRebPrice,2)+
+" · "+dTxt(r.lastRebDate)+" 重算 "+fmtNum(r.lastRebPrice,2)+
 (r.periodPct!=null?" · 本期"+fmtPct(r.periodPct,2):"")+
-" · 現價 "+priceTxt;
+" · 現價 "+priceTxt+(r.derived?"（進場資訊由交易紀錄推算）":"");
 }else{
-line2="續抱 · "+dTxt(h.lastRebDate)+" 重算 "+fmtNum(h.lastRebPrice,2)+
+line2="續抱 · "+dTxt(r.lastRebDate)+" 重算 "+fmtNum(r.lastRebPrice,2)+
 (r.periodPct!=null?" · 本期"+fmtPct(r.periodPct,2):"")+
 " · 現價 "+priceTxt;
 }
-title2="進場 "+(r.entryDate||"不詳")+"・最近換股重算 "+h.lastRebDate+
+title2="進場 "+(r.entryDate||"不詳")+"・最近換股重算 "+r.lastRebDate+
 "・右側累計盈虧以進場價計，本期以重算價計";
 }else if(r.entryDate&&r.entryPrice!=null){
 var sig=h.signalDate||(st.backtestMeta?r.entryDate:null);
@@ -6312,6 +6363,11 @@ var OPT_DIR_QUESTION={
 function optDirHistoryMerge(session){
   if(!session||session.merged||!session.roundsLog)return;
   session.merged=true;
+  /* 單獨研究（佇列）缺資料無法真跑：不寫入方向歷史，
+     狀態保留「無法真跑」並在卡片明說原因，不默默變回未開始。 */
+  if(session.onlyDirection&&(session.error||
+     (session.roundsLog.length&&session.roundsLog.every(function(l){
+       return l.status==="skipped";}))))return;
   if(!ui.optDirHistory)ui.optDirHistory={};
   session.roundsLog.forEach(function(log){
     var h=ui.optDirHistory[log.category]||
@@ -6355,17 +6411,20 @@ function optDirStats(){
 }
 function optDirStatus(d){
   var session=ui.autoOptLoop.session;
-  if(ui.autoOptLoop.running&&session&&session.currentCategory===d.name)
+  if(ui.optQueueActive===d.name||
+     (ui.autoOptLoop.running&&session&&session.currentCategory===d.name))
     return ["研究中","running"];
-  if((ui.optQueue||[]).indexOf(d.name)>=0)return ["佇列中","running"];
+  var qi=(ui.optQueue||[]).indexOf(d.name);
+  if(qi>=0)return ["佇列中・第 "+(qi+1)+" 個","running"];
   if(d.improved)return ["↗ 有進步","kept"];
+  if(ui.optDirFail&&ui.optDirFail[d.name])return ["無法真跑","skipped"];
   if(d.rounds)return d.skipped===d.rounds?["無法真跑","skipped"]:["沒進步","dropped"];
   return ["未開始","todo"];
 }
 function optDirCardHTML(d,origCagr){
   var st=optDirStatus(d);
-  var started=d.rounds>0||st[0]==="研究中";
-  var statusRank={"↗ 有進步":0,"研究中":1,"佇列中":2,"未開始":3,"沒進步":4,"無法真跑":5}[st[0]];
+  var started=d.rounds>0||st[0]==="研究中"||st[0].indexOf("佇列中")===0;
+  var statusRank=st[0].indexOf("佇列中")===0?2:{"↗ 有進步":0,"研究中":1,"未開始":3,"沒進步":4,"無法真跑":5}[st[0]];
   return '<div class="fin-dir" role="button" tabindex="0" data-opt-dir="'+esc(d.name)+
     '" data-sort-name="'+esc(d.name)+
     '" data-sort-cagr="'+(d.bestCagr!=null?d.bestCagr:"")+
@@ -6373,17 +6432,23 @@ function optDirCardHTML(d,origCagr){
     '" data-sort-status="'+(statusRank==null?9:statusRank)+
     '" aria-label="'+esc(OPT_DIR_QUESTION[d.name]||d.name)+'，點開詳情">'+
     '<span class="fin-dir-main"><b>'+esc(OPT_DIR_QUESTION[d.name]||d.name)+'</b>'+
-    '<span class="fin-dir-desc">'+esc(d.name)+'・'+esc(OPT_DIR_DESC[d.name]||"")+'</span></span>'+
+    '<span class="fin-dir-desc">'+esc(d.name)+'・'+esc(OPT_DIR_DESC[d.name]||"")+'</span>'+
+    ((ui.optDirFail&&ui.optDirFail[d.name]&&st[0]!=="研究中"&&st[0].indexOf("佇列中")!==0)
+      ?'<span class="fin-dir-fail">無法真跑：'+esc(ui.optDirFail[d.name])+'（按「再研究」可重試）</span>':"")+
+    '</span>'+
     '<span class="fin-dir-meta">'+
     (started&&d.bestCagr!=null
       ?'最佳年化 <b class="'+cls(d.bestCagr)+'">'+fmtPct(d.bestCagr,1)+'</b>'+
        (origCagr!=null?' <span class="muted">原版 '+fmtPct(origCagr,1)+'</span>':"")+
        '<span class="muted">・'+d.rounds+' 回合</span>'
-      :'<span class="muted">'+(started?d.rounds+' 回合':"")+'</span>')+'</span>'+
+      :'<span class="muted">'+(d.rounds?d.rounds+' 回合':"")+'</span>')+'</span>'+
     '<span class="fin-dir-actions"><span class="fin-tag '+st[1]+'">'+st[0]+'</span>'+
-    (st[0]==="未開始"
-      ?'<button type="button" class="fin-research-btn" data-opt-research="'+esc(d.name)+'">研究</button>'
-      :"")+
+    (st[0]==="研究中"
+      ?'<button type="button" class="fin-research-btn" disabled>研究中…</button>'
+      :st[0].indexOf("佇列中")===0
+        ?'<button type="button" class="fin-research-btn" disabled>已佇列</button>'
+        :'<button type="button" class="fin-research-btn" data-opt-research="'+esc(d.name)+'">'+
+          ((d.rounds||d.improved||(ui.optDirFail&&ui.optDirFail[d.name]))?"再研究":"研究")+'</button>')+
     '<span class="fin-chev" aria-hidden="true">›</span></span></div>';
 }
 function optDirDetailHTML(st){
@@ -6403,6 +6468,14 @@ function optDirDetailHTML(st){
         (origCagr!=null?'，原版 '+fmtPct(origCagr,1):"")+'）':"")+'。</p>'+
       '<details class="fin-fold2" open><summary>這次改了什麼 ▾</summary>'+
       '<p class="fin-sub">'+esc(bestLog?bestLog.name:"")+'<br>'+esc(bestLog?bestLog.note:"")+'</p></details>';
+  }else if(status[0]==="研究中"||status[0].indexOf("佇列中")===0){
+    body='<p class="fin-sub"><b>'+esc(status[0])+'。</b>'+
+      (status[0]==="研究中"
+        ?'AI 正在研究這個方向（真回測、跟原版比較），完成後狀態會變「有進步」或歸到未採用，過程寫在對話頁。'
+        :'已加入研究佇列，AI 會依排隊順序逐一研究；輪到時狀態變「研究中」，完成後變「有進步」或歸到未採用，過程寫在對話頁。')+'</p>';
+  }else if(ui.optDirFail&&ui.optDirFail[name]){
+    body='<p class="fin-sub"><b>無法真跑。</b>原因：'+esc(ui.optDirFail[name])+
+      '。狀態保留在這裡明說，不會默默變回未開始；修好原因後按「再研究」重新加入佇列。</p>';
   }else if(!d.rounds){
     body='<p class="fin-sub"><b>還沒研究。</b>'+esc(OPT_DIR_DESC[name]||"")+
       '。按「研究」加入佇列，AI 會逐一研究並真回測、跟原版比較，比原版更好才算有進步；未開始前不顯示數字。</p>'+
@@ -6434,13 +6507,24 @@ function optDirDetailHTML(st){
     '<p class="fin-sub"><span class="fin-tag '+status[1]+'">'+status[0]+'</span> '+
     esc(name)+(d.rounds?'・'+d.rounds+' 回合':"")+'</p>'+body+
     '<div class="fin-modal-actions">'+
+    ((status[0]==="研究中"||status[0].indexOf("佇列中")===0)
+      ?'<button type="button" class="btn primary" id="optDirToDialog2">看對話進度</button>'
+      :'<button type="button" class="btn primary" data-opt-research="'+esc(name)+'">'+
+        ((d.rounds||d.improved||(ui.optDirFail&&ui.optDirFail[name]))?"再研究（加入佇列）":"研究（加入佇列）")+'</button>')+
     (d.improved
-      ?'<button type="button" class="btn primary" id="optDirHoldings">看持股</button>'+
-       '<button type="button" class="btn" id="optDirCode">看程式</button>'
-      :'<button type="button" class="btn primary" data-opt-research="'+esc(name)+'">研究（加入佇列）</button>')+
+      ?'<button type="button" class="btn" id="optDirHoldings">看持股</button>'+
+       '<button type="button" class="btn" id="optDirCode">看程式</button>':"")+
     '<details class="fin-more"><summary>更多操作</summary>'+
     '<button type="button" class="btn" id="optDirToDialog">看對話紀錄</button></details>'+
     '</div></div></div>';
+}
+function optQueueSummary(){
+  var q=ui.optQueue||[], parts=[];
+  if(ui.optQueueActive)parts.push('研究中「'+esc(ui.optQueueActive)+'」');
+  q.slice(0,3).forEach(function(n,i){
+    parts.push("第 "+(i+1)+" 個「"+esc(n)+"」佇列中");});
+  if(q.length>3)parts.push("等共 "+q.length+" 個佇列中");
+  return parts.join(" → ");
 }
 function optDirectionsHTML(st){
   var session=ui.autoOptLoop.session, goal=goalOf(st);
@@ -6449,10 +6533,12 @@ function optDirectionsHTML(st){
   var origCagr=session&&session.original?session.original.metrics.cagr
     :(ui.optGlobalBest&&ui.optGlobalBest.originalMetrics
       ?ui.optGlobalBest.originalMetrics.cagr:null);
+  /* 固定順序顯示全部方向：研究完成沒進步也不搬位置，
+     避免點佇列時卡片亂跳；收起時才把沒進步的摺進未採用。 */
   var failed=dirs.filter(function(d){
     return d.rounds&&!d.improved;});
-  var main=dirs.filter(function(d){return !(d.rounds&&!d.improved);});
   var showAll=ui.optDirShowAll;
+  var main=showAll?dirs:dirs.filter(function(d){return !(d.rounds&&!d.improved);});
   var visible=showAll?main:main.slice(0,6);
   var queue=ui.optQueue||[];
   return '<section class="fin-card" aria-label="研究方向">'+
@@ -6463,14 +6549,25 @@ function optDirectionsHTML(st){
     '<button type="button" class="btn" id="optEditQuestion">編輯</button></span></div>'+
     '<p class="fin-sub">研究問題：'+esc(goal.question||goal.direction||
       "在研究目標邊界內，逐方向真回測、跟原版比較，留下比較好的版本。")+'</p>'+
-    '<p class="fin-sub">AI 一個接一個研究下列方向，每個都回測並跟原版比較；比原版更好才算有進步。點卡片看詳情，按「研究」加入佇列逐一研究。</p>'+
-    (queue.length?'<p class="fin-sub"><b>研究佇列：</b>'+esc(queue.join(" → "))+'</p>':"")+
+    '<p class="fin-sub">AI 一個接一個研究下列方向，每個都回測並跟原版比較；比原版更好才算有進步。點卡片看詳情，按「研究」加入佇列逐一研究。佇列沒有數量上限，'+dirs.length+' 個方向全可加入，研究過的也能按「再研究」重排。</p>'+
+    '<p class="fin-sub" role="status"><b>研究佇列：</b>'+
+    ((ui.optQueueActive||queue.length)
+      ?optQueueSummary()+'。逐一研究，完成後變有進步或沒進步，過程寫在對話頁。'
+      :'目前沒有排隊，點任一方向「研究」就加入，想點幾個就點幾個。')+
+    ' <button type="button" class="btn" data-opt-queue-all>全部加入佇列（'+dirs.length+' 個）</button>'+
+    (queue.length?' <button type="button" class="btn" data-opt-queue-clear>清除等待中佇列（'+queue.length+' 個）</button>':"")+
+    (ui.optQueuePaused?' <button type="button" class="btn primary" data-opt-queue-resume>繼續研究佇列</button>':"")+
+    '</p>'+
+    (ui.optQueuePaused?'<div class="auto-opt-warn" role="alert" style="margin:10px 0">研究佇列已暫停，排隊中的方向都保留、沒有被清掉。原因：'+
+      esc(ui.optQueuePaused)+' 修好後按「繼續研究佇列」接著逐一研究。</div>':"")+
+    ((ui.optQueueNotice&&!ui.optQueuePaused)?'<div class="auto-opt-warn" role="alert" style="margin:10px 0">'+
+      esc(ui.optQueueNotice)+'</div>':"")+
     sortBarHTML("optDirsMain",[
       {key:"status",label:"狀態"},{key:"cagr",label:"最佳年化",dir:-1},
       {key:"rounds",label:"回合數",dir:-1},{key:"name",label:"方向名稱"}])+
     '<div class="fin-dirs" id="optDirsMain">'+visible.map(function(d){
       return optDirCardHTML(d,origCagr);}).join("")+'</div>'+
-    (failed.length
+    ((!showAll&&failed.length)
       ?'<details class="fin-failed"><summary>'+failed.length+
         ' 個沒有成功的嘗試・未採用 ▾</summary>'+
         sortBarHTML("optDirsFailed",[
@@ -6481,23 +6578,142 @@ function optDirectionsHTML(st){
         '</div></details>':"")+
     '</section>'+optDirDetailHTML(st);
 }
+function optQueueLogAdd(text){
+  if(!ui.optQueueLog)ui.optQueueLog=[];
+  var now=new Date();
+  var hh=String(now.getHours()).padStart(2,"0"),
+      mm=String(now.getMinutes()).padStart(2,"0"),
+      ss=String(now.getSeconds()).padStart(2,"0");
+  ui.optQueueLog.push({time:hh+":"+mm+":"+ss,text:text});
+  if(ui.optQueueLog.length>80)ui.optQueueLog=ui.optQueueLog.slice(-80);
+}
 function queueOptDirection(st,name){
   if(!ui.optQueue)ui.optQueue=[];
-  if(ui.optQueue.indexOf(name)>=0){toast("「"+name+"」已在研究佇列");return;}
+  if(ui.optQueueActive===name){toast("「"+name+"」研究中");return;}
+  var qi=ui.optQueue.indexOf(name);
+  if(qi>=0){toast("「"+name+"」已在研究佇列・第 "+(qi+1)+" 個");return;}
   ui.optQueue.push(name);
+  if(ui.optDirFail)delete ui.optDirFail[name];
+  ui.optQueueNotice="";
   ui.optDirDetail=null;
+  var pos=ui.optQueue.length;
+  optQueueLogAdd("加入研究佇列：「"+name+"」佇列中・第 "+pos+
+    " 個（"+(OPT_DIR_QUESTION[name]||name)+"），AI 會依序逐一研究。");
+  toast("「"+name+"」已加入佇列・第 "+pos+" 個");
+  /* 先 render 讓卡片立刻變佇列中，稍後才取出研究，
+     不然佇列被同步 shift 掉、畫面看起來像沒反應。 */
   renderContent();
-  pumpOptQueue(st);
+  scheduleOptQueuePump(st);
+}
+function scheduleOptQueuePump(st){
+  if(ui.optQueuePaused)return; /* 暫停中只排隊，不啟動，狀態保持佇列中 */
+  if(ui.optQueueTimer)clearTimeout(ui.optQueueTimer);
+  ui.optQueueTimer=setTimeout(function(){
+    ui.optQueueTimer=null;pumpOptQueue(st);},700);
+}
+function queueAllOptDirections(st){
+  if(!ui.optQueue)ui.optQueue=[];
+  var added=[];
+  AUTO_OPT_CATEGORIES.forEach(function(c){
+    if(ui.optQueueActive===c.name)return;
+    if(ui.optQueue.indexOf(c.name)>=0)return;
+    ui.optQueue.push(c.name); added.push(c.name);
+    if(ui.optDirFail)delete ui.optDirFail[c.name];
+  });
+  ui.optQueueNotice=""; ui.optDirDetail=null;
+  if(!added.length){toast("全部方向都已在佇列或研究中");return;}
+  optQueueLogAdd("全部加入研究佇列：新增 "+added.length+" 個方向（"+
+    added.join("、")+"），佇列共 "+ui.optQueue.length+
+    " 個等候，AI 會依序逐一研究，佇列沒有數量上限。");
+  toast("已加入佇列 "+added.length+" 個方向，共 "+ui.optQueue.length+" 個等候");
+  renderContent();
+  scheduleOptQueuePump(st);
+}
+function clearOptQueue(){
+  var n=(ui.optQueue||[]).length;
+  if(!n)return;
+  ui.optQueue=[]; ui.optQueuePaused="";
+  optQueueLogAdd("已清除等待中佇列 "+n+" 個方向（研究中的不受影響）。");
+  toast("已清除等待中佇列 "+n+" 個");
+  renderContent();
+}
+function resumeOptQueue(st){
+  ui.optQueuePaused=""; ui.optQueueNotice="";
+  optQueueLogAdd("繼續研究佇列：接著逐一研究排隊中的 "+
+    (ui.optQueue||[]).length+" 個方向。");
+  renderContent();
+  scheduleOptQueuePump(st);
 }
 function pumpOptQueue(st){
-  if(ui.autoOptLoop.running||ui.aiOpt.running||ui.btRunning)return;
+  if(ui.optQueueActive||ui.optQueuePaused)return;
+  if(ui.autoOptLoop.running||ui.aiOpt.running||ui.btRunning){
+    /* 忙碌時加入的佇列不能遺失：延後重試，
+       等目前工作結束後自動逐一研究。 */
+    if((ui.optQueue||[]).length&&!ui.optQueueTimer)
+      ui.optQueueTimer=setTimeout(function(){
+        ui.optQueueTimer=null;pumpOptQueue(st);},1000);
+    return;
+  }
   var name=(ui.optQueue||[])[0];
   if(!name)return;
   ui.optQueue.shift();
+  ui.optQueueActive=name;
+  optQueueLogAdd("開始研究：「"+name+"」研究中，真回測 3 回合並跟原版比較。");
+  renderContent();
+  var done=function(){
+    var session=ui.autoOptLoop.session;
+    var logs=(session&&session.onlyDirection===name)?(session.roundsLog||[]):[];
+    var evaluated=logs.filter(function(l){return l.status!=="skipped";});
+    if(session&&session.onlyDirection===name&&session.error){
+      if(!ui.optDirFail)ui.optDirFail={};
+      ui.optDirFail[name]=session.error;
+      /* 全域原因（沒條件／沒資料／原版跑不動）每個方向都會一樣失敗：
+         暫停佇列保留排隊，不把整串佇列逐一燒掉變回研究。 */
+      ui.optQueuePaused=session.error;
+      ui.optQueueNotice="「"+name+"」無法真跑，狀態保留「無法真跑」並明說原因；研究佇列已暫停，排隊中的方向都保留。原因："+session.error;
+      optQueueLogAdd("無法真跑：「"+name+"」保留無法真跑狀態，研究佇列暫停、排隊保留。原因："+session.error);
+    }else if(logs.length&&!evaluated.length){
+      var reasons=[];
+      logs.forEach(function(l){
+        (l.subResults||[]).forEach(function(x){
+          if(x.note&&reasons.indexOf(x.note)<0)reasons.push(x.note);});
+        if(l.note&&reasons.indexOf(l.note)<0)reasons.push(l.note);});
+      if(!ui.optDirFail)ui.optDirFail={};
+      ui.optDirFail[name]=reasons.join("；")||"本方向候選都無法真跑或已試過。";
+      ui.optQueueNotice="「"+name+"」無法真跑，狀態保留「無法真跑」並明說原因，可按「再研究」重試："+ui.optDirFail[name];
+      optQueueLogAdd("無法真跑：「"+name+"」保留無法真跑狀態。原因："+ui.optDirFail[name]);
+    }else if(session&&session.onlyDirection===name&&session.keptCount>0){
+      if(ui.optDirFail)delete ui.optDirFail[name];
+      ui.optQueueNotice="";
+      optQueueLogAdd("研究完成：「"+name+"」有進步，留下 "+
+        session.keptCount+" 次改進，最佳版「"+session.best.label+
+        "」年化 "+fmtPct(session.best.metrics.cagr)+
+        "（原版 "+fmtPct(session.original.metrics.cagr)+"）。");
+    }else if(evaluated.length){
+      if(ui.optDirFail)delete ui.optDirFail[name];
+      ui.optQueueNotice="";
+      optQueueLogAdd("研究完成：「"+name+"」沒進步，列入未採用（研究 "+
+        evaluated.length+" 回合，沒有比原版更好）。");
+    }else{
+      if(!ui.optDirFail)ui.optDirFail={};
+      ui.optDirFail[name]="沒有跑出結果。"+(ui.autoOptLoop.note||"");
+      ui.optQueueNotice="「"+name+"」沒有跑出結果，狀態保留「無法真跑」並明說原因，可按「再研究」重試。"+
+        (ui.autoOptLoop.note||"");
+      optQueueLogAdd("沒有結果：「"+name+"」保留無法真跑狀態。"+
+        (ui.autoOptLoop.note||""));
+    }
+    ui.optQueueActive=null;
+    renderContent();
+    if((ui.optQueue||[]).length&&!ui.optQueuePaused){
+      if(ui.optQueueTimer)clearTimeout(ui.optQueueTimer);
+      ui.optQueueTimer=setTimeout(function(){
+        ui.optQueueTimer=null;pumpOptQueue(st);},400);
+    }
+  };
   runAutoOptLoop(st,3,{onlyDirection:name,
     instruction:"只研究「"+name+"」方向",
     model:ui.autoOptLoop.model,branchTop:ui.autoOptLoop.branchTop})
-  .then(function(){pumpOptQueue(st);});
+  .then(done,done);
 }
 function optLuckText(version,st){
   var daily=version&&version.daily;
@@ -6729,16 +6945,29 @@ function optResultCardHTML(st){
     '<p class="fin-sub">持股：'+esc(versionSummaryText(b))+'</p>'+
     autoOptApplyHTML(session)+'</section>';
 }
+function optQueueLogHTML(){
+  var log=ui.optQueueLog||[];
+  if(!log.length&&!ui.optQueueActive&&!(ui.optQueue||[]).length)return "";
+  var queueLine=(ui.optQueueActive||(ui.optQueue||[]).length)
+    ?'<p class="fin-sub" role="status"><b>目前佇列：</b>'+
+     optQueueSummary()+'</p>':"";
+  return '<section class="fin-card" aria-label="研究佇列紀錄">'+
+    '<div class="fin-card-head"><h3>研究佇列紀錄</h3></div>'+queueLine+
+    log.map(function(e){
+      return '<div class="opt-msg ai"><div class="opt-msg-head">AI・'+
+        esc(e.time)+'</div><div class="opt-msg-body">'+esc(e.text)+
+        '</div></div>';}).join("")+'</section>';
+}
 function optDialogHTML(st){
   var loop=ui.autoOptLoop, session=loop.session;
   var dirs=optDirStats();
   var improved=dirs.filter(function(d){return d.improved;}).length;
-  var head="";
-  if(!session){
+  var head=optQueueLogHTML();
+  if(!session&&!head){
     head='<div class="opt-dialog-empty">還沒有自動優化紀錄。<br>'+
       '到總覽按「開始自動優化」，AI 每回合改了什麼、回測結果、留下還是捨棄，都會像對話一樣記在這裡。<br>'+
       '<button type="button" class="btn primary" id="optBackOverview" style="margin-top:14px">回總覽開始</button></div>';
-  }else{
+  }else if(session){
     var msgs="";
     msgs+='<div class="opt-msg user">'+esc(session.instruction||
       "（留空交代，由 AI 自己挑研究方向）")+'</div>';
@@ -6810,7 +7039,7 @@ function optDialogHTML(st){
         " 次改進。最佳版："+session.best.label+"\n"+versionSummaryText(session.best)+"\n"+
         optMetricLine(session.best.metrics,session.best.avgHoldDays)+
         (loop.note?"\n"+loop.note:""))+'</div></div>';
-    head='<section aria-label="自動優化對話紀錄"><div class="opt-chat">'+msgs+'</div></section>'+
+    head+='<section aria-label="自動優化對話紀錄"><div class="opt-chat">'+msgs+'</div></section>'+
       optResultCardHTML(st)+
       '<details class="fin-card fin-fold"><summary>策略說明與程式 ▾</summary>'+
       '<p class="fin-sub">'+esc(st.desc||versionSummaryText(session.best||session.original)||"")+'</p>'+
@@ -6828,21 +7057,22 @@ function optDialogHTML(st){
         (loop.stopRequested?"停止中…":"停止優化")+'</button>'
       :'<button type="button" class="opt-start" data-start-auto'+(busy?" disabled":"")+'>▶ 開始自動優化</button>')+
     '</div></section>';
-  var pick=dirs.filter(function(d){return !d.improved;}).slice(0,3);
-  if(pick.length<3)pick=dirs.slice(0,3);
+  var pick=dirs.slice(0,3); /* 固定三張，不因研究結果換卡亂跳 */
   var dirCards='<section aria-label="或自己挑一個方向"><h3 class="fin-sec-title">或自己挑一個方向</h3>'+
     '<div class="fin-dir-cards">'+pick.map(function(d){
+      var dst=optDirStatus(d);
       return '<button type="button" class="fin-dir-card" data-opt-research="'+esc(d.name)+'"'+
-        (busy?" disabled":"")+'><b>'+esc(d.name)+'</b><span>'+
+        ((dst[0]==="研究中"||dst[0].indexOf("佇列中")===0)?" disabled":"")+'><b>'+esc(d.name)+'</b><span>'+
         esc(OPT_DIR_DESC[d.name]||"")+'</span><span class="muted">'+d.rounds+' 回合・'+
-        (d.improved?"有進步":d.rounds?"沒進步":"待研究")+'</span></button>';
+        esc(dst[0])+'</span></button>';
     }).join("")+'</div></section>';
   var tries=[["模型選股","排序鍵"],["試出最好設定","組合搭配"],
     ["拿掉多餘條件","條件增減"],["換排序","排序鍵"]];
   var also='<section aria-label="也可以試試"><h3 class="fin-sec-title">也可以試試</h3>'+
     '<div class="fin-dir-cards fin-try-cards">'+tries.map(function(t){
+      var tst=optDirStatus({name:t[1],rounds:0,improved:false});
       return '<button type="button" class="fin-dir-card" data-opt-research="'+esc(t[1])+'"'+
-        (busy?" disabled":"")+'><b>'+esc(t[0])+'</b><span>單獨研究「'+esc(t[1])+'」方向（3 回合）</span></button>';
+        ((tst[0]==="研究中"||tst[0].indexOf("佇列中")===0)?" disabled":"")+'><b>'+esc(t[0])+'</b><span>單獨研究「'+esc(t[1])+'」方向（3 回合）・'+esc(tst[0])+'</span></button>';
     }).join("")+'</div></section>';
   return head+autoCard+dirCards+also+optDirectionsHTML(st);
 }
@@ -7033,6 +7263,12 @@ function bindAiTab(st){
     b.addEventListener("click",function(e){
       e.stopPropagation();
       queueOptDirection(st,b.getAttribute("data-opt-research"));});});
+  document.querySelectorAll("[data-opt-queue-all]").forEach(function(b){
+    b.addEventListener("click",function(){queueAllOptDirections(st);});});
+  document.querySelectorAll("[data-opt-queue-clear]").forEach(function(b){
+    b.addEventListener("click",function(){clearOptQueue();});});
+  document.querySelectorAll("[data-opt-queue-resume]").forEach(function(b){
+    b.addEventListener("click",function(){resumeOptQueue(st);});});
   var dirToggle=document.getElementById("optDirToggleAll");
   if(dirToggle) dirToggle.addEventListener("click",function(){
     ui.optDirShowAll=!ui.optDirShowAll;renderContent();});
@@ -7048,6 +7284,9 @@ function bindAiTab(st){
   var dirCode=document.getElementById("optDirCode");
   if(dirCode) dirCode.addEventListener("click",function(){
     ui.optDirDetail=null;ui.tab="code";renderContent();window.scrollTo(0,0);});
+  var dirDlg2=document.getElementById("optDirToDialog2");
+  if(dirDlg2) dirDlg2.addEventListener("click",function(){
+    ui.optDirDetail=null;ui.optSub="dialog";renderContent();window.scrollTo(0,0);});
   var dirDlg=document.getElementById("optDirToDialog");
   if(dirDlg) dirDlg.addEventListener("click",function(){
     ui.optDirDetail=null;ui.optSub="dialog";renderContent();window.scrollTo(0,0);});
@@ -14311,6 +14550,9 @@ function enhanceSortBars(root){
   (root||document).querySelectorAll("[data-sort-bar]").forEach(function(bar){
     var targetId=bar.getAttribute("data-sort-bar");
     var saved=SORT_STATE["list:"+targetId];
+    /* 研究方向依狀態排序後，狀態一變就重排會讓卡片亂跳；
+       狀態排序只在點按當下生效，重繪後回固定順序。 */
+    if(saved&&targetId==="optDirsMain"&&saved.key==="status")saved=null;
     if(saved&&!bar.dataset.sortApplied){
       bar.dataset.sortApplied="1";
       applyListSort(targetId,saved.key,saved.dir,bar);
@@ -14386,6 +14628,7 @@ document.addEventListener("click",function(e){
 
 function renderContent(){
   var st=active(), el=document.getElementById("content");
+  var keepY=window.scrollY||0;
   el.classList.toggle("wide", isWatchTab(ui.tab)||isPhase2Tab(ui.tab)||isPhase3Tab(ui.tab));
   if(ui.tab==="holdings") el.innerHTML=holdingsHTML(st);
   else if(ui.tab==="research") el.innerHTML=researchHTML(st);
@@ -14404,6 +14647,9 @@ function renderContent(){
   else el.innerHTML=reportHTML(st);
   bindContent(st);
   enhanceSortable(el);
+  /* 重繪後回到原捲動位置，點佇列／狀態更新時畫面不亂跳；
+     需要回頂的按鈕都在 renderContent 之後自己 scrollTo(0,0)。 */
+  if(keepY&&Math.abs((window.scrollY||0)-keepY)>1)window.scrollTo(0,keepY);
 }
 function renderTabs(){
   document.querySelectorAll("[data-tab]").forEach(function(b){
