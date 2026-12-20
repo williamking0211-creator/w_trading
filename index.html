@@ -1311,6 +1311,30 @@ details.faq[open] summary::after,details.doc[open] summary::after{content:"－"}
 .fin-modal-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:16px}
 .fin-more summary{cursor:pointer;font-weight:600;color:var(--muted);padding:8px}
 .fin-best-metrics{display:flex;gap:26px;flex-wrap:wrap;margin-top:10px;font-size:14.5px}
+.fin-diag-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
+.fin-diag-card{border:1px solid var(--line);border-radius:16px;padding:16px;background:#fbfcfb;display:flex;flex-direction:column;gap:6px}
+.fin-diag-card h4{margin:0;font-size:16.5px}
+.fin-diag-card .fin-sub{margin:0}
+.fin-diag-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:auto;padding-top:8px}
+.fin-verdict{border-radius:999px;padding:3px 12px;font-size:13px;font-weight:800;white-space:nowrap}
+.fin-verdict.good{background:var(--red-soft);color:var(--red-dark)}
+.fin-verdict.warn{background:#fdf6e9;color:#8a6d1f}
+.fin-verdict.bad{background:var(--green-soft);color:var(--green-dark)}
+.fin-verdict.na{background:#eef0ee;color:var(--muted)}
+.fin-stale{background:#fdf6e9;color:#8a6d1f;border-radius:999px;padding:3px 12px;font-size:13px;font-weight:800;white-space:nowrap}
+.fin-diag-rows{display:flex;flex-direction:column;margin-top:6px}
+.fin-diag-row{display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:10px;padding:8px 0;border-top:1px solid var(--line-soft);font-size:13.5px;line-height:1.65}
+.fin-diag-row b:first-child{color:#3c4656}
+.fin-next-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
+.fin-tree{display:flex;flex-direction:column}
+.fin-branch{border-left:2px solid #d7dee9;margin-left:10px;padding:2px 0 6px 18px;position:relative}
+.fin-branch:before{content:"";position:absolute;left:-7px;top:22px;width:12px;height:2px;background:#d7dee9}
+.fin-node{border:1.5px solid var(--ink);border-radius:14px;padding:12px 16px;background:#fff;margin:10px 0 4px}
+.fin-node.branch-root{border-color:#2563eb;background:#f4f8ff}
+.fin-node-name{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:15.5px}
+.fin-node-metrics{display:flex;gap:20px;flex-wrap:wrap;margin-top:6px;font-size:14px}
+.fin-gen-tag{background:#eef1f6;color:#47536b;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:700;white-space:nowrap}
+@media(max-width:680px){.fin-diag-grid,.fin-next-grid{grid-template-columns:1fr}.fin-diag-row{grid-template-columns:76px minmax(0,1fr)}.fin-diag-row .fin-verdict{grid-column:2;justify-self:start}.fin-branch{margin-left:4px;padding-left:12px}}
 @media(max-width:680px){
  .fin-dir{grid-template-columns:1fr auto}
  .fin-dir-meta{grid-column:1/-1;text-align:left;order:3}
@@ -1915,7 +1939,7 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   aiOpt:{running:false,direction:"",progress:"",results:null,note:"",fieldCheck:null},
   autoOptLoop:{running:false,stopRequested:false,rounds:10,progress:"",note:"",session:null,confirmApply:false,instruction:"",model:"gemini",branchTop:3},
   optSub:"overview", optRulesOpen:false, optBranchOpen:false, optAdvOpen:false,
-  optAsk:{msgs:[],busy:false,draft:""}, optTry:{holdings:null,rebalance:null,liquidity:"keep",sort:"keep",running:false,progress:"",error:"",result:null}, optBottomDraft:"", optBottomImageName:"", optLuckCache:null, optQueue:[], optQueueActive:null, optQueueLog:[], optQueueNotice:"", optQueueTimer:null, optQueuePaused:"", optDirFail:{}, optDirHistory:{}, optGlobalBest:null, optDirShowAll:true, optDirDetail:null,
+  optAsk:{msgs:[],busy:false,draft:""}, optTry:{holdings:null,rebalance:null,liquidity:"keep",sort:"keep",running:false,progress:"",error:"",result:null}, optBottomDraft:"", optBottomImageName:"", optLuckCache:null, optQueue:[], optQueueActive:null, optQueueLog:[], optQueueNotice:"", optQueueTimer:null, optQueuePaused:"", optDirFail:{}, optDirHistory:{}, optGlobalBest:null, optDirShowAll:true, optDirDetail:null, optDiag:{results:{},busy:{},open:{}}, optCapacity:null, optTreeQuestions:[], optTreeQKey:"", optTreeQSource:"", optTreeQBusy:false,
   genMode:"ai", reportPro:false, tradeSort:"recent", tradePage:1, holdSort:"pnl", holdShowAll:false, holdPeriod:"cum", holdColor:"ret",
   holdHover:true, holdHideName:false, holdZoom:null, holdBin:null, holdRemind:true,
   holdDetailOpen:false, holdOrderOpen:false, holdHist:{}, holdHistLoading:{}, holdHistKey:"", yearSel:null, rangeYears:null, monthAmtYear:null,
@@ -4117,10 +4141,10 @@ function holdingsExtrasHTML(st){
    每回合自己挑一個研究方向改參數／條件、真回測、跟目前最佳版
    比對，留下比較好的版本。參數表單只是次要的「進階參數」收合區，
    看目前值或手動微調用，不是主畫面。 */
-function optCheckingLabel(){
+function optCheckingLabel(st){
   var session=ui.autoOptLoop.session;
-  if(session&&session.best&&session.keptCount) return session.best.label;
-  return "原版";
+  if(session&&session.applied&&session.best) return session.best.label+"（正在用）";
+  return ((st&&st.name)||active().name)+"（正在用）";
 }
 function aiHTML(st){
   var p=st.params;
@@ -4279,7 +4303,7 @@ function aiHTML(st){
   else if(loop.note&&!loop.running)
     sessionNote='<p class="small" style="margin:0 0 22px">'+esc(loop.note)+'</p>';
   return '<div class="opt-wrap">'+subtabs+hero+sessionNote+optBestHTML(st)+
-    optAskHTML(st)+optDirectionsHTML(st)+optTryHTML(st).replace(/<\/section>$/,advanced+'</section>')+optBottomHTML()+'</div>';
+    optAskHTML(st)+optNextHTML(st)+optDirectionsHTML(st)+optTryHTML(st).replace(/<\/section>$/,advanced+'</section>')+optBottomHTML()+'</div>';
 }
 
 /* ---------- 程式頁籤 ---------- */
@@ -7044,7 +7068,7 @@ function optDirStatus(d){
   if(d.rounds)return d.skipped===d.rounds?["無法真跑","skipped"]:["沒進步","dropped"];
   return ["未開始","todo"];
 }
-function optDirCardHTML(d,origCagr){
+function optDirCardHTML(d,origCagr,opts){ opts=opts||{};
   var st=optDirStatus(d);
   var started=d.rounds>0||st[0]==="研究中"||st[0].indexOf("佇列中")===0;
   var statusRank=st[0].indexOf("佇列中")===0?2:{"↗ 有進步":0,"研究中":1,"未開始":3,"沒進步":4,"無法真跑":5}[st[0]];
@@ -7053,9 +7077,10 @@ function optDirCardHTML(d,origCagr){
     '" data-sort-cagr="'+(d.bestCagr!=null?d.bestCagr:"")+
     '" data-sort-rounds="'+(d.rounds||0)+
     '" data-sort-status="'+(statusRank==null?9:statusRank)+
-    '" aria-label="'+esc(OPT_DIR_QUESTION[d.name]||d.name)+'，點開詳情">'+
-    '<span class="fin-dir-main"><b>'+esc(OPT_DIR_QUESTION[d.name]||d.name)+'</b>'+
-    '<span class="fin-dir-desc">'+esc(d.name)+'・'+esc(OPT_DIR_DESC[d.name]||"")+'</span>'+
+    '" aria-label="'+esc(opts.question||OPT_DIR_QUESTION[d.name]||d.name)+'，點開詳情">'+
+    '<span class="fin-dir-main"><b>'+esc(opts.question||OPT_DIR_QUESTION[d.name]||d.name)+'</b>'+
+    (opts.gen?'<span><span class="fin-gen-tag">AI 依策略生成</span></span>':"")+
+    '<span class="fin-dir-desc">'+esc(d.name)+'・'+esc(opts.desc||OPT_DIR_DESC[d.name]||"")+'</span>'+
     ((ui.optDirFail&&ui.optDirFail[d.name]&&st[0]!=="研究中"&&st[0].indexOf("佇列中")!==0)
       ?'<span class="fin-dir-fail">無法真跑：'+esc(ui.optDirFail[d.name])+'（按「再研究」可重試）</span>':"")+
     '</span>'+
@@ -7150,30 +7175,217 @@ function optQueueSummary(){
   if(q.length>3)parts.push("等共 "+q.length+" 個佇列中");
   return parts.join(" → ");
 }
+/* ---------- 研究方向樹（FinLab 設計） ----------
+   原版是根節點；每個有進步的版本變成新分支根，後續方向從該版
+   衍生；失敗方向摺疊在「未採用」。既有 24 個參數方向與佇列
+   全部整合進樹，另加 AI 依策略生成的方向問句（Gemini，無金鑰
+   用本機依條件生成），生成問句的研究按鈕一樣加入同一佇列。 */
+function localTreeQuestions(st){
+  var conds=researchOf(st).conditions, p=st.params;
+  var ids=conds.map(function(c){return c.id;});
+  function has(){ for(var i=0;i<arguments.length;i++)
+    if(ids.indexOf(arguments[i])>=0) return true; return false; }
+  var out=[], used={};
+  function add(q,dir,why){
+    if(used[dir]||out.length>=6) return; used[dir]=1;
+    out.push({q:q,dir:dir,why:why}); }
+  if(has("breakout","momentum","near52","newHigh1y","rsiStrong"))
+    add("避開暴漲過熱，進場品質會比較好嗎？","量比區間",
+      "目前條件偏追強勢，試量比上限排除爆量追高，跟原版比年化與回檔。");
+  if(has("revYoy","revMom","revNewHigh","revStreak","sortRevYoy","sortRevYoy3m"))
+    add("剔除營收一次性跳升的股票，成長訊號會比較真嗎？","成長門檻",
+      "營收跳升可能來自合併，拉高年增／月增門檻試真成長股的表現。");
+  if(has("smallCap")||!has("liquidityTop50","liquidityTop70","volEnough"))
+    add("收緊流動性門檻，最多能投入的金額會比較安心嗎？","流動性門檻",
+      "比較流動性前 50%／70%，看容量與年化怎麼取捨。");
+  if(has("lowPE","yield","lowPB"))
+    add("剔除便宜但獲利下滑的價值陷阱，會比較好嗎？","價值門檻",
+      "調整本益比／殖利率門檻，試價值條件的門檻敏感度。");
+  if(!p.stopLoss&&!p.trailingStop&&!p.exitBelowQuarter)
+    add("加停損或移動停利，回檔會比較淺嗎？","移動停利",
+      "目前沒有固定出場保護，試移動停利啟動與回落幅度。");
+  if((p.holdingsCount||10)>=20)
+    add("集中持有比較少的檔數，眼光會比較集中嗎？","持股檔數",
+      "比較 5／10／15／20 檔，看分散與集中哪邊評分較好。");
+  else
+    add("多持有幾檔分散，回檔會比較平穩嗎？","持股檔數",
+      "比較持股檔數與分散程度，跟原版比夏普與回檔。");
+  add("剔除震盪股、只留趨勢明確的，會比較好嗎？","趨勢條件",
+    "加入或調整趨勢過濾，試震盪盤少被來回洗的版本。");
+  add("換一種排序挑股票，選股眼光會比較好嗎？","排序鍵",
+    "換排序方式（漲幅／營收／波動），跟目前排序真回測比較。");
+  add("拿掉一個條件，策略會比較乾淨嗎？","條件增減",
+    "逐一加減條件，看哪個條件真的出力、哪個只是噪音。");
+  add("多個參數一起搭配，哪一組最好？","組合搭配",
+    "同時搭配多個參數與條件，找整體最佳組合。");
+  return out;
+}
+function ensureTreeQuestions(st){
+  var key=optVersionKey(st)+"|"+optCheckingLabel(st);
+  if(ui.optTreeQKey!==key){
+    ui.optTreeQKey=key;
+    ui.optTreeQuestions=localTreeQuestions(st);
+    ui.optTreeQSource=getGeminiKey()
+      ?"Gemini 依策略生成中…（先顯示本機依條件生成）"
+      :"本機依條件生成（尚未填 Gemini 金鑰）";
+  }
+  if(getGeminiKey()&&!ui.optTreeQBusy){
+    var attemptKey=key; /* 版本一變就重新生成，避免停在「生成中」 */
+    if(ui.optTreeQAttemptKey!==attemptKey){
+      ui.optTreeQAttemptKey=attemptKey;
+      setTimeout(function(){ generateTreeQuestions(st); },0);
+    }
+  }
+  return ui.optTreeQuestions||[];
+}
+function generateTreeQuestions(st){
+  if(ui.optTreeQBusy) return Promise.resolve(ensureTreeQuestions(st));
+  ensureTreeQuestions(st);
+  if(!getGeminiKey()){
+    ui.optTreeQuestions=localTreeQuestions(st);
+    ui.optTreeQSource="本機依條件生成（尚未填 Gemini 金鑰）";
+    optQueueLogAdd("發想新方向：尚未填 Gemini 金鑰，用本機依目前條件生成 "+
+      ui.optTreeQuestions.length+" 個方向問句，已掛到研究方向樹目前分支下。");
+    renderContent();
+    return Promise.resolve(ui.optTreeQuestions);
+  }
+  ui.optTreeQBusy=true; renderContent();
+  var dirs=AUTO_OPT_CATEGORIES.map(function(c){return c.name;});
+  var sys="你是台股策略研究助理，一律繁體中文。依策略條件生成研究方向問句，"+
+    "只能回傳 JSON 陣列，不要其他文字。";
+  var user="策略「"+st.name+"」，檢查的版本："+optCheckingLabel(st)+"\n"+
+    optContextText(st)+"\n請生成 6 個針對這個策略的研究方向問句（例如剔除震盪股、"+
+    "避開暴漲過熱這種針對策略弱點的問句，不要泛泛的參數問題），每個對應一個可研究方向。"+
+    "可選方向（dir 只能選其中一個）："+dirs.join("、")+"\n"+
+    "回傳格式：[{\"q\":\"問句？\",\"dir\":\"方向名\",\"why\":\"為什麼值得試，一句話\"}]";
+  return callGeminiText(sys,user,900).then(function(text){
+    var m=String(text).match(/\[[\s\S]*\]/);
+    var arr=m?JSON.parse(m[0]):null;
+    if(!Array.isArray(arr)) throw new Error("Gemini 回覆不是方向清單");
+    var seen={}, out=[];
+    arr.forEach(function(x){
+      if(!x||dirs.indexOf(x.dir)<0||!x.q||seen[x.dir]) return;
+      seen[x.dir]=1;
+      out.push({q:String(x.q).slice(0,60),dir:x.dir,
+        why:String(x.why||"").slice(0,120)});});
+    if(out.length<3) throw new Error("Gemini 生成的有效方向太少");
+    ui.optTreeQuestions=out.slice(0,6);
+    ui.optTreeQSource="Gemini 依策略生成";
+    ui.optTreeQBusy=false;
+    optQueueLogAdd("發想新方向：Gemini 依策略生成 "+ui.optTreeQuestions.length+
+      " 個方向問句，已掛到研究方向樹目前分支下，點「研究」加入佇列。");
+    renderContent();
+    return ui.optTreeQuestions;
+  }).catch(function(e){
+    ui.optTreeQuestions=localTreeQuestions(st);
+    ui.optTreeQSource="本機依條件生成（Gemini 生成失敗："+
+      ((e&&e.message)||"未知錯誤")+"）";
+    ui.optTreeQBusy=false;
+    optQueueLogAdd("發想新方向：Gemini 生成失敗（"+((e&&e.message)||"未知錯誤")+
+      "），已退回本機依條件生成 "+ui.optTreeQuestions.length+" 個方向問句。");
+    renderContent();
+    return ui.optTreeQuestions;
+  });
+}
+function optNodeMetricsHTML(metrics,version,st){
+  if(!metrics) return '<p class="fin-sub">尚無回測數字，跑一次回測或自動優化後顯示，不假裝。</p>';
+  var luck=version?optLuckText(version,st):null;
+  return '<div class="fin-node-metrics">'+
+    '<span>年化 <b class="'+cls(metrics.cagr)+'">'+fmtPct(metrics.cagr,1)+'</b></span>'+
+    '<span>夏普 <b>'+(metrics.sharpe==null?"—":metrics.sharpe.toFixed(2))+'</b></span>'+
+    '<span>回檔 <b class="'+cls(metrics.maxDD)+'">'+fmtPct(metrics.maxDD,1)+'</b></span>'+
+    '<span>運氣機率 <b>'+(luck!=null?fmtPct(luck,1).replace("+",""):"—（需日報酬序列）")+'</b></span></div>';
+}
 function optDirectionsHTML(st){
   var session=ui.autoOptLoop.session, goal=goalOf(st);
   var dirs=optDirStats();
   var improved=dirs.filter(function(d){return d.improved;}).length;
-  var origCagr=session&&session.original?session.original.metrics.cagr
+  var gen=ensureTreeQuestions(st);
+  var m=computeMetrics(filteredEquity(st));
+  var orig=session&&session.original?session.original
+    :(m?{label:"原版",metrics:{cagr:m.cagr,sharpe:m.sharpe,maxDD:m.maxDD},
+      daily:m.daily}:null);
+  var origCagr=orig?orig.metrics.cagr
     :(ui.optGlobalBest&&ui.optGlobalBest.originalMetrics
       ?ui.optGlobalBest.originalMetrics.cagr:null);
-  /* 固定順序顯示全部方向：研究完成沒進步也不搬位置，
-     避免點佇列時卡片亂跳；收起時才把沒進步的摺進未採用。 */
-  var failed=dirs.filter(function(d){
-    return d.rounds&&!d.improved;});
+  /* 建樹：原版根 → 進步版分支根；方向依研究當下所在分支掛載，
+     未開始的方向掛在目前最好分支下（從該版衍生新方向）。 */
+  var branches=[{label:"原版",sub:st.name,metrics:orig?orig.metrics:null,
+    version:orig,dirs:[],gen:[],root:true}];
+  var parentByDir={};
+  if(session)(session.roundsLog||[]).forEach(function(log){
+    var bi=branches.length-1;
+    for(var k=branches.length-1;k>=0;k--)
+      if(branches[k].label===log.baseLabel){ bi=k; break; }
+    if(log.status==="kept"||!(log.category in parentByDir))
+      parentByDir[log.category]=bi;
+    if(log.status==="kept"){
+      branches.push({label:log.name,sub:"由「"+(log.baseLabel||"原版")+
+        "」經「"+log.category+"」方向進步衍生",metrics:log.metrics,
+        version:{metrics:log.metrics,daily:log.daily||null},
+        dirs:[],gen:[],root:false});
+    }
+  });
+  var failed=dirs.filter(function(d){return d.rounds&&!d.improved;});
+  var failedNames={};
+  failed.forEach(function(d){failedNames[d.name]=1;});
   var showAll=ui.optDirShowAll;
-  var main=showAll?dirs:dirs.filter(function(d){return !(d.rounds&&!d.improved);});
-  var visible=showAll?main:main.slice(0,6);
+  var unstartedShown=0;
+  var genDirNames={};
+  gen.forEach(function(g){ if(!failedNames[g.dir]) genDirNames[g.dir]=1; });
+  dirs.forEach(function(d){
+    if(failedNames[d.name]) return;
+    if(genDirNames[d.name]) return; /* 已由 AI 生成問句卡代表，不重複列 */
+    var bi=(d.name in parentByDir)?parentByDir[d.name]:branches.length-1;
+    if(!showAll&&!d.rounds&&!d.improved){
+      unstartedShown++;
+      if(unstartedShown>6) return;
+    }
+    branches[bi].dirs.push(d);
+  });
+  branches[branches.length-1].gen=gen.filter(function(g){return !failedNames[g.dir];});
+  var totalNodes=dirs.length; /* AI 生成問句是對應方向的問句入口，不重複計數 */
   var queue=ui.optQueue||[];
+  function branchHTML(br,bi){
+    var dirByName={};
+    dirs.forEach(function(d){dirByName[d.name]=d;});
+    var cards=br.dirs.map(function(d){
+      return optDirCardHTML(d,origCagr);}).join("")+
+      br.gen.map(function(g){
+        var d=dirByName[g.dir];
+        return d?optDirCardHTML(d,origCagr,
+          {question:g.q,desc:g.why,gen:true}):"";}).join("");
+    return '<div class="fin-branch">'+
+      '<div class="fin-node'+(br.root?"":" branch-root")+'">'+
+      '<div class="fin-node-name"><b>'+esc(br.label)+'</b>'+
+      (br.root?'<span class="fin-using">根節點</span>'
+        :'<span class="fin-tag kept">↗ 有進步・新分支</span>')+
+      '<span class="muted">'+esc(br.sub||"")+'</span></div>'+
+      optNodeMetricsHTML(br.metrics,br.version,st)+'</div>'+
+      (cards
+        ?(br.dirs.length+br.gen.length>1
+          ?sortBarHTML("optTreeBranch"+bi,[
+            {key:"status",label:"狀態"},{key:"cagr",label:"最佳年化",dir:-1},
+            {key:"rounds",label:"回合數",dir:-1},{key:"name",label:"方向名稱"}])
+          :"")+
+         '<div class="fin-dirs" id="optTreeBranch'+bi+'">'+cards+'</div>'
+        :'<p class="fin-sub">這個分支下還沒有方向。</p>')+
+      '</div>';
+  }
   return '<section class="fin-card" aria-label="研究方向">'+
-    '<div class="fin-card-head"><h3>研究方向 <span class="fin-count">'+dirs.length+
+    '<div class="fin-card-head"><h3>研究方向 <span class="fin-count">'+totalNodes+
     '・有進步 '+improved+'</span></h3>'+
-    '<span><button type="button" class="btn" id="optDirToggleAll">'+
+    '<span><button type="button" class="btn" id="optGenQuestions"'+
+    (ui.optTreeQBusy?" disabled":"")+'>'+
+    (ui.optTreeQBusy?"生成中…":(getGeminiKey()?"✦ 用 Gemini 生成方向":"✦ 依策略生成方向"))+
+    '</button> <button type="button" class="btn" id="optDirToggleAll">'+
     (showAll?"收起":"看全部")+'</button> '+
     '<button type="button" class="btn" id="optEditQuestion">編輯</button></span></div>'+
     '<p class="fin-sub">研究問題：'+esc(goal.question||goal.direction||
       "在研究目標邊界內，逐方向真回測、跟原版比較，留下比較好的版本。")+'</p>'+
-    '<p class="fin-sub">AI 一個接一個研究下列方向，每個都回測並跟原版比較；比原版更好才算有進步。點卡片看詳情，按「研究」加入佇列逐一研究。佇列沒有數量上限，'+dirs.length+' 個方向全可加入，研究過的也能按「再研究」重排。</p>'+
+    '<p class="fin-sub">樹狀研究流程：原版是根節點，每個有進步的版本變成新分支，後續方向從該版衍生；AI 依策略生成的問句（'+
+    esc(ui.optTreeQSource||"本機依條件生成")+'）掛在目前分支下。既有 '+dirs.length+
+    ' 個參數方向全在樹裡，點卡片看詳情，按「研究」加入佇列逐一研究，佇列沒有數量上限，研究過的也能按「再研究」重排；比原版更好才算有進步，失敗的摺疊在未採用。</p>'+
     '<p class="fin-sub" role="status"><b>研究佇列：</b>'+
     ((ui.optQueueActive||queue.length)
       ?optQueueSummary()+'。逐一研究，完成後變有進步或沒進步，過程寫在對話頁。'
@@ -7186,12 +7398,9 @@ function optDirectionsHTML(st){
       esc(ui.optQueuePaused)+' 修好後按「繼續研究佇列」接著逐一研究。</div>':"")+
     ((ui.optQueueNotice&&!ui.optQueuePaused)?'<div class="auto-opt-warn" role="alert" style="margin:10px 0">'+
       esc(ui.optQueueNotice)+'</div>':"")+
-    sortBarHTML("optDirsMain",[
-      {key:"status",label:"狀態"},{key:"cagr",label:"最佳年化",dir:-1},
-      {key:"rounds",label:"回合數",dir:-1},{key:"name",label:"方向名稱"}])+
-    '<div class="fin-dirs" id="optDirsMain">'+visible.map(function(d){
-      return optDirCardHTML(d,origCagr);}).join("")+'</div>'+
-    ((!showAll&&failed.length)
+    '<div class="fin-tree" aria-label="研究方向樹">'+
+    branches.map(branchHTML).join("")+'</div>'+
+    (failed.length
       ?'<details class="fin-failed"><summary>'+failed.length+
         ' 個沒有成功的嘗試・未採用 ▾</summary>'+
         sortBarHTML("optDirsFailed",[
@@ -7389,9 +7598,13 @@ function optBestHTML(st){
     '<span class="fin-big '+cls(best.metrics.cagr)+'">'+fmtPct(best.metrics.cagr)+'</span>'+
     (orig&&best!==orig?'<span class="muted">原版 '+fmtPct(orig.metrics.cagr)+'</span>':"")+'</div>'+
     '<div><span class="fin-label">⚠ 最多能投入</span>'+
-    '<span class="fin-mid">'+(best.avgHoldings!=null?best.avgHoldings.toFixed(1)+" 檔平均持有":"—")+'</span>'+
-    (orig&&orig.avgHoldings!=null&&best!==orig?'<span class="muted">原版 '+orig.avgHoldings.toFixed(1)+' 檔</span>':"")+
-    '<span class="muted">容量需成交值估算，尚未估算，不假裝</span></div>'+
+    (ui.optCapacity&&ui.optCapacity.versionKey===optVersionKey(st)&&ui.optCapacity.amount!=null
+      ?'<span class="fin-mid'+(ui.optCapacity.amount<(st.params.capital||0)?" down":"")+'">約 '+fmtMoney(ui.optCapacity.amount)+' 元</span>'+
+       '<span class="muted">以持股近 60 日平均成交值、單日不超過 10% 估算，瓶頸是 '+esc(ui.optCapacity.bottleneck||"—")+
+       (ui.optCapacity.amount<(st.params.capital||0)?'；低於目前初始資金 '+fmtMoney(st.params.capital)+' 元，投入超過會明顯推高成交成本':'')+'</span>'
+      :'<span class="fin-mid">'+(best.avgHoldings!=null?best.avgHoldings.toFixed(1)+" 檔平均持有":"—")+'</span>'+
+       '<span class="muted">容量尚未估算：到下方「問 AI」按「這個回測可信嗎？」開始檢查，會用持股成交值真算，不假裝</span>')+
+    '</div>'+
     '</div>'+
     '<div class="fin-best-metrics"><span>夏普 <b>'+(best.metrics.sharpe==null?'—':best.metrics.sharpe.toFixed(2))+'</b></span>'+'<span>回檔 <b class="'+cls(best.metrics.maxDD)+'">'+fmtPct(best.metrics.maxDD,1)+'</b></span></div>'+
     '<p class="fin-sub">AI 研究 '+period+' 的成績，不代表未來'+
@@ -7404,8 +7617,406 @@ function optBestHTML(st){
     (session?autoOptApplyHTML(session):"")+
     '</div></section>';
 }
+/* ---------- 問 AI：版本診斷四卡（FinLab 設計） ----------
+   四張檢查卡用回測淨值、交易紀錄、持股與資料庫真算，缺資料
+   明說；結果綁正在用版本，版本變更後舊結果標過期。 */
+var OPT_DIAG_CARDS=[
+ {id:"cred",q:"這個回測可信嗎？",sub:"偷看未來／成本／買得到／下市股",act:"開始檢查"},
+ {id:"earn",q:"這個策略靠什麼賺錢？",sub:"哪個條件出力／分數分不分得出",act:"開始試算"},
+ {id:"eye",q:"選股的眼光是真的嗎？",sub:"時機／偏好類股／運氣",act:"開始試算"},
+ {id:"style",q:"這個策略偷藏了什麼風格？",sub:"八大風格偏食／紅燈因子",act:"開始試算"}];
+function optVersionKey(st){
+  var session=ui.autoOptLoop.session;
+  var eq=st.equity||[];
+  var raw=JSON.stringify({id:st.id,
+    conds:researchOf(st).conditions,params:st.params,
+    eqLen:eq.length,eqLast:eq.length?eq[eq.length-1]:null,
+    meta:st.backtestMeta?st.backtestMeta.ranAt:null,
+    applied:session&&session.applied&&session.best
+      ?{label:session.best.label,conds:session.best.conditions,
+        params:session.best.params}:null});
+  var h=5381;
+  for(var i=0;i<raw.length;i++) h=((h<<5)+h+raw.charCodeAt(i))>>>0;
+  return "v"+h.toString(36)+"-"+raw.length;
+}
+function diagMedian(arr){
+  var a=arr.filter(function(x){return x!=null&&isFinite(x);})
+    .slice().sort(function(x,y){return x-y;});
+  if(!a.length) return null;
+  return a.length%2?a[(a.length-1)/2]:(a[a.length/2-1]+a[a.length/2])/2;
+}
+function loadHoldingData(st){
+  var rows=(st.holdings&&st.holdings.length)?buildHoldRows(st).rows:[];
+  function get(fn,sym){
+    if(typeof fn!=="function") return Promise.resolve(null);
+    return fn(sym).catch(function(){return null;});
+  }
+  return Promise.all(rows.map(function(r){
+    return Promise.all([get(priceDbGet,r.h.symbol),
+      get(histDbGet,r.h.symbol),get(capitalDbGet,r.h.symbol)])
+    .then(function(x){ return {row:r,price:x[0],hist:x[1],capital:x[2]}; });
+  }));
+}
+function holdingFactors(d){
+  var f={};
+  var rec=d.price;
+  if(rec&&rec.c&&rec.c.length>130){
+    var n=rec.c.length;
+    f.momentum=rec.c[n-1]/rec.c[n-127]-1;
+    var rets=[];
+    for(var i=n-60;i<n;i++) if(rec.c[i-1]>0) rets.push(rec.c[i]/rec.c[i-1]-1);
+    var mean=rets.reduce(function(a,x){return a+x;},0)/Math.max(rets.length,1);
+    var sd=Math.sqrt(rets.reduce(function(a,x){
+      return a+(x-mean)*(x-mean);},0)/Math.max(rets.length-1,1));
+    f.vol=sd*Math.sqrt(252);
+    var amts=[];
+    for(var j=n-60;j<n;j++) if(rec.v[j]>0) amts.push(rec.c[j]*rec.v[j]);
+    if(amts.length>=20)
+      f.avgAmt=amts.reduce(function(a,x){return a+x;},0)/amts.length;
+  }
+  var h=d.hist;
+  if(h){
+    function lastFinite(arr){
+      if(!arr) return null;
+      for(var i=arr.length-1;i>=0;i--)
+        if(arr[i]!=null&&isFinite(arr[i])) return arr[i];
+      return null; }
+    f.pe=lastFinite(h.pe); f.yld=lastFinite(h.yld); f.pb=lastFinite(h.pb);
+    if(h.rev&&h.rev.length>12){
+      var last=h.rev[h.rev.length-1], prev=h.rev[h.rev.length-13];
+      if(prev>0) f.revYoy=last/prev-1;
+    }
+    if(h.net&&h.net.length>=4&&h.equity&&h.equity.length){
+      var net4=0,ok=true;
+      for(var k=h.net.length-4;k<h.net.length;k++){
+        if(!isFinite(h.net[k])){ok=false;break;} net4+=h.net[k]; }
+      var eqv=lastFinite(h.equity);
+      if(ok&&eqv>0) f.roe=net4/eqv;
+    }
+  }
+  if(d.capital&&d.capital.capital>0&&d.row.price>0)
+    f.mktCapYi=d.capital.capital/10*d.row.price/1e8;
+  return f;
+}
+function capacityFrom(data,st){
+  var caps=[];
+  data.forEach(function(d){
+    var f=holdingFactors(d);
+    if(f.avgAmt==null) return;
+    var w=d.row.weight>0?d.row.weight:1/Math.max(st.params.holdingsCount||10,1);
+    caps.push({symbol:d.row.h.symbol,
+      name:d.row.h.name||d.row.h.symbol,cap:f.avgAmt*0.10/w,avgAmt:f.avgAmt});
+  });
+  if(!data.length||caps.length<Math.ceil(data.length/2)) return null;
+  caps.sort(function(a,b){return a.cap-b.cap;});
+  return {amount:caps[0].cap,bottleneck:caps[0].name+" "+caps[0].symbol,
+    covered:caps.length,total:data.length};
+}
+function computeDiag(st,id,data){
+  var m=computeMetrics(filteredEquity(st));
+  var conds=researchOf(st).conditions, p=st.params, goal=goalOf(st);
+  var session=ui.autoOptLoop.session;
+  var pairs=pairTrades(st.trades||[],p);
+  var closed=pairs.filter(function(x){return x.sellDate&&x.ret!=null;});
+  var rows=[], missing=[];
+  function row(k,v,level){ rows.push([k,v,level]); }
+  function verdictFrom(def){
+    var bad=rows.filter(function(r){return r[2]==="bad";}).length;
+    var warn=rows.filter(function(r){return r[2]==="warn";}).length;
+    if(bad) return ["先別定稿","bad"];
+    if(missing.length>=2) return ["資料不足先補齊","na"];
+    if(warn>=2) return ["先小額觀察","warn"];
+    return def||["可以續看","good"];
+  }
+  if(id==="cred"){
+    var ids=conds.map(function(c){return c.id;});
+    var snapshot=ids.filter(function(x){
+      return ["smallCap","largeCap","insider"].indexOf(x)>=0;});
+    if(st.oos) row("偷看未來",
+      "參數只用訓練期選出並鎖定，驗證期未參與選參；但標的是事後選定的強勢標的，有選股偏差。","warn");
+    else if(snapshot.length) row("偷看未來",
+      "條件含股本／董監快照（"+snapshot.map(function(x){
+        var d=condById(x);return d?d.name:x;}).join("、")+
+      "），是匯入當下快照回推全期間，有前視限制；月營收次月 11 日後、財報依公布期限估可用日，其餘用訊號日當日或之前資料。","bad");
+    else row("偷看未來",
+      "月營收次月 11 日後才可用、財報依公布期限估可用日、估值與籌碼取訊號日當日或之前最近一筆；但訊號與進場同日收盤成交，實盤隔日進場價會不同。","warn");
+    var roundTrip=(p.feeRate*(p.feeDiscount/10)*2+p.taxRate)/100+
+      2*((goal.slippage||0)/100);
+    var turns={weekly:52,monthly:12,quarterly:4,semiannual:2,annual:1}[p.rebalance]||4;
+    var drag=1-Math.pow(1-roundTrip,turns);
+    row("交易成本","單趟來回約 "+fmtPct(roundTrip,2).replace("+","")+
+      "（含滑價 "+(goal.slippage||0)+"%×2）；若每次換股全數換倉，一年成本拖累約 "+
+      fmtPct(drag,1).replace("+","")+"，實際視換股比例而定。回測引擎買 0.1925%／賣 0.4925% 已計入淨值。",
+      drag>0.06?"bad":(drag>0.03?"warn":"good"));
+    var cap=capacityFrom(data,st);
+    if(cap){
+      ui.optCapacity={versionKey:optVersionKey(st),amount:cap.amount,
+        bottleneck:cap.bottleneck};
+      row("買得到／最多能投入","約 "+fmtMoney(cap.amount)+" 元（持股近 60 日平均成交值、"+
+        "單日不超過 10% 估算，覆蓋 "+cap.covered+"／"+cap.total+" 檔，瓶頸是 "+
+        cap.bottleneck+"）。投入超過這個金額，成交成本會明顯上升。",
+        cap.amount<(p.capital||0)?"bad":(cap.amount<(p.capital||0)*3?"warn":"good"));
+    }else{
+      missing.push("持股成交值（匯入股價資料庫且有持股後才能估容量）");
+      row("買得到／最多能投入","缺資料：尚無持股或股價資料庫成交量，容量無法估算，不假裝。","na");
+    }
+    if(st.backtestMeta) row("下市股／存活偏誤",
+      "股票池是目前上市櫃名單（回測全市場 "+fmtNum(st.backtestMeta.universeCount)+
+      " 檔），已下市股票不在資料裡，絕對年化會高估，相對比較較可信。","warn");
+    else{ missing.push("回測股票池說明（跑一次股價資料庫回測後才有）");
+      row("下市股／存活偏誤","缺資料：這版淨值不是股價資料庫回測產生的，股票池是否含下市股無從查證。","na"); }
+    if(st.backtestMeta&&st.backtestMeta.skipped&&st.backtestMeta.skipped.length)
+      row("未納入條件",st.backtestMeta.skipped.join("；")+
+        "。未納入不可解讀為已驗證。","warn");
+    else if(st.backtestMeta) row("未納入條件","本次回測條件全數納入。","good");
+    if(m) row("樣本長度","回測 "+fmtShortDate(m.startDate)+" 至 "+
+      fmtShortDate(m.endDate)+"，約 "+m.years.toFixed(1)+" 年、"+
+      fmtNum((st.trades||[]).length)+" 筆交易紀錄。",
+      m.years>=8?"good":(m.years>=4?"warn":"bad"));
+    else{ missing.push("淨值序列"); row("樣本長度","缺資料：尚無淨值序列。","na"); }
+    var v1=verdictFrom();
+    return {verdict:v1[0],level:v1[1],rows:rows,missing:missing,
+      summary:m?("年化 "+fmtPct(m.cagr,1)+"、回檔 "+fmtPct(m.maxDD,1)+
+        "；可信度主要卡在存活偏誤與同日收盤成交，結論："+v1[0]+"。")
+        :"尚無回測淨值，先匯入資料或跑回測再檢查。"};
+  }
+  if(id==="earn"){
+    if(m&&m.benchCagr!=null){
+      var alpha=m.cagr-m.benchCagr;
+      row("超額報酬","年化 "+fmtPct(m.cagr,1)+"，大盤 "+fmtPct(m.benchCagr,1)+
+        "，超額 "+fmtPct(alpha,1)+"。",alpha>0.03?"good":(alpha>0?"warn":"bad"));
+    }else{ missing.push("大盤基準序列");
+      row("超額報酬","缺資料：未匯入大盤基準，無法分辨是選股賺還是大盤漲。","na"); }
+    if(m){
+      var yrs=Object.keys(m.byYear).sort();
+      var bestY=yrs.reduce(function(a,y){return m.byYear[y]>m.byYear[a]?y:a;},yrs[0]);
+      var worstY=yrs.reduce(function(a,y){return m.byYear[y]<m.byYear[a]?y:a;},yrs[0]);
+      row("年度分布",m.upYears+"／"+yrs.length+" 年上漲；最好 "+bestY+" "+
+        fmtPct(m.byYear[bestY],1)+"，最差 "+worstY+" "+fmtPct(m.byYear[worstY],1)+"。",
+        m.upYears>=yrs.length*0.7?"good":"warn");
+      row("回撤代價","夏普 "+(m.sharpe==null?"—":m.sharpe.toFixed(2))+
+        "、最大回撤 "+fmtPct(m.maxDD,1)+"、年化波動 "+
+        fmtPct(m.vol,1).replace("+","")+"。",
+        m.sharpe!=null&&m.sharpe>=1?"good":(m.sharpe!=null&&m.sharpe>=0.5?"warn":"bad"));
+    }else{ missing.push("淨值序列"); row("年度分布","缺資料：尚無淨值序列。","na"); }
+    var pnlBy={};
+    pairs.forEach(function(x){
+      if(x.pnl==null) return;
+      pnlBy[x.symbol]=(pnlBy[x.symbol]||0)+x.pnl; });
+    var syms=Object.keys(pnlBy);
+    if(syms.length>=3){
+      var posTotal=syms.reduce(function(a,s2){
+        return a+Math.max(pnlBy[s2],0);},0);
+      var top3=syms.slice().sort(function(a,b){return pnlBy[b]-pnlBy[a];})
+        .slice(0,3);
+      var share=posTotal>0?top3.reduce(function(a,s2){
+        return a+Math.max(pnlBy[s2],0);},0)/posTotal:null;
+      row("獲利集中度","賺最多三檔（"+top3.join("、")+"）占全部正獲利 "+
+        (share!=null?fmtPct(share,0).replace("+",""):"—")+
+        "；占比愈高，成績愈靠少數股票。",share!=null&&share>0.6?"warn":"good");
+    }else{ missing.push("含損益的交易紀錄");
+      row("獲利集中度","缺資料：交易紀錄不足，無法算獲利集中在哪幾檔。","na"); }
+    var dirs=optDirStats().filter(function(d){return d.improved;});
+    var origCagr=session&&session.original?session.original.metrics.cagr:null;
+    if(dirs.length&&origCagr!=null)
+      row("哪個條件出力","自動優化證據："+dirs.map(function(d){
+        return "「"+d.name+"」最佳年化 "+fmtPct(d.bestCagr,1)+
+          "（原版 "+fmtPct(origCagr,1)+"）";}).join("；")+
+        "。這是方向層級證據，未逐一拿掉單一條件重跑，不能宣稱單一條件的精確貢獻。","good");
+    else{ missing.push("自動優化方向紀錄（跑自動優化或研究方向後才有出力證據）");
+      row("哪個條件出力","缺資料：還沒有方向研究紀錄；目前條件是 "+
+        (conds.map(function(c){return condLabel(c,p);}).join("、")||"（無）")+
+        "，哪個出力要靠研究方向逐一比較，或用下方「拿掉多餘的條件」。","na"); }
+    var sortCond=conds.filter(function(c){
+      return /^sort/.test(c.id);})[0];
+    if(closed.length>=10){
+      var wins=closed.filter(function(x){return x.ret>0;});
+      var losses=closed.filter(function(x){return x.ret<0;});
+      var avgWin=wins.length?wins.reduce(function(a,x){return a+x.ret;},0)/wins.length:null;
+      var avgLoss=losses.length?losses.reduce(function(a,x){return a+x.ret;},0)/losses.length:null;
+      row("分數分不分得出",(sortCond?("排序鍵是「"+condLabel(sortCond,p)+"」；")
+        :"目前沒有排序鍵條件，靠條件篩選後取股；")+
+        "已平倉平均獲利 "+(avgWin!=null?fmtPct(avgWin,1):"—")+"、平均虧損 "+
+        (avgLoss!=null?fmtPct(avgLoss,1):"—")+"，盈虧比 "+
+        (avgWin!=null&&avgLoss?Math.abs(avgWin/avgLoss).toFixed(2):"—")+
+        "。分不分得出要看排序前段是否系統性贏過後段，目前以交易結果分布近似，未做分組回測。",
+        avgWin!=null&&avgLoss&&Math.abs(avgWin/avgLoss)>=1.5?"good":"warn");
+    }else{ missing.push("足夠的已平倉交易（至少 10 筆）");
+      row("分數分不分得出","缺資料：已平倉交易太少，無法判斷排序分數有沒有鑑別力。","na"); }
+    var v2=verdictFrom();
+    return {verdict:v2[0],level:v2[1],rows:rows,missing:missing,
+      summary:m?("年化 "+fmtPct(m.cagr,1)+
+        (m.benchCagr!=null?"，超額 "+fmtPct(m.cagr-m.benchCagr,1):"")+
+        "；結論："+v2[0]+"。"):"尚無回測淨值，先匯入資料或跑回測再試算。"};
+  }
+  if(id==="eye"){
+    if(closed.length>=10){
+      var winRate=closed.filter(function(x){return x.ret>0;}).length/closed.length;
+      var medRet=diagMedian(closed.map(function(x){return x.ret;}));
+      var medDays=diagMedian(closed.map(function(x){return x.days;}));
+      row("選股勝率","已平倉 "+closed.length+" 筆，勝率 "+
+        fmtPct(winRate,0).replace("+","")+"，報酬中位數 "+fmtPct(medRet,1)+
+        (medDays!=null?"，持有中位數 "+Math.round(medDays)+" 天":"")+"。",
+        winRate>=0.55?"good":(winRate>=0.45?"warn":"bad"));
+      var byMonth={};
+      closed.forEach(function(x){
+        if(!x.buyDate) return;
+        var mo=+x.buyDate.slice(5,7);
+        (byMonth[mo]=byMonth[mo]||[]).push(x.ret); });
+      var months=Object.keys(byMonth).filter(function(mo){
+        return byMonth[mo].length>=5;});
+      if(months.length>=4){
+        var avgMo=months.map(function(mo){
+          return [mo,byMonth[mo].reduce(function(a,x){return a+x;},0)/byMonth[mo].length];})
+          .sort(function(a,b){return b[1]-a[1];});
+        row("進場時機","依買入月份看平均報酬：最好 "+avgMo[0][0]+" 月 "+
+          fmtPct(avgMo[0][1],1)+"，最差 "+avgMo[avgMo.length-1][0]+" 月 "+
+          fmtPct(avgMo[avgMo.length-1][1],1)+
+          "；月份差異大代表時機運氣成分高，不要把季節性當規則。",
+          Math.abs(avgMo[0][1]-avgMo[avgMo.length-1][1])>0.15?"warn":"good");
+      }else{ missing.push("足夠的買入月份樣本");
+        row("進場時機","缺資料：各月份買入樣本太少，無法判斷時機好壞。","na"); }
+    }else{ missing.push("足夠的已平倉交易（至少 10 筆）");
+      row("選股勝率","缺資料：已平倉交易太少，眼光無從驗證。","na");
+      row("進場時機","缺資料：交易樣本太少。","na"); }
+    if(m){
+      var luck=optLuckText({metrics:m,daily:m.daily},st);
+      row("運氣成分",luck!=null
+        ?"蒙地卡羅重抽樣下，純屬運氣（夏普低於 0）的機率 "+
+          fmtPct(luck,1).replace("+","")+"；上漲月份 "+m.upMonths+"／"+
+          m.monthsList.length+"。機率愈低，眼光愈不像運氣。"
+        :"缺資料：日報酬序列太短，運氣機率無法估算。",
+        luck==null?"na":(luck<0.05?"good":(luck<0.2?"warn":"bad")));
+      if(luck==null) missing.push("足夠長的日報酬序列");
+    }else{ missing.push("淨值序列"); row("運氣成分","缺資料：尚無淨值序列。","na"); }
+    if(data.length){
+      var byInd={};
+      data.forEach(function(d){
+        byInd[d.row.industry]=(byInd[d.row.industry]||0)+(d.row.wHold||0); });
+      var inds=Object.keys(byInd).sort(function(a,b){return byInd[b]-byInd[a];});
+      var topInd=inds[0];
+      row("偏好類股","目前持股最重產業是「"+topInd+"」占 "+
+        fmtPct(byInd[topInd],0).replace("+","")+
+        (byInd["其他"]?"，其中「其他」（未匯入產業分類）占 "+
+          fmtPct(byInd["其他"],0).replace("+",""):"")+
+        "；單一產業過重時，成績其實是押注該產業。",
+        byInd[topInd]>0.5?"bad":(byInd[topInd]>0.35?"warn":"good"));
+      var maxW=Math.max.apply(null,data.map(function(d){return d.row.wHold||0;}));
+      row("單檔集中","最大單檔比重 "+fmtPct(maxW,0).replace("+","")+
+        "，共持有 "+data.length+" 檔。",
+        maxW>0.25?"warn":"good");
+    }else{ missing.push("目前持股");
+      row("偏好類股","缺資料：尚無持股，無法看類股偏好。","na"); }
+    var v3=verdictFrom();
+    return {verdict:v3[0],level:v3[1],rows:rows,missing:missing,
+      summary:m?("夏普 "+(m.sharpe==null?"—":m.sharpe.toFixed(2))+
+        "、年化 "+fmtPct(m.cagr,1)+"；結論："+v3[0]+"。")
+        :"尚無回測淨值，先匯入資料或跑回測再試算。"};
+  }
+  /* style：八大風格 */
+  var factors=data.map(holdingFactors);
+  function styleRow(name,key,fmt,judge){
+    var vals=factors.map(function(f){return f[key];})
+      .filter(function(x){return x!=null&&isFinite(x);});
+    if(!data.length||vals.length<Math.ceil(data.length/2)){
+      missing.push(name+"（持股資料覆蓋 "+vals.length+"／"+data.length+" 檔）");
+      row(name,"缺資料：覆蓋 "+vals.length+"／"+data.length+
+        " 檔，不足一半不下結論。","na"); return; }
+    var med=diagMedian(vals), j=judge(med);
+    row(name,"持股中位數 "+fmt(med)+"（覆蓋 "+vals.length+"／"+data.length+
+      " 檔）・"+j[0],j[1]);
+  }
+  styleRow("動能","momentum",function(v){return fmtPct(v,0);},function(v){
+    return v>0.3?["偏食強勢股，追高過熱風險","warn"]
+      :(v<-0.1?["偏弱勢股","warn"]:["中性","good"]); });
+  styleRow("成長","revYoy",function(v){return fmtPct(v,0);},function(v){
+    return v>0.2?["偏食成長股","warn"]:(v<0?["營收衰退股偏多","warn"]:["中性","good"]); });
+  styleRow("價值","pe",function(v){return "本益比 "+v.toFixed(1);},function(v){
+    return v>45?["紅燈：估值極高","bad"]:(v>30?["偏貴","warn"]
+      :(v<12?["偏便宜，留意價值陷阱","warn"]:["中性","good"])); });
+  styleRow("品質","roe",function(v){return "ROE "+fmtPct(v,0).replace("+","");},
+    function(v){ return v>=0.15?["獲利品質好","good"]
+      :(v<0.05?["獲利品質弱","warn"]:["中性","good"]); });
+  styleRow("規模","mktCapYi",function(v){return fmtNum(Math.round(v))+" 億元";},
+    function(v){ return v<100?["偏食小型股，容量與波動要留意","warn"]
+      :(v>1000?["偏大型股","good"]:["中性","good"]); });
+  styleRow("波動","vol",function(v){return fmtPct(v,0).replace("+","");},
+    function(v){ return v>0.4?["紅燈：波動極高","bad"]
+      :(v>0.3?["波動偏高","warn"]:["波動可控","good"]); });
+  styleRow("流動性","avgAmt",function(v){return fmtMoney(v)+" 元／日";},
+    function(v){ return v<1e7?["紅燈：成交值太低，買得到賣不掉","bad"]
+      :(v<3e7?["流動性偏低","warn"]:["流動性足夠","good"]); });
+  styleRow("股利","yld",function(v){return fmtPct(v/100,1).replace("+","");},
+    function(v){ return v>=4?["偏食高股利","warn"]
+      :(v<1?["幾乎不配息，靠價差","warn"]:["中性","good"]); });
+  var v4=verdictFrom();
+  var reds=rows.filter(function(r){return r[2]==="bad";}).length;
+  return {verdict:v4[0],level:v4[1],rows:rows,missing:missing,
+    summary:data.length?("以目前 "+data.length+" 檔持股真算八大風格，紅燈因子 "+
+      reds+" 個；結論："+v4[0]+"。")
+      :"尚無持股，先跑回測產生持股或匯入持股再試算。"};
+}
+function runDiag(st,id){
+  if(!ui.optDiag) ui.optDiag={results:{},busy:{},open:{}};
+  if(ui.optDiag.busy[id]) return;
+  var card=OPT_DIAG_CARDS.filter(function(c){return c.id===id;})[0];
+  var key=optVersionKey(st), label=optCheckingLabel(st);
+  ui.optDiag.busy[id]=true;
+  optQueueLogAdd("問 AI 診斷：「"+card.q+"」開始檢查版本 "+label+"，用回測與持股數據真算。");
+  renderContent();
+  loadHoldingData(st).then(function(data){
+    var res=computeDiag(st,id,data);
+    res.versionKey=key; res.versionLabel=label;
+    res.time=new Date().toLocaleTimeString("zh-TW",{hour12:false});
+    ui.optDiag.results[id]=res;
+    ui.optDiag.open[id]=true;
+    ui.optDiag.busy[id]=false;
+    optQueueLogAdd("問 AI 診斷完成：「"+card.q+"」結論「"+res.verdict+"」。"+res.summary);
+    renderContent();
+  }).catch(function(e){
+    ui.optDiag.busy[id]=false;
+    optQueueLogAdd("問 AI 診斷失敗：「"+card.q+"」"+((e&&e.message)||"未知錯誤"));
+    toast("診斷沒有跑成："+((e&&e.message)||"未知錯誤"));
+    renderContent();
+  });
+}
 function optAskHTML(st){
   var ask=ui.optAsk, goal=goalOf(st);
+  if(!ui.optDiag) ui.optDiag={results:{},busy:{},open:{}};
+  var curKey=optVersionKey(st);
+  var session=ui.autoOptLoop.session;
+  var cards=OPT_DIAG_CARDS.map(function(card){
+    var res=ui.optDiag.results[card.id];
+    var busy=ui.optDiag.busy[card.id];
+    var stale=res&&res.versionKey!==curKey;
+    var open=ui.optDiag.open[card.id];
+    var body="";
+    if(res&&open){
+      body='<p class="fin-sub">'+esc(res.summary)+'</p>'+
+        '<div class="fin-diag-rows">'+res.rows.map(function(r){
+          var lv={good:"良好",warn:"留意",bad:"紅燈",na:"缺資料"}[r[2]];
+          return '<div class="fin-diag-row"><b>'+esc(r[0])+'</b><span>'+
+            esc(r[1])+'</span><span class="fin-verdict '+r[2]+'">'+lv+
+            '</span></div>'; }).join("")+'</div>'+
+        (res.missing.length?'<p class="fin-sub">缺資料明說：'+
+          esc(res.missing.join("；"))+'。</p>':"");
+    }
+    return '<div class="fin-diag-card"><h4>'+esc(card.q)+'</h4>'+
+      '<p class="fin-sub">'+esc(card.sub)+'</p>'+
+      (res?'<p class="fin-sub">檢查版本：'+esc(res.versionLabel)+'・'+
+        esc(res.time)+' <span class="fin-verdict '+res.level+'">'+
+        esc(res.verdict)+'</span>'+
+        (stale?' <span class="fin-stale">已過期，正在用版本已變更</span>':"")+
+        '</p>':"")+body+
+      '<div class="fin-diag-actions">'+
+      '<button type="button" class="btn primary" data-opt-diag="'+card.id+'"'+
+      (busy?" disabled":"")+'>'+(busy?"檢查中…":
+        (stale?"檢查目前版本":(res?"重新"+card.act.slice(2):card.act)))+
+      '</button>'+
+      (res?'<button type="button" class="btn" data-opt-diag-toggle="'+card.id+'">'+
+        (open?"收起結果":"看結果")+'</button>':"")+
+      '</div></div>';
+  }).join("");
   var tags=[
     goal.scoring||"綜合評分",
     (goal.start||"資料起點")+" 至 "+(goal.end||"迄今"),
@@ -7424,7 +8035,12 @@ function optAskHTML(st){
   return '<section class="fin-card" aria-label="問 AI">'+
     '<div class="fin-card-head"><h3>✦ 問 AI</h3>'+
     '<button type="button" class="btn" id="optEditGoal">編輯目標</button></div>'+
-    '<p class="fin-sub">檢查的版本：'+esc(optCheckingLabel())+'</p>'+
+    '<p class="fin-sub">檢查的版本：'+esc(optCheckingLabel(st))+
+    '。四張檢查卡用回測與持股數據真算、缺資料明說；結果綁這個版本，正在用版本一變更，舊結果會標過期，要按「檢查目前版本」重跑。'+
+    (session&&session.keptCount&&!session.applied
+      ?'目前最佳版「'+esc(session.best.label)+'」尚未套用，診斷的是正在用版本，套用後需重新檢查。':"")+
+    '</p>'+
+    '<div class="fin-diag-grid">'+cards+'</div>'+
     '<div class="fin-tags">'+tags.map(function(t){
       return '<span class="fin-goal-tag">'+esc(t)+'</span>';}).join("")+'</div>'+
     '<div class="fin-qs">'+qs.map(function(q){
@@ -7432,6 +8048,59 @@ function optAskHTML(st){
         (ask.busy?" disabled":"")+'>'+esc(q)+'</button>';}).join("")+'</div>'+
     (msgs?'<div class="opt-chat">'+msgs+'</div>':"")+
     '</section>';
+}
+/* ---------- 下一步可以試（FinLab 設計） ---------- */
+var OPT_NEXT=[
+ {id:"idea",t:"發想新方向",d:"依目前策略生成新的研究問句，掛到方向樹"},
+ {id:"rules",t:"瞭解進出場規則",d:"白話整理目前進場、換股與出場規則"},
+ {id:"best",t:"試出最好的設定",d:"研究「組合搭配」方向，真回測找最佳組合"},
+ {id:"trim",t:"拿掉多餘的條件",d:"研究「條件增減」，看哪個條件只是噪音"},
+ {id:"sort",t:"換個排序挑股票",d:"研究「排序鍵」，比較不同排序的選股眼光"},
+ {id:"retune",t:"重調既有參數",d:"研究突破天數、均線天數與組合搭配參數"}];
+function optNextHTML(st){
+  return '<section class="fin-card" aria-label="下一步可以試">'+
+    '<div class="fin-card-head"><h3>下一步可以試</h3></div>'+
+    '<p class="fin-sub">點選就開始，進度顯示在對話。</p>'+
+    '<div class="fin-next-grid">'+OPT_NEXT.map(function(n){
+      return '<button type="button" class="fin-dir-card" data-opt-next="'+n.id+
+        '"><b>'+esc(n.t)+'</b><span>'+esc(n.d)+'</span></button>';
+    }).join("")+'</div></section>';
+}
+function runNextStep(st,id){
+  var item=OPT_NEXT.filter(function(n){return n.id===id;})[0];
+  if(!item) return;
+  optQueueLogAdd("下一步可以試：「"+item.t+"」開始。");
+  ui.optSub="dialog"; renderContent(); window.scrollTo(0,0);
+  if(id==="idea"){
+    generateTreeQuestions(st).then(function(qs){
+      optQueueLogAdd("發想新方向完成："+qs.map(function(q){
+        return "「"+q.q+"」（研究方向："+q.dir+"）";}).join("；")+
+        "。回總覽研究方向樹點「研究」加入佇列。");
+      renderContent();
+    });
+    return;
+  }
+  if(id==="rules"){
+    var conds=researchOf(st).conditions, p=st.params, goal=goalOf(st);
+    optQueueLogAdd("進出場規則："+freqLabel(p.rebalance)+"選股，條件「"+
+      (conds.map(function(c){return condLabel(c,p);}).join("、")||"（無）")+
+      "」，取前 "+p.holdingsCount+" 檔"+
+      (p.positionPct?"，每檔 "+p.positionPct+"%":"等權")+
+      "；出場："+exitModeLabel(p)+
+      (p.stopLoss?"、停損 "+p.stopLoss+"%":"")+
+      (p.takeProfit?"、停利 "+p.takeProfit+"%":"")+
+      (p.trailingStop?"、移動停利 "+p.trailingStop+"%（漲到 +"+
+        (p.trailingArm||0)+"% 後啟動）":"")+
+      "。研究邊界：持股上限 "+(goal.holdingsCap||30)+" 檔、回測 "+
+      (goal.start||"資料起點")+" 至 "+(goal.end||"迄今")+"、滑價 "+
+      (goal.slippage||0)+"%、"+aiOptScoreText(goal)+"。");
+    renderContent();
+    return;
+  }
+  var map={best:["組合搭配"],trim:["條件增減"],sort:["排序鍵"],
+    retune:["突破天數","均線天數","組合搭配"]};
+  (map[id]||[]).forEach(function(name){ queueOptDirection(st,name); });
+  ui.optSub="dialog"; renderContent();
 }
 function optTryHTML(st){
   var t=ui.optTry, p=st.params;
@@ -7580,7 +8249,7 @@ function optQueueLogHTML(){
     ?'<p class="fin-sub" role="status"><b>目前佇列：</b>'+
      optQueueSummary()+'</p>':"";
   return '<section class="fin-card" aria-label="研究佇列紀錄">'+
-    '<div class="fin-card-head"><h3>研究佇列紀錄</h3></div>'+queueLine+
+    '<div class="fin-card-head"><h3>進度與研究紀錄</h3></div>'+queueLine+
     log.map(function(e){
       return '<div class="opt-msg ai"><div class="opt-msg-head">AI・'+
         esc(e.time)+'</div><div class="opt-msg-body">'+esc(e.text)+
@@ -7771,7 +8440,7 @@ function localOptAnswer(st,text){
         ?"最佳版已套用到「"+(session.appliedStrategyName||session.strategyName)+"」並回測完成，報告頁顯示的是最佳版結果。"
         :"最佳版已套用到「"+(session.appliedStrategyName||session.strategyName)+"」，尚未完成回測；按「現在跑回測」會自動跑完跳報告。")
       :"最佳版還沒套用。按「套用並回測」會先跳確認，可覆蓋原策略或另存新策略，代入後自動跑回測、完成跳報告，不用另外點回去按回測，也不會未經確認自動覆蓋。";
-  return "目前檢查的版本是「"+optCheckingLabel()+"」。原版 "+optMetricLine(o.metrics,o.avgHoldDays)+"；最佳版 "+optMetricLine(b.metrics,b.avgHoldDays)+"，留下 "+session.keptCount+" 次改進。你可以問我：最佳版為什麼留下、哪些回合被捨棄、回撤怎麼降、下一回合試什麼。";
+  return "目前檢查的版本是「"+optCheckingLabel(st)+"」。原版 "+optMetricLine(o.metrics,o.avgHoldDays)+"；最佳版 "+optMetricLine(b.metrics,b.avgHoldDays)+"，留下 "+session.keptCount+" 次改進。你可以問我：最佳版為什麼留下、哪些回合被捨棄、回撤怎麼降、下一回合試什麼。";
 }
 function askOptAI(st,text){
   var ask=ui.optAsk;
@@ -7946,6 +8615,20 @@ function bindAiTab(st){
   var bestResult=document.getElementById("optBestResult");
   if(bestResult) bestResult.addEventListener("click",function(){
     ui.optSub="dialog";renderContent();window.scrollTo(0,0);});
+  document.querySelectorAll("[data-opt-diag]").forEach(function(b){
+    b.addEventListener("click",function(){
+      runDiag(st,b.getAttribute("data-opt-diag"));});});
+  document.querySelectorAll("[data-opt-diag-toggle]").forEach(function(b){
+    b.addEventListener("click",function(){
+      var id=b.getAttribute("data-opt-diag-toggle");
+      if(!ui.optDiag) ui.optDiag={results:{},busy:{},open:{}};
+      ui.optDiag.open[id]=!ui.optDiag.open[id]; renderContent();});});
+  document.querySelectorAll("[data-opt-next]").forEach(function(b){
+    b.addEventListener("click",function(){
+      runNextStep(st,b.getAttribute("data-opt-next"));});});
+  var genQ=document.getElementById("optGenQuestions");
+  if(genQ) genQ.addEventListener("click",function(){
+    generateTreeQuestions(st);});
   document.querySelectorAll("[data-opt-q]").forEach(function(b){
     b.addEventListener("click",function(){
       askOptAI(st,b.getAttribute("data-opt-q"));});});
