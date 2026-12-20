@@ -308,6 +308,16 @@ code.inline{background:#f1f3f1;border-radius:6px;padding:1px 6px;font-size:13px}
 .trade-month-note{border-bottom:1px solid var(--line-soft);background:#fdf6e9;
   padding:12px 20px;font-size:13.5px;line-height:1.75;color:#5c4a1f}
 .trade-month-note b{color:#3f3413}
+/* 全部交易逐筆對帳：股價×股數乘算＋資料庫收盤核對，例外逐筆列 */
+.trade-recon{border-bottom:1px solid var(--line-soft);background:#f4f8f4;
+  padding:12px 20px;font-size:13.5px;line-height:1.75;color:#33473a}
+.trade-recon b{color:#1d3325}
+.trade-recon .recon-line{display:block}
+.trade-recon .recon-line + .recon-line{margin-top:2px}
+.trade-recon .recon-exc{margin-top:8px}
+.trade-recon .recon-exc ul{margin:4px 0 0;padding-left:20px}
+.pair-main .pair-detail{color:var(--muted)}
+.pair-main .pair-detail b{color:var(--ink)}
 .pair-main .month-tag{display:inline-block;background:#eef4fd;color:#274b73;border-radius:6px;
   padding:1px 7px;font-size:12px;font-weight:700;margin-left:8px;vertical-align:2px;white-space:nowrap}
 @media (max-width:680px){.trade-month-note{padding:12px 14px}.month-recon{padding:11px 13px}}
@@ -2397,7 +2407,7 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   genMode:"ai", researchFolds:{}, reportPro:false, tradeSort:"recent", tradePage:1, holdSort:"pnl", holdShowAll:false, holdPeriod:"cum", holdColor:"ret",
   holdHover:true, holdHideName:false, holdZoom:null, holdBin:null, holdRemind:true,
   holdDetailOpen:false, holdOrderOpen:false, holdHist:{}, holdHistLoading:{}, holdHistKey:"", yearSel:null, rangeYears:null, monthAmtYear:null,
-  tradeEst:{}, tradeEstTried:{},
+  tradeEst:{}, tradeEstTried:{}, priceCheckCache:{}, priceCheckTried:{},
   market:{status:"waiting"}, industryPeriod:1, industrySel:null, briefAi:null };
 
 function save(){
@@ -2422,6 +2432,20 @@ function fmtPct(v,digits){
 function fmtNum(v,digits){
   if(v==null||!isFinite(v)) return "—";
   return Number(v).toLocaleString("zh-TW",{minimumFractionDigits:digits||0,maximumFractionDigits:digits||0});
+}
+/* 股價顯示：資料庫收盤通常 2 位小數；加權平均買價不是單日收盤，
+   保留到 4 位小數，股數×股價才乘得回買進成本總額，
+   不會只顯示 58.30 卻怎麼乘都對不上金額 */
+function fmtPrice(v){
+  if(v==null||!isFinite(v)) return "—";
+  return Number(v).toLocaleString("zh-TW",
+    {minimumFractionDigits:2,maximumFractionDigits:4});
+}
+/* 股數顯示：零股模擬股數可到小數 4 位，整數不帶小數 */
+function fmtQty(v){
+  if(v==null||!isFinite(v)) return "—";
+  return Number(v).toLocaleString("zh-TW",
+    {minimumFractionDigits:0,maximumFractionDigits:4});
 }
 function fmtMoney(v){
   if(v==null||!isFinite(v)) return "—";
@@ -4069,6 +4093,13 @@ function pairTrades(trades,params,truth){
     if(a.date!==b.date) return a.date<b.date?-1:1;
     return (a.side==="sell"?0:1)-(b.side==="sell"?0:1); });
   var open={}, pairs=[], lastSell={};
+  /* 每檔買進日期索引：判斷引擎平均買價是否真的含多次買進，
+     批次紀錄缺失時不直接當加權平均放行資料庫核對 */
+  var buyDatesBySym={};
+  asc.forEach(function(t){
+    if(t.side==="buy") (buyDatesBySym[t.symbol]=buyDatesBySym[t.symbol]||[])
+      .push(t.date);
+  });
   asc.forEach(function(t){
     if(t.side==="buy"){
       (open[t.symbol]=open[t.symbol]||[]).push(
@@ -4078,9 +4109,9 @@ function pairTrades(trades,params,truth){
       lastSell[t.symbol]={date:t.date,price:t.price,reason:t.reason||""};
       var q=open[t.symbol]||[];
       var need=(t.qty!=null&&t.qty>0)?t.qty:null;
-      var takenQty=0, costSum=0, firstBuyDate=null, lotName="";
+      var takenQty=0, costSum=0, firstBuyDate=null, lotName="", lotCount=0;
       while(q.length&&(need==null||need>1e-9)){
-        var lot=q[0];
+        var lot=q[0]; lotCount++;
         var take;
         if(need==null||lot.qty==null){ take=(lot.qty!=null?lot.qty:(need||0)); lot.qty=0; }
         else { take=Math.min(lot.qty,need); lot.qty-=take; }
@@ -4092,8 +4123,10 @@ function pairTrades(trades,params,truth){
         q.shift();
         if(need==null) break;
       }
-      var buyPrice=takenQty>0?costSum/takenQty:null;
-      var buyDate=firstBuyDate, note="", estDate=false;
+      var fifoPrice=takenQty>0?costSum/takenQty:null;
+      var buyPrice=fifoPrice;
+      var buyDate=firstBuyDate, note="", estDate=false, avgPrice=false,
+        avgUnknown=false;
       var unmatched=(t.qty!=null&&t.qty>0)&&takenQty<t.qty-1e-9;
       if(unmatched||buyPrice==null){
         /* 配不到（買入在回測起始前、或舊紀錄缺買入）：
@@ -4119,6 +4152,29 @@ function pairTrades(trades,params,truth){
             ?"查不到買入紀錄且紀錄缺股數，無法由損益金額回推買價；收益金額照紀錄顯示"
             :"查不到買入紀錄（可能在回測起始前買入），且無股數／損益可回推買價";
       }
+      /* 損益金額是引擎以平均成本算的（賣出淨額－平均成本×股數），
+         顯示買價就必須用同一個加權平均買價，股價×股數才乘得回金額。
+         舊版顯示 FIFO 批次價、金額卻是平均成本損益，有加碼／減碼時
+         兩邊對不起來（King 回報）。引擎有帶平均買價就用它，
+         買進日改為部位進場日；平均價與單批價不同時標明是加權平均，
+         不是進場日當天收盤，資料庫核對行會再列進場日收盤對照。 */
+      if(t.buyPrice!=null&&t.pnl!=null){
+        var buysInRange=0;
+        if(t.buyDate){
+          (buyDatesBySym[t.symbol]||[]).forEach(function(d){
+            if(d>=t.buyDate&&d<=t.date) buysInRange++;
+          });
+        }
+        avgPrice=lotCount>1||buysInRange>1||
+          (fifoPrice!=null&&Math.abs(t.buyPrice-fifoPrice)>0.005);
+        /* 買進批次紀錄不在保存範圍內：平均價是否含加碼無從確認，
+           資料庫核對分開標示，不當加權平均直接放行、也不誤報例外 */
+        avgUnknown=!avgPrice&&fifoPrice==null&&buysInRange===0;
+        buyPrice=t.buyPrice;
+        if(t.buyDate) buyDate=t.buyDate;
+      }else if(lotCount>1){
+        avgPrice=true;
+      }
       if(!buyDate&&buyPrice!=null){
         var est2=ui.tradeEst[t.symbol+"|"+t.date];
         if(est2&&est2.date){ buyDate=est2.date; estDate=true;
@@ -4139,6 +4195,8 @@ function pairTrades(trades,params,truth){
       pairs.push({symbol:t.symbol,name:t.name||lotName,
         buyDate:buyDate,sellDate:t.date,days:days,ret:ret,
         pnl:pnl,buyPrice:buyPrice,sellPrice:t.price,qty:t.qty,
+        fifoPrice:fifoPrice,lotCount:lotCount,avgPrice:avgPrice,
+        avgUnknown:avgUnknown,
         reason:t.reason||"",note:note,estDate:estDate,
         /* 有買價但缺買入日就到股價資料庫估計買入日（含舊紀錄只有買價者） */
         needEst:!!(!buyDate&&buyPrice!=null)});
@@ -4229,6 +4287,7 @@ function pairTrades(trades,params,truth){
         days:null,ret:null,pnl:null,
         buyPrice:kTaken>0?kCost/kTaken:(kept[0].buyPrice!=null?kept[0].buyPrice:null),
         sellPrice:null,qty:kQty>0?kQty:null,reason:"持有中",note:"",
+        fifoPrice:null,lotCount:kept.length,avgPrice:kept.length>1,
         estDate:false,needEst:false});
     }
   });
@@ -4270,6 +4329,232 @@ function ensureTradeBuyEstimates(pairs){
     });
   });
 }
+/* ---------- 全部交易逐筆對帳（King 定版） ----------
+   每一筆配對交易都查，不只畫面這一頁：
+   1) 金額乘算：買進成本＝股數×買價×(1＋買進成本%)，
+      賣出淨額＝股數×賣價×(1－賣出成本%)，損益應＝賣出淨額－買進成本
+      （持有中以現價計預估賣出淨額）。差額超過價格四捨五入
+      範圍（股數×0.011＋2 元）列為例外逐筆顯示，不藏。
+   2) 資料庫股價：買價／賣價逐筆對照股價資料庫該日還原收盤；
+      加權平均買價本來就不是進場日收盤，另列進場日收盤對照；
+      該日無交易（停牌等）用前一交易日收盤並明說；
+      對不起來又無法解釋的列為例外。資料庫沒匯入就明說無法核對，
+      不假裝查過。 */
+function pairReconKey(x){
+  return x.symbol+"|"+(x.buyDate||"")+"|"+(x.sellDate||"持有中")+"|"+
+    (x.qty==null?"":x.qty);
+}
+function dbCloseLookup(rec,dateStr){
+  if(!rec||!rec.dates||!rec.dates.length||!dateStr) return null;
+  var target=ymdIntFromStr(dateStr);
+  var lo=0,hi=rec.dates.length-1,idx=-1;
+  while(lo<=hi){
+    var mid=(lo+hi)>>1;
+    if(rec.dates[mid]<=target){ idx=mid; lo=mid+1; } else hi=mid-1;
+  }
+  if(idx<0||!(rec.c[idx]>0)) return null;
+  return {dateInt:rec.dates[idx],close:rec.c[idx],
+    exact:rec.dates[idx]===target};
+}
+function classifyDbPrice(rec,dateStr,price,isAvg,isAvgUnknown){
+  if(price==null||!dateStr) return {status:"na"};
+  var hit=dbCloseLookup(rec,dateStr);
+  if(!hit) return {status:"nodata"};
+  var tol=Math.max(0.006,Math.abs(price)*0.0005);
+  var same=Math.abs(hit.close-price)<=tol;
+  if(hit.exact&&same) return {status:"ok",dbClose:hit.close,dbDate:dateStr};
+  if(!hit.exact&&same) return {status:"prior",dbClose:hit.close,
+    dbDate:intToDateStr(hit.dateInt)};
+  if(isAvg) return {status:hit.exact?"avg":"priorAvg",
+    dbClose:hit.close,dbDate:intToDateStr(hit.dateInt)};
+  if(isAvgUnknown) return {status:"avgUnknown",
+    dbClose:hit.close,dbDate:intToDateStr(hit.dateInt)};
+  return {status:"mismatch",dbClose:hit.close,
+    dbDate:intToDateStr(hit.dateInt),exact:hit.exact};
+}
+function ensureTradeRecon(st,pairs){
+  var dbReady=ui.priceDb&&ui.priceDb.status==="ready";
+  var key=st.id+"|"+(st.trades||[]).length+"|"+
+    ((st.trades&&st.trades[0]&&st.trades[0].date)||"")+"|"+
+    (st.holdings||[]).length+"|"+(dbReady?ui.priceDb.updatedAt:"nodb")+"|"+
+    pairs.length;
+  if(ui.tradeRecon&&ui.tradeRecon.key===key) return ui.tradeRecon;
+  var tc=tradeCosts(st.params);
+  var job={key:key,status:dbReady?"running":"nodb",doneSymbols:0,
+    totalSymbols:0,totalPairs:pairs.length,results:{},
+    arithOk:0,arithBad:0,arithNa:0,maxArithDiff:0,
+    counts:{ok:0,avg:0,prior:0,priorAvg:0,avgUnknown:0,mismatch:0,nodata:0,na:0},
+    exceptions:[],exceptionTotal:0};
+  ui.tradeRecon=job;
+  var bySymbol={};
+  pairs.forEach(function(x){
+    var r={};
+    job.results[x._rk]=r;
+    /* 金額乘算（同步全查） */
+    if(x.qty>0&&x.buyPrice!=null&&x.sellPrice!=null&&x.pnl!=null){
+      var expected=x.qty*(x.sellPrice*(1-tc.sell)-x.buyPrice*(1+tc.buy));
+      var diff=x.pnl-expected;
+      r.arithDiff=diff;
+      if(Math.abs(diff)>job.maxArithDiff) job.maxArithDiff=Math.abs(diff);
+      if(Math.abs(diff)<=x.qty*0.011+2) job.arithOk++;
+      else{ job.arithBad++; job.exceptionTotal++;
+        if(job.exceptions.length<200) job.exceptions.push(
+          {kind:"arith",x:x,diff:diff,expected:expected}); }
+    }else job.arithNa++;
+    (bySymbol[x.symbol]=bySymbol[x.symbol]||[]).push(x);
+  });
+  var symbols=Object.keys(bySymbol);
+  job.totalSymbols=symbols.length;
+  if(!dbReady||typeof priceDbGet!=="function"){ job.status="nodb"; return job; }
+  var chain=Promise.resolve();
+  symbols.forEach(function(sym,si){
+    chain=chain.then(function(){
+      /* 直接讀資料庫現值，不用舊快取：重新匯入更新股價後，
+         對帳必須用新收盤重新核對 */
+      return priceDbGet(sym).catch(function(){ return null; });
+    }).then(function(rec){
+      bySymbol[sym].forEach(function(x){
+        var r=job.results[x._rk];
+        r.buyDb=classifyDbPrice(rec,x.buyDate,x.buyPrice,x.avgPrice,
+          x.avgUnknown);
+        r.sellDb=classifyDbPrice(rec,x.sellDate||x.priceDate,
+          x.sellPrice,false);
+        job.counts[r.buyDb.status]=(job.counts[r.buyDb.status]||0)+1;
+        job.counts[r.sellDb.status]=(job.counts[r.sellDb.status]||0)+1;
+        if(r.buyDb.status==="mismatch"){ job.exceptionTotal++;
+          if(job.exceptions.length<200)
+            job.exceptions.push({kind:"buyDb",x:x,db:r.buyDb}); }
+        if(r.sellDb.status==="mismatch"){ job.exceptionTotal++;
+          if(job.exceptions.length<200)
+            job.exceptions.push({kind:"sellDb",x:x,db:r.sellDb}); }
+      });
+      job.doneSymbols++;
+      if(job.doneSymbols===symbols.length){
+        job.status="done"; renderContent();
+      }else if(si%25===24){
+        renderContent();
+      }
+      if(si%10===9&&typeof tick==="function") return tick();
+    });
+  });
+  return job;
+}
+function reconSummaryHTML(st,job){
+  if(!job) return "";
+  var tc=tradeCosts(st.params);
+  var c=job.counts;
+  var lines=[];
+  lines.push('<b>全部交易逐筆對帳</b>（共 '+fmtNum(job.totalPairs)+
+    ' 筆配對交易，每一筆都查）：金額乘算一致 '+fmtNum(job.arithOk)+
+    ' 筆'+(job.arithBad?'、<b>乘算差異 '+fmtNum(job.arithBad)+' 筆</b>':"")+
+    (job.arithNa?'、缺股數或價格無法乘算 '+fmtNum(job.arithNa)+' 筆':"")+
+    '（一致者差額都在價格四捨五入範圍內，全部最大乘算差額 '+
+    fmtNum(Math.round(job.maxArithDiff))+' 元）。');
+  if(job.status==="nodb"){
+    lines.push('股價資料庫尚未匯入，買賣價<b>無法</b>對照資料庫收盤核對；'+
+      '匯入後這裡會逐筆核對每一筆買價／賣價與資料庫該日收盤。');
+  }else if(job.status==="running"){
+    lines.push('資料庫收盤核對進行中：已核對 '+fmtNum(job.doneSymbols)+
+      '／'+fmtNum(job.totalSymbols)+' 檔股票，跑完會列出結果與例外。');
+  }else{
+    lines.push('資料庫收盤核對（買價＋賣價共 '+
+      fmtNum(job.totalPairs*2)+' 處）：與資料庫該日收盤一致 '+
+      fmtNum(c.ok)+' 處'+
+      (c.avg?'、加權平均買價 '+fmtNum(c.avg)+
+        ' 處（多次買進平均，本來就不是進場日收盤，每列另列進場日收盤對照）':"")+
+      (c.prior?'、該日無交易用前一交易日收盤 '+fmtNum(c.prior)+' 處':"")+
+      (c.priorAvg?'、加權平均且進場日無交易 '+fmtNum(c.priorAvg)+' 處':"")+
+      (c.avgUnknown?'、買進批次紀錄不完整、平均買價無法確認是否含加碼 '+
+        fmtNum(c.avgUnknown)+' 處（每列另列進場日收盤對照）':"")+
+      (c.mismatch?'、<b>與資料庫收盤不同且無法解釋 '+fmtNum(c.mismatch)+
+        ' 處（逐筆列在下方）</b>':"")+
+      (c.nodata?'、資料庫查不到該檔或該日前收盤 '+fmtNum(c.nodata)+' 處':"")+
+      (c.na?'、缺日期或價格無法核對 '+fmtNum(c.na)+' 處':"")+'。');
+  }
+  lines.push('每列金額算法：買進成本＝股數×買價×(1＋買進成本 '+
+    tc.buyPct.toFixed(4).replace(/0+$/,"").replace(/\.$/,"")+
+    '%)，賣出淨額＝股數×賣價×(1－賣出成本 '+
+    tc.sellPct.toFixed(4).replace(/0+$/,"").replace(/\.$/,"")+
+    '%)，損益＝賣出淨額－買進成本（'+costText(st.params)+
+    '）。股價是資料庫還原收盤（除權息已調整），不是未調整的市價。');
+  var exc="";
+  if(job.exceptions.length){
+    var shownExc=job.exceptions.slice(0,30);
+    exc='<div class="recon-exc"><b>對帳例外逐筆列出</b>（共 '+
+      fmtNum(job.exceptionTotal||job.exceptions.length)+' 處'+
+      ((job.exceptionTotal||job.exceptions.length)>30?'，先列前 30 處':"")+'）：<ul>'+
+      shownExc.map(function(e){
+        var x=e.x;
+        var head=esc(x.name||x.symbol)+' '+esc(x.symbol)+' '+
+          (x.buyDate?fmtShortDate(x.buyDate):"買入日不詳")+' → '+
+          (x.sellDate?fmtShortDate(x.sellDate):"持有中")+'：';
+        if(e.kind==="arith")
+          return '<li>'+head+'股數 '+fmtQty(x.qty)+' 股、買價 '+
+            fmtPrice(x.buyPrice)+'、賣價 '+fmtPrice(x.sellPrice)+
+            '，乘算損益 '+fmtSignedMoney(e.expected)+' 元，紀錄損益 '+
+            fmtSignedMoney(x.pnl)+' 元，差 '+fmtSignedMoney(e.diff)+
+            ' 元，超過四捨五入範圍。</li>';
+        return '<li>'+head+(e.kind==="buyDb"?"買價 ":"賣價 ")+
+          fmtPrice(e.kind==="buyDb"?x.buyPrice:x.sellPrice)+
+          '，資料庫 '+fmtShortDate(e.db.dbDate)+' 收盤 '+
+          fmtPrice(e.db.dbClose)+'，兩者不同'+
+          (e.db.exact?"":"（該日無交易，資料庫前一交易日收盤）")+
+          '；可能是資料庫更新過、還原價重算，或紀錄來源不同，請重跑回測對齊。</li>';
+      }).join("")+'</ul></div>';
+  }
+  return '<div class="trade-recon">'+lines.map(function(l){
+    return '<span class="recon-line">'+l+'</span>'; }).join("")+exc+'</div>';
+}
+/* 每列明細：股數、買進成本總額、賣出淨額，讓股價×股數乘得回金額；
+   資料庫核對結果一併列出（對帳跑完才有，跑之前不假裝） */
+function pairDetailHTML(st,x,job){
+  var tc=tradeCosts(st.params);
+  var parts=[];
+  if(x.qty>0){
+    parts.push('買進 <b>'+fmtQty(x.qty)+' 股</b>');
+    if(x.buyPrice!=null){
+      var costTotal=x.qty*x.buyPrice*(1+tc.buy);
+      parts.push('買進成本 '+fmtNum(Math.round(costTotal))+' 元（'+
+        fmtQty(x.qty)+' 股×'+(x.avgPrice?"加權平均買價 ":"買價 ")+
+        fmtPrice(x.buyPrice)+'，含買進成本）');
+    }
+    if(x.sellPrice!=null){
+      var proceeds=x.qty*x.sellPrice*(1-tc.sell);
+      parts.push((x.sellDate?'賣出淨額 ':'目前市值扣預估賣出成本 ')+
+        fmtNum(Math.round(proceeds))+' 元（'+fmtQty(x.qty)+' 股×'+
+        (x.sellDate?"賣價 ":"現價 ")+fmtPrice(x.sellPrice)+
+        '，扣賣出成本）');
+    }
+  }else{
+    parts.push('股數未提供，金額無法以股價×股數乘算核對');
+  }
+  var r=job&&job.results?job.results[x._rk]:null;
+  if(r&&(r.buyDb||r.sellDb)){
+    function dbTxt(label,d,price,dateStr){
+      if(!d||d.status==="na") return null;
+      if(d.status==="ok") return label+'＝資料庫 '+fmtShortDate(dateStr)+
+        ' 收盤 '+fmtPrice(d.dbClose);
+      if(d.status==="prior") return label+'＝資料庫前一交易日 '+
+        fmtShortDate(d.dbDate)+' 收盤 '+fmtPrice(d.dbClose)+
+        '（'+fmtShortDate(dateStr)+' 無交易）';
+      if(d.status==="avg") return label+'為加權平均，資料庫進場日 '+
+        fmtShortDate(d.dbDate)+' 收盤 '+fmtPrice(d.dbClose);
+      if(d.status==="priorAvg") return label+'為加權平均，資料庫進場日前一交易日 '+
+        fmtShortDate(d.dbDate)+' 收盤 '+fmtPrice(d.dbClose);
+      if(d.status==="avgUnknown") return label+'為紀錄的平均買價（買進批次紀錄不完整），資料庫進場日 '+
+        fmtShortDate(d.dbDate)+' 收盤 '+fmtPrice(d.dbClose);
+      if(d.status==="nodata") return label+'資料庫查不到收盤，無法核對';
+      return '<b>'+label+' '+fmtPrice(price)+' 與資料庫 '+
+        fmtShortDate(d.dbDate)+' 收盤 '+fmtPrice(d.dbClose)+' 不同</b>';
+    }
+    var buyT=dbTxt("買價",r.buyDb,x.buyPrice,x.buyDate);
+    var sellT=dbTxt(x.sellDate?"賣價":"現價",r.sellDb,x.sellPrice,
+      x.sellDate||x.priceDate);
+    var dbParts=[buyT,sellT].filter(Boolean);
+    if(dbParts.length) parts.push('資料庫核對：'+dbParts.join('；'));
+  }
+  return '<div class="nt pair-detail num">'+parts.join('・')+'</div>';
+}
 function tradesHTML(st){
   var pairs=pairTrades(st.trades,st.params,pairTruth(st));
   ensureTradeBuyEstimates(pairs);
@@ -4288,7 +4573,18 @@ function tradesHTML(st){
     var r=holdRowBySym[x.symbol];
     if(r){
       if(r.price!=null) x.sellPrice=r.price;
-      if(r.basePrice!=null) x.buyPrice=r.basePrice;
+      /* 進場價是加權平均（含加碼）：與保留批次價不同、或進場日
+         早於保留批次買進日，就標明平均價，資料庫核對另列進場日收盤 */
+      if(r.basePrice!=null){
+        if(x.buyPrice==null||Math.abs(r.basePrice-x.buyPrice)>0.005)
+          x.avgPrice=true;
+        x.buyPrice=r.basePrice;
+      }
+      if(r.entryDate){
+        if(x.buyDate&&r.entryDate<x.buyDate) x.avgPrice=true;
+        x.buyDate=r.entryDate;
+      }
+      x.priceDate=r.priceDate||holdEndDate(st);
       if(r.h.qty!=null&&r.h.qty>0) x.qty=r.h.qty;
       x.ret=r.cumPct; x.pnl=r.pnl;
       x.note="持有中未實現損益，與持股明細同一口徑（含買進成本與預估賣出成本）"+
@@ -4300,6 +4596,14 @@ function tradesHTML(st){
     if(un){ x.ret=un.ret; x.pnl=un.pnl;
       x.note="持有中未實現收益（含買進成本與預估賣出成本）"; }
   });
+  /* 全部交易逐筆對帳（月份篩選前先對全部筆數查，不只這一頁） */
+  var rkSeen={};
+  pairs.forEach(function(x){
+    var base=pairReconKey(x);
+    rkSeen[base]=(rkSeen[base]||0)+1;
+    x._rk=base+"#"+rkSeen[base];
+  });
+  var reconJob=pairs.length?ensureTradeRecon(st,pairs):null;
   /* 筆數口徑：配對交易（已平倉＋持有中）；月份篩選前先記全部筆數，
      標題同時標明原始買賣紀錄筆數，三處數字不再互相矛盾 */
   var totalPairs=pairs.length;
@@ -4428,12 +4732,18 @@ function tradesHTML(st){
         (ui.monthFilter?'<span class="month-tag">'+pairMonthTag(x,ui.monthFilter)+'</span>':"")+
         (x.reason&&x.reason!=="持有中"?'<span class="rsn">'+esc(x.reason)+'</span>':"")+'</div>'+
         '<div class="dt num" title="'+esc(fullTitle)+'">'+buyTxt+' → '+sellTxt+
-        (x.days!=null?"・"+fmtNum(x.days)+" 天":"")+'</div>'+
+        (x.days!=null?"・"+fmtNum(x.days)+" 天":"")+
+        (x.qty>0?'・買進 '+fmtQty(x.qty)+' 股':"")+'</div>'+
+        pairDetailHTML(st,x,reconJob)+
         (x.note?'<div class="nt">'+esc(x.note)+'</div>':"")+'</div>'+
       '<div class="pair-right"><div class="ret num '+cls(x.ret)+'">'+
         (x.ret!=null?fmtPct(x.ret,x.sellDate?1:2):"—")+'</div>'+
-        '<div class="px num">'+(x.buyPrice!=null?fmtNum(x.buyPrice,2):"—")+
-        ' → '+(x.sellPrice!=null?fmtNum(x.sellPrice,2):"—")+'</div>'+
+        '<div class="px num" title="'+(x.avgPrice?
+          "左邊是加權平均買價（含加碼），不是進場日當天收盤；右邊是"+
+          (x.sellDate?"賣出日收盤":"現價"):"買價 → "+
+          (x.sellDate?"賣價":"現價"))+'">'+
+        (x.buyPrice!=null?(x.avgPrice?"均價 ":"")+fmtPrice(x.buyPrice):"—")+
+        ' → '+(x.sellPrice!=null?fmtPrice(x.sellPrice):"—")+'</div>'+
         amtHtml+'</div></div>';
   });
   var pager="";
@@ -4457,8 +4767,9 @@ function tradesHTML(st){
       '<button type="button" data-trade-page="'+(page+1)+'"'+
       (page>=totalPages?" disabled":"")+'>下一頁</button></nav>';
   }
-  return head+'<div class="card pair-list">'+monthNote+body+pager+'</div>'+
-    '<p class="small muted" style="margin-top:10px">每列金額是整段持有損益（持有中為未實現損益），不是單月損益。股名前徽章為股名首字，本機繪製。</p></section>';
+  return head+'<div class="card pair-list">'+reconSummaryHTML(st,reconJob)+
+    monthNote+body+pager+'</div>'+
+    '<p class="small muted" style="margin-top:10px">每列金額是整段持有損益（持有中為未實現損益），不是單月損益；股數、買進成本與賣出淨額都列在每列，股價×股數乘得回金額。股名前徽章為股名首字，本機繪製。</p></section>';
 }
 
 
@@ -5189,11 +5500,13 @@ function spTradeHeadHTML(focus,lastC,lastDateStr){
     fdays=Math.round((parseDate(lastDateStr)-parseDate(focus.buyDate))/86400000);
   return '<div class="sp-trade-head num">'+
     (focus.estDate?"約":"")+fmtShortDate(focus.buyDate)+" 買進"+
-    (focus.buyPrice!=null?" "+fmtNum(focus.buyPrice,2):"")+
+    (focus.qty>0?" "+fmtQty(focus.qty)+" 股":"")+
+    (focus.buyPrice!=null?" "+(focus.avgPrice?"加權平均買價 ":"")+
+      fmtPrice(focus.buyPrice):"")+
     " → "+(focus.sellDate
       ?fmtShortDate(focus.sellDate)+" 賣出"+
-        (focus.sellPrice!=null?" "+fmtNum(focus.sellPrice,2):"")
-      :"持有中"+(lastC!=null?"，現價 "+fmtNum(lastC,2):""))+
+        (focus.sellPrice!=null?" "+fmtPrice(focus.sellPrice):"")
+      :"持有中"+(lastC!=null?"，現價 "+fmtPrice(lastC):""))+
     (fdays!=null?' <span class="th-days">'+fmtNum(fdays)+" 天</span>":"")+
     (fret!=null?' <b class="'+cls(fret)+'">'+fmtPct(fret,1)+"</b>":"")+
     (fpnl?' <b class="'+cls(pnlVal)+'">'+fpnl+"</b>"
@@ -5236,7 +5549,10 @@ function spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,chartStats){
         '<span class="t-dates num">'+(x.estDate?"約":"")+
         (x.buyDate?fmtShortDate(x.buyDate):"買入日不詳")+' 買 → '+
         (x.sellDate?fmtShortDate(x.sellDate)+" 賣":"持有中")+
-        (x.days!=null?"・"+fmtNum(x.days)+"天":"")+'</span>'+
+        (x.days!=null?"・"+fmtNum(x.days)+"天":"")+
+        (x.qty>0?"・"+fmtQty(x.qty)+" 股":"")+
+        (x.buyPrice!=null&&x.sellPrice!=null?"・"+fmtPrice(x.buyPrice)+
+          " → "+fmtPrice(x.sellPrice):"")+'</span>'+
         '<span class="t-ret num '+cls(r)+'">'+
         (r!=null?fmtPct(r,1):"—")+
         (spPnlText(x,lastC)
@@ -6247,7 +6563,7 @@ var tip=(r.h.name||r.h.symbol)+" "+r.h.symbol+"・"+r.industry+"\n"+
 "・"+(HOLD_PERIODS.filter(function(p){return p[0]===period;})[0][1])+
 "報酬 "+(r.ret!=null?fmtPct(r.ret,1):"無資料")+"\n"+
 "現價 "+(r.price!=null?fmtNum(r.price,2):"—")+
-(r.entryPrice!=null?"・進場 "+fmtNum(r.entryPrice,2):"")+
+(r.entryPrice!=null?"・加權平均進場價 "+fmtPrice(r.entryPrice):"")+
 (r.continued?"・續抱":"");
 /* 格子在產業群組（.hm-group）裡面，百分比是相對群組寬高，
    不是整張地圖：要用相對群組左上角的座標換算，
@@ -6511,7 +6827,7 @@ var daysTxt=r.holdDays!=null?" · 持股 "+r.holdDays+" 天"
 :" · 持股天數未提供（無進場日）";
 if(r.continued&&r.lastRebDate&&r.lastRebPrice!=null){
 if(r.entryDate&&r.entryPrice!=null){
-line2=dTxt(r.entryDate)+" 進場 "+fmtNum(r.entryPrice,2)+
+line2=dTxt(r.entryDate)+" 進場・加權平均進場價 "+fmtPrice(r.entryPrice)+
 " · "+dTxt(r.lastRebDate)+" 重算 "+fmtNum(r.lastRebPrice,2)+
 (r.periodPct!=null?" · 本期"+fmtPct(r.periodPct,2):"")+
 " · 現價 "+priceTxt+daysTxt+(r.derived?"（進場資訊由交易紀錄推算）":"");
@@ -6524,7 +6840,7 @@ title2="進場 "+(r.entryDate||"不詳")+"・最近換股重算 "+r.lastRebDate+
 "・右側累計盈虧以進場價計，本期以重算價計";
 }else if(r.entryDate&&r.entryPrice!=null){
 var sig=h.signalDate||(st.backtestMeta?r.entryDate:null);
-line2=dTxt(r.entryDate)+" 進場 "+fmtNum(r.entryPrice,2)+
+line2=dTxt(r.entryDate)+" 進場・加權平均進場價 "+fmtPrice(r.entryPrice)+
 (sig?" · 訊號日 "+dTxt(sig):" · 訊號日未提供")+
 " · 現價 "+priceTxt+daysTxt+(r.derived?"（進場資訊由交易紀錄推算）":"");
 title2="進場 "+r.entryDate+(sig?"・訊號日 "+sig:"")+"・累計盈虧以進場價為基準";
@@ -6548,11 +6864,24 @@ fmtSignedMoney(amtR)+' 元'+
 amtHtml='<div class="amt num" title="進場價未提供，收益金額無法計算">'+
 '<span class="amt-label">收益 </span>—</div>';
 }
+/* 股數／市值／成本總額列出來，現價×股數乘得回市值與收益金額 */
+var holdDetail="";
+if(h.qty!=null&&h.qty>0){
+var hdParts=['持有 <b>'+fmtQty(h.qty)+' 股</b>'];
+if(r.mv!=null) hdParts.push('市值 '+fmtNum(Math.round(r.mv))+' 元（'+
+fmtQty(h.qty)+' 股×現價 '+(r.price!=null?fmtPrice(r.price):"—")+'）');
+if(r.costBasis!=null) hdParts.push('買進成本 '+fmtNum(Math.round(r.costBasis))+
+' 元（'+fmtQty(h.qty)+' 股×加權平均進場價 '+
+(r.basePrice!=null?fmtPrice(r.basePrice):"—")+'，含買進成本）');
+if(r.mv!=null&&r.pnl!=null) hdParts.push('市值扣預估賣出成本 '+
+fmtNum(Math.round(r.mv*(1-tradeCosts(st.params).sell)))+' 元');
+holdDetail='<div class="nt pair-detail num">'+hdParts.join('・')+'</div>';
+}
 return '<div class="pair-row" data-stock-sym="'+esc(h.symbol)+'" data-stock-name="'+esc(h.name||h.symbol)+'" data-stock-buy="'+esc(r.entryDate||"")+'" data-stock-sell="" tabindex="0" role="button" title="點看股票資訊（K線買賣標記／TradingView／基本面／營收／法人）" aria-label="查看 '+(esc(h.name||h.symbol))+' 股票資訊"><span class="row-no num" aria-hidden="true">'+(ri+1)+'</span>'+holdAvatarHTML(h.name,h.symbol)+
 '<div class="pair-main"><div><span class="nm">'+esc(h.name||h.symbol)+'</span>'+
 '<span class="sym num">'+esc(h.symbol)+'</span>'+
 (r.continued?'<span class="hold-tag">續抱</span>':"")+'</div>'+
-'<div class="dt num" title="'+esc(title2)+'">'+esc(line2)+'</div></div>'+
+'<div class="dt num" title="'+esc(title2)+'">'+esc(line2)+'</div>'+holdDetail+'</div>'+
 '<div class="pair-right"><div class="ret num '+cls(r.cumPct)+'">'+
 (r.cumPct!=null?fmtPct(r.cumPct,2):"—")+'</div>'+amtHtml+
 '<div class="px num">'+fmtPct(r.weight,1).replace("+","")+'</div></div></div>';
@@ -6635,7 +6964,12 @@ function holdingsExtrasHTML(st){
       '<span class="sym num">'+esc(t.symbol)+'</span></div>'+
       '<div class="dt num" title="'+esc(t.date)+'">'+fmtShortDate(t.date)+' '+(t.side==="buy"?"買進":"賣出")+
       (t.reason?"・"+esc(t.reason):"")+
-      (t.price!=null?"・"+fmtNum(t.price,2)+" 元":"")+'</div></div>'+
+      (t.qty>0?"・"+fmtQty(t.qty)+" 股":"・股數未提供")+
+      (t.price!=null?"・"+fmtPrice(t.price)+" 元":"")+
+      (t.qty>0&&t.price!=null?"・"+(t.side==="buy"?"買進成本 ":"賣出淨額 ")+
+        fmtNum(Math.round(t.qty*t.price*(t.side==="buy"
+          ?(1+tradeCosts(st.params).buy):(1-tradeCosts(st.params).sell))))+" 元":"")+
+      '</div></div>'+
       '<div class="pair-right"><div class="ret num '+cls(t.pnl)+'">'+
       (t.pnl!=null?fmtMoney(t.pnl)+" 元":"—")+'</div></div></div>';
   }).join(""):'<p class="small muted" style="padding:14px 20px">尚無換股紀錄；跑回測或匯入交易紀錄後，這裡列最近 20 筆。</p>';
@@ -15480,9 +15814,15 @@ function refreshPriceDbState(meta){
     if(s.first&&(first==null||s.first<first)) first=s.first;
     if(s.last&&(last==null||s.last>last)) last=s.last;
   });
+  var newUpdatedAt=(meta&&meta.updatedAt)||null;
+  if(!ui.priceDb||ui.priceDb.updatedAt!==newUpdatedAt){
+    /* 股價資料庫匯入／更新／清除後，舊對帳結果作廢，下次顯示重查 */
+    ui.tradeRecon=null; ui.priceCheckCache={}; ui.priceCheckTried={};
+    ui.tradeEst={}; ui.tradeEstTried={};
+  }
   ui.priceDb={ status:codes.length?"ready":"empty", count:codes.length,
     totalRows:totalRows, first:first, last:last,
-    has0050:!!symbols["0050"], updatedAt:(meta&&meta.updatedAt)||null,
+    has0050:!!symbols["0050"], updatedAt:newUpdatedAt,
     summaries:symbols };
   return ui.priceDb;
 }
@@ -17794,10 +18134,10 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     cash+=proceeds;
     /* 賣出紀錄同時帶買入日與加權平均買價，交易紀錄配對不再靠猜 */
     if(!lite) trades.push({date:dateStr,symbol:pos.symbol,name:pos.name,side:"sell",
-      qty:Math.round(shares*10000)/10000,price:Math.round(price*100)/100,
+      qty:Math.round(shares*10000)/10000,price:Math.round(price*10000)/10000,
       pnl:Math.round((proceeds-costPart)*100)/100,reason:reason,
       buyDate:pos.entryDateInt!=null?intToDateStr(pos.entryDateInt):null,
-      buyPrice:Math.round(pos.entryPrice*100)/100});
+      buyPrice:Math.round(pos.entryPrice*10000)/10000});
     pos.shares-=shares; pos.costBasis-=costPart;
     if(pos.shares<1e-9){
       if(pos.entryDateInt!=null)
@@ -17879,7 +18219,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         pos.lastPrice=price;
         cash-=spend;
         if(!lite) trades.push({date:dateStr,symbol:x.pick.symbol,name:x.pick.name||"",side:"buy",
-          qty:Math.round(shares*10000)/10000,price:Math.round(price*100)/100,pnl:null,reason:"換股買進"});
+          qty:Math.round(shares*10000)/10000,price:Math.round(price*10000)/10000,pnl:null,reason:"換股買進"});
       });
     }
   }
@@ -17917,7 +18257,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       positions[pick.symbol]=pos;
       cash-=spend; slots--;
       if(!lite) trades.push({date:dateStr,symbol:pick.symbol,name:pick.name||"",side:"buy",
-        qty:Math.round(shares*10000)/10000,price:Math.round(price*100)/100,
+        qty:Math.round(shares*10000)/10000,price:Math.round(price*10000)/10000,
         pnl:null,reason:"逐日訊號買進"});
     }
   }
@@ -17979,7 +18319,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
   var endDateInt=cal.dates[endIdx];
   var holdings=lite?[]:Object.keys(positions).map(function(sym){
     var pos=positions[sym];
-    function r2(v){ return v==null?null:Math.round(v*100)/100; }
+    function r2(v){ return v==null?null:Math.round(v*10000)/10000; }
     return {symbol:sym,name:pos.name,qty:Math.round(pos.shares*10000)/10000,
       cost:r2(pos.costBasis/Math.max(pos.shares,1e-9)),
       price:r2(priceAt(pos,endDateInt)),
