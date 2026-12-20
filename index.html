@@ -1724,6 +1724,10 @@ function defaultParams(){
     feeRate:0.1425, feeDiscount:6, taxRate:0.3, stopLoss:8, takeProfit:0,
     capital:1000000, momentumMonths:6, revenueYoyMin:0, revenueMomMin:0,
     breakoutDays:20, trailingStop:0, trailingArm:0, volRatioMin:0, volRatioMax:0,
+    /* 時損（預設 0＝不設，不影響既有策略）：持有達天數且報酬低於門檻
+       出場、最長持有上限、慢牛收緊停利；AI 優化「時損」方向會試 */
+    timeStopDays:0, timeStopReturn:0, maxHoldDays:0,
+    slowDays:0, slowGainMax:0, slowTrailingStop:0,
     positionPct:0, oddLot:false, slippage:0.05,
     exitBelowQuarter:false, fourDigitOnly:false, minClose:0,
     /* 條件天數／期間參數：條件名稱不寫死數字，天數由使用者調整或
@@ -1741,6 +1745,18 @@ function defaultParams(){
     growthQuarters:4, roeQuarters:4,
     maAbovePct:100, grossMarginMin:20, growthRateMin:0 };
 }
+/* 時損三件套的白話標籤（參數摘要／規則列／版本摘要共用） */
+function timeStopParts(p){
+  p=p||{}; var parts=[];
+  if(p.timeStopDays>0) parts.push("時損（持有達 "+p.timeStopDays+
+    " 天且報酬低於 "+(p.timeStopReturn||0)+"% 出場）");
+  if(p.maxHoldDays>0) parts.push("最長持有 "+p.maxHoldDays+" 天上限");
+  if(p.slowDays>0&&p.slowTrailingStop>0) parts.push("慢牛收緊停利（持有達 "+
+    p.slowDays+" 天且報酬不超過 "+(p.slowGainMax||0)+
+    "% 時，自持有期高點回落 "+p.slowTrailingStop+"% 出場）");
+  return parts;
+}
+function timeStopText(p){ return timeStopParts(p).join("；"); }
 function defaultCode(){
   return [
 '# W Pro 交易系統 — 策略程式',
@@ -1934,6 +1950,8 @@ function loadState(){
         /* 修復重複 id：id 重複會讓切換策略跳到第一支同 id 的策略 */
         var seenIds={};
         s.strategies.forEach(function(x){
+          /* 舊策略補齊新參數預設值（例如時損），不覆蓋既有設定 */
+          x.params=Object.assign(defaultParams(),x.params||{});
           while(!x.id||seenIds[x.id]) x.id=uid();
           seenIds[x.id]=true;
         });
@@ -2178,18 +2196,46 @@ function tradeStats(trades,params,truth){
    動量輪動（oos）原版為每次換倉 0.2% 簡化成本（參數 feeRate=0、
    taxRate=0.2 只是編碼，不代表手續費免費）；情境改用標準手續費率
    ＋證交稅 0.3%＋滑價真算，不可四情境同數字。 */
+/* 交易成本唯一口徑（King 定版）：跟參數一致，不寫死、不重複算滑價。
+   買進成本%＝手續費率×折扣＋滑價；賣出成本%＝手續費率×折扣＋證交稅＋滑價。
+   回測引擎、持股明細、交易紀錄、體檢／成本敏感度、模擬帳戶全部用
+   這一支函式。預設參數（0.1425%×6折＋滑價0.05%、證交稅0.3%）＝
+   買 0.1355%／賣 0.4355%，來回 0.571%。 */
+function tradeCosts(params){
+  var p=params||{};
+  function num(v,def){ return (v!=null&&isFinite(+v))?+v:def; }
+  var feeRate=Math.max(0,num(p.feeRate,0.1425));
+  var discount=p.feeDiscount>0?Math.min(10,+p.feeDiscount):6;
+  var taxRate=Math.max(0,num(p.taxRate,0.3));
+  var slippage=Math.max(0,num(p.slippage,0.05));
+  var feePct=feeRate*(discount/10);
+  var buyPct=feePct+slippage, sellPct=feePct+taxRate+slippage;
+  return { feeRate:feeRate, discount:discount, taxRate:taxRate,
+    slippage:slippage, feePct:feePct, buyPct:buyPct, sellPct:sellPct,
+    buy:buyPct/100, sell:sellPct/100, roundTrip:(buyPct+sellPct)/100 };
+}
+function costText(params){
+  var c=tradeCosts(params);
+  function pct(v){ return (Math.round(v*10000)/10000)+"%"; }
+  return "買 "+pct(c.buyPct)+"／賣 "+pct(c.sellPct)+
+    "（手續費 "+c.feeRate+"%×"+c.discount+"折＋滑價 "+c.slippage+
+    "%，賣出再加證交稅 "+c.taxRate+"%）";
+}
 function costModel(st){
   var p=st.params||{}, goal=(typeof goalOf==="function")?goalOf(st):{};
-  var slip=(p.slippage!=null?p.slippage:goal.slippage)||0;
-  var feeRate=p.feeRate>0?p.feeRate:(goal.feeRate||0.1425);
-  var discount=p.feeDiscount>0?p.feeDiscount:6;
-  var taxRate=st.oos?0.3:(p.taxRate!=null?p.taxRate:0.3);
+  /* oos 參數 feeRate=0／taxRate=0.2 是 0.2% 換倉成本的編碼，
+     情境試算改用標準參數；一般策略直接用 tradeCosts 參數口徑 */
+  var tc=st.oos?tradeCosts({feeRate:goal.feeRate||0.1425,
+      feeDiscount:6,taxRate:0.3,
+      slippage:(p.slippage!=null?p.slippage:goal.slippage)||0})
+    :tradeCosts(p);
   function cost(disc,sl){
-    return (feeRate*(disc/10)*2+taxRate+2*sl)/100;
+    return (tc.feeRate*(disc/10)*2+tc.taxRate+2*sl)/100;
   }
-  var baseCost=st.oos?0.002:cost(discount,slip);
-  return { slip:slip, feeRate:feeRate, discount:discount, taxRate:taxRate,
-    baseCost:baseCost, cost:cost };
+  var baseCost=st.oos?0.002:tc.roundTrip;
+  return { slip:tc.slippage, feeRate:tc.feeRate, discount:tc.discount,
+    taxRate:tc.taxRate, feePct:tc.feePct, buyPct:tc.buyPct,
+    sellPct:tc.sellPct, baseCost:baseCost, cost:cost };
 }
 function costScenarios(st,m){
   var cm=costModel(st), p=st.params||{};
@@ -2535,6 +2581,7 @@ function paramSummaryText(p){
   if(p.trailingStop) parts.push("移動停利 "+p.trailingStop+"%"+
     (p.trailingArm?"（漲到 +"+p.trailingArm+"% 後啟動）":""));
   if(p.exitBelowQuarter) parts.push("跌破"+(p.exitMaDays&&p.exitMaDays!==60?p.exitMaDays+"日均線":"季線")+"出場");
+  timeStopParts(p).forEach(function(x){ parts.push(x); });
   if(p.oddLot) parts.push("零股");
   return parts.join("・");
 }
@@ -3217,16 +3264,17 @@ function monthlyHTML(st,m){
 }
 
 /* ---------- 交易紀錄 ---------- */
-/* 未實現收益統一口徑（持股明細與交易紀錄「持有中」共用同一函式）：
-   都含買進成本（手續費 0.1925%＋滑價）與預估賣出成本
-   （手續費＋證交稅 0.4925%＋滑價），不再一邊 0.00%、一邊 -0.8%。
+/* 未實現收益統一口徑（持股明細與交易紀錄「持有中」共用同一函式，
+   成本跟參數一致、與回測引擎同一支 tradeCosts）：
+   買進成本＝手續費率×折扣＋滑價，預估賣出成本再加證交稅，
+   不再一邊 0.00%、一邊 -0.8%，也不重複算滑價。
    收益金額＝股數×〔現價×(1－賣出成本率)－進場價×(1＋買進成本率)〕；
    盈虧%＝收益金額÷〔進場價×股數×(1＋買進成本率)〕。
    缺股數時只算 %（金額不編）；缺進場價或現價回 null。 */
 function unrealizedNet(st,qty,basePrice,price){
   if(!(basePrice>0)||!(price>0)) return null;
-  var slip=(st&&st.params&&st.params.slippage)||0;
-  var buyCost=0.001925+slip/100, sellCost=0.004925+slip/100;
+  var tc=tradeCosts(st&&st.params);
+  var buyCost=tc.buy, sellCost=tc.sell;
   var ret=(price*(1-sellCost))/(basePrice*(1+buyCost))-1;
   var pnl=(qty!=null&&qty>0)
     ?qty*(price*(1-sellCost)-basePrice*(1+buyCost)):null;
@@ -3250,8 +3298,8 @@ function pairTrades(trades,params,truth){
      舊版用「一筆賣出配一筆買入」數筆數：換股減碼的賣出會把買入筆數耗光，
      最後全數賣出就配不到買入（顯示 — 買入、報酬 —）。改依股數消耗買入批次後，
      加碼、減碼、分批賣出都能正確配對，買價為消耗批次的加權平均。 */
-  var slippage=(params&&params.slippage)||0;
-  var buyCost=0.001925+slippage/100, sellCost=0.004925+slippage/100;
+  var tc=tradeCosts(params);
+  var buyCost=tc.buy, sellCost=tc.sell;
   /* 舊策略已存的交易紀錄也在每次載入／顯示時重新配對修復：
      數字欄位可能是字串先轉數值；同日賣出先於買進（換股日先賣後買），
      避免賣出誤配到同日新買入的批次 */
@@ -3330,7 +3378,7 @@ function pairTrades(trades,params,truth){
       var ret=null;
       if(pnl!=null&&buyPrice&&t.qty>0) ret=pnl/(buyPrice*t.qty*(1+buyCost));
       else if(buyPrice&&t.price) ret=t.price/buyPrice-1;
-      if(pnlEst&&!note) note="收益金額以買賣價與股數估計（含手續費與證交稅）";
+      if(pnlEst&&!note) note="收益金額以買賣價與股數估計（成本依參數：手續費×折扣＋滑價，賣出加證交稅）";
       pairs.push({symbol:t.symbol,name:t.name||lotName,
         buyDate:buyDate,sellDate:t.date,days:days,ret:ret,
         pnl:pnl,buyPrice:buyPrice,sellPrice:t.price,qty:t.qty,
@@ -3677,7 +3725,8 @@ function rulesBarHTML(st){
       (p.stopLoss?"；單檔停損 "+p.stopLoss+"%":"")+
       (p.trailingStop?"；移動停利 "+p.trailingStop+"%"+
         (p.trailingArm?"（漲到 +"+p.trailingArm+"% 後啟動）":""):"")+
-      (!p.stopLoss&&!p.trailingStop&&!p.exitBelowQuarter?(p.rebalance==="daily"?"；沒有固定出場，進場後持有到期末、空位才遞補新訊號":"；沒有固定停損，靠換股淘汰"):"")+"。";
+      (timeStopText(p)?"；"+timeStopText(p):"")+
+      (!p.stopLoss&&!p.trailingStop&&!p.exitBelowQuarter&&!timeStopText(p)?(p.rebalance==="daily"?"；沒有固定出場，進場後持有到期末、空位才遞補新訊號":"；沒有固定停損，靠換股淘汰"):"")+"。";
   }else if(st.oos){
     plain="白話規則：每月底比較 00631L 與 2330 的 126 日動量，持有較強且站上 200 日均線者，兩者都不符合時退守 0050。";
   }else{
@@ -4253,7 +4302,7 @@ var detail=ui.holdDetailOpen?
 '<div><dt>持股檔數</dt><dd class="num">'+data.rows.length+' 檔</dd></div>'+
 '<div><dt>現金比重</dt><dd class="num">'+
 (cashPct!=null?fmtPct(cashPct,1).replace("+",""):"無現金資料")+'</dd></div>'+
-'<div><dt>'+(daily?"下次檢查":"預定換股推估")+'</dt><dd>'+(daily?"每個交易日收盤檢查條件，符合且有空位就進場；停損／停利／移動停利出場":phrase+'最後交易日，遇假日以實際交易日為準')+'</dd></div>'+
+'<div><dt>'+(daily?"下次檢查":"預定換股推估")+'</dt><dd>'+(daily?"每個交易日收盤檢查條件，符合且有空位就進場；停損／停利／移動停利／時損出場":phrase+'最後交易日，遇假日以實際交易日為準')+'</dd></div>'+
 '</dl>'+holdingsExtrasHTML(st)+'</div>':"";
 var order=ui.holdOrderOpen?
 '<div class="order-panel"><h3>怎麼照訊號下單</h3>'+
@@ -4262,14 +4311,14 @@ var order=ui.holdOrderOpen?
 '這一頁是回測期末持股，不是即時訊號。</li>'+
 '<li>持股未滿上限（有空位）時，依名單排序買進未持有的股票，每檔約 '+
 (data.rows.length?fmtPct(1/data.rows.length,1).replace("+",""):"—")+
-'；已持有的不因條件不符合賣出，只在停損／停利／移動停利（或跌破均線）觸發時出場，出場後隔日再檢查遞補。</li>'
+'；已持有的不因條件不符合賣出，只在停損／停利／移動停利／時損（或跌破均線）觸發時出場，出場後隔日再檢查遞補。</li>'
 :'<ol><li>換股日前先更新資料、重跑回測，取得最新一期持股名單；'+
 '這一頁是回測期末持股，不是即時訊號。</li>'+
 '<li>預定換股日（'+fmtShortDate(next)+'，'+phrase+'）依新名單下單：'+
 '不在名單內的持股賣出，新進名單的買進，續抱的調整到目標比重'+
 '（目前每檔約 '+(data.rows.length?fmtPct(1/data.rows.length,1).replace("+",""):"—")+'）。</li>')+
 '<li>W Pro 訊號與進場用同日收盤價計算，實務下單成交價會與回測收盤價有差異；'+
-'回測已計入買 0.1925%／賣 0.4925% 成本。</li>'+
+'回測成本跟參數一致：'+esc(costText(st.params))+'，已計入淨值，持股與交易紀錄同一口徑。</li>'+
 '<li>下單前逐檔確認流動性與漲跌停狀況，金額以你的帳戶資金重新換算股數。</li></ol>'+
 '<p class="small muted" style="margin:0">非投資建議；策略績效為回測結果，不代表未來。</p></div>':"";
 return '<section class="block"><div class="block-head"><h2>'+(daily?"逐日訊號檢查":"下次換股")+'</h2>'+
@@ -4587,6 +4636,12 @@ function aiHTML(st){
       field("volEnoughDays","成交量足夠期間（日）","number","1","預設 20 日")+
       field("trailingArm","移動停利啟動漲幅（%）","number","0.5","漲到此幅度後啟動移動停利，0 表示不設")+
       field("trailingStop","移動停利回落（%）","number","0.5","自持有期高點回落此幅度出場，0 表示不設")+
+      field("timeStopDays","時損天數（天）","number","1","持有達此天數且報酬低於下方門檻就出場，0 表示不設時損；AI 優化「時損」方向會試")+
+      field("timeStopReturn","時損報酬門檻（%）","number","0.5","持有達時損天數時，報酬低於此 % 出場（例如 10 表示賺不到 10% 就走）")+
+      field("maxHoldDays","最長持有上限（天）","number","1","持有達此天數不論報酬一律出場，0 表示不設上限")+
+      field("slowDays","慢牛天數（天）","number","1","持有達此天數且報酬不超過下方上限，視為慢牛佔位，啟動收緊停利；0 表示不設")+
+      field("slowGainMax","慢牛報酬上限（%）","number","0.5","報酬不超過此 % 才算慢牛（賺夠多的不收緊，讓趨勢跑）")+
+      field("slowTrailingStop","慢牛收緊回落（%）","number","0.5","慢牛自持有期高點回落此幅度出場，比一般移動停利緊")+
       field("volRatioMin","量比下限","number","0.1","當日量／均量，0 表示不設")+
       field("volRatioMax","量比上限","number","0.1","避開爆量追高，0 表示不設")+
       field("positionPct","每檔權重（%）","number","0.5","例如 20 檔 × 5%，0 表示依檔數均分")+
@@ -4600,7 +4655,7 @@ function aiHTML(st){
       '<button type="button" class="btn" id="recalc">重新計算報告</button>'+
       '<span class="saved-note" id="savedNote">'+esc(ui.savedNote)+'</span>'+
     '</div></div>'+
-    '<p class="small muted" style="margin:0 20px 18px">參數保存在此瀏覽器，套用到報告計算。回測期間、持股檔數、換股頻率、停損／停利／移動停利、初始資金、動量期間、突破天數與量比區間，會直接用在回測引擎；引擎成本固定買 0.1925%／賣 0.4925%，手續費與證交稅參數用於體檢與成本敏感度試算。AI 自動優化套用最佳版後，這裡的數值會跟著更新。</p>'+
+    '<p class="small muted" style="margin:0 20px 18px">參數保存在此瀏覽器，套用到報告計算。回測期間、持股檔數、換股頻率、停損／停利／移動停利／時損（持有太久報酬太低出場、慢牛收緊停利、最長持有上限）、初始資金、動量期間、突破天數與量比區間，會直接用在回測引擎；引擎成本跟參數一致：買＝手續費率×折扣＋滑價、賣再加證交稅（目前參數為 '+esc(costText(p))+'），持股明細、交易紀錄、體檢與成本敏感度同一口徑，不寫死、不重複算滑價。改了成本參數要重跑回測，淨值與已平倉損益才會以新口徑計算。AI 自動優化套用最佳版後，這裡的數值會跟著更新。</p>'+
     '</details>'+sens;
   var sub=ui.optSub==="dialog"?"dialog":"overview";
   var subtabs='<div class="opt-subtabs"><div class="seg" role="tablist" aria-label="AI 優化子頁">'+
@@ -4640,7 +4695,7 @@ function aiHTML(st){
       ?'<p class="opt-sub">選了 Gemini 但尚未填金鑰：開始後自動退回本機優化引擎逐回合真回測並明說，不假裝。填金鑰在「AI 研究」頁；填好後 Gemini 每回合看前回合結果、依你的交代（研究目標）在條件庫與參數範圍內提新組合，回測仍由本機引擎真跑，較好才留下。</p>'
       :(loop.model==="gemini"
         ?'<p class="opt-sub">Gemini 每回合看前回合結果與目前最佳版，依你的交代（研究目標）在 W Pro 條件庫與參數範圍內提新條件組合；回測由本機引擎真跑，綜合評分較好才留下，績效不由 Gemini 編。額度用完自動退回本機引擎並明說。</p>'
-        :'<p class="opt-sub">本機優化引擎在 24 個研究方向的候選池逐回合真回測比對，不鎖功能、不用升級；交代文字會解析成方向限制。</p>'))+
+        :'<p class="opt-sub">本機優化引擎在 25 個研究方向的候選池逐回合真回測比對，不鎖功能、不用升級；交代文字會解析成方向限制。</p>'))+
     ((loop.rounds||10)>=100
       ?'<p class="opt-sub">回合數 100／300：全市場逐回合真跑會跑很久，請保持網頁開著（關掉或重新整理就停止，不會在背景繼續）。Gemini 每回合呼叫一次，免費額度可能先用完，屆時自動退回本機引擎接著跑並明說。</p>'
       :"")+
@@ -4658,7 +4713,7 @@ function aiHTML(st){
     (ui.optRulesOpen
       ?'<div class="opt-rules-body"><ul>'+
         '<li>「每回合交代 AI」就是研究目標：留空由 AI 自己挑方向，寫了每回合都照這個目標提案；例如「不要多加買進條件」就不新增條件、「只換選股用的資料」只動排序／門檻／資料期間、「不要改出場」跳過出場方向、「只調天數」只試期間參數、「降低回撤」改回撤優先評分。解析出的硬限制會寫在對話紀錄裡。</li>'+
-        '<li>先以目前策略為原版真回測當基準，再連續跑 '+(loop.rounds||10)+' 回合（可選 10／30／50／100／300 回合）。選 Gemini 且有金鑰時，Gemini 每回合看前回合結果、目前最佳版與年化前 '+(loop.branchTop||3)+' 名版本，依研究目標在 W Pro 條件庫（最多 '+MAX_CONDITIONS+' 個條件）與參數範圍內提一組新條件組合，本機引擎真回測後跟目前最佳版比綜合評分，較好才留下、較差捨棄，下一回合再看結果提下一步；績效不由 Gemini 編。選本機引擎時，改在 24 個研究方向的候選池逐回合真回測（每回合最多 3 組候選）。</li>'+
+        '<li>先以目前策略為原版真回測當基準，再連續跑 '+(loop.rounds||10)+' 回合（可選 10／30／50／100／300 回合）。選 Gemini 且有金鑰時，Gemini 每回合看前回合結果、目前最佳版與年化前 '+(loop.branchTop||3)+' 名版本，依研究目標在 W Pro 條件庫（最多 '+MAX_CONDITIONS+' 個條件）與參數範圍內提一組新條件組合，本機引擎真回測後跟目前最佳版比綜合評分，較好才留下、較差捨棄，下一回合再看結果提下一步；績效不由 Gemini 編。選本機引擎時，改在 25 個研究方向的候選池逐回合真回測（每回合最多 3 組候選）。</li>'+
         '<li>每回合輪流從年化報酬前 '+(loop.branchTop||3)+' 名的版本接著改（上方「調整」可改名數），改完仍跟目前最佳版比；留下／捨棄看綜合評分（年化／夏普／最大回撤／平均持有），不是只看年化。</li>'+
         '<li>失敗換方向照 FinLab 規則：一個方向連續 6 次執行失敗、或同一個錯誤出現 3 次，就換下一個方向不再研究它；連續 5 個方向都沒有成功的回測才停止。執行失敗指提案無法解析、提案與已試組合重複、條件缺資料或回測跑不出來；成功回測但沒進步不算失敗。</li>'+
         '<li>網頁要開著跑：關掉或重新整理就停止，不會在雲端或背景繼續（這點和 FinLab 不同）。Gemini 每回合呼叫一次，100／300 回合免費額度可能先用完；無金鑰或額度用完、呼叫失敗時，自動退回本機優化引擎接著逐回合真回測並明說，不假裝有 Gemini 結果。</li>'+
@@ -4755,6 +4810,7 @@ function defaultGoal(){
   return { direction:"", question:"", start:"2016-01-01", end:"",
     scoring:"綜合評分", avoidOverfit:true, targetCagr:20, maxDrawdown:40,
     benchmark:"大盤", benchPrice:"收盤", capital:1000000, feeRate:0.1425,
+    feeDiscount:6, taxRate:0.3,
     slippage:0.05, holdingsCap:30, rebalance:"monthly",
     autoOpt:false, autoOptMode:"最穩優先" };
 }
@@ -4763,6 +4819,15 @@ function goalOf(st){
   if(!r.goal||typeof r.goal!=="object") r.goal={};
   var d=defaultGoal();
   Object.keys(d).forEach(function(k){ if(r.goal[k]==null) r.goal[k]=d[k]; });
+  /* 折扣／證交稅是新欄位：舊研究目標先沿用策略參數，避免預設值
+     蓋掉使用者已設的折扣，讓引擎成本跟持股明細不一致 */
+  if(r.goal._costInit==null){
+    r.goal._costInit=1;
+    if(st.params&&st.params.feeDiscount>0)
+      r.goal.feeDiscount=st.params.feeDiscount;
+    if(st.params&&st.params.taxRate!=null)
+      r.goal.taxRate=st.params.taxRate;
+  }
   return r.goal;
 }
 function researchOf(st){
@@ -4924,6 +4989,7 @@ function paramChipsHTML(st){
   if(p.stopLoss) chips.push("停損 <b>"+p.stopLoss+"%</b>");
   if(p.trailingStop) chips.push("移動停利 <b>"+p.trailingStop+"%</b>"+(p.trailingArm?"（漲到 +"+p.trailingArm+"% 後啟動）":""));
   if(p.exitBelowQuarter) chips.push("跌破<b>"+(p.exitMaDays&&p.exitMaDays!==60?p.exitMaDays+" 日均線":"季線")+"出場</b>");
+  timeStopParts(p).forEach(function(x){ chips.push("<b>"+esc(x)+"</b>"); });
   if(p.fourDigitOnly) chips.push("<b>四碼普通股</b>（排除 00／91 開頭）");
   if(p.minClose) chips.push("收盤 <b>&gt;"+p.minClose+" 元</b>");
   chips.push(freqSwap(p.rebalance)+"");
@@ -5133,20 +5199,35 @@ function aiOptVariants(baseConds,baseParams,goal){
     if(rest.length) out.push(variant("條件增減",
       "拿掉「"+condLabel(c,baseParams)+"」",rest,{}));
   });
+  var noTime={timeStopDays:0,timeStopReturn:0,maxHoldDays:0,
+    slowDays:0,slowGainMax:0,slowTrailingStop:0};
   out.push(variant("出場方式","跌破均線出場",cloneConds(baseConds),
-    {exitBelowQuarter:true,stopLoss:0,takeProfit:0,
-     trailingStop:0,trailingArm:0}));
+    Object.assign({exitBelowQuarter:true,stopLoss:0,takeProfit:0,
+     trailingStop:0,trailingArm:0},noTime)));
   out.push(variant("出場方式","停損 12%",cloneConds(baseConds),
-    {exitBelowQuarter:false,stopLoss:12,takeProfit:0,
-     trailingStop:0,trailingArm:0}));
+    Object.assign({exitBelowQuarter:false,stopLoss:12,takeProfit:0,
+     trailingStop:0,trailingArm:0},noTime)));
   out.push(variant("出場方式","移動停利 20%（漲到 +18% 後啟動）",
     cloneConds(baseConds),
-    {exitBelowQuarter:false,stopLoss:0,takeProfit:0,
-     trailingStop:20,trailingArm:18}));
+    Object.assign({exitBelowQuarter:false,stopLoss:0,takeProfit:0,
+     trailingStop:20,trailingArm:18},noTime)));
   out.push(variant("出場方式","無固定出場（只靠換股）",
     cloneConds(baseConds),
-    {exitBelowQuarter:false,stopLoss:0,takeProfit:0,
-     trailingStop:0,trailingArm:0}));
+    Object.assign({exitBelowQuarter:false,stopLoss:0,takeProfit:0,
+     trailingStop:0,trailingArm:0},noTime)));
+  /* 時損變體：保留原出場方式，只加上時間出場，單獨看佔位改善 */
+  out.push(variant("時損","時損：持有達 365 天且報酬低於 10% 出場",
+    cloneConds(baseConds),
+    Object.assign({},noTime,{timeStopDays:365,timeStopReturn:10})));
+  out.push(variant("時損","時損：持有達 180 天且報酬低於 5% 出場",
+    cloneConds(baseConds),
+    Object.assign({},noTime,{timeStopDays:180,timeStopReturn:5})));
+  out.push(variant("時損","慢牛收緊停利：持有達 365 天且報酬不超過 15% 時回落 10% 出場",
+    cloneConds(baseConds),
+    Object.assign({},noTime,{slowDays:365,slowGainMax:15,slowTrailingStop:10})));
+  out.push(variant("時損","最長持有上限 730 天",
+    cloneConds(baseConds),
+    Object.assign({},noTime,{maxHoldDays:730})));
   return out;
 }
 function loadUniverseForOpt(need,onProgress){
@@ -5220,7 +5301,8 @@ function runAiOptimization(st,direction){
   baseParams=Object.assign({},baseParams,{
     start:goal.start||baseParams.start||"", end:goal.end||baseParams.end||"",
     capital:goal.capital||baseParams.capital,
-    feeRate:goal.feeRate, slippage:goal.slippage });
+    feeRate:goal.feeRate, feeDiscount:goal.feeDiscount,
+    taxRate:goal.taxRate, slippage:goal.slippage });
   if(!baseConds.length){
     ui.aiOpt.note="還沒有基準條件：先在上方選條件，或輸入含「成長股波段」的研究方向，或按「成長股波段正式版」一鍵套用，再跑 AI 優化流程。";
     ui.aiOpt.results=null; renderContent();
@@ -5355,7 +5437,7 @@ function runAiOptimization(st,direction){
    以目前策略為原版先回測基準 → 每回合從年化前 N 名版本輪流
    接著改：選 Gemini 且有金鑰時，Gemini 看前回合結果、依交代
    的研究目標在條件庫與參數範圍內提新條件組合；無金鑰或額度
-   用完自動退回本機引擎，在 24 個研究方向候選池挑組合 →
+   用完自動退回本機引擎，在 25 個研究方向候選池挑組合 →
    回測引擎全市場真跑 → 與目前最佳版比較四指標（年化／夏普／
    最大回撤／平均持有），綜合評分較好才留下，較差捨棄。
    失敗換方向照 FinLab：連續 6 次執行失敗或同一錯誤 3 次換
@@ -5369,8 +5451,11 @@ function cfgSignature(cfg){
     c:cfg.used.map(function(c){return [c.id,c.value==null?null:c.value];}),
     h:cfg.holdingsCount,r:cfg.rebalance,pp:cfg.positionPct,
     sl:cfg.stopLoss,tp:cfg.takeProfit,ts:cfg.trailingStop,ta:cfg.trailingArm,
+    tm:[cfg.timeStopDays,cfg.timeStopReturn,cfg.maxHoldDays,
+        cfg.slowDays,cfg.slowGainMax,cfg.slowTrailingStop],
     ex:cfg.exitBelowQuarter,exd:cfg.exitMaDays,fd:cfg.fourDigitOnly,
     mc:cfg.minClose,slip:cfg.slippage,start:cfg.start,end:cfg.end,
+    cost:[cfg.costs.feeRate,cfg.costs.discount,cfg.costs.taxRate,cfg.costs.slippage],
     cap:cfg.capital,odd:cfg.oddLot,
     bd:cfg.breakoutDays,md:cfg.momentumDays,
     ma:[cfg.maDays,cfg.maAbovePct],dma:[cfg.dualMaShort,cfg.dualMaLong],
@@ -5424,14 +5509,16 @@ function cloneCondList(list){
   return (list||[]).map(function(c){ return Object.assign({},c); });
 }
 function exitModeLabel(params){
-  var p=params||{};
+  var p=params||{}, base;
   if(p.exitBelowQuarter)
-    return "跌破"+(p.exitMaDays&&p.exitMaDays!==60?p.exitMaDays+"日均線":"季線")+"出場";
-  if(p.trailingStop)
-    return "移動停利 "+p.trailingStop+"%"+(p.trailingArm?"（漲到 +"+p.trailingArm+"% 後啟動）":"");
-  if(p.stopLoss) return "停損 "+p.stopLoss+"%";
-  if(p.takeProfit) return "停利 "+p.takeProfit+"%";
-  return "無固定出場（只靠換股）";
+    base="跌破"+(p.exitMaDays&&p.exitMaDays!==60?p.exitMaDays+"日均線":"季線")+"出場";
+  else if(p.trailingStop)
+    base="移動停利 "+p.trailingStop+"%"+(p.trailingArm?"（漲到 +"+p.trailingArm+"% 後啟動）":"");
+  else if(p.stopLoss) base="停損 "+p.stopLoss+"%";
+  else if(p.takeProfit) base="停利 "+p.takeProfit+"%";
+  else base="無固定出場（只靠換股）";
+  var tm=timeStopParts(p);
+  return tm.length?base+"＋"+tm.join("＋"):base;
 }
 function versionSummaryText(version){
   if(!version) return "";
@@ -5446,7 +5533,8 @@ var AUTO_OPT_CATEGORIES=[
   {name:"持股檔數",multi:false},{name:"成長門檻",multi:true},
   {name:"停損停利",multi:true},{name:"換股頻率",multi:false},
   {name:"均線天數",multi:true},{name:"出場方式",multi:true},
-  {name:"移動停利",multi:true},{name:"流動性門檻",multi:true},
+  {name:"移動停利",multi:true},{name:"時損",multi:true},
+  {name:"流動性門檻",multi:true},
   {name:"趨勢條件",multi:false},{name:"排序鍵",multi:true},
   {name:"條件增減",multi:true},{name:"權重與單位",multi:true},
   {name:"量比區間",multi:true},{name:"價值門檻",multi:true},
@@ -5686,13 +5774,17 @@ function autoOptCandidates(category,best,goal,attempt){
     return some(out);
   }
   if(category==="出場方式"){
+    var noTime2={timeStopDays:0,timeStopReturn:0,maxHoldDays:0,
+      slowDays:0,slowGainMax:0,slowTrailingStop:0};
     var modes=[
-      {name:"出場改為跌破均線（60日）",patch:{exitBelowQuarter:true,exitMaDays:60,stopLoss:0,takeProfit:0,trailingStop:0,trailingArm:0}},
-      {name:"出場改為停損 12%",patch:{exitBelowQuarter:false,stopLoss:12,takeProfit:0,trailingStop:0,trailingArm:0}},
-      {name:"出場改為移動停利 20%（漲到 +18% 後啟動）",patch:{exitBelowQuarter:false,stopLoss:0,takeProfit:0,trailingStop:20,trailingArm:18}},
-      {name:"出場改為無固定出場（只靠換股）",patch:{exitBelowQuarter:false,stopLoss:0,takeProfit:0,trailingStop:0,trailingArm:0}},
-      {name:"出場改為跌破均線（20日）",patch:{exitBelowQuarter:true,exitMaDays:20,stopLoss:0,takeProfit:0,trailingStop:0,trailingArm:0}},
-      {name:"出場改為跌破均線（120日）",patch:{exitBelowQuarter:true,exitMaDays:120,stopLoss:0,takeProfit:0,trailingStop:0,trailingArm:0}}
+      {name:"出場改為跌破均線（60日）",patch:Object.assign({exitBelowQuarter:true,exitMaDays:60,stopLoss:0,takeProfit:0,trailingStop:0,trailingArm:0},noTime2)},
+      {name:"出場改為停損 12%",patch:Object.assign({exitBelowQuarter:false,stopLoss:12,takeProfit:0,trailingStop:0,trailingArm:0},noTime2)},
+      {name:"出場改為移動停利 20%（漲到 +18% 後啟動）",patch:Object.assign({exitBelowQuarter:false,stopLoss:0,takeProfit:0,trailingStop:20,trailingArm:18},noTime2)},
+      {name:"出場改為無固定出場（只靠換股）",patch:Object.assign({exitBelowQuarter:false,stopLoss:0,takeProfit:0,trailingStop:0,trailingArm:0},noTime2)},
+      {name:"出場改為跌破均線（20日）",patch:Object.assign({exitBelowQuarter:true,exitMaDays:20,stopLoss:0,takeProfit:0,trailingStop:0,trailingArm:0},noTime2)},
+      {name:"出場改為跌破均線（120日）",patch:Object.assign({exitBelowQuarter:true,exitMaDays:120,stopLoss:0,takeProfit:0,trailingStop:0,trailingArm:0},noTime2)},
+      {name:"出場加上時損（持有達 365 天且報酬低於 10% 出場）",patch:{timeStopDays:365,timeStopReturn:10}},
+      {name:"出場加上慢牛收緊停利（持有達 365 天且報酬不超過 15% 時回落 10% 出場）",patch:{slowDays:365,slowGainMax:15,slowTrailingStop:10}}
     ];
     modes.forEach(function(m){ out.push(cand(m.name,null,m.patch)); });
     return some(out);
@@ -5887,6 +5979,54 @@ function autoOptCandidates(category,best,goal,attempt){
     });
     return someWin(out);
   }
+  if(category==="時損"){
+    /* 慢牛佔位（抱一千多天只賺一點）專用方向，四組輪替：
+       時損天數×報酬門檻／最長持有上限／慢牛收緊停利／三者組合。
+       只改時間出場、保留原停損與移動停利，單獨驗證佔位改善；
+       與目前設定相同的候選不重複試。 */
+    function tsCand(name,patch){
+      var same=Object.keys(patch).every(function(k){
+        return (params[k]||0)===patch[k]; });
+      if(!same) out.push(cand(name,null,patch));
+    }
+    var tsMode=attempt%4;
+    if(tsMode===0){
+      [[180,5],[365,10],[90,0],[270,10],[540,15],[120,5]]
+      .forEach(function(pair){
+        tsCand("時損：持有達 "+pair[0]+" 天且報酬低於 "+pair[1]+"% 出場",
+          {timeStopDays:pair[0],timeStopReturn:pair[1]}); });
+      if(params.timeStopDays)
+        tsCand("取消時損",{timeStopDays:0,timeStopReturn:0});
+    }else if(tsMode===1){
+      [365,540,730,180,1095].forEach(function(d){
+        tsCand("最長持有上限 "+d+" 天（到期不論報酬出場）",
+          {maxHoldDays:d}); });
+      if(params.maxHoldDays) tsCand("取消最長持有上限",{maxHoldDays:0});
+    }else if(tsMode===2){
+      [[180,10,8],[365,15,10],[90,5,5],[270,20,12],[540,20,10]]
+      .forEach(function(t){
+        tsCand("慢牛收緊停利：持有達 "+t[0]+" 天且報酬不超過 "+t[1]+
+          "% 時，自高點回落 "+t[2]+"% 出場",
+          {slowDays:t[0],slowGainMax:t[1],slowTrailingStop:t[2]}); });
+      if(params.slowDays)
+        tsCand("取消慢牛收緊停利",
+          {slowDays:0,slowGainMax:0,slowTrailingStop:0});
+    }else{
+      tsCand("時損 365 天／報酬低於 10%＋最長持有上限 730 天",
+        {timeStopDays:365,timeStopReturn:10,maxHoldDays:730});
+      tsCand("時損 180 天／報酬低於 5%＋慢牛收緊（180 天／報酬不超過 10%／回落 8%）",
+        {timeStopDays:180,timeStopReturn:5,
+         slowDays:180,slowGainMax:10,slowTrailingStop:8});
+      tsCand("時損 270 天／報酬低於 10%＋慢牛收緊（365 天／報酬不超過 15%／回落 10%）＋最長持有上限 1095 天",
+        {timeStopDays:270,timeStopReturn:10,maxHoldDays:1095,
+         slowDays:365,slowGainMax:15,slowTrailingStop:10});
+      if(params.timeStopDays||params.maxHoldDays||params.slowDays)
+        tsCand("取消全部時損（時損／慢牛收緊／最長持有上限）",
+          {timeStopDays:0,timeStopReturn:0,maxHoldDays:0,
+           slowDays:0,slowGainMax:0,slowTrailingStop:0});
+    }
+    return someWin(out);
+  }
   if(category==="權重與單位"){
     var capW=goal.holdingsCap||30;
     [[20,5],[10,10],[15,6.5],[30,3.3],[5,20]].forEach(function(pair){
@@ -5999,6 +6139,10 @@ function autoOptCandidates(category,best,goal,attempt){
       combos.push(["毛利率下限 30%＋成長率下限 20%",gmList,
         {grossMarginMin:30,growthRateMin:20}]);
     }
+    combos.push(["移動停利（漲到 +18% 啟動、回落 20%）＋時損 365 天／報酬低於 10%",null,
+      {trailingArm:18,trailingStop:20,timeStopDays:365,timeStopReturn:10}]);
+    combos.push(["停損 12%＋慢牛收緊（365 天／報酬不超過 15%／回落 10%）＋最長持有上限 730 天",null,
+      {stopLoss:12,slowDays:365,slowGainMax:15,slowTrailingStop:10,maxHoldDays:730}]);
     combos.push(["持股 "+Math.min(20,capC)+" 檔・每檔 5%・零股＋每月換股",null,
       {holdingsCount:Math.min(20,capC),positionPct:5,oddLot:true,rebalance:"monthly"}]);
     if(conds.length<=MAX_CONDITIONS-2){
@@ -6097,7 +6241,14 @@ function parseOptInstruction(text){
     res.noRemove=true; res.notes.push("不拿掉現有條件");
   }
   if(/不要改出場|不動出場|出場不變|不要動停損|不要改停損/.test(t)){
-    res.blocked.push("出場方式","停損停利","移動停利"); res.notes.push("不改出場方式／停損停利／移動停利");
+    res.blocked.push("出場方式","停損停利","移動停利","時損"); res.notes.push("不改出場方式／停損停利／移動停利／時損");
+  }
+  if(/只試時損|只研究時損|只看時損|只試慢牛|只研究慢牛|只看慢牛/.test(t)){
+    res.allowed=["時損"];
+    res.notes.push("只試時損方向（持有太久報酬太低出場／慢牛收緊停利／最長持有上限）");
+  }else if(/時損|慢牛|持股太久|持有太久|抱太久|佔位|最長持有/.test(t)){
+    res.prioritize="時損";
+    res.notes.push("優先試時損方向（持有達天數且報酬低於門檻出場、慢牛收緊停利、最長持有上限），其他方向照常輪替");
   }
   if(/不要改持股|持股不變|持股檔數不變/.test(t)){
     res.blocked.push("持股檔數"); res.notes.push("不改持股檔數");
@@ -6110,7 +6261,7 @@ function parseOptInstruction(text){
   }
   if(/只調天數|只改參數|只調參數|只調整參數|只改天數/.test(t)){
     res.allowed=["突破天數","均線天數","RSI天數","高點期間","量能天數",
-      "波動天數","營收期間","籌碼天數","動量期間","財報期間","流動性門檻"];
+      "波動天數","營收期間","籌碼天數","動量期間","財報期間","流動性門檻","時損"];
     res.notes.push("只調天數／期間參數");
   }
   if(/只看突破|只調突破|只改突破|只試突破/.test(t)){
@@ -6150,6 +6301,8 @@ var OPT_ROUND_OPTIONS=[10,30,50,100,300];
 var OPT_PARAM_RANGES={
   holdingsCount:[1,30],positionPct:[0,100],stopLoss:[0,50],
   takeProfit:[0,200],trailingArm:[0,200],trailingStop:[0,80],
+  timeStopDays:[0,3650],timeStopReturn:[-90,500],maxHoldDays:[0,3650],
+  slowDays:[0,3650],slowGainMax:[-90,500],slowTrailingStop:[0,80],
   momentumMonths:[1,24],revenueYoyMin:[-50,500],revenueMomMin:[-50,500],
   breakoutDays:[2,250],maDays:[5,250],maAbovePct:[50,200],
   dualMaShort:[3,120],dualMaLong:[10,250],
@@ -6170,6 +6323,7 @@ var OPT_INT_PARAMS={holdingsCount:1,momentumMonths:1,breakoutDays:1,maDays:1,
   rsiDays:1,nearHighDays:1,newHighDays:1,volExpandDays:1,volRatioDays:1,
   volEnoughDays:1,volEnoughMin:1,lowVolDays:1,liquidityDays:1,exitMaDays:1,
   rankDays:1,revNewHighMonths:1,revStreakMonths:1,chipBuyDays:1,
+  timeStopDays:1,maxHoldDays:1,slowDays:1,
   chipBuyStreak:1,holderCompareDays:1,growthQuarters:1,roeQuarters:1};
 /* 參數只在對應條件存在時才有作用；提案改了無關參數會正規化回
    基準值，避免拿「看起來不同、回測其實一樣」的組合浪費回合。 */
@@ -6356,8 +6510,9 @@ function optProposalPrompt(st,session,baseVersion,roundNo,rounds,goal,restrictio
     (unavailable.length
       ?"目前缺資料、提案會執行失敗的條件（避開）："+unavailable.join("、")+"\n":"")+
     "\n可調參數與範圍："+paramRanges+
-    "；rebalance 只能是 daily（不定期逐日訊號：每天檢查條件、符合且有空位進場、停損停利移動停利出場）／weekly／monthly／quarterly／semiannual／annual；"+
+    "；rebalance 只能是 daily（不定期逐日訊號：每天檢查條件、符合且有空位進場、停損停利移動停利時損出場）／weekly／monthly／quarterly／semiannual／annual；"+
     "oddLot（零股）、exitBelowQuarter（跌破均線出場）、fourDigitOnly（四碼普通股）是 true／false。"+
+    "時損方向（抱太久只賺一點的慢牛佔位）參數：timeStopDays＋timeStopReturn（持有達天數且報酬低於此%出場）、maxHoldDays（最長持有上限天數、到期不論報酬出場）、slowDays＋slowGainMax＋slowTrailingStop（慢牛收緊停利：持有達 slowDays 天且報酬不超過 slowGainMax% 時自持有期高點回落 slowTrailingStop% 出場）；0 表示不設，時損／最長持有出場後須等訊號曾不符合才可再進場。"+
     "參數只在對應條件存在時才有作用，改無關參數會被正規化回基準值。\n\n"+
     "輸出格式（只輸出這個 JSON）："+
     "{\"direction\":\"可選研究方向之一\",\"name\":\"這次改法簡稱（繁體中文）\","+
@@ -6506,6 +6661,9 @@ function sanitizeGeminiProposal(text,baseVersion,restrictions,goal,session){
     if(params.positionPct>maxPct) params.positionPct=maxPct;
   }
   if(!params.trailingStop) params.trailingArm=0;
+  if(!params.timeStopDays) params.timeStopReturn=0;
+  if(!params.slowDays||!params.slowTrailingStop){
+    params.slowDays=0; params.slowGainMax=0; params.slowTrailingStop=0; }
   if(!params.exitBelowQuarter)
     params.exitMaDays=baseVersion.params.exitMaDays||60;
   var condIds=conds.map(function(c){ return c.id; });
@@ -6550,7 +6708,8 @@ function runAutoOptLoop(st,rounds,opts){
     start:goal.start||st.params.start||"",
     end:goal.end||st.params.end||"",
     capital:goal.capital||st.params.capital||1000000,
-    feeRate:goal.feeRate,slippage:goal.slippage});
+    feeRate:goal.feeRate,feeDiscount:goal.feeDiscount,
+    taxRate:goal.taxRate,slippage:goal.slippage});
   var cappedNote="";
   if((origParams.holdingsCount||10)>cap){
     cappedNote="原版持股 "+origParams.holdingsCount+
@@ -6575,9 +6734,16 @@ function runAutoOptLoop(st,rounds,opts){
       ?(getGeminiKey()
         ?"Gemini 逐回合看前回合結果與目前最佳版，依你的交代（研究目標）在條件庫與參數範圍內提新條件組合；回測由本機引擎真跑，較好才留下。無金鑰或額度用完自動退回本機引擎並明說。網頁要開著跑，關掉或重新整理就停止。"
         :"選了 Gemini 但尚未填金鑰，這次自動退回本機優化引擎逐回合真回測比對並明說，不假裝。填金鑰在「AI 研究」頁，填好後 Gemini 會逐回合依研究目標提新組合。")
-      :"本機優化引擎在 24 個研究方向的候選池逐回合真回測比對；交代文字解析成方向限制，留空就由 AI 自己挑方向。網頁要開著跑，關掉或重新整理就停止。"),
+      :"本機優化引擎在 25 個研究方向的候選池逐回合真回測比對；交代文字解析成方向限制，留空就由 AI 自己挑方向。網頁要開著跑，關掉或重新整理就停止。"),
     pool:[],
     catOrder:AUTO_OPT_CATEGORIES.slice()};
+  if(restrictions.prioritize&&!opts.onlyDirection){
+    var priCat=null;
+    session.catOrder.forEach(function(c){
+      if(c.name===restrictions.prioritize) priCat=c; });
+    if(priCat) session.catOrder=[priCat].concat(
+      session.catOrder.filter(function(c){ return c!==priCat; }));
+  }
   loop.session=session;
   if(!origConds.length){
     session.error="目前策略還沒有選股條件，無法真跑自動優化。先到「AI 研究」選條件（例如「突破高點」），再按開始。";
@@ -7176,6 +7342,12 @@ function autoOptParamRows(version){
     ["成長率下限",(p.growthRateMin||0)+"%（營業利益／稅後淨利成長）"],
     ["移動停利啟動／回落",p.trailingStop
       ?("漲到 +"+(p.trailingArm||0)+"% 啟動、回落 "+p.trailingStop+"%"):"不設"],
+    ["時損（天數／報酬門檻）",p.timeStopDays
+      ?("持有達 "+p.timeStopDays+" 天且報酬低於 "+(p.timeStopReturn||0)+"% 出場"):"不設"],
+    ["最長持有上限",p.maxHoldDays?(p.maxHoldDays+" 天"):"不設"],
+    ["慢牛收緊停利",p.slowDays&&p.slowTrailingStop
+      ?("持有達 "+p.slowDays+" 天且報酬不超過 "+(p.slowGainMax||0)+
+        "% 時回落 "+p.slowTrailingStop+"% 出場"):"不設"],
     ["每檔權重",p.positionPct?(p.positionPct+"%"):"依檔數均分"],
     ["交易單位",p.oddLot?"零股":"整股"]
   ];
@@ -7330,7 +7502,7 @@ function autoOptCardHTML(st){
   return '<section class="auto-opt-card auto-opt" aria-label="讓 AI 自動優化">'+
     '<div class="auto-opt-head"><div>'+
     '<div class="auto-opt-title">'+sparkle+'讓 AI 自動優化</div>'+
-    '<p class="auto-opt-desc">AI 連續做 '+(loop.rounds||10)+' 回合：'+(loop.model==="gemini"?"Gemini 每回合看前回合結果、依交代的研究目標在條件庫與參數範圍內提新組合":"本機引擎在 24 個研究方向逐回合挑組合")+'，真回測留下比之前更好的版本，隨時可以停止。網頁要開著跑，關掉就停止；無金鑰或額度用完自動退回本機引擎並明說。交代文字與模型在「AI 優化」頁籤總覽設定，這裡也能直接開始；優化完按「套用並回測」直接代入跑回測跳報告。</p>'+
+    '<p class="auto-opt-desc">AI 連續做 '+(loop.rounds||10)+' 回合：'+(loop.model==="gemini"?"Gemini 每回合看前回合結果、依交代的研究目標在條件庫與參數範圍內提新組合":"本機引擎在 25 個研究方向逐回合挑組合")+'，真回測留下比之前更好的版本，隨時可以停止。網頁要開著跑，關掉就停止；無金鑰或額度用完自動退回本機引擎並明說。交代文字與模型在「AI 優化」頁籤總覽設定，這裡也能直接開始；優化完按「套用並回測」直接代入跑回測跳報告。</p>'+
     '</div>'+
     (loop.running
       ?'<button type="button" class="auto-opt-stop" id="stopAutoOpt"'+
@@ -7366,7 +7538,8 @@ var OPT_DIR_DESC={
  "持股檔數":"比較持有檔數與分散程度","成長門檻":"調整營收年增／月增等成長門檻",
  "停損停利":"比較單檔停損與停利幅度","換股頻率":"比較不定期（逐日訊號）／每週／每月／每季換股",
  "均線天數":"比較均線天數與站上比例","出場方式":"比較跌破均線、停損等出場方式",
- "移動停利":"比較移動停利啟動與回落幅度","流動性門檻":"比較成交值流動性門檻與期間",
+ "移動停利":"比較移動停利啟動與回落幅度","時損":"抱太久只賺一點的慢牛佔位：比較時損天數與報酬門檻、慢牛收緊停利、最長持有上限",
+ "流動性門檻":"比較成交值流動性門檻與期間",
  "趨勢條件":"加入或調整趨勢過濾條件","排序鍵":"換選股排序方式（漲幅／營收／波動）",
  "條件增減":"加入或拿掉選股條件","權重與單位":"比較每檔權重與整股／零股",
  "量比區間":"比較量比下限與上限","價值門檻":"調整本益比／殖利率等價值門檻",
@@ -7379,7 +7552,8 @@ var OPT_DIR_QUESTION={
  "持股檔數":"持有幾檔比較好？","成長門檻":"成長門檻拉多高比較好？",
  "停損停利":"停損停利設多少比較好？","換股頻率":"不定期逐日訊號還是定期換股，哪種比較好？",
  "均線天數":"均線天數改幾天比較好？","出場方式":"哪種出場方式比較好？",
- "移動停利":"移動停利怎麼設比較好？","流動性門檻":"流動性門檻設多嚴比較好？",
+ "移動停利":"移動停利怎麼設比較好？","時損":"持股太久報酬太少，加時損會比較好嗎？",
+ "流動性門檻":"流動性門檻設多嚴比較好？",
  "趨勢條件":"加趨勢條件會比較好嗎？","排序鍵":"換一種排序會比較好嗎？",
  "條件增減":"條件加減哪個比較好？","權重與單位":"權重與交易單位怎麼配比較好？",
  "量比區間":"量比區間設多少比較好？","價值門檻":"價值門檻設多少比較好？",
@@ -7557,7 +7731,7 @@ function optQueueSummary(){
 }
 /* ---------- 研究方向樹（FinLab 設計） ----------
    原版是根節點；每個有進步的版本變成新分支根，後續方向從該版
-   衍生；失敗方向摺疊在「未採用」。既有 24 個參數方向與佇列
+   衍生；失敗方向摺疊在「未採用」。既有 25 個參數方向與佇列
    全部整合進樹，另加 AI 依策略生成的方向問句（Gemini，無金鑰
    用本機依條件生成），生成問句的研究按鈕一樣加入同一佇列。 */
 function localTreeQuestions(st){
@@ -7590,6 +7764,9 @@ function localTreeQuestions(st){
   else
     add("多持有幾檔分散，回檔會比較平穩嗎？","持股檔數",
       "比較持股檔數與分散程度，跟原版比夏普與回檔。");
+  if(!p.timeStopDays&&!p.maxHoldDays&&!p.slowDays)
+    add("持股太久報酬太少（慢牛佔位），加時損會比較好嗎？","時損",
+      "比較時損（持有達天數且報酬低於門檻出場）、慢牛收緊停利與最長持有上限，看資金周轉改善是否贏過錯過後段漲幅。");
   add("剔除震盪股、只留趨勢明確的，會比較好嗎？","趨勢條件",
     "加入或調整趨勢過濾，試震盪盤少被來回洗的版本。");
   add("換一種排序挑股票，選股眼光會比較好嗎？","排序鍵",
@@ -8773,7 +8950,9 @@ function nextStepRulesText(st){
     (p.stopLoss?"；單檔停損 "+p.stopLoss+"%":"；未設單檔停損")+
     (p.takeProfit?"；單檔停利 "+p.takeProfit+"%":"；未設單檔停利")+
     (p.trailingStop?"；移動停利 "+p.trailingStop+"%（漲到 +"+
-      (p.trailingArm||0)+"% 後啟動，自高點回落就出場）":"；未設移動停利")+"。\n"+
+      (p.trailingArm||0)+"% 後啟動，自高點回落就出場）":"；未設移動停利")+
+    (timeStopText(p)?"；"+timeStopText(p):"；未設時損")+
+    "。成本跟參數一致："+costText(p)+"。\n"+
     "・目前回測表現："+f.metricText+"。\n"+
     "・研究邊界：持股上限 "+(goal.holdingsCap||30)+" 檔、回測 "+
     (goal.start||"資料起點")+" 至 "+(goal.end||"迄今")+"、滑價 "+
@@ -9535,7 +9714,7 @@ function aiOptPanelHTML(st){
     '<div class="gemini-head"><h3>AI 優化流程</h3>'+
     '<span class="gemini-status'+(ao.running?" on":"")+'">'+
     (ao.running?"變體真跑中…":"先確認資料欄位，再依序比較變體")+'</span></div>'+
-    '<p>輸入研究方向後，自動依序跑變體比較：先確認資料欄位可用 → 建第一版回測 → 依序比較突破天數（10／30／60 日，條件只寫「突破高點」）、均線／RSI 天數、持股檔數（5／10／15／20／30，不超過研究目標持股上限）、換股頻率（不定期逐日訊號／每月／每季）、趨勢與流動性門檻（站上均線／雙均線、流動性前 70%／50%）、成長門檻（營收年增 20%／30%、營業利益成長 &gt;0／&gt;10%、稅後淨利成長）、排序取股（當月營收年增／平均營收年增）、條件增減、出場方式（跌破均線、停損 12%、移動停利、無固定出場）→ 用年化／夏普／最大回撤／平均持有四指標比較表標出最穩版本，可一鍵套用定稿。自動優化的邊界就是上方研究目標（回測起訖、目標年化、可接受回撤、持股上限、成本與滑價）。全部用回測引擎全市場真跑，資料不足的變體明說跳過原因，不假裝。全市場逐變體計算需要一段時間，跑的時候請不要關閉頁面。</p>'+
+    '<p>輸入研究方向後，自動依序跑變體比較：先確認資料欄位可用 → 建第一版回測 → 依序比較突破天數（10／30／60 日，條件只寫「突破高點」）、均線／RSI 天數、持股檔數（5／10／15／20／30，不超過研究目標持股上限）、換股頻率（不定期逐日訊號／每月／每季）、趨勢與流動性門檻（站上均線／雙均線、流動性前 70%／50%）、成長門檻（營收年增 20%／30%、營業利益成長 &gt;0／&gt;10%、稅後淨利成長）、排序取股（當月營收年增／平均營收年增）、條件增減、出場方式（跌破均線、停損 12%、移動停利、無固定出場）、時損（持有達天數且報酬低於門檻出場、慢牛收緊停利、最長持有上限）→ 用年化／夏普／最大回撤／平均持有四指標比較表標出最穩版本，可一鍵套用定稿。自動優化的邊界就是上方研究目標（回測起訖、目標年化、可接受回撤、持股上限、成本與滑價）。全部用回測引擎全市場真跑，資料不足的變體明說跳過原因，不假裝。全市場逐變體計算需要一段時間，跑的時候請不要關閉頁面。</p>'+
     '<div class="field"><label for="aiOptDirection">研究方向</label>'+
     '<input type="text" id="aiOptDirection" value="'+esc(ao.direction||"")+
     '" placeholder="例如：設計成長股波段策略，含選股條件、換股頻率與風險控管" autocomplete="off" '+
@@ -9568,12 +9747,12 @@ function dataQualityHTML(){
     ["資料即時性",db.count?"股價至 "+fmtShortDate(intToDateStr(db.last)):"尚未匯入股價庫",
      db.count?("股價庫最新交易日 "+intToDateStr(db.last)+"，是日 K 收盤資料、沒有盤中即時價；基本面與補充資料以各資料庫產生日期為準，過期請重跑下載工具再匯入。")
        :"尚未匯入股價資料庫，回測與 AI 優化都無法真跑；匯入後這裡會顯示最新交易日。"],
-    ["流動性與滑價","未計滑價",
-     "回測以訊號日收盤價成交，未計滑價、低流動性與漲跌停無法成交。用「流動性前 50%」（60 日平均成交值）或「成交量足夠」門檻可降低實際成交困難，但不能消除。"],
+    ["流動性與滑價","滑價已計入",
+     "回測以訊號日收盤價成交，滑價依參數計入買賣成本（買賣各一次）；但低流動性與漲跌停無法成交仍未計。用「流動性前 50%」（60 日平均成交值）或「成交量足夠」門檻可降低實際成交困難，但不能消除。"],
     ["參數穩定性","看鄰近變體",
      "不要只挑單一最佳參數：用 AI 優化流程看持股檔數、換股頻率、門檻與出場方式的鄰近變體表現是否接近，接近才算穩定；研究紀律是訓練期選參數、驗證期樣本外驗證，不偷看答案。"],
     ["交易成本","已計入",
-     "成本買 0.1925%／賣 0.4925%（手續費與證交稅）已計入淨值；換股越頻繁、持股越少，成本與滑價影響越大，比較變體時要一起看。"]
+     "成本跟參數一致：買＝手續費率×折扣＋滑價、賣再加證交稅（預設參數買 0.1355%／賣 0.4355%），已計入淨值，持股與交易紀錄同一口徑；換股越頻繁、持股越少，成本影響越大，比較變體時要一起看。"]
   ];
   return '<section class="fund-panel" aria-label="資料品質檢查清單">'+
     '<div class="gemini-head"><h3>資料品質檢查清單</h3>'+
@@ -9645,6 +9824,8 @@ function goalPanelHTML(st){
     sel("benchPrice","基準股價",[["收盤","收盤"],["還原收盤","還原收盤"]])+
     num("capital","初始資金（元）","10000","預設 100 萬")+
     num("feeRate","交易成本・手續費率（%）","0.0001","台股標準 0.1425%")+
+    num("feeDiscount","手續費折扣（折）","0.1","例如 6 表示六折，引擎與持股／交易紀錄同口徑")+
+    num("taxRate","證交稅率（%）","0.01","賣出時課徵，標準 0.3%")+
     num("slippage","滑價（%）","0.01","買賣各加計，預設 0.05%")+
     num("holdingsCap","持股上限（檔）","1","自動優化持股變體不超過此數")+
     sel("rebalance","選股方式",[["daily","不定期（逐日訊號）"],["monthly","每月選股"],
@@ -9655,7 +9836,7 @@ function goalPanelHTML(st){
     '</div>'+
     '<div class="gemini-actions" style="margin-top:14px">'+
     '<button type="button" class="btn primary" id="saveGoal">儲存研究目標</button>'+
-    '<span class="small muted">儲存後同步回測起訖、初始資金、手續費率、滑價與選股方式到策略參數；研究方向會帶入下方 AI 優化流程。</span></div>'+
+    '<span class="small muted">儲存後同步回測起訖、初始資金、手續費率／折扣／證交稅、滑價與選股方式到策略參數（成本口徑：買＝手續費×折扣＋滑價，賣再加證交稅）；研究方向會帶入下方 AI 優化流程。</span></div>'+
     '<div class="factor-grid">'+
     '<div class="factor-card"><h4>可控因子（你決定）</h4><ul>'+
     '<li>研究方向與研究問題</li><li>研究目標全部參數（起訖、評分、目標年化、可接受回撤、基準、資金、成本、滑價、持股上限、選股方式）</li>'+
@@ -9768,7 +9949,7 @@ function researchHTML(st){
       ? '<div class="msg bot"><p>已連接 Gemini，你可以直接用自然語言描述想法，例如：「我想找營收爆發又突破新高的股票，抱 20 檔、用零股，停損抓 12%」。我會回覆說明，並把條件填進上方空位與參數。</p>'+
         '<p class="small muted">提醒：免費版對話內容會被 Google 用來改進產品，不要輸入真實持股與帳戶資料。匯入股價資料庫後打「跑回測」會真跑引擎；歷史基本面（FinMind）匯入後營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高可回測，籌碼匯入後外資／投信／法人買超可回測，補充資料庫匯入後毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）可回測，股本資料庫匯入後大型／小型股（市值近似）可回測，董監持股解析得到比例才可回測；品質分數高、現金股利調高尚無來源，會明說未納入，基本面快照只做最新選股清單，不會編績效。</p></div>'
       : '<div class="msg bot"><p>目前未填 Gemini 金鑰，使用本機指令解析器：你打繁體中文指令，我把條件填進上方空位與參數；匯入股價資料庫後打「跑回測」會真跑引擎；歷史基本面（FinMind）匯入後營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高可回測，籌碼匯入後外資／投信／法人買超可回測，補充資料庫匯入後毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）可回測，股本資料庫匯入後大型／小型股（市值近似）可回測，董監持股解析得到比例才可回測；品質分數高、現金股利調高尚無來源，會明說未納入，基本面快照只做最新選股清單，不會編績效。填入金鑰後就能用自然語言對話。</p>'+
-        '<p>試試：「突破高點 營收年增&gt;20% 月增&gt;0 停損12% 移動停利20%」（突破天數是參數，預設 20 日，可寫「突破30日高點」或讓 AI 自動優化選）「20檔 每檔5% 零股」「跑回測」「說明現版策略」。</p></div>';
+        '<p>試試：「突破高點 營收年增&gt;20% 月增&gt;0 停損12% 移動停利20% 時損365天報酬低於10%」（突破天數是參數，預設 20 日，可寫「突破30日高點」或讓 AI 自動優化選）「20檔 每檔5% 零股」「跑回測」「說明現版策略」。</p></div>';
   }
   var geminiPanel='<section class="gemini-panel" aria-label="Gemini 連線設定">'+
     '<div class="gemini-head"><h3>Gemini AI 連線</h3>'+
@@ -9878,7 +10059,31 @@ function parseCommand(raw){
   v=num(/漲(?:到|幅)?\s*\+?(\d+(?:\.\d+)?)\s*%\s*(?:後)?(?:啟動|開始)/);
   if(v!=null) out.params.trailingArm=v;
   v=num(/停損\s*(\d+(?:\.\d+)?)\s*%/); if(v!=null) out.params.stopLoss=v;
-  v=num(/(?:^|[^動])停利\s*(\d+(?:\.\d+)?)\s*%/); if(v!=null && out.params.trailingStop==null) out.params.takeProfit=v;
+  /* 時損寫法：時損365天報酬低於10%／持有超過180天賺不到5%出場／
+     最長持有730天／慢牛365天報酬不超過15%回落10%／取消時損 */
+  if(/取消時損|不要時損|拿掉時損/.test(t)){
+    out.params.timeStopDays=0; out.params.timeStopReturn=0;
+    out.params.maxHoldDays=0; out.params.slowDays=0;
+    out.params.slowGainMax=0; out.params.slowTrailingStop=0;
+  }else{
+    var tsM=t.match(/時損\s*(\d+)\s*天[^0-9%]{0,12}(-?\d+(?:\.\d+)?)\s*%/)||
+      t.match(/持有(?:超過|達|滿)?\s*(\d+)\s*天[^0-9%]{0,16}(?:報酬低於|賺不到|報酬不到|低於)\s*(-?\d+(?:\.\d+)?)\s*%/);
+    if(tsM){ out.params.timeStopDays=parseFloat(tsM[1]);
+             out.params.timeStopReturn=parseFloat(tsM[2]); }
+    else if(/時損/.test(t)){ out.params.timeStopDays=365;
+             out.params.timeStopReturn=10; }
+    v=num(/最長持有(?:上限)?\s*(\d+)\s*天/);
+    if(v!=null) out.params.maxHoldDays=v;
+    var slowM=t.match(/慢牛[^0-9]{0,8}(\d+)\s*天[^0-9%]{0,16}(-?\d+(?:\.\d+)?)\s*%[^0-9%]{0,12}(\d+(?:\.\d+)?)\s*%/);
+    if(slowM){ out.params.slowDays=parseFloat(slowM[1]);
+      out.params.slowGainMax=parseFloat(slowM[2]);
+      out.params.slowTrailingStop=parseFloat(slowM[3]); }
+    else if(/慢牛/.test(t)){ out.params.slowDays=365;
+      out.params.slowGainMax=15; out.params.slowTrailingStop=10; }
+  }
+  v=num(/(?:^|[^動緊])停利\s*(\d+(?:\.\d+)?)\s*%/);
+  if(v!=null && out.params.trailingStop==null &&
+     out.params.slowTrailingStop==null) out.params.takeProfit=v;
   v=num(/(\d+)\s*檔/); if(v!=null) out.params.holdingsCount=v;
   v=num(/每檔\s*(\d+(?:\.\d+)?)\s*%/); if(v!=null) out.params.positionPct=v;
   v=num(/資金\s*(\d+(?:\.\d+)?)\s*萬/); if(v!=null) out.params.capital=v*10000;
@@ -9981,7 +10186,7 @@ function explainCurrentHTML(){
     '<li>進場：突破高點（天數參數，現版研究用 20 日，可由 AI 自動優化比較選出最佳天數）＋月營收年增 &gt;20%＋月增 &gt;0</li>'+
     '<li>出場：停損 12%；移動停利 20%（程式版定義：出場當下仍 ≥+18% 且跌破持有期高點 20% 才出場，與「漲到 +18% 就啟動」的文字版不同，待你定版）</li>'+
     '<li>組合：20 檔 × 每檔 5% 最穩健（回撤 -28.3%）；資金 300 萬以下建議零股，權重才貼得齊</li>'+
-    '<li>加分候選：月增 &gt;20%（兩段一致提升、筆數減半）、量比 0.8–2（避開爆量，證據邊際）；現金股利調高、量能出場、時損實測都扣分</li>'+
+    '<li>加分候選：月增 &gt;20%（兩段一致提升、筆數減半）、量比 0.8–2（避開爆量，證據邊際）；現金股利調高、量能出場過去實測扣分；時損過去整體實測也扣分，現已加入 AI 優化「時損」研究方向（慢牛收緊停利／最長持有上限）讓 AI 逐回合驗證，不直接套用</li>'+
     '<li>紀律：訓練期 2015–2020 選參數、驗證期 2021–2026 樣本外驗證，不偷看答案；含存活者偏差，絕對數字高估</li></ul>'+
     '<p>要把現版填進條件空位，打「突破高點 營收年增&gt;20% 月增&gt;0 停損12% 移動停利20% 20檔 每檔5% 零股」。</p>';
 }
@@ -10008,6 +10213,10 @@ function generatedCode(st){
     '    "停損": '+(p.stopLoss?p.stopLoss/100:0)+',',
     '    "移動停利": '+(p.trailingStop?p.trailingStop/100:0)+
       (p.trailingArm?'  # 漲到 +'+p.trailingArm+'% 後啟動':"")+',' ,
+    '    "時損天數": '+(p.timeStopDays||0)+', "時損報酬門檻": '+((p.timeStopReturn||0)/100)+',  # 持有達天數且報酬低於門檻出場，0＝不設',
+    '    "最長持有上限天數": '+(p.maxHoldDays||0)+',',
+    '    "慢牛天數": '+(p.slowDays||0)+', "慢牛報酬上限": '+((p.slowGainMax||0)/100)+', "慢牛收緊回落": '+((p.slowTrailingStop||0)/100)+',',
+    '    "手續費率": '+(p.feeRate!=null?p.feeRate/100:0.001425)+', "手續費折扣": '+(p.feeDiscount||6)+', "證交稅率": '+(p.taxRate!=null?p.taxRate/100:0.003)+', "滑價": '+(p.slippage!=null?p.slippage/100:0.0005)+',  # 買成本＝手續費×折扣＋滑價，賣再加證交稅',
     '    "量比區間": ['+(p.volRatioMin||0)+', '+(p.volRatioMax||"不限")+'],',
     '    "突破高點天數": '+(p.breakoutDays||20)+',  # 條件只寫突破高點，天數是參數',
     '    "均線天數": '+(p.maDays||60)+', "雙均線天數": ['+(p.dualMaShort||20)+', '+(p.dualMaLong||60)+'],',
@@ -10024,7 +10233,7 @@ function generatedCode(st){
     lines.push('    股票池 = 股票池[股票池.符合("'+condLabel(c,p)+'")]');
   });
   lines.push('    return 股票池.nlargest(參數["持股檔數"], "分數")','',
-    '# 執行：訊號日收盤進場 → 停損／移動停利出場 → 扣手續費與證交稅 → 輸出淨值 CSV','');
+    '# 執行：訊號日收盤進場 → 停損／移動停利／時損出場 → 成本依參數（買＝手續費×折扣＋滑價，賣加證交稅）→ 輸出淨值 CSV','');
   return lines.join("\n");
 }
 function applyParsed(st,parsed){
@@ -10111,6 +10320,9 @@ function localReplyHTML(st,text){
     if(parsed.params.oddLot!=null) paramNotes.push(pp.oddLot?"零股交易":"整股交易");
     if(parsed.params.stopLoss!=null) paramNotes.push("停損 "+pp.stopLoss+"%");
     if(parsed.params.trailingStop!=null) paramNotes.push("移動停利 "+pp.trailingStop+"%");
+    if(parsed.params.timeStopDays!=null||parsed.params.maxHoldDays!=null||
+       parsed.params.slowDays!=null)
+      paramNotes.push(timeStopText(pp)||"取消全部時損");
     if(parsed.params.rebalance) paramNotes.push(freqSwap(pp.rebalance)+"");
     if(parsed.params.exitBelowQuarter) paramNotes.push("跌破均線出場");
     if(parsed.params.capital!=null) paramNotes.push("資金 "+fmtMoney(pp.capital)+" 元");
@@ -10220,7 +10432,7 @@ function callGemini(userText,st){
     "conditions 最多 "+MAX_CONDITIONS+" 個，id 只能從這份清單選："+condList+"。"+
     "條件名稱不寫死天數：breakout 的 value 是突破天數（使用者沒指定就省略、沿用目前參數預設20，不要自己寫死）、revYoy/revMom 的 value 是百分比門檻、volRatio 的 value 是字串如 \"0.8–2\"、liquidityTop50/70 的 value 是流動性前百分之幾、sortRevYoy3m 的 value 是平均月數，其他條件 value 可省略。"+
     "frequency 只能是 \"daily\"（不定期逐日訊號）、\"weekly\"、\"monthly\"、\"quarterly\" 或 null。"+
-    "params 可用欄位：stopLoss（停損%）、trailingStop（移動停利%）、trailingArm（漲到+%後啟動）、takeProfit（停利%）、"+
+    "params 可用欄位：stopLoss（停損%）、trailingStop（移動停利%）、trailingArm（漲到+%後啟動）、takeProfit（停利%）、timeStopDays＋timeStopReturn（時損：持有達天數且報酬低於此%出場）、maxHoldDays（最長持有上限天數）、slowDays＋slowGainMax＋slowTrailingStop（慢牛收緊停利）、feeRate／feeDiscount／taxRate／slippage（成本參數，買＝手續費×折扣＋滑價、賣再加證交稅）、"+
     "holdingsCount（持股檔數）、positionPct（每檔權重%）、oddLot（零股 true/false）、breakoutDays、revenueYoyMin、revenueMomMin、"+
     "volRatioMin、volRatioMax、capital（資金元）、maDays、dualMaShort、dualMaLong、rsiDays、rsiMin、nearHighDays、nearHighPct、newHighDays、liquidityDays、exitMaDays、rankDays、momentumMonths等天數參數。action 只能是 null、\"backtest\"（跑回測）、\"create\"（建立新策略）、\"clear\"（清除條件）、\"report\"（看報告）。"+
     "JSON 區塊之外不要再提 JSON 的存在。\n"+context;
@@ -10311,7 +10523,10 @@ function applyGeminiJSON(st,obj){
     exitMaDays:[5,250],rankDays:[21,504],momentumMonths:[1,24],
     revNewHighMonths:[3,36],revStreakMonths:[2,12],
     chipBuyDays:[1,20],chipBuyStreak:[1,10],holderCompareDays:[3,120],
-    growthQuarters:[1,8],roeQuarters:[1,8]};
+    growthQuarters:[1,8],roeQuarters:[1,8],
+    timeStopDays:[0,3650],timeStopReturn:[-90,500],maxHoldDays:[0,3650],
+    slowDays:[0,3650],slowGainMax:[-90,500],slowTrailingStop:[0,80],
+    feeRate:[0,5],feeDiscount:[0,10],taxRate:[0,5],slippage:[0,5]};
   var paramNotes=[];
   if(obj.params&&typeof obj.params==="object"){
     Object.keys(numFields).forEach(function(k){
@@ -10328,6 +10543,10 @@ function applyGeminiJSON(st,obj){
     if(typeof src.oddLot==="boolean") paramNotes.push(p.oddLot?"零股交易":"整股交易");
     if(src.stopLoss!=null) paramNotes.push("停損 "+p.stopLoss+"%");
     if(src.trailingStop!=null) paramNotes.push("移動停利 "+p.trailingStop+"%");
+    if(src.timeStopDays!=null||src.maxHoldDays!=null||src.slowDays!=null)
+      paramNotes.push(timeStopText(p)||"取消全部時損");
+    if(src.feeRate!=null||src.feeDiscount!=null||src.taxRate!=null||
+       src.slippage!=null) paramNotes.push("成本 "+costText(p));
     if(src.capital!=null) paramNotes.push("資金 "+fmtMoney(p.capital)+" 元");
     if(src.breakoutDays!=null){
       paramNotes.push("突破高點 "+p.breakoutDays+" 日");
@@ -10521,6 +10740,7 @@ function bindResearch(st){
     });
     st.params.start=g.start||""; st.params.end=g.end||"";
     st.params.capital=g.capital||1000000; st.params.feeRate=g.feeRate;
+    st.params.feeDiscount=g.feeDiscount; st.params.taxRate=g.taxRate;
     st.params.slippage=g.slippage; st.params.rebalance=g.rebalance||"monthly";
     if(g.direction) ui.aiOpt.direction=g.direction;
     touch(); renderContent();
@@ -10691,8 +10911,16 @@ function bindResearch(st){
    引擎只算股價／量能可算的條件；基本面／籌碼面條件明說未納入，
    不假裝有算。計算分段進行並顯示進度，避免頁面卡死。 */
 var PRICE_DB_NAME="wpro_price_db_v1";
-var BT_BUY_COST=0.001925;  /* 買進成本 0.1925%（手續費等） */
-var BT_SELL_COST=0.004925; /* 賣出成本 0.4925%（手續費＋證交稅） */
+/* 成本不再寫死：tradeCosts(參數) 為唯一口徑（買＝手續費×折扣＋滑價，
+   賣再加證交稅）。模擬帳戶依目前策略參數；目前策略是樣本外編碼
+   （feeRate=0）時改用標準參數，避免紙上交易變免費。 */
+function paperCosts(){
+  var p=(typeof active==="function"&&active())?active().params:null;
+  if(!p||!(p.feeRate>0))
+    return tradeCosts({feeRate:0.1425,feeDiscount:6,taxRate:0.3,
+      slippage:p?p.slippage:0.05});
+  return tradeCosts(p);
+}
 /* 條件支援狀態依已匯入資料動態判斷：
    股價／量能、籌碼（有歷史）與歷史基本面（FinMind 月營收／
    估值／財報歷史，依公布日防偷看未來）可回測；基本面快照
@@ -11096,7 +11324,7 @@ function priceDbPanelHTML(st){
     (db&&db.count?"已匯入 "+fmtNum(db.count)+" 檔":"尚未匯入")+'</span></div>'+
     '<p>'+esc(priceDbStatusText())+'。在你電腦跑 fetch_all.js 下載全市場（上市櫃普通股＋ETF，2010 年起還原股價日K）後，把輸出的多份 wpro_股價資料庫_XX.json 一次全選匯入這裡；資料存在此瀏覽器 IndexedDB，重開頁面還在，不會上傳、也不進 GitHub。</p>'+
     condNote+
-    '<p class="small muted">回測規則：依換股頻率在訊號日收盤選股、等權持有、成本買 0.1925%／賣 0.4925%、停損／停利／移動停利參數生效、0050 為大盤基準。股票池是目前上市櫃名單，含存活者偏差，絕對報酬會高估。</p>'+
+    '<p class="small muted">回測規則：依換股頻率在訊號日收盤選股、等權持有、成本跟參數一致（'+esc(costText(st.params))+'）、停損／停利／移動停利／時損參數生效、0050 為大盤基準。股票池是目前上市櫃名單，含存活者偏差，絕對報酬會高估。</p>'+
     '<div id="btProgressWrap" style="display:'+(ui.btRunning?"block":"none")+'">'+
     '<div class="progress-track"><div class="progress-fill" id="btBarFill" style="width:'+
     Math.round((ui.btPct||0)*100)+'%"></div></div>'+
@@ -12539,6 +12767,18 @@ function btConfig(st,overrides){
     positionPct:p.positionPct||0, capital:p.capital>0?p.capital:1000000,
     stopLoss:p.stopLoss||0, takeProfit:p.takeProfit||0,
     trailingStop:p.trailingStop||0, trailingArm:p.trailingArm||0,
+    /* 時損：0＝不設；天數為日曆天（與交易紀錄持有天數同口徑） */
+    timeStopDays:(p.timeStopDays>0?Math.min(3650,Math.round(p.timeStopDays)):0),
+    timeStopReturn:(p.timeStopReturn!=null&&isFinite(+p.timeStopReturn))
+      ?Math.min(500,Math.max(-90,+p.timeStopReturn)):0,
+    maxHoldDays:(p.maxHoldDays>0?Math.min(3650,Math.round(p.maxHoldDays)):0),
+    slowDays:(p.slowDays>0?Math.min(3650,Math.round(p.slowDays)):0),
+    slowGainMax:(p.slowGainMax!=null&&isFinite(+p.slowGainMax))
+      ?Math.min(500,Math.max(-90,+p.slowGainMax)):0,
+    slowTrailingStop:(p.slowTrailingStop>0
+      ?Math.min(80,+p.slowTrailingStop):0),
+    /* 成本跟參數一致（tradeCosts），引擎不再寫死、不重複算滑價 */
+    costs:tradeCosts(p),
     start:p.start||"", end:p.end||"", oddLot:!!p.oddLot,
     exitBelowQuarter:!!p.exitBelowQuarter, slippage:p.slippage||0,
     opGrowthMin:0, netGrowthMin:0, growthRateMin:p.growthRateMin||0,
@@ -12581,6 +12821,9 @@ function btConfig(st,overrides){
     grossMarginMin:30, opMarginMin:15, lowDebtMax:50,
     insiderMin:10, smallCapMaxYi:100, largeCapMinYi:500,
     momentumDays:Math.min(504,Math.max(21,Math.round((p.momentumMonths||6)*21))) };
+  if(!cfg.timeStopDays) cfg.timeStopReturn=0;
+  if(!cfg.slowDays||!cfg.slowTrailingStop){
+    cfg.slowDays=0; cfg.slowGainMax=0; cfg.slowTrailingStop=0; }
   split.used.forEach(function(c){
     if(c.id==="revYoy") cfg.revYoyMin=(c.value!=null&&isFinite(+c.value))?+c.value:(p.revenueYoyMin||20);
     if(c.id==="revMom") cfg.revMomMin=(c.value!=null&&isFinite(+c.value))?+c.value:(p.revenueMomMin||0);
@@ -12692,7 +12935,11 @@ function btDefinitions(cfg){
   });
   if(cfg.fourDigitOnly) defs.push("股票池：四碼普通股（排除 00／91 開頭）");
   if(cfg.minClose) defs.push("股票池：訊號日收盤價 > "+cfg.minClose+" 元");
-  if(cfg.rebalance==="daily") defs.push("換股方式：不定期（逐日訊號）——每個交易日收盤檢查條件，符合且持股未滿 "+cfg.holdingsCount+" 檔（有空位）才依排序遞補進場，不等換股日；已持有者不因條件不符合自動賣出，也不加碼／減碼再平衡，出場只靠停損／停利／移動停利"+(cfg.exitBelowQuarter?"／跌破均線":"")+"；當日出場的股票當天不買回，隔日訊號仍符合才再進場");
+  if(cfg.rebalance==="daily") defs.push("換股方式：不定期（逐日訊號）——每個交易日收盤檢查條件，符合且持股未滿 "+cfg.holdingsCount+" 檔（有空位）才依排序遞補進場，不等換股日；已持有者不因條件不符合自動賣出，也不加碼／減碼再平衡，出場只靠停損／停利／移動停利／時損"+(cfg.exitBelowQuarter?"／跌破均線":"")+"；當日出場的股票當天不買回，隔日訊號仍符合才再進場（時損／最長持有出場者須等訊號曾不符合才可再進場）");
+  defs.push("交易成本（跟參數一致）："+costText(cfg.params)+"，買賣各計一次、不重複算滑價；持股明細與交易紀錄同一口徑");
+  if(cfg.timeStopDays) defs.push("時損：持有達 "+cfg.timeStopDays+" 天（日曆天，自進場日起算）且報酬（現價÷加權進場價－1，未扣成本）低於 "+cfg.timeStopReturn+"% 即以收盤價出場；出場後該股須等曾不在選股名單（訊號重置）才可再進場，避免賣掉又立刻買回");
+  if(cfg.maxHoldDays) defs.push("最長持有上限：持有達 "+cfg.maxHoldDays+" 天不論報酬一律以收盤價出場；出場後同樣須等訊號重置才可再進場");
+  if(cfg.slowDays) defs.push("慢牛收緊停利：持有達 "+cfg.slowDays+" 天且報酬不超過 "+cfg.slowGainMax+"%（慢牛佔位）時，改以自持有期高點回落 "+cfg.slowTrailingStop+"% 出場（比一般移動停利緊）；賺超過門檻者不收緊，讓趨勢跑");
   if(cfg.exitBelowQuarter) defs.push("出場：持有期間收盤跌破 "+cfg.exitMaDays+" 日均線即以收盤價出場，"+(cfg.rebalance==="daily"?"賣出後隔日檢查訊號遞補":"賣出後現金等下次換股"));
   defs.push(cfg.rebalance==="daily"?"逐日遞補順序：當日符合條件者依排序（"+(cfg.rankByRevYoy3m?"近 "+cfg.sortRevMonths+" 月平均營收年增率":cfg.rankByRevYoy?"營收年增率":cfg.rankByVol?"近 "+cfg.lowVolDays+" 日波動率由低到高":"近 "+cfg.rankDays+" 日漲幅")+"）由高到低，未持有且有空位才進場，每檔權重約 "+Math.round((cfg.positionPct>0?Math.min(cfg.positionPct,100/cfg.holdingsCount):100/cfg.holdingsCount)*10)/10+"%"
     :cfg.rankByRevYoy3m?"符合條件者依近 "+cfg.sortRevMonths+" 月平均營收年增率由高到低排序取前 "+cfg.holdingsCount+" 檔等權"
@@ -13114,8 +13361,10 @@ function stockSignalSeries(stock,cfg,rebDatesInt){
 }
 function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg){
   var cash=cfg.capital, positions={}, trades=[], equity=[];
-  var buyCost=BT_BUY_COST+(cfg.slippage||0)/100;
-  var sellCost=BT_SELL_COST+(cfg.slippage||0)/100;
+  var buyCost=cfg.costs.buy, sellCost=cfg.costs.sell;
+  /* 時損／最長持有出場後暫停再進場，直到該股曾不在選股名單
+     （訊號重置）才解除，避免定期換股下期又買回、時損形同虛設 */
+  var timeStopBan={};
   var holdDaysList=[];
   var weightEach=cfg.positionPct>0?cfg.positionPct/100:1/cfg.holdingsCount;
   if(weightEach*cfg.holdingsCount>1) weightEach=1/cfg.holdingsCount;
@@ -13180,6 +13429,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg){
     var dateInt=cal.dates[dayIdx], dateStr=intToDateStr(dateInt);
     var picks=picksByReb[dayIdx]||[];
     var target={}; picks.forEach(function(p){ target[p.symbol]=p; });
+    Object.keys(timeStopBan).forEach(function(sym){
+      if(!target[sym]) delete timeStopBan[sym]; });
     var pv=portfolioValue(dateInt);
     /* 持股明細用：記錄每檔在本次換股是新進場還是續抱，
        續抱的重算價＝本次換股日收盤（FinLab 同口徑） */
@@ -13210,6 +13461,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg){
     /* 買進新股／加碼不足者，現金不足時等比例縮小 */
     var needs=[];
     picks.forEach(function(p){
+      if(timeStopBan[p.symbol]&&!positions[p.symbol]) return;
       var pos=positions[p.symbol];
       var cur=pos?pos.shares*priceAt(pos,dateInt):0;
       var need=targetValue-cur;
@@ -13248,18 +13500,21 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg){
      才依排序遞補未持有的股票，每檔以 weightEach×當日總資產
      進場（現金不足目標金額一半時先等，不買零碎部位佔空位）；
      已持有者不加碼、不減碼，出場只靠停損／停利／移動停利／
-     跌破均線。當日剛出場的股票當天不立刻買回，隔日訊號仍
-     符合才再進場。 */
+     時損／跌破均線。當日剛出場的股票當天不立刻買回，隔日訊號仍
+     符合才再進場（時損／最長持有出場者須等訊號重置）。 */
   var dailyMode=cfg.rebalance==="daily";
   function doDailyEntry(dayIdx,exitedToday){
     var dateInt=cal.dates[dayIdx], dateStr=intToDateStr(dateInt);
     var picks=picksByReb[dayIdx]||[];
+    var pickSet={}; picks.forEach(function(pk){ pickSet[pk.symbol]=true; });
+    Object.keys(timeStopBan).forEach(function(sym){
+      if(!pickSet[sym]) delete timeStopBan[sym]; });
     var slots=cfg.holdingsCount-Object.keys(positions).length;
     if(slots<=0||cash<=1) return;
     var targetValue=portfolioValue(dateInt)*weightEach;
     for(var i=0;i<picks.length&&slots>0;i++){
       var pick=picks[i];
-      if(positions[pick.symbol]||exitedToday[pick.symbol]) continue;
+      if(positions[pick.symbol]||exitedToday[pick.symbol]||timeStopBan[pick.symbol]) continue;
       if(!(pick.close>0)) continue;
       var spend=Math.min(targetValue,cash);
       if(spend<targetValue*0.5||spend<=1) break;
@@ -13284,8 +13539,10 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg){
   }
   for(var dayIdx=firstReb;dayIdx<=endIdx;dayIdx++){
     var dateInt=cal.dates[dayIdx], dateStr=intToDateStr(dateInt);
-    /* 停損／停利／移動停利：以當日收盤判斷、收盤出場。
-       定期模式賣出後現金等下次換股；逐日模式隔日檢查訊號遞補 */
+    /* 停損／停利／移動停利／慢牛收緊／時損／最長持有：
+       以當日收盤判斷、收盤出場。定期模式賣出後現金等下次換股；
+       逐日模式隔日檢查訊號遞補。持有天數為日曆天（進場日起算，
+       與交易紀錄天數同口徑），報酬以加權進場價計、未扣成本。 */
     var exitedToday={};
     Object.keys(positions).slice().forEach(function(sym){
       var pos=positions[sym];
@@ -13298,12 +13555,26 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg){
         if(ma60x!=null&&price<ma60x) reason="跌破"+(cfg.exitMaDays||60)+"日均線出場";
       }
       if(!reason&&cfg.stopLoss>0&&price<=pos.entryPrice*(1-cfg.stopLoss/100)) reason="停損";
-      else if(cfg.takeProfit>0&&price>=pos.entryPrice*(1+cfg.takeProfit/100)) reason="停利";
-      else if(cfg.trailingStop>0){
+      if(!reason&&cfg.takeProfit>0&&price>=pos.entryPrice*(1+cfg.takeProfit/100)) reason="停利";
+      if(!reason&&cfg.trailingStop>0){
         var armed=cfg.trailingArm<=0||pos.peak>=pos.entryPrice*(1+cfg.trailingArm/100);
         if(armed&&price<=pos.peak*(1-cfg.trailingStop/100)) reason="移動停利";
       }
+      if(!reason&&(cfg.slowDays>0||cfg.timeStopDays>0||cfg.maxHoldDays>0)){
+        var holdDays=diffDaysInt(dateInt,pos.entryDateInt);
+        var retPct=pos.entryPrice>0?(price/pos.entryPrice-1)*100:0;
+        if(cfg.slowDays>0&&holdDays>=cfg.slowDays&&
+           retPct<=cfg.slowGainMax&&
+           price<=pos.peak*(1-cfg.slowTrailingStop/100))
+          reason="慢牛收緊停利";
+        else if(cfg.timeStopDays>0&&holdDays>=cfg.timeStopDays&&
+                retPct<cfg.timeStopReturn)
+          reason="時損";
+        else if(cfg.maxHoldDays>0&&holdDays>=cfg.maxHoldDays)
+          reason="最長持有到期";
+      }
       if(reason){ exitedToday[sym]=true;
+        if(reason==="時損"||reason==="最長持有到期") timeStopBan[sym]=true;
         sellShares(pos,pos.shares,price,dateStr,reason); }
     });
     if(dailyMode) doDailyEntry(dayIdx,exitedToday);
@@ -13433,6 +13704,12 @@ function runBacktestCore(opts){
           tradesTotal:sim.trades.length,
           capital:cfg.capital, stopLoss:cfg.stopLoss, takeProfit:cfg.takeProfit,
           trailingStop:cfg.trailingStop, trailingArm:cfg.trailingArm,
+          timeStopDays:cfg.timeStopDays, timeStopReturn:cfg.timeStopReturn,
+          maxHoldDays:cfg.maxHoldDays, slowDays:cfg.slowDays,
+          slowGainMax:cfg.slowGainMax, slowTrailingStop:cfg.slowTrailingStop,
+          feeRate:cfg.costs.feeRate, feeDiscount:cfg.costs.discount,
+          taxRate:cfg.costs.taxRate, buyCostPct:cfg.costs.buyPct,
+          sellCostPct:cfg.costs.sellPct,
           oddLot:cfg.oddLot, exitBelowQuarter:cfg.exitBelowQuarter,
           fourDigitOnly:cfg.fourDigitOnly, minClose:cfg.minClose,
           used:cfg.used.map(function(c){return condLabel(c,cfg.params);}),
@@ -13644,7 +13921,7 @@ function runBacktestFlow(st,opts){
         '<p>這次試的條件：<b>'+result.meta.used.map(esc).join("、")+'</b>，'+
         '全市場 '+fmtNum(result.meta.universeCount)+' 檔、'+
         fmtShortDate(result.meta.periodStart)+' 至 '+fmtShortDate(result.meta.periodEnd)+
-        '，成本買 0.1925%／賣 0.4925% 已計入。</p>'+
+        '，成本跟參數一致（'+esc(costText(st.params))+'）已計入。</p>'+
         skippedNoteHTML(split.skipped,st.params)+
         '<p class="small muted">綜合評分與 AI 自動優化同一口徑（年化／夏普／最大回撤）。'+
         '想保留這組條件再調整，重新選一次即可；下次跑出比先前好的結果會直接套用並跳視窗通知。</p>'+
@@ -13688,9 +13965,9 @@ function runBacktestFlow(st,opts){
       (cfg.needsExtra?'補充資料條件真跑：財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日）防偷看未來，融資減少／大戶持股增加與 20 個交易日前比較（大戶以外資持股比例近似，非集保大戶分級）。':"")+
       (cfg.needsCapital?'大型／小型股用市值近似真跑（實收資本額÷10×股價，股本快照回推歷史、增資期間有誤差）。':"")+
       (cfg.needsDirector?'董監持股高用解析到的持股比例真跑（匯入當下快照、無歷史日期、全期間套用同一比例，有前視限制）。':"")+
-      '成本買 0.1925%／賣 0.4925% 已計入。</p>'+
+      '成本跟參數一致（'+esc(costText(st.params))+'）已計入，持股與交易紀錄同一口徑。</p>'+
       skippedNoteHTML(split.skipped,st.params)+
-      '<p class="small muted">限制：股票池是目前上市櫃名單，含存活者偏差，絕對報酬高估；未計滑價與低流動性股票的成交困難；以金額權重模擬，未計整股取整。完整假設在報告頁。</p>'+
+      '<p class="small muted">限制：股票池是目前上市櫃名單，含存活者偏差，絕對報酬高估；滑價已依參數計入，但低流動性股票的成交困難未計；以金額權重模擬，未計整股取整。完整假設在報告頁。</p>'+
       '<div class="msg-actions"><button type="button" class="btn primary" data-goto-report="1">看完整報告</button></div>';
     if(manualBetter) showManualApplyModal(st,baseline,newM,newScore);
     return html;
@@ -13741,15 +14018,19 @@ function backtestMetaHTML(st){
     '<li><b>進出場：</b>訊號日收盤選股並以收盤價成交；停損 '+(meta.stopLoss?meta.stopLoss+"%":"未設")+
     '、停利 '+(meta.takeProfit?meta.takeProfit+"%":"未設")+'、移動停利 '+
     (meta.trailingStop?meta.trailingStop+"%"+(meta.trailingArm?"（漲到 +"+meta.trailingArm+"% 後啟動）":""):"未設")+
+    (timeStopText(meta)?'、'+esc(timeStopText(meta)):"")+
     (meta.rebalance==="daily"
       ?'，以收盤價判斷出場；不定期（逐日訊號）模式每天收盤檢查條件，持股未滿上限才依排序遞補進場，不等換股日，已持有者不因條件不符合自動賣出。'+
-        ((!meta.stopLoss&&!meta.takeProfit&&!meta.trailingStop&&!meta.exitBelowQuarter)
-          ?'本版未設停損／停利／移動停利／跌破均線出場，進場後持有到期末，空位才遞補新訊號。':"")
+        ((!meta.stopLoss&&!meta.takeProfit&&!meta.trailingStop&&!meta.exitBelowQuarter&&!timeStopText(meta))
+          ?'本版未設停損／停利／移動停利／時損／跌破均線出場，進場後持有到期末，空位才遞補新訊號。':"")
       :'，以收盤價判斷出場，賣出後現金等下次換股，不遞補。')+'</li>'+
-    '<li><b>成本：</b>買進 0.1925%、賣出 0.4925%（含手續費與證交稅）'+
-    (meta.slippage?'，另加滑價 '+meta.slippage+'%（買賣各計）':"")+
-    '，已計入淨值；初始資金 '+
-    fmtNum(meta.capital)+' 元，以金額權重模擬'+(meta.oddLot?"（零股）":"")+'，未計整股取整與滑價。</li>'+
+    '<li><b>成本：</b>'+(meta.buyCostPct!=null
+      ?'跟參數一致：'+esc(costText({feeRate:meta.feeRate,
+          feeDiscount:meta.feeDiscount,taxRate:meta.taxRate,
+          slippage:meta.slippage}))+'，已計入淨值，持股明細與交易紀錄同一口徑'
+      :'這次回測是舊版成本口徑（寫死買賣成本、滑價重複計算）；持股明細與交易紀錄「持有中」已改依目前參數（'+esc(costText(st.params))+'）計算，重跑回測後淨值與已平倉損益才會全部同口徑')+
+    '；初始資金 '+
+    fmtNum(meta.capital)+' 元，以金額權重模擬'+(meta.oddLot?"（零股）":"")+'，未計整股取整。</li>'+
     '<li><b>資格：</b>0050 只作大盤基準、不進選股池；股票至少要有 126 個交易日歷史且最近 15 天內有成交才可被選。</li>'+
     '</ul>'+
     '<div class="oos-limit"><b>存活者偏差，先講清楚：</b>股票池是目前上市櫃名單，已下市股票不在資料裡，絕對報酬與年化會高估，只有相對比較較可信。全市場含低流動性股票，未設流動性門檻，實際成交滑價可能比回測大。過去績效不代表未來，非投資建議。</div>'+
@@ -14936,7 +15217,7 @@ function catalogDatasets(){
      fields:[["現金／委託保留","可用現金與限價委託保留金額"],
              ["持股","代號、股數、平均成本（含買進成本）"],
              ["委託／成交","限價委託狀態與每筆成交損益"]],
-     notes:"估值用最新收盤價，非盤中即時價；成本買 0.1925%、賣 0.4925% 已計入。",
+     notes:"估值用最新收盤價，非盤中即時價；成本依目前策略參數（買＝手續費×折扣＋滑價，賣再加證交稅）已計入。",
      action:'<button type="button" class="btn" data-go="paper">前往模擬帳戶</button>'}
   ];
 }
@@ -15068,7 +15349,7 @@ function reservedCash(exceptOrderId){
   var p=loadPaper(), sum=0;
   p.orders.forEach(function(o){
     if(o.status==="委託中"&&o.side==="buy"&&o.id!==exceptOrderId)
-      sum+=o.qty*o.price*(1+BT_BUY_COST);
+      sum+=o.qty*o.price*(1+paperCosts().buy);
   });
   return sum;
 }
@@ -15110,17 +15391,17 @@ function executePaperTrade(side,symbol,name,qty,price,source,exceptOrderId){
   var fill={id:uid(),ts:Date.now(),symbol:symbol,name:name||paperName(symbol),
     side:side,qty:qty,price:price,source:source||"手動",pnl:null};
   if(side==="buy"){
-    var cost=qty*price*(1+BT_BUY_COST);
+    var cost=qty*price*(1+paperCosts().buy);
     var avail=p.cash-reservedCash(exceptOrderId);
     if(cost>avail+0.5)
-      throw new Error("可用現金不足：需要約 "+fmtNum(Math.round(cost))+" 元（含買進成本 0.1925%），可用 "+
+      throw new Error("可用現金不足：需要約 "+fmtNum(Math.round(cost))+" 元（含買進成本 "+(Math.round(paperCosts().buyPct*10000)/10000)+"%，依目前策略參數），可用 "+
         fmtNum(Math.round(avail))+" 元"+(reservedCash(exceptOrderId)>0?"（限價委託已保留 "+
         fmtNum(Math.round(reservedCash(exceptOrderId)))+" 元）":""));
     p.cash-=cost;
     var pos=p.positions[symbol]||{symbol:symbol,name:fill.name,qty:0,costTotal:0};
     pos.qty+=qty; pos.costTotal+=cost; if(fill.name) pos.name=fill.name;
     p.positions[symbol]=pos;
-    fill.amount=cost; fill.fee=qty*price*BT_BUY_COST;
+    fill.amount=cost; fill.fee=qty*price*paperCosts().buy;
   }else{
     var cur=p.positions[symbol];
     var availQty=(cur?cur.qty:0)-reservedShares(symbol,exceptOrderId);
@@ -15128,10 +15409,10 @@ function executePaperTrade(side,symbol,name,qty,price,source,exceptOrderId){
       throw new Error("可賣股數不足：持有 "+fmtNum(cur?cur.qty:0)+" 股"+
         (reservedShares(symbol,exceptOrderId)>0?"，其中 "+fmtNum(reservedShares(symbol,exceptOrderId))+
         " 股已被限價賣出委託保留":"")+"，這次要賣 "+fmtNum(qty)+" 股");
-    var proceeds=qty*price*(1-BT_SELL_COST);
+    var proceeds=qty*price*(1-paperCosts().sell);
     var avgCost=cur.costTotal/cur.qty;
     fill.pnl=proceeds-avgCost*qty;
-    fill.amount=proceeds; fill.fee=qty*price*BT_SELL_COST;
+    fill.amount=proceeds; fill.fee=qty*price*paperCosts().sell;
     p.cash+=proceeds;
     cur.qty-=qty; cur.costTotal-=avgCost*qty;
     if(cur.qty<=0) delete p.positions[symbol];
@@ -15201,10 +15482,10 @@ function paperTradeCardHTML(){
   var qty=parseFloat(f.qty)||0;
   var est="";
   if(f.type==="limit"&&parseFloat(f.limit)>0&&qty>0){
-    var amt=qty*parseFloat(f.limit)*(f.side==="buy"?(1+BT_BUY_COST):(1-BT_SELL_COST));
+    var amt=qty*parseFloat(f.limit)*(f.side==="buy"?(1+paperCosts().buy):(1-paperCosts().sell));
     est="以限價估計"+(f.side==="buy"?"需保留約 ":"可收回約 ")+fmtNum(Math.round(amt))+" 元（成本已計入）";
   }else if(info&&qty>0){
-    var amt2=qty*info.price*(f.side==="buy"?(1+BT_BUY_COST):(1-BT_SELL_COST));
+    var amt2=qty*info.price*(f.side==="buy"?(1+paperCosts().buy):(1-paperCosts().sell));
     est="以最新收盤價 "+fmtNum(info.price,2)+"（"+info.date+"）估計"+
       (f.side==="buy"?"需約 ":"可收回約 ")+fmtNum(Math.round(amt2))+" 元（成本已計入）";
   }else if(resolved&&ui.priceDb&&ui.priceDb.count&&!(resolved.symbol in ui.paperPrices)){
@@ -15212,7 +15493,7 @@ function paperTradeCardHTML(){
   }
   return '<section class="card paper-card"><h3>手動買賣</h3>'+
     '<p class="small muted" style="margin:0">紙上交易，不下單。市價以股價資料庫最新收盤價成交（非盤中即時價）；'+
-    '限價委託在最新收盤價達到限價時以收盤價撮合。成本買 0.1925%、賣 0.4925%。</p>'+
+    '限價委託在最新收盤價達到限價時以收盤價撮合。成本依目前策略參數：'+esc(costText(active().params))+'。</p>'+
     '<div class="seg2" style="margin-top:14px" role="tablist" aria-label="買進或賣出">'+
       '<button type="button" data-paper-side="buy" class="buy'+(f.side==="buy"?" on":"")+'">買進</button>'+
       '<button type="button" data-paper-side="sell" class="sell'+(f.side==="sell"?" on":"")+'">賣出</button></div>'+
@@ -15374,7 +15655,7 @@ function paperHTML(){
   return head+cards+
     '<div class="paper-grid">'+paperTradeCardHTML()+paperAllocCardHTML()+'</div>'+
     paperTablesHTML()+capitalCard+
-    '<p class="footer-note">模擬帳戶是紙上交易：價格為股價資料庫最新收盤價（非即時價），未計滑價與漲跌停無法成交等情況；成本買 0.1925%、賣 0.4925%。非投資建議。</p>';
+    '<p class="footer-note">模擬帳戶是紙上交易：價格為股價資料庫最新收盤價（非即時價），未計漲跌停無法成交等情況；成本依目前策略參數（買＝手續費×折扣＋滑價，賣再加證交稅），與回測引擎同一口徑。非投資建議。</p>';
 }
 function paperSetMsg(text,kind){ ui.paperMsg=text||""; ui.paperMsgKind=kind||""; }
 function bindPaper(){
@@ -15443,8 +15724,8 @@ function bindPaper(){
       var lp=parseFloat(f.limit);
       if(!(lp>0)){ paperSetMsg("限價要大於 0。","err"); renderContent(); return; }
       var p=loadPaper(), v=paperValuation();
-      if(f.side==="buy"&&q*lp*(1+BT_BUY_COST)>v.available+0.5){
-        paperSetMsg("可用現金不足以保留這筆委託：需要約 "+fmtNum(Math.round(q*lp*(1+BT_BUY_COST)))+
+      if(f.side==="buy"&&q*lp*(1+paperCosts().buy)>v.available+0.5){
+        paperSetMsg("可用現金不足以保留這筆委託：需要約 "+fmtNum(Math.round(q*lp*(1+paperCosts().buy)))+
           " 元，可用 "+fmtNum(Math.round(v.available))+" 元。","err"); renderContent(); return;
       }
       if(f.side==="sell"){
@@ -15508,9 +15789,9 @@ function bindPaper(){
       var totalMv=mvs.reduce(function(a,x){ return a+x.mv; },0);
       var rows=mvs.map(function(x){
         var weight=totalMv?x.mv/totalMv:0;
-        var qty=x.price?Math.floor(budget*weight/(x.price*(1+BT_BUY_COST))):0;
+        var qty=x.price?Math.floor(budget*weight/(x.price*(1+paperCosts().buy))):0;
         return {symbol:x.h.symbol,name:x.h.name||paperName(x.h.symbol),weight:weight,
-          price:x.price,qty:qty,amount:qty*(x.price||0)*(1+BT_BUY_COST)};
+          price:x.price,qty:qty,amount:qty*(x.price||0)*(1+paperCosts().buy)};
       });
       var need=rows.reduce(function(a,r){ return a+r.amount; },0);
       ui.paperAlloc.rows=rows;
@@ -16609,14 +16890,14 @@ var FAQ_ITEMS=[
    '<li><b>籌碼可回測：</b>匯入籌碼資料庫（法人買賣超歷史）後，外資買超／法人買超（近 5 日累計且連買至少 2 日）會真跑。</li>'+
    '<li><b>補充資料可回測：</b>等 fetch_extra_v1.js 跑完匯入補充資料庫後，毛利率高／提升、營業利益率高、負債比低、自由現金流為正會真跑，財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日）防偷看未來；融資減少／大戶持股增加與 20 個交易日前比較，大戶以外資持股比例近似、非集保大戶分級。</li>'+
    '<li><b>股本／董監可回測：</b>直接匯入 wpro_股本資料庫.json（不用跑程式）後，大型／小型股用市值近似真跑（實收資本額÷10×股價，股本快照回推、增資期間有誤差）；董監持股等富邦視窗空出來跑 fetch_director_v1.js 匯入，解析得到持股比例才真跑，解析不到明說未納入，快照無歷史日期、有前視限制。品質分數高、現金股利調高尚無資料來源，明說未納入。</li>'+
-   '<li><b>成交假設：</b>訊號日收盤選股並以收盤價成交，成本買 0.1925%／賣 0.4925% 已計入；未計滑價、低流動性與漲跌停無法成交。</li>'+
+   '<li><b>成交假設：</b>訊號日收盤選股並以收盤價成交，成本跟參數一致（買＝手續費率×折扣＋滑價，賣再加證交稅；預設買 0.1355%／賣 0.4355%）已計入，持股與交易紀錄同一口徑；低流動性與漲跌停無法成交未計。</li>'+
    '<li><b>研究紀律：</b>參數要在訓練期選、驗證期做樣本外驗證，不偷看答案；月營收跳升要查是否合併造成的一次性成長。</li></ul>'],
   ["排程會自己在背景執行嗎？",
    '<p>不會。W Pro 是靜態網頁，沒有背景程式：頁面關閉時排程不會自動執行、也不會通知。開啟頁面時會檢查到期並提示，你按「一鍵執行」才用回測引擎真跑更新；頁面開著時每分鐘檢查一次。真正全自動定時執行要靠助理這邊的排程或你電腦上的監控程式。</p>'],
   ["我的資料存在哪裡？換裝置還在嗎？",
    '<p>策略、排程、研究報告、總管對話、模擬帳戶與 Gemini 金鑰存在此瀏覽器本機，股價、基本面快照、歷史基本面、籌碼、補充資料、股本與董監持股資料庫存在 IndexedDB，都不上傳、不進 GitHub。換裝置或清除瀏覽器網站資料就會消失；重要策略請用「程式」頁籤下載程式碼備份，資料重新匯入即可。</p>'],
   ["模擬帳戶是真實下單嗎？價格即時嗎？",
-   '<p>不是。模擬帳戶是紙上交易，不連券商、不下單；買賣與估值用股價資料庫最新收盤價，不是盤中即時價，也未計滑價與漲跌停無法成交。盤中即時價要等富邦即時行情接上。</p>'],
+   '<p>不是。模擬帳戶是紙上交易，不連券商、不下單；買賣與估值用股價資料庫最新收盤價，不是盤中即時價，成本依目前策略參數計入（含滑價），未計漲跌停無法成交。盤中即時價要等富邦即時行情接上。</p>'],
   ["研究報告與總管的回答可信嗎？",
    '<p>兩者都由 Gemini 依你的本機數據生成，提示詞要求只能用提供的數據、不足就明說；但 AI 仍可能誤讀數字，請對照原始數據判斷。報告不含新聞、營收、財報與法人資料，非投資建議。</p>']
 ];
@@ -16640,7 +16921,7 @@ var DOC_CHAPTERS=[
    "換股太頻繁，成本與滑價吃掉報酬；太慢，又抱不住趨勢。持股檔數決定分散程度：10 檔集中、波動大，20 檔 × 5% 零股分散、小資金也買得起高價股。先前實測顯示持股太久會錯過新訊號，但錯過的訊號品質較差，20 檔分散是較穩健的解法。這些都要用自己的資料回測確認，不要照抄別人的參數。",
    "library","到策略庫比較"],
   ["停損與移動停利",
-   "停損是承認看錯的紀律：跌破進場價一定比例就出場，避免小虧變大虧。移動停利則是漲上去後跟著高點往上移，保護獲利又讓趨勢跑。常見組合是停損 12%、漲到 +18% 後啟動移動停利 20%；出場太緊會被震盪洗掉，太寬則浮虧深。定義要寫清楚並在訓練期選、驗證期驗，不要看完結果再改定義。",
+   "停損是承認看錯的紀律：跌破進場價一定比例就出場，避免小虧變大虧。移動停利則是漲上去後跟著高點往上移，保護獲利又讓趨勢跑。常見組合是停損 12%、漲到 +18% 後啟動移動停利 20%；出場太緊會被震盪洗掉，太寬則浮虧深。另一種佔位問題是慢牛：抱一千多天只賺一點，資金被卡住。時損就是時間出場——持有達天數且報酬低於門檻就走、慢牛收緊停利、或設最長持有上限；AI 優化已加「時損」研究方向逐回合驗證，過去實測時損整體曾扣分，所以要讓數據決定，不要憑感覺加。定義要寫清楚並在訓練期選、驗證期驗，不要看完結果再改定義。",
    "research","到 AI 研究調參數"],
   ["績效指標怎麼看",
    "年化報酬看成長速度，最大回撤看最痛時跌多少，夏普比率看每承擔一分波動換多少報酬，勝率看賺錢交易占比。四個要一起看：勝率低但賺賠比高也能賺錢（趨勢策略常見），年化高但回撤 -50% 多數人抱不住。蒙地卡羅試算用歷史日報酬重抽樣，估計未來路徑的分布，不是預測。",
@@ -16649,7 +16930,7 @@ var DOC_CHAPTERS=[
    "搜尋很多組參數，一定能找到歷史上最好看的一組，但那多半是把噪音當規律，叫過度配適。紀律是：訓練期選參數，驗證期用沒看過的期間做樣本外驗證；訓練排名對驗證幾乎無預測力時，要懷疑整套搜尋。先前實測中，籌碼過濾與站上均線族在驗證期衰退，就是過度配適的例子。",
    "library","到策略庫"],
   ["成本、滑價與流動性",
-   "台股買進成本約 0.1925%、賣出約 0.4925%（含手續費與證交稅），W Pro 回測已計入。但滑價、低流動性股票買不到、漲跌停無法成交，回測通常沒算，實際績效會比回測差。全市場回測含低流動性股票時，絕對數字更要打折看，相對比較較可信。",
+   "台股成本要跟自己的參數算：買進＝手續費率×折扣＋滑價，賣出再加證交稅 0.3%（預設 0.1425%×6折＋滑價 0.05%＝買 0.1355%／賣 0.4355%），W Pro 回測、持股與交易紀錄同一口徑已計入。但低流動性股票買不到、漲跌停無法成交，回測沒算，實際績效會比回測差。全市場回測含低流動性股票時，絕對數字更要打折看，相對比較較可信。",
    "catalog","看資料目錄"],
   ["從回測到紙上交易",
    "回測通過後，先紙上交易：用模擬帳戶照策略持股帶入、記錄每筆進出，觀察訊號出現時自己是否真的執行得了、滑價多大。紙上跑一段時間、確認紀律與數據都對得上，再考慮真實資金。排程管理可以定期重跑回測更新報告，提醒你檢查策略是否還符合原假設。",
