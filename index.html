@@ -277,6 +277,8 @@ code.inline{background:#f1f3f1;border-radius:6px;padding:1px 6px;font-size:13px}
 .month-detail .md-amt small{font-size:13.5px;font-weight:600;color:var(--muted)}
 .month-detail .md-item .k{font-size:12.5px;color:var(--muted)}
 .month-detail .md-item .v{font-size:16px;font-weight:700}
+/* 回測總計：接在月收益明細下方，底色加深與單月明細區分 */
+.month-detail.backtest-total{margin-top:10px;border:1.5px solid #c3d2c3;background:#f2f7f2}
 .month-amounts{margin-top:18px;border-top:1px solid var(--line-soft);padding-top:16px}
 .month-amounts .ma-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
 .month-amounts h3{margin:0;font-size:16px}
@@ -1831,14 +1833,15 @@ function parseDate(s){
 function dateStr(d){
   return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 }
-/* 日期精簡顯示：yearMode=true 必顯示年份、false 必省略、
-   未給則今年省略、往年顯示（單一日期用） */
-function fmtShortDate(s,yearMode){
+/* 全站日期規則（King 定版）：當年度只顯示 m/d，非當年度顯示 yyyy/m/d，
+   每個日期各自判斷（買入今年、賣出往年就只有賣出標年份，反之亦然）。
+   非日期字串（如「資料起點」）原樣回傳；完整日期另放 title 供懸停查看 */
+function fmtShortDate(s){
   if(!s) return "";
-  var p=String(s).split("-");
-  if(p.length<3) return String(s);
-  var showYear=yearMode===true||(yearMode!==false&&+p[0]!==new Date().getFullYear());
-  return (showYear?p[0]+"/":"")+(+p[1])+"/"+(+p[2]);
+  var p=String(s).trim().split(/[-/]/);
+  if(p.length<3||!/^\d{4}$/.test(p[0])) return String(s);
+  return (+p[0]!==new Date().getFullYear()?p[0]+"/":"")+
+    parseInt(p[1],10)+"/"+parseInt(p[2],10);
 }
 var toastTimer=null;
 function toast(msg){
@@ -2153,7 +2156,7 @@ function renderSidebar(){
 function updateSourceUI(){
   var st=active();
   var has=st.equity&&st.equity.length;
-  var period=has? st.equity[0].date+" 至 "+st.equity[st.equity.length-1].date : "";
+  var period=has? fmtShortDate(st.equity[0].date)+" 至 "+fmtShortDate(st.equity[st.equity.length-1].date) : "";
   var src=st.source||"富邦 API 資料庫";
   var conn=document.getElementById("sideConn"), foot=document.getElementById("sideSource");
   var sub=document.getElementById("subSrc"), pill=document.getElementById("subPill");
@@ -2509,7 +2512,7 @@ function heroHTML(st,m){
   var readout;
   if(ui.hoverIdx!=null){
     var r=m.rows[ui.hoverIdx], base=m.rows[0].value;
-    readout="<b>"+r.date+"</b>　累計 "+fmtPct(r.value/base-1)+"　淨值 "+(r.value/base).toFixed(2)+" 倍　回撤 "+fmtPct(m.ddSeries[ui.hoverIdx]);
+    readout="<b>"+fmtShortDate(r.date)+"</b>　累計 "+fmtPct(r.value/base-1)+"　淨值 "+(r.value/base).toFixed(2)+" 倍　回撤 "+fmtPct(m.ddSeries[ui.hoverIdx]);
   }else{
     readout="↔ 拖曳或點按可看任一天";
   }
@@ -2529,7 +2532,7 @@ function heroHTML(st,m){
   var yearNote=(ui.yearSel&&m.byYear[ui.yearSel]!=null)?
     ' '+ui.yearSel+' 年報酬 <b class="'+cls(m.byYear[ui.yearSel])+'">'+
     fmtPct(m.byYear[ui.yearSel])+'</b>。':"";
-  var rangeLabel=m.startDate.slice(0,4)+" – "+m.endDate.slice(5).replace("-","/");
+  var rangeLabel=fmtShortDate(m.startDate)+" – "+fmtShortDate(m.endDate);
   return '<div class="hero'+(neg?" neg":"")+'">'+
     '<div class="label">年化報酬</div>'+
     '<div class="range num">'+esc(rangeLabel)+'</div>'+
@@ -2545,7 +2548,7 @@ function heroHTML(st,m){
     '</div>'+
     '<div class="year-blocks">'+yearBlocks+'</div>'+
     '<div class="hero-foot"><span class="hero-src">資料來源：'+esc(st.source||"富邦 API 資料庫")+
-      '・'+m.startDate+' 至 '+m.endDate+
+      '・'+fmtShortDate(m.startDate)+' 至 '+fmtShortDate(m.endDate)+
       (st.benchName?'・大盤基準 '+esc(st.benchName):"")+'</span>'+
       '<div class="scale-seg" role="group" aria-label="區間切換">'+
       [[null,"全部"],[5,"近5年"],[1,"近1年"]].map(function(o){
@@ -2596,7 +2599,7 @@ function checkupHTML(st,m){
       ["earn","賺多少？",
         "年化 "+fmtPct(m.cagr)+(alpha!=null?"，超額報酬 "+fmtPct(alpha):"")+"，累計 "+m.multiple.toFixed(2)+" 倍",
         m.cagr>=0.15?"good":(m.cagr>=0.05?"ok":"warn"),
-        "回測期間 "+m.startDate+" 至 "+m.endDate+"（約 "+m.years.toFixed(1)+" 年），累計報酬 "+fmtPct(m.total)+
+        "回測期間 "+fmtShortDate(m.startDate)+" 至 "+fmtShortDate(m.endDate)+"（約 "+m.years.toFixed(1)+" 年），累計報酬 "+fmtPct(m.total)+
         (m.benchTotal!=null?"，同期"+(st.benchName||"大盤")+"累計 "+fmtPct(m.benchTotal):"（未匯入大盤序列）")+"。"+
         '<div class="kv"><div><span>年化報酬</span><b class="'+cls(m.cagr)+'">'+fmtPct(m.cagr)+'</b></div>'+
         '<div><span>累計報酬</span><b class="'+cls(m.total)+'">'+fmtPct(m.total)+'</b></div>'+
@@ -2604,11 +2607,11 @@ function checkupHTML(st,m){
       ["fall","跌多深？",
         "最大回撤 "+fmtPct(m.maxDD)+(m.recoverDays!=null?"，約 "+Math.round(m.recoverDays/30.4)+" 個月回到前高":"，尚未回到前高"),
         m.maxDD>=-0.15?"good":(m.maxDD>=-0.30?"ok":"warn"),
-        "最深回撤發生於 "+m.rows[m.peakIdx].date+" 高點至 "+m.rows[m.troughIdx].date+" 低點，跌幅 "+fmtPct(m.maxDD)+"。"+
+        "最深回撤發生於 "+fmtShortDate(m.rows[m.peakIdx].date)+" 高點至 "+fmtShortDate(m.rows[m.troughIdx].date)+" 低點，跌幅 "+fmtPct(m.maxDD)+"。"+
         (m.recoverDays!=null?"之後花了 "+fmtNum(m.recoverDays)+" 天回到前高。":"截至資料最後一天仍未回到該高點。")+
         '<div class="kv"><div><span>最大回撤</span><b class="down">'+fmtPct(m.maxDD)+'</b></div>'+
-        '<div><span>高點日期</span><b>'+m.rows[m.peakIdx].date+'</b></div>'+
-        '<div><span>低點日期</span><b>'+m.rows[m.troughIdx].date+'</b></div></div>'],
+        '<div><span>高點日期</span><b>'+fmtShortDate(m.rows[m.peakIdx].date)+'</b></div>'+
+        '<div><span>低點日期</span><b>'+fmtShortDate(m.rows[m.troughIdx].date)+'</b></div></div>'],
       ["steady","划算嗎？",
         (m.sharpe!=null?"夏普比率 "+m.sharpe.toFixed(2):"夏普比率 —")+"，年化波動 "+fmtPct(m.vol).replace("+",""),
         m.sharpe==null?"na":(m.sharpe>=1?"good":(m.sharpe>=0.5?"ok":"warn")),
@@ -2801,6 +2804,25 @@ function monthlyHTML(st,m){
     '<div class="md-item"><div class="k">月初淨值金額</div><div class="v num">'+fmtNum(Math.round(sa.start))+' 元</div></div>'+
     '<div class="md-item"><div class="k">月底淨值金額</div><div class="v num">'+fmtNum(Math.round(sa.end))+' 元</div></div>'+
   '</div>';
+  /* 回測總計：回測起日到最新資料日的總收益與總報酬率，
+     期末淨值金額與每月收益金額同一換算（初始資金×期末÷起點淨值），
+     總收益＝期末淨值金額－初始資金 */
+  var endAmt=capital*(m.rows[m.rows.length-1].value/m.rows[0].value);
+  var totalGain=endAmt-capital, totalRet=endAmt/capital-1;
+  var total='<div class="month-detail backtest-total" title="回測期間 '+m.startDate+' 至 '+m.endDate+'">'+
+    '<div class="md-main"><div class="md-label">回測總計（'+fmtShortDate(m.startDate)+' 至 '+
+      fmtShortDate(m.endDate)+'）總收益</div>'+
+      '<div class="md-amt num '+cls(totalGain)+'">'+fmtSignedMoney(totalGain)+' 元 <small>約 '+
+      fmtWan(totalGain)+'</small></div></div>'+
+    '<div class="md-item"><div class="k">總報酬率</div><div class="v num '+cls(totalRet)+'">'+
+      fmtPct(totalRet)+'</div></div>'+
+    '<div class="md-item"><div class="k">期末淨值金額</div><div class="v num">'+
+      fmtNum(Math.round(endAmt))+' 元</div></div>'+
+    '<div class="md-item"><div class="k">初始資金</div><div class="v num">'+
+      fmtNum(Math.round(capital))+' 元</div></div>'+
+    '<div class="md-item"><div class="k">年化報酬（參考）</div><div class="v num '+cls(m.cagr)+'">'+
+      fmtPct(m.cagr)+'</div></div>'+
+  '</div>';
   /* 每月收益金額清單：可切換年份 */
   var amtYear=(ui.monthAmtYear&&amts.byYear[ui.monthAmtYear])?ui.monthAmtYear:years[0];
   var chips=years.map(function(y){
@@ -2834,7 +2856,7 @@ function monthlyHTML(st,m){
     '<table><thead><tr><th>年月</th><th>月報酬</th><th>收益金額</th><th>月底淨值金額</th></tr></thead>'+
     '<tbody>'+rows+'</tbody></table></div>';
   return head+'<div class="card heat"><div class="hint">點一個月份，看該月收益金額並只看該月的交易紀錄（紅漲綠跌）；全年合計為當年各月報酬複利與全年收益金額，不滿整年以已有月份計算；滑鼠移到任一列，整列會亮起，方便沿列對照全年合計</div>'+
-    grid+detail+list+'</div></section>';
+    grid+detail+total+list+'</div></section>';
 }
 
 /* ---------- 交易紀錄 ---------- */
@@ -3048,8 +3070,8 @@ function tradesHTML(st){
   var page=ui.tradePage;
   var startIdx=(page-1)*PAGE_SIZE;
   var shown=sorted.slice(startIdx,startIdx+PAGE_SIZE), body="";
-  /* 日期精簡：買賣同年只寫月/日，跨年兩邊才標年份；
-     持有中只有買入日，今年省略、往年標年份。完整日期放 title 供懸停查看 */
+  /* 日期：當年度只寫 m/d、非當年度寫 yyyy/m/d，買賣各自判斷；
+     完整日期放 title 供懸停查看 */
   /* 圓形徽章：股名首字（無股名用代號首字），底色依代號固定挑色 */
   var avatarPalette=[["#1d4e89","#fff"],["#0e7c66","#fff"],["#b7791f","#fff"],
     ["#7c3aed","#fff"],["#c2410c","#fff"],["#0f766e","#fff"],
@@ -3059,11 +3081,10 @@ function tradesHTML(st){
     for(var i=0;i<sym.length;i++) hash=(hash*31+sym.charCodeAt(i))>>>0;
     var pal=avatarPalette[hash%avatarPalette.length];
     var initial=(x.name||sym).trim().charAt(0)||"股";
-    var crossYear=!!(x.buyDate&&x.sellDate&&x.buyDate.slice(0,4)!==x.sellDate.slice(0,4));
     var buyTxt=x.buyDate?((x.estDate?"約 ":"")+
-        fmtShortDate(x.buyDate,x.sellDate?crossYear:undefined)+(x.estDate?"（估計）":""))
+        fmtShortDate(x.buyDate)+(x.estDate?"（估計）":""))
       :"買入日不詳";
-    var sellTxt=x.sellDate?fmtShortDate(x.sellDate,crossYear):"持有中";
+    var sellTxt=x.sellDate?fmtShortDate(x.sellDate):"持有中";
     var fullTitle=(x.buyDate||"買入日不詳")+" → "+(x.sellDate||"持有中");
     var amtHtml=x.pnl!=null
       ?'<div class="amt num '+cls(x.pnl)+'">'+fmtSignedMoney(x.pnl)+' 元'+
@@ -3137,7 +3158,7 @@ function walkforwardHTML(st,m){
     '<li><b>規則：</b>每月底比較 00631L（元大台灣50正2）與 2330 的 126 日動量，持有動量較強且站上 200 日均線者；兩者都不符合時退守 0050。訊號隔日生效，每次換倉成本 0.2% 已計入淨值。</li>'+
     '<li><b>參數怎麼選：</b>126 日動量、200 日均線等參數，只用 2015–2020 訓練期從 72 組組合中依夏普比率選出並鎖定。</li>'+
     '<li><b>驗證期沒被偷看：</b>2021–2026 未參與選參數，也沒有用驗證期結果回頭調整參數或進出場位置；上方驗證期數字是參數鎖定後才跑出來的。</li>'+
-    '<li><b>目前持有：</b>'+o.currentSymbol+'（'+(WF_NAMES[o.currentSymbol]||"")+'），自 '+o.currentSince+' 起，依回測最後一筆持倉切換。</li>'+
+    '<li><b>目前持有：</b>'+o.currentSymbol+'（'+(WF_NAMES[o.currentSymbol]||"")+'），自 '+fmtShortDate(o.currentSince)+' 起，依回測最後一筆持倉切換。</li>'+
     '</ul>'+
     '<div class="oos-limit"><b>限制，先講清楚：</b>含 00631L 這檔 2 倍槓桿 ETF，波動衰減與回撤都會放大；'+
     '00631L 與 2330 是事後選定的強勢標的，有選股偏差，不能推論同規則套到其他標的也會贏；'+
@@ -3213,7 +3234,7 @@ function reportHTML(st){
     (ui.reportPro?"換回簡易版":"換成專業版")+'</button></div>'+
     '<div class="footer-note">W Pro 交易系統・資料來源：'+esc(st.source||"富邦 API 資料庫")+
     (st.benchName?"・大盤基準 "+esc(st.benchName):"")+
-    (m?"・資料期間 "+m.startDate+" 至 "+m.endDate:"")+
+    (m?"・資料期間 "+fmtShortDate(m.startDate)+" 至 "+fmtShortDate(m.endDate):"")+
     '<br>回測與試算皆以資料即時計算，不代表未來績效，非投資建議。</div>';
 }
 
@@ -3619,7 +3640,7 @@ var order=ui.holdOrderOpen?
 '<div class="order-panel"><h3>怎麼照訊號下單</h3>'+
 '<ol><li>換股日前先更新資料、重跑回測，取得最新一期持股名單；'+
 '這一頁是回測期末持股，不是即時訊號。</li>'+
-'<li>預定換股日（'+esc(next)+'，'+phrase+'）依新名單下單：'+
+'<li>預定換股日（'+fmtShortDate(next)+'，'+phrase+'）依新名單下單：'+
 '不在名單內的持股賣出，新進名單的買進，續抱的調整到目標比重'+
 '（目前每檔約 '+(data.rows.length?fmtPct(1/data.rows.length,1).replace("+",""):"—")+'）。</li>'+
 '<li>W Pro 訊號與進場用同日收盤價計算，實務下單成交價會與回測收盤價有差異；'+
@@ -3632,7 +3653,7 @@ return '<section class="block"><div class="block-head"><h2>下次換股</h2>'+
 '<div class="card next-reb-card">'+
 '<div class="next-reb-remind">'+
 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 10-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 003.4 0"/></svg>'+
-'<span class="txt">換股提醒：預定 <b class="num">'+esc(next)+'</b> 換股（'+
+'<span class="txt">換股提醒：預定 <b class="num">'+fmtShortDate(next)+'</b> 換股（'+
 phrase+'）'+(ui.holdRemind?"":"，提醒已關閉")+
 '<span class="small muted">（提醒只在此頁顯示，不會推播）</span></span>'+
 '<button type="button" class="switch'+(ui.holdRemind?" on":"")+
@@ -3640,7 +3661,7 @@ phrase+'）'+(ui.holdRemind?"":"，提醒已關閉")+
 '" aria-label="換股提醒開關"><span class="knob"></span></button></div>'+
 '<div class="next-reb-main"><div class="next-reb-progress">'+progress+'</div>'+
 '<div class="next-reb-date"><div class="d-label">預定換股 · '+phrase+'</div>'+
-'<div class="d-big num">'+esc(next)+'</div></div></div>'+
+'<div class="d-big num">'+fmtShortDate(next)+'</div></div></div>'+
 '<button type="button" class="next-reb-detail-btn" id="holdDetailBtn">'+
 (ui.holdDetailOpen?"收起資料明細 ▴":"資料明細 ▾")+'</button>'+
 detail+'</div>'+order+'</section>';
@@ -3662,7 +3683,7 @@ var dEnd=parseDate(data.endDate), dNext=parseDate(next);
 if(dEnd&&dNext) daysTo=Math.round((dNext-dEnd)/86400000);
 }
 var title=data.endDate
-?"持股算到 "+fmtShortDate(data.endDate,false)+" · "+rows.length+" 檔"
+?"持股算到 "+fmtShortDate(data.endDate)+" · "+rows.length+" 檔"
 :"持股地圖 · "+rows.length+" 檔";
 var withCum=rows.filter(function(r){return r.cumPct!=null;});
 var wSum=withCum.reduce(function(a,r){return a+r.wHold;},0);
@@ -3711,22 +3732,18 @@ return (b.cumPct==null?-Infinity:b.cumPct)-(a.cumPct==null?-Infinity:a.cumPct);
 });
 var showAll=!!ui.holdShowAll||sorted.length<=8;
 var shown=showAll?sorted:sorted.slice(0,8);
-function dTxt(date,other){
-if(!date) return "";
-var cross=!!(other&&date.slice(0,4)!==other.slice(0,4));
-return fmtShortDate(date,other?cross:undefined);
-}
+function dTxt(date){ return fmtShortDate(date); }
 var body=shown.map(function(r){
 var h=r.h, line2, title2="";
 var priceTxt=h.price!=null?fmtNum(h.price,2):"—";
 if(r.continued&&h.lastRebDate&&h.lastRebPrice!=null){
 if(r.entryDate&&r.entryPrice!=null){
-line2=dTxt(r.entryDate,h.lastRebDate)+" 進場 "+fmtNum(r.entryPrice,2)+
-" · "+dTxt(h.lastRebDate,r.entryDate)+" 重算 "+fmtNum(h.lastRebPrice,2)+
+line2=dTxt(r.entryDate)+" 進場 "+fmtNum(r.entryPrice,2)+
+" · "+dTxt(h.lastRebDate)+" 重算 "+fmtNum(h.lastRebPrice,2)+
 (r.periodPct!=null?" · 本期"+fmtPct(r.periodPct,2):"")+
 " · 現價 "+priceTxt;
 }else{
-line2="續抱 · "+dTxt(h.lastRebDate,null)+" 重算 "+fmtNum(h.lastRebPrice,2)+
+line2="續抱 · "+dTxt(h.lastRebDate)+" 重算 "+fmtNum(h.lastRebPrice,2)+
 (r.periodPct!=null?" · 本期"+fmtPct(r.periodPct,2):"")+
 " · 現價 "+priceTxt;
 }
@@ -3734,12 +3751,12 @@ title2="進場 "+(r.entryDate||"不詳")+"・最近換股重算 "+h.lastRebDate+
 "・右側累計盈虧以進場價計，本期以重算價計";
 }else if(r.entryDate&&r.entryPrice!=null){
 var sig=h.signalDate||(st.backtestMeta?r.entryDate:null);
-line2=dTxt(r.entryDate,sig)+" 進場 "+fmtNum(r.entryPrice,2)+
-(sig?" · 訊號日 "+dTxt(sig,r.entryDate):" · 訊號日未提供")+
+line2=dTxt(r.entryDate)+" 進場 "+fmtNum(r.entryPrice,2)+
+(sig?" · 訊號日 "+dTxt(sig):" · 訊號日未提供")+
 " · 現價 "+priceTxt+(r.derived?"（進場資訊由交易紀錄推算）":"");
 title2="進場 "+r.entryDate+(sig?"・訊號日 "+sig:"")+"・累計盈虧以進場價為基準";
 }else if(r.entryDate){
-line2=dTxt(r.entryDate,null)+" 進場 · 進場價未提供 · 現價 "+priceTxt;
+line2=dTxt(r.entryDate)+" 進場 · 進場價未提供 · 現價 "+priceTxt;
 title2="進場 "+r.entryDate+"，進場價未提供，盈虧無法計算";
 }else{
 line2="進場資訊未提供"+
@@ -3773,8 +3790,8 @@ var detailSection='<section class="block"><div class="block-head hold-head"><h2>
 '<span class="hold-count">'+rows.length+'</span></h2>'+
 '<div class="trade-sort" role="group" aria-label="持股排序">'+sortPills+'</div></div>'+
 '<div class="card pair-list">'+body+'</div>'+more+summary+
-(st.backtestMeta?'<p class="small muted" style="margin-top:12px">這是股價資料庫回測的期末持股（'+esc(st.backtestMeta.periodEnd||"")+'），不是即時帳戶持股；股數以金額權重模擬，未計整股取整。右側累計盈虧以進場價（加權平均，含加碼）起算，續抱另列本期（最近換股重算價起算）。W Pro 訊號與進場同日收盤，FinLab 是訊號隔日進場，日期差一天。</p>':"")+
-(st.oos?'<p class="small muted" style="margin-top:12px">目前持有 '+st.oos.currentSymbol+'（'+(WF_NAMES[st.oos.currentSymbol]||"")+'），自 '+st.oos.currentSince+' 起，依回測最後一筆持倉切換。進場價未提供，盈虧不顯示假數字；股數以初始資金 100 萬元 × 期末淨值倍數 ÷ 現價估算。這是回測持倉，不是即時帳戶持股。</p>':"")+
+(st.backtestMeta?'<p class="small muted" style="margin-top:12px">這是股價資料庫回測的期末持股（'+fmtShortDate(st.backtestMeta.periodEnd||"")+'），不是即時帳戶持股；股數以金額權重模擬，未計整股取整。右側累計盈虧以進場價（加權平均，含加碼）起算，續抱另列本期（最近換股重算價起算）。W Pro 訊號與進場同日收盤，FinLab 是訊號隔日進場，日期差一天。</p>':"")+
+(st.oos?'<p class="small muted" style="margin-top:12px">目前持有 '+st.oos.currentSymbol+'（'+(WF_NAMES[st.oos.currentSymbol]||"")+'），自 '+fmtShortDate(st.oos.currentSince)+' 起，依回測最後一筆持倉切換。進場價未提供，盈虧不顯示假數字；股數以初始資金 100 萬元 × 期末淨值倍數 ÷ 現價估算。這是回測持倉，不是即時帳戶持股。</p>':"")+
 (!st.backtestMeta&&!st.oos?'<p class="small muted" style="margin-top:12px">資料來源：'+esc(st.source||"富邦 API 資料庫匯出")+'。匯入持股沒有進場日／訊號日欄位時明說未提供，盈虧以成本價為基準。</p>':"")+
 '</section>';
 return mapSection+nextRebHTML(st,data)+detailSection;
@@ -3952,7 +3969,7 @@ function aiHTML(st){
         }).join("")+'</select> '+
         '<span class="small muted">每回合輪流從年化報酬前 N 名的版本接著改，改完仍跟目前最佳版比，較好才留下；選前 1 名就是只在最佳版上繼續。</span></div>'
       :"")+
-    '<br><span class="small muted">邊界（研究目標）：持股上限 '+(goal.holdingsCap||30)+' 檔・回測 '+(goal.start||"資料起點")+' 至 '+(goal.end||"迄今")+'・滑價 '+(goal.slippage||0)+'%・'+esc(aiOptScoreText(goal))+'</span></div>'+
+    '<br><span class="small muted">邊界（研究目標）：持股上限 '+(goal.holdingsCap||30)+' 檔・回測 '+fmtShortDate(goal.start||"資料起點")+' 至 '+fmtShortDate(goal.end||"迄今")+'・滑價 '+(goal.slippage||0)+'%・'+esc(aiOptScoreText(goal))+'</span></div>'+
     '<div class="opt-branch" style="margin-top:4px"><button type="button" class="opt-link" id="optRulesToggle" aria-expanded="'+(!!ui.optRulesOpen)+'">執行規則 '+(ui.optRulesOpen?"▾":"▸")+'</button>'+
     (ui.optRulesOpen
       ?'<div class="opt-rules-body"><ul>'+
@@ -5731,7 +5748,7 @@ function autoOptCardHTML(st){
     esc(loop.rounds||10)+'"'+(loop.running?" disabled":"")+'>'+
     '<div class="help">預設 10 回合，可改 1–30 回合</div></div>'+
     '<div class="auto-opt-meta">研究目標邊界：持股上限 '+(goal.holdingsCap||30)+
-    ' 檔・回測 '+(goal.start||"資料起點")+" 至 "+(goal.end||"迄今")+
+    ' 檔・回測 '+fmtShortDate(goal.start||"資料起點")+" 至 "+fmtShortDate(goal.end||"迄今")+
     '・滑價 '+(goal.slippage||0)+'%<br>'+esc(aiOptScoreText(goal))+
     '<br>全市場逐回合真跑需要一段時間，跑的時候請不要關閉頁面；停止後保留目前最佳版，不自動覆蓋原策略。</div>'+
     '</div>'+autoOptSessionHTML(st,{showLog:true})+'</section>';
@@ -6072,7 +6089,7 @@ function dataQualityHTML(){
      "月營收次月 11 日後才可用；補充財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日）；估值、融資券、外資持股取訊號日當日或之前最近一筆。例外：股本與董監是匯入當下快照回推全期間，有前視限制，相關條件已標明近似／快照。"],
     ["存活偏誤","要注意",
      "股票池是目前上市櫃名單，已下市股票不在資料裡，絕對報酬與年化會高估，只有相對比較較可信。四碼普通股預設還排除 00／91 開頭。"],
-    ["資料即時性",db.count?"股價至 "+intToDateStr(db.last):"尚未匯入股價庫",
+    ["資料即時性",db.count?"股價至 "+fmtShortDate(intToDateStr(db.last)):"尚未匯入股價庫",
      db.count?("股價庫最新交易日 "+intToDateStr(db.last)+"，是日 K 收盤資料、沒有盤中即時價；基本面與補充資料以各資料庫產生日期為準，過期請重跑下載工具再匯入。")
        :"尚未匯入股價資料庫，回測與 AI 優化都無法真跑；匯入後這裡會顯示最新交易日。"],
     ["流動性與滑價","未計滑價",
@@ -6457,7 +6474,7 @@ function metricsHTML(st){
   var m=computeMetrics(filteredEquity(st));
   if(!m) return '<p>「'+esc(st.name)+'」目前沒有淨值資料，無法計算指標。把本機回測的淨值序列匯入後，這裡會即時算出年化、夏普、最大回撤與波動率。</p>'+
     '<div class="msg-actions"><button type="button" class="btn primary" data-open-import="equity">匯入淨值序列</button></div>';
-  return '<p>以「'+esc(st.name)+'」既有淨值序列（'+m.startDate+' 至 '+m.endDate+'）即時計算：</p>'+
+  return '<p>以「'+esc(st.name)+'」既有淨值序列（'+fmtShortDate(m.startDate)+' 至 '+fmtShortDate(m.endDate)+'）即時計算：</p>'+
     '<div class="metric-row">'+
     '<div class="metric-cell"><div class="k">年化報酬</div><div class="v num '+cls(m.cagr)+'">'+fmtPct(m.cagr)+'</div></div>'+
     '<div class="metric-cell"><div class="k">夏普比率</div><div class="v num">'+(m.sharpe==null?"—":m.sharpe.toFixed(2))+'</div></div>'+
@@ -7445,7 +7462,7 @@ function priceDbStatusText(){
   if(db.status==="error") return "股價資料庫讀取失敗："+(db.error||"");
   if(!db.count) return "尚未匯入股價資料庫";
   return "股價資料庫已匯入 "+fmtNum(db.count)+" 檔・"+fmtNum(db.totalRows)+" 筆日K・"+
-    intToDateStr(db.first)+" 至 "+intToDateStr(db.last)+
+    fmtShortDate(intToDateStr(db.first))+" 至 "+fmtShortDate(intToDateStr(db.last))+
     (db.has0050?"・含 0050 基準":"・缺 0050 基準");
 }
 
@@ -7519,7 +7536,7 @@ function importPriceFiles(fileList){
     var db=ui.priceDb;
     var msg="匯入完成：本次處理 "+fmtNum(doneStocks)+" 檔，資料庫目前共 "+fmtNum(db.count)+
       " 檔、"+fmtNum(db.totalRows)+" 筆日K"+
-      (db.count?"，日期 "+intToDateStr(db.first)+" 至 "+intToDateStr(db.last):"")+
+      (db.count?"，日期 "+fmtShortDate(intToDateStr(db.first))+" 至 "+fmtShortDate(intToDateStr(db.last)):"")+
       (db.has0050?"，含 0050 基準。":"，注意：還沒有 0050，大盤基準會缺。");
     if(errors.length) msg+=" 有 "+errors.length+" 個問題："+errors.slice(0,5).join("；")+
       (errors.length>5?"…（其餘略）":"");
@@ -7577,10 +7594,10 @@ function renderPriceSummary(){
     var s=db.summaries[code];
     return '<div class="price-row"><b>'+esc(code)+'</b><span class="price-name">'+esc(s.name||"")+'</span>'+
       '<span class="num">'+fmtNum(s.count)+' 筆</span>'+
-      '<span class="num muted">'+intToDateStr(s.first)+'～'+intToDateStr(s.last)+'</span></div>';
+      '<span class="num muted">'+fmtShortDate(intToDateStr(s.first))+'～'+fmtShortDate(intToDateStr(s.last))+'</span></div>';
   }).join("");
   el.innerHTML='<p style="margin:0 0 8px"><b>'+esc(priceDbStatusText())+'</b>'+
-    (db.updatedAt?' <span class="small muted">（更新於 '+new Date(db.updatedAt).toLocaleString("zh-TW")+'）</span>':"")+'</p>'+
+    (db.updatedAt?' <span class="small muted">（更新於 '+fmtDateTime(db.updatedAt)+'）</span>':"")+'</p>'+
     '<div class="price-list">'+rows+'</div>'+
     '<p class="small muted" style="margin:8px 0 0">'+
     (q?"符合「"+esc(q)+"」共 "+fmtNum(shown.length)+" 檔":"共 "+fmtNum(codes.length)+" 檔")+
@@ -7895,7 +7912,7 @@ function chipStatusText(){
   if(c.status==="error") return "籌碼資料庫讀取失敗："+(c.error||"");
   if(!c.count) return "尚未匯入籌碼資料庫";
   return "籌碼資料庫已匯入 "+fmtNum(c.count)+" 檔・"+fmtNum(c.totalRows)+" 筆法人買賣超・"+
-    intToDateStr(c.first)+" 至 "+intToDateStr(c.last)+
+    fmtShortDate(intToDateStr(c.first))+" 至 "+fmtShortDate(intToDateStr(c.last))+
     (c.generated?"・產生日期 "+rocDateText(c.generated):"");
 }
 function setChipImportProgress(text,pct){
@@ -7960,7 +7977,7 @@ function importChipFiles(fileList){
     var c=ui.chip;
     var msg="匯入完成：本次處理 "+fmtNum(doneStocks)+" 檔，資料庫目前共 "+fmtNum(c.count)+
       " 檔、"+fmtNum(c.totalRows)+" 筆法人買賣超"+
-      (c.count?"，日期 "+intToDateStr(c.first)+" 至 "+intToDateStr(c.last):"")+
+      (c.count?"，日期 "+fmtShortDate(intToDateStr(c.first))+" 至 "+fmtShortDate(intToDateStr(c.last)):"")+
       "。外資買超／法人買超條件現在可納入回測。";
     if(errors.length) msg+=" 有 "+errors.length+" 個問題："+errors.slice(0,5).join("；")+
       (errors.length>5?"…（其餘略）":"");
@@ -9993,7 +10010,7 @@ function runBacktestFlow(st){
     ui.hoverIdx=null; ui.monthFilter=null; ui.tradePage=1;
     var m=computeMetrics(filteredEquity(st));
     var html='<p>回測完成，已寫入「'+esc(st.name)+'」：全市場 '+fmtNum(result.meta.universeCount)+
-      ' 檔、'+esc(result.meta.periodStart)+' 至 '+esc(result.meta.periodEnd)+'、'+
+      ' 檔、'+fmtShortDate(result.meta.periodStart)+' 至 '+fmtShortDate(result.meta.periodEnd)+'、'+
       freqLabel(cfg.rebalance)+'換股共 '+result.meta.rebalanceCount+' 次，平均持有 '+
       result.meta.avgHoldings.toFixed(1)+' 檔。</p>';
     if(m){
@@ -10045,10 +10062,10 @@ function backtestMetaHTML(st){
   var meta=st.backtestMeta;
   if(!meta) return "";
   return '<section class="block"><div class="block-head"><h2>回測假設與限制</h2>'+
-    '<span class="note">股價資料庫真跑・'+esc(String(meta.ranAt||"").slice(0,10))+'</span></div>'+
+    '<span class="note">股價資料庫真跑・'+fmtShortDate(String(meta.ranAt||"").slice(0,10))+'</span></div>'+
     '<div class="card oos-card">'+
     '<p class="oos-verdict">用全市場 <b>'+fmtNum(meta.universeCount)+' 檔</b>還原股價日K，'+
-    esc(meta.periodStart)+' 至 '+esc(meta.periodEnd)+'，'+freqLabel(meta.rebalance)+'換股共 '+
+    fmtShortDate(meta.periodStart)+' 至 '+fmtShortDate(meta.periodEnd)+'，'+freqLabel(meta.rebalance)+'換股共 '+
     meta.rebalanceCount+' 次，目標持有 '+meta.holdingsCount+' 檔（每檔權重約 '+
     fmtPct(meta.weightEach,1).replace("+","")+'），平均實際持有 '+meta.avgHoldings.toFixed(1)+
     ' 檔、平均現金比重 '+fmtPct(meta.avgCashRatio,1).replace("+","")+'，共 '+
@@ -10412,7 +10429,7 @@ function briefDataText(){
     return g.name+" "+fmtPct(g.ret,2)+"（上漲 "+g.up+" 家、下跌 "+g.down+" 家）"; }).join("、"); }
   function stockList(list){ return list.map(function(s){
     return s.symbol+" "+s.name+" "+fmtPct(s.ret1,2); }).join("、"); }
-  return "資料庫最新交易日："+intToDateStr(m.latestDate)+"（"+weekdayLabel(m.latestDate)+"），"+
+  return "資料庫最新交易日："+fmtShortDate(intToDateStr(m.latestDate))+"（"+weekdayLabel(m.latestDate)+"），"+
     "涵蓋 "+fmtNum(m.stockCount)+" 檔。"+
     (f.etf?"0050 收盤 "+fmtNum(f.etf.close,2)+"，單日 "+fmtPct(f.etf.ret1,2)+
       "，近 5 日 "+fmtPct(f.etf.ret5,2)+"，近 20 日 "+fmtPct(f.etf.ret20,2)+"。":"資料庫缺 0050。")+
@@ -10469,13 +10486,13 @@ function briefHTML(){
   var state=watchStateHTML("今日盤勢",note);
   if(state) return state;
   var m=ui.market,f=briefFacts(),L=f.L,etf=f.etf;
-  var dateLabel=intToDateStr(m.latestDate)+"（"+weekdayLabel(m.latestDate)+"）";
+  var dateLabel=fmtShortDate(intToDateStr(m.latestDate))+"（"+weekdayLabel(m.latestDate)+"）";
   function metric(k,v,sub,vCls){
     return '<div class="card sum-card"><div class="k">'+k+'</div>'+
       '<div class="v num '+(vCls||"")+'">'+v+'</div><div class="s">'+sub+'</div></div>';
   }
   var metrics='<div class="sum-grid watch-metrics">'+
-    metric("最新交易日",intToDateStr(m.latestDate).slice(5),weekdayLabel(m.latestDate)+"・涵蓋 "+fmtNum(m.stockCount)+" 檔")+
+    metric("最新交易日",fmtShortDate(intToDateStr(m.latestDate)),weekdayLabel(m.latestDate)+"・涵蓋 "+fmtNum(m.stockCount)+" 檔")+
     (etf?metric("0050 元大台灣50",fmtNum(etf.close,2),
       '單日 <span class="'+cls(etf.ret1)+'">'+fmtPct(etf.ret1,2)+'</span>・近 20 日 <span class="'+cls(etf.ret20)+'">'+fmtPct(etf.ret20,2)+"</span>",cls(etf.ret1))
       :metric("0050","—","資料庫缺 0050，匯入時請確認有這一檔"))+
@@ -10652,7 +10669,7 @@ function industryHTML(){
   }
   return watchHeadHTML("產業資訊",note)+
     '<div class="freq-row" style="margin-bottom:14px"><span class="freq-label">期間</span>'+
-    '<span class="small muted">最新交易日 '+intToDateStr(ui.market.latestDate)+'</span>'+
+    '<span class="small muted">最新交易日 '+fmtShortDate(intToDateStr(ui.market.latestDate))+'</span>'+
     '<div class="freq-seg" role="tablist" aria-label="產業漲跌期間">'+seg+'</div></div>'+
     '<div class="card treemap-card">'+svg+
     '<div class="treemap-legend"><span class="down">綠＝跌</span>'+
@@ -10690,9 +10707,9 @@ function scoreHistorySVG(series){
   s+='<circle cx="'+X(series.length-1)+'" cy="'+Y(last.score)+'" r="4.5" fill="'+
     (last.score>=50?"#E5484D":"#0E9F6E")+'"/>';
   s+='<text x="'+padL+'" y="'+(H-8)+'" font-size="12" fill="#9aa09a">'+
-    intToDateStr(series[0].date)+'</text>';
+    fmtShortDate(intToDateStr(series[0].date))+'</text>';
   s+='<text x="'+(W-padR)+'" y="'+(H-8)+'" font-size="12" fill="#9aa09a" text-anchor="end">'+
-    intToDateStr(last.date)+'</text>';
+    fmtShortDate(intToDateStr(last.date))+'</text>';
   s+='</svg>';
   return s;
 }
@@ -10737,7 +10754,7 @@ function marketHTML(){
     '<div class="score-num num '+(L.score>=55?"up":(L.score<45?"down":""))+'">'+
     L.score.toFixed(0)+'<small> / 100</small></div>'+
     '<div class="score-label">'+scoreLabel(L.score)+'</div>'+
-    '<p class="muted small">最新交易日 '+intToDateStr(m.latestDate)+'（'+weekdayLabel(m.latestDate)+'）'+
+    '<p class="muted small">最新交易日 '+fmtShortDate(intToDateStr(m.latestDate))+'（'+weekdayLabel(m.latestDate)+'）'+
     (m.prev?'・前一交易日 '+m.prev.score.toFixed(0)+' 分（'+scoreLabel(m.prev.score)+'）':"")+'</p>'+
     '<div class="score-scale"><i style="left:'+L.score.toFixed(0)+'%"></i></div>'+
     '<div class="score-scale-labels"><span>0 空頭偏強</span><span>50 中性</span><span>100 多頭偏強</span></div>'+
@@ -10819,7 +10836,7 @@ function stratCardHTML(st){
   function metric(k,v,klass){
     return '<div><div class="k">'+k+'</div><div class="v num '+(klass||"")+'">'+v+'</div></div>';
   }
-  var period=m?esc(m.startDate)+" 至 "+esc(m.endDate):"尚無淨值資料";
+  var period=m?fmtShortDate(m.startDate)+" 至 "+fmtShortDate(m.endDate):"尚無淨值資料";
   var canRun=conds.length&&splitConditions(conds).used.length;
   return '<article class="card strat-card" data-lib-card="'+st.id+'" tabindex="0" role="button" '+
     'aria-label="打開策略 '+esc(st.name)+' 的報告">'+
@@ -10939,7 +10956,7 @@ function exampleCardHTML(def){
       '<div><div class="k">年化報酬</div><div class="v num '+cls(m.cagr)+'">'+fmtPct(m.cagr)+'</div></div>'+
       '<div><div class="k">夏普比率</div><div class="v num">'+(m.sharpe==null?"—":m.sharpe.toFixed(2))+'</div></div>'+
       '<div><div class="k">最大回撤</div><div class="v num '+cls(m.maxDD)+'">'+fmtPct(m.maxDD)+'</div></div>'+
-      '<div><div class="k">回測期間</div><div class="v num" style="font-size:13.5px">'+esc(m.startDate)+' 起</div></div></div>'
+      '<div><div class="k">回測期間</div><div class="v num" style="font-size:13.5px">'+fmtShortDate(m.startDate)+' 起</div></div></div>'
      :'<p class="small muted" style="margin:0">績效不預先填寫：'+(hasDb
         ?"按下方按鈕用你的股價資料庫真跑回測，跑完才顯示年化／夏普／回撤。"
         :"尚未匯入股價資料庫，建立後先標「未回測」；匯入全市場日K 後按回測真跑，跑完才顯示績效。")+'</p>')+
@@ -11075,7 +11092,7 @@ function catalogDatasets(){
      desc:"上市櫃普通股＋ETF 的還原股價日K，由你在自己電腦用富邦 API（fetch_all.js）下載後匯入。看盤三頁、回測引擎與模擬帳戶估值都用這份資料；金鑰與憑證不離開你的電腦，資料只存在此瀏覽器 IndexedDB。",
      kv:[["涵蓋檔數",db.count?fmtNum(db.count)+" 檔":"—"],
          ["日K筆數",db.count?fmtNum(db.totalRows)+" 筆":"—"],
-         ["日期範圍",db.count?intToDateStr(db.first)+" 至 "+intToDateStr(db.last):"2010 年起（下載後匯入）"],
+         ["日期範圍",db.count?fmtShortDate(intToDateStr(db.first))+" 至 "+fmtShortDate(intToDateStr(db.last)):"2010 年起（下載後匯入）"],
          ["大盤基準",db.count?(db.has0050?"含 0050 元大台灣50":"缺 0050，基準會缺"):"—"],
          ["來源","富邦 API（本機 fetch_all.js 下載）"],
          ["更新方式","重跑 fetch_all.js 後重新匯入 JSON，逐檔覆蓋更新"],
@@ -11145,7 +11162,7 @@ function catalogDatasets(){
      desc:"外資、投信、自營商每日買賣超（股），由 fetch_chip.js 用富邦法人買賣超下載（金鑰與憑證不離開你的電腦）。籌碼有歷史，外資買超／法人買超（近 5 個交易日累計買超為正、且最近連續買超至少 2 日）可納入回測引擎真跑。提醒：先前實測籌碼過濾在月頻持有下扣分，用之前先看回測結果、別直接當必要條件。融資券與外資持股見下方補充資料庫。",
      kv:[["涵蓋檔數",chip.count?fmtNum(chip.count)+" 檔":"—"],
          ["買賣超筆數",chip.count?fmtNum(chip.totalRows)+" 筆":"—"],
-         ["日期範圍",chip.count?intToDateStr(chip.first)+" 至 "+intToDateStr(chip.last):"—"],
+         ["日期範圍",chip.count?fmtShortDate(intToDateStr(chip.first))+" 至 "+fmtShortDate(intToDateStr(chip.last)):"—"],
          ["產生日期",chip.count?rocDateText(chip.generated):"—"],
          ["來源","富邦 API 法人買賣超（本機 fetch_chip.js 下載）"],
          ["更新方式","重跑 fetch_chip.js 後重新匯入多份 JSON，逐檔覆蓋更新"],
@@ -11251,7 +11268,7 @@ function catalogHTML(){
     '<button type="button" class="btn" data-open-import="director">匯入董監持股</button></div></div>'+dbStatusOverviewHTML();
   var metrics='<div class="sum-grid watch-metrics">'+
     '<div class="card sum-card"><div class="k">可用資料集</div><div class="v num">'+ready+' <span class="small muted">/ '+sets.length+'</span></div><div class="s">其餘為規劃中，尚未匯入</div></div>'+
-    '<div class="card sum-card"><div class="k">股價資料庫</div><div class="v num">'+(db.count?fmtNum(db.count)+' <span class="small muted">檔</span>':"尚未匯入")+'</div><div class="s">'+(db.count?intToDateStr(db.first)+" 至 "+intToDateStr(db.last):"跑 fetch_all.js 下載後匯入")+'</div></div>'+
+    '<div class="card sum-card"><div class="k">股價資料庫</div><div class="v num">'+(db.count?fmtNum(db.count)+' <span class="small muted">檔</span>':"尚未匯入")+'</div><div class="s">'+(db.count?fmtShortDate(intToDateStr(db.first))+" 至 "+fmtShortDate(intToDateStr(db.last)):"跑 fetch_all.js 下載後匯入")+'</div></div>'+
     '<div class="card sum-card"><div class="k">日K總筆數</div><div class="v num">'+(db.count?fmtNum(db.totalRows):"—")+'</div><div class="s">還原股價・存於此瀏覽器 IndexedDB</div></div></div>';
   var cards=sets.map(function(s){
     var open=!!ui.catalogOpen[s.id];
@@ -11477,7 +11494,7 @@ function paperSuggestHTML(q){
   return '<div class="suggest-list">'+codes.map(function(code){
     var s=summaries[code];
     return '<button type="button" data-paper-pick="'+esc(code)+'"><b>'+esc(code)+'</b> '+esc(s.name||"")+
-      '<span class="muted">'+fmtNum(s.count)+' 筆日K・至 '+intToDateStr(s.last)+'</span></button>';
+      '<span class="muted">'+fmtNum(s.count)+' 筆日K・至 '+fmtShortDate(intToDateStr(s.last))+'</span></button>';
   }).join("")+'</div>';
 }
 function paperTradeCardHTML(){
@@ -11588,7 +11605,7 @@ function paperTablesHTML(){
           '<td data-label="股數" class="num">'+fmtNum(r.qty)+'</td>'+
           '<td data-label="平均成本" class="num">'+fmtNum(r.avgCost,2)+'</td>'+
           '<td data-label="最新收盤" class="num">'+(r.price!=null?fmtNum(r.price,2)+
-            ' <span class="small muted">'+esc(r.priceDate||"")+'</span>':"尚無價格，以成本估值")+'</td>'+
+            ' <span class="small muted">'+fmtShortDate(r.priceDate||"")+'</span>':"尚無價格，以成本估值")+'</td>'+
           '<td data-label="市值" class="num">'+fmtNum(Math.round(r.mv))+'</td>'+
           '<td data-label="未實現損益" class="num '+cls(r.pnl)+'">'+fmtNum(Math.round(r.pnl))+
             (r.pnlPct!=null?' <span class="small">('+fmtPct(r.pnlPct)+')</span>':"")+'</td>'+
@@ -11602,7 +11619,7 @@ function paperTablesHTML(){
     else body='<div class="card table-card" style="border-top:none;border-radius:0 0 16px 16px"><table><thead><tr>'+
       '<th class="l">股票</th><th>方向</th><th>股數</th><th>限價</th><th>狀態</th><th>委託時間</th><th></th></tr></thead><tbody>'+
       p.orders.map(function(o){
-        var status=o.status+(o.status==="已成交"?"（"+fmtNum(o.fillPrice,2)+"・"+esc(o.fillDate||"")+"）":"")+
+        var status=o.status+(o.status==="已成交"?"（"+fmtNum(o.fillPrice,2)+"・"+fmtShortDate(o.fillDate||"")+"）":"")+
           (o.status==="失敗"?"："+esc(o.failReason||""):"");
         return '<tr><td data-label="股票" class="l"><b>'+esc(o.symbol)+'</b> '+esc(o.name||"")+'</td>'+
           '<td data-label="方向"><span class="side-tag '+o.side+'">'+(o.side==="buy"?"買進":"賣出")+'</span></td>'+
@@ -12373,11 +12390,11 @@ function reportCardHTML(r){
   return '<article class="card report-card"><div class="strat-head"><div style="min-width:0">'+
     '<div class="report-title">'+esc(r.title)+'</div>'+
     '<div class="strat-sub">'+esc(r.cat)+"・生成 "+fmtDateTime(r.createdAt)+
-    "・數據日期 "+esc(r.dataDate||"—")+"・Gemini（"+esc(r.model||"")+"）</div></div>"+
+    "・數據日期 "+fmtShortDate(r.dataDate||"—")+"・Gemini（"+esc(r.model||"")+"）</div></div>"+
     '<span class="tag-row" style="margin-left:auto"><span class="tag">'+esc(r.cat)+'</span></span></div>'+
     '<p class="report-summary">'+esc(r.summary)+'</p>'+
     (open?'<div class="report-body">'+geminiTextToHTML(r.body)+
-      '<p class="small muted">本報告由 Gemini 依你的股價資料庫數據生成，數據日期 '+esc(r.dataDate||"—")+
+      '<p class="small muted">本報告由 Gemini 依你的股價資料庫數據生成，數據日期 '+fmtShortDate(r.dataDate||"—")+
       '；不含新聞、營收、財報與法人資料，產業分類'+(ui.hist&&ui.hist.count?'用正式產業對照':'為近似')+'。非投資建議。</p></div>':"")+
     '<div class="strat-actions"><button type="button" class="btn '+(open?"":"primary")+'" data-report-open="'+r.id+'">'+
     (open?"收起報告":"閱讀報告")+'</button>'+
