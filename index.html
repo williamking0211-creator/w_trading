@@ -1038,7 +1038,9 @@ details.faq[open] summary::after,details.doc[open] summary::after{content:"－"}
 .pair-list{padding:2px 0}
 .pair-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 20px;border-top:1px solid var(--line-soft)}
 .pair-row:first-child{border-top:none}
-.pair-avatar{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800;flex:none}
+.pair-avatar{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800;flex:none;overflow:hidden}
+.pair-avatar.has-logo{background:#fff;border:1px solid var(--line-soft);box-sizing:border-box}
+.pair-avatar img{width:100%;height:100%;object-fit:contain;padding:6px;box-sizing:border-box;display:block}
 .pair-main{min-width:0}
 .pair-main .nm{font-weight:700;font-size:16.5px;overflow-wrap:anywhere}
 .pair-main .sym{color:var(--muted);font-size:13.5px;margin-left:6px}
@@ -1054,7 +1056,7 @@ details.faq[open] summary::after,details.doc[open] summary::after{content:"－"}
 .weight-rows{padding:14px 20px}
 .weight-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,2fr) 64px;gap:12px;align-items:center;padding:6px 0}
 .weight-row .weight-bar{min-width:0;width:100%}
-@media(max-width:760px){.gen-entry,.factor-grid{grid-template-columns:1fr}.goal-grid{grid-template-columns:1fr 1fr}.goal-grid .wide{grid-column:span 2}.pair-row{grid-template-columns:38px minmax(0,1fr) auto;gap:10px;padding:12px 14px}.pair-avatar{width:38px;height:38px;font-size:16px}.pair-main .nm{font-size:15.5px}.pair-main .rsn{display:none}.pair-right .ret{font-size:16px}.trade-sort{margin-left:0}}
+@media(max-width:760px){.gen-entry,.factor-grid{grid-template-columns:1fr}.goal-grid{grid-template-columns:1fr 1fr}.goal-grid .wide{grid-column:span 2}.pair-row{grid-template-columns:38px minmax(0,1fr) auto;gap:10px;padding:12px 14px}.pair-avatar{width:38px;height:38px;font-size:16px}.pair-avatar img{padding:5px}.pair-main .nm{font-size:15.5px}.pair-main .rsn{display:none}.pair-right .ret{font-size:16px}.trade-sort{margin-left:0}}
 
 /* ---------- 持股明細（FinLab 版面） ---------- */
 .hold-head{align-items:center}
@@ -3440,15 +3442,7 @@ function tradesHTML(st){
   var shown=sorted.slice(startIdx,startIdx+PAGE_SIZE), body="";
   /* 日期：當年度只寫 m/d、非當年度寫 yyyy/m/d，買賣各自判斷；
      完整日期放 title 供懸停查看 */
-  /* 圓形徽章：股名首字（無股名用代號首字），底色依代號固定挑色 */
-  var avatarPalette=[["#1d4e89","#fff"],["#0e7c66","#fff"],["#b7791f","#fff"],
-    ["#7c3aed","#fff"],["#c2410c","#fff"],["#0f766e","#fff"],
-    ["#9d2449","#fff"],["#334155","#fff"],["#166534","#fff"],["#92400e","#fff"]];
   shown.forEach(function(x){
-    var hash=0, sym=String(x.symbol);
-    for(var i=0;i<sym.length;i++) hash=(hash*31+sym.charCodeAt(i))>>>0;
-    var pal=avatarPalette[hash%avatarPalette.length];
-    var initial=(x.name||sym).trim().charAt(0)||"股";
     var buyTxt=x.buyDate?((x.estDate?"約 ":"")+
         fmtShortDate(x.buyDate)+(x.estDate?"（估計）":""))
       :"買入日不詳";
@@ -3458,9 +3452,7 @@ function tradesHTML(st){
       ?'<div class="amt num '+cls(x.pnl)+'">'+fmtSignedMoney(x.pnl)+' 元'+
         (Math.abs(x.pnl)>=10000?' <span class="wan">（'+fmtWan(x.pnl)+'元）</span>':"")+'</div>'
       :'<div class="amt num muted">金額 —</div>';
-    body+='<div class="pair-row">'+
-      '<div class="pair-avatar" aria-hidden="true" style="background:'+pal[0]+';color:'+pal[1]+'">'+
-        esc(initial)+'</div>'+
+    body+='<div class="pair-row">'+holdAvatarHTML(x.name,x.symbol)+
       '<div class="pair-main"><div><span class="nm">'+esc(x.name||x.symbol)+'</span>'+
         '<span class="sym num">'+esc(x.symbol)+'</span>'+
         (x.reason&&x.reason!=="持有中"?'<span class="rsn">'+esc(x.reason)+'</span>':"")+'</div>'+
@@ -3494,7 +3486,8 @@ function tradesHTML(st){
       '<button type="button" data-trade-page="'+(page+1)+'"'+
       (page>=totalPages?" disabled":"")+'>下一頁</button></nav>';
   }
-  return head+'<div class="card pair-list">'+body+pager+'</div></section>';
+  return head+'<div class="card pair-list">'+body+pager+'</div>'+
+    '<p class="small muted" style="margin-top:10px">股名前標誌由公開圖庫即時載入，抓不到的公司顯示股名首字。</p></section>';
 }
 
 
@@ -3607,6 +3600,49 @@ function reportHTML(st){
 }
 
 /* 持股頁新版函式在 deriveEntryFromTrades 之後（holdingsHTML） */
+/* 股名前徽章：先顯示股名首字（無股名用代號首字，底色依代號固定挑色），
+   再由公開圖庫依代號抓公司標誌（上市 .TW、上櫃 .TWO 依序試兩個來源）；
+   預載確認成功才換上標誌，抓不到或載入失敗就維持首字徽章，不破圖不破版。
+   結果快取在本頁工作階段，重繪不重抓。 */
+var logoCache={}, logoPending={};
+function logoCandidates(symbol){
+  var sym=String(symbol||"").trim().toUpperCase().replace(/\.(TW|TWO)$/,"");
+  if(!/^[0-9][0-9A-Z]{3,5}$/.test(sym)) return [];
+  return [
+    "https://images.financialmodelingprep.com/symbol/"+sym+".TW.png",
+    "https://images.financialmodelingprep.com/symbol/"+sym+".TWO.png",
+    "https://assets.parqet.com/logos/symbol/"+sym+".TW",
+    "https://assets.parqet.com/logos/symbol/"+sym+".TWO"
+  ];
+}
+function resolveLogo(symbol,done){
+  if(Object.prototype.hasOwnProperty.call(logoCache,symbol)){
+    done(logoCache[symbol]); return;
+  }
+  if(logoPending[symbol]){ logoPending[symbol].push(done); return; }
+  var cands=logoCandidates(symbol);
+  if(!cands.length){ logoCache[symbol]=null; done(null); return; }
+  logoPending[symbol]=[done];
+  var i=0;
+  function finish(url){
+    logoCache[symbol]=url;
+    var cbs=logoPending[symbol]||[]; delete logoPending[symbol];
+    cbs.forEach(function(cb){ cb(url); });
+  }
+  (function next(){
+    if(i>=cands.length){ finish(null); return; }
+    var url=cands[i++], img=new Image(), settled=false;
+    var timer=setTimeout(function(){ if(!settled){ settled=true; next(); } },6000);
+    img.onload=function(){
+      if(settled) return; settled=true; clearTimeout(timer);
+      if(img.naturalWidth>0) finish(url); else next();
+    };
+    img.onerror=function(){
+      if(settled) return; settled=true; clearTimeout(timer); next();
+    };
+    img.src=url;
+  })();
+}
 function holdAvatarHTML(name,symbol){
   var palette=[["#1d4e89","#fff"],["#0e7c66","#fff"],["#b7791f","#fff"],
     ["#7c3aed","#fff"],["#c2410c","#fff"],["#0f766e","#fff"],
@@ -3615,8 +3651,30 @@ function holdAvatarHTML(name,symbol){
   for(var i=0;i<sym.length;i++) hash=(hash*31+sym.charCodeAt(i))>>>0;
   var pal=palette[hash%palette.length];
   var initial=(name||sym).trim().charAt(0)||"股";
-  return '<div class="pair-avatar" aria-hidden="true" style="background:'+pal[0]+
-    ';color:'+pal[1]+'">'+esc(initial)+'</div>';
+  return '<div class="pair-avatar" aria-hidden="true" data-logo-sym="'+esc(sym)+
+    '" data-logo-initial="'+esc(initial)+
+    '" style="background:'+pal[0]+';color:'+pal[1]+'">'+esc(initial)+'</div>';
+}
+function hydrateStockLogos(root){
+  if(!root) return;
+  root.querySelectorAll("[data-logo-sym]").forEach(function(el){
+    var sym=el.getAttribute("data-logo-sym");
+    el.removeAttribute("data-logo-sym");
+    resolveLogo(sym,function(url){
+      if(!url||!el.isConnected) return;
+      var img=document.createElement("img");
+      img.alt=""; img.decoding="async";
+      img.onerror=function(){
+        logoCache[sym]=null;
+        el.classList.remove("has-logo");
+        el.textContent=el.getAttribute("data-logo-initial")||"股";
+      };
+      img.src=url;
+      el.classList.add("has-logo");
+      el.textContent="";
+      el.appendChild(img);
+    });
+  });
 }
 /* 舊回測／匯入持股沒有進場欄位時，從交易紀錄推目前持有期間的
    進場日與加權進場價；推不到就回 null，畫面明說未提供。 */
@@ -4246,7 +4304,7 @@ var summary='<p class="hold-summary">總市值 '+fmtNum(Math.round(data.totalMv)
 fmtSignedMoney(data.totalPnl)+' 元（'+fmtPct(data.totalPnl/data.totalCost)+'，以成本價計）</span>':"")+
 (rows.some(function(r){return r.cumPct!=null;})
 ?'・每檔收益金額＝初始資金 '+fmtNum(holdCapital)+' 元 × 比重 × 累計盈虧%（續抱用累計，非本期）':"")+
-'</p>';
+'・股名前標誌由公開圖庫即時載入，抓不到的公司顯示股名首字</p>';
 var detailSection='<section class="block"><div class="block-head hold-head"><h2>持股明細'+
 '<span class="hold-count">'+rows.length+'</span></h2>'+
 '<div class="trade-sort" role="group" aria-label="持股排序">'+sortPills+'</div></div>'+
@@ -16738,6 +16796,7 @@ function renderContent(){
   else el.innerHTML=reportHTML(st);
   bindContent(st);
   enhanceSortable(el);
+  hydrateStockLogos(el);
   /* 重繪後回到原捲動位置，點佇列／狀態更新時畫面不亂跳；
      需要回頂的按鈕都在 renderContent 之後自己 scrollTo(0,0)。 */
   if(keepY&&Math.abs((window.scrollY||0)-keepY)>1)window.scrollTo(0,keepY);
