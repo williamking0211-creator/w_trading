@@ -299,7 +299,7 @@ code.inline{background:#f1f3f1;border-radius:6px;padding:1px 6px;font-size:13px}
 .month-amounts tr[data-month]:hover td{background:#f7f8f7}
 .month-amounts tr.sel td{background:#fdf4f4;font-weight:700}
 .month-amounts tr.year-total td{font-weight:800;border-top:2px solid var(--line)}
-/* 金額對帳說明：月淨值變動（含未實現）與交易整段損益分開講，不混為一談 */
+/* 金額對帳說明：每月金額照下方交易紀錄逐筆加總，兩邊同一數字 */
 .month-recon{margin-top:10px;border:1px solid #f0e2c4;background:#fdf6e9;border-radius:12px;
   padding:12px 16px;font-size:13.5px;line-height:1.75;color:#5c4a1f}
 .month-recon b{color:#3f3413}
@@ -1113,6 +1113,16 @@ details.faq[open] summary::after,details.doc[open] summary::after{content:"－"}
 .unit-setting .us-opt b{font-size:16px}
 .unit-setting .us-opt .us-tag{display:inline-block;margin-left:8px;font-size:12px;font-weight:700;color:#fff;background:#1a7f4b;border-radius:999px;padding:2px 9px;vertical-align:2px}
 .unit-setting .us-opt .help{margin-top:4px}
+.unit-setting{margin:2px 0 12px;scroll-margin-top:90px}
+.unit-setting .us-jump{margin-left:10px;vertical-align:2px;font-size:13px;padding:6px 14px;min-height:34px}
+.unit-setting.flash{outline:3px solid #1a7f4b;outline-offset:2px}
+.unit-setting:focus-visible{outline:3px solid #1a7f4b;outline-offset:2px}
+/* 交易紀錄加總列：與上方每月金額同一數字，含分頁全部筆數 */
+.trade-sum{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;
+  border:1.5px solid #c3d2c3;background:#f2f7f2;border-radius:12px;
+  padding:12px 16px;margin:0 0 12px;font-size:14.5px;font-weight:600}
+.trade-sum b{font-size:20px;font-weight:800}
+.trade-sum .trade-sum-eq{color:var(--muted);font-weight:600;font-size:13.5px}
 .trade-sort{display:flex;gap:2px;flex-wrap:wrap;align-items:center;background:#f1f2f1;border-radius:999px;padding:4px;margin-left:auto}
 .trade-sort button{border:1px solid transparent;background:transparent;border-radius:999px;padding:6px 16px;font-size:14px;font-weight:600;color:var(--muted);min-height:36px}
 .trade-sort button:hover{color:var(--ink)}
@@ -3623,7 +3633,7 @@ function checkupHTML(st,m){
   }).join("");
   var verdict=m?('<p style="margin:0;padding:16px 20px 4px;line-height:1.8"><b>總評：</b>'+
     (counts.warn===0?"五項體檢沒有紅燈，年化 "+fmtPct(m.cagr)+"、最大回撤 "+fmtPct(m.maxDD)+
-      "，可以往下看蒙地卡羅與每月報酬確認最糟情況抱不抱得住。"
+      "，可以往下看蒙地卡羅與每月交易損益確認最糟情況抱不抱得住。"
       :counts.warn<=2?"有 "+counts.warn+" 項要留意（見下方標示），年化 "+fmtPct(m.cagr)+
       "、最大回撤 "+fmtPct(m.maxDD)+"，先確認留意項目能不能接受再定稿。"
       :"多項體檢亮紅燈，年化 "+fmtPct(m.cagr)+"、最大回撤 "+fmtPct(m.maxDD)+
@@ -3699,14 +3709,11 @@ function monteCarloHTML(m){
   '</div></section>';
 }
 
-/* ---------- 每月報酬熱力圖＋每月淨值變動金額 ---------- */
-/* 金額基準（對帳真相來源）：回測跑完當下的初始資金寫在
-   backtestMeta.capital，淨值序列本身就是金額（起點＝該資金），
-   之後改研究目標／參數的初始資金，不可把舊回測的每月金額
-   等比例放大、交易損益卻維持舊金額，兩邊就對不起來。
-   沒有回測紀錄（匯入淨值／範例策略）時，淨值可能是價格或
-   指數，只能以目前初始資金設定換算，畫面必須明說這是換算
-   假設；範例策略初始資金固定 100 萬，不跟參數變。 */
+/* ---------- 每月交易損益熱力圖＋每月交易紀錄金額加總 ---------- */
+/* 起始本金（損益率分母）：回測跑完當下的初始資金寫在
+   backtestMeta.capital，之後改參數初始資金不回頭改舊回測的
+   損益率；範例策略固定 100 萬；沒有回測紀錄時用目前參數。
+   每月金額本身照交易紀錄加總，不受起始本金換算影響。 */
 function amountBasis(st){
   var eq=(st&&st.equity)||[];
   var first=eq.length?eq[0]:null, last=eq.length?eq[eq.length-1]:null;
@@ -3735,106 +3742,114 @@ function amountBasis(st){
     consistent:false,capitalMismatch:false,
     firstDate:first?first.date:null,lastDate:last?last.date:null};
 }
-function amountBasisNote(st,basis){
-  if(basis.source==="backtest"){
-    var s="金額以回測當時起始本金 "+fmtNum(Math.round(basis.capital))+
-      " 元為準，淨值序列本身就是金額，不再換算";
-    if(basis.capitalMismatch)
-      s+="；目前參數起始本金已改為 "+fmtNum(Math.round(basis.paramCapital))+
-        " 元，但舊回測金額不會跟著變，要用新資金必須重跑回測";
-    if(!basis.consistent)
-      s+="；但淨值起點與回測紀錄對不起來（起點淨值或日期不一致），"+
-        "金額只能依回測資金比例換算，與交易損益可能對不起來，請重跑回測";
-    return s+"。";
-  }
-  if(basis.source==="seed")
-    return "金額以範例策略初始資金 1,000,000 元換算（淨值序列是價格／指數，"+
-      "不是金額），改參數初始資金不會改變這支範例的金額。";
-  return "這份淨值序列沒有記錄原始資金，金額是以目前初始資金設定 "+
-    fmtNum(Math.round(basis.capital))+" 元換算的假設值；"+
-    "改初始資金設定，金額會等比例變，交易紀錄金額不會跟著變，"+
-    "兩邊不一定對得起來。";
-}
-/* 每月金額＝月底淨值金額－上月底淨值金額（淨值變動，含持有中
-   未實現漲跌，不是該月賣出的實現損益；沒有買賣的月份，
-   持股漲跌照樣讓淨值變動）。金額換算比例固定用全期間起點，
-   切換近 1 年／近 5 年區間不會把金額重新放大。 */
-function monthlyAmounts(m,basis){
-  var scale=basis&&basis.scale>0?basis.scale:1;
-  var monthEnd={}, monthEndDate={}, monthFirstDate={}, prevRow={};
-  var prev=null;
-  m.rows.forEach(function(r){
-    var key=r.date.slice(0,7);
-    if(!(key in monthFirstDate)){ monthFirstDate[key]=r.date; prevRow[key]=prev; }
-    monthEnd[key]=r.value; monthEndDate[key]=r.date; prev=r;
-  });
-  function monthIdx(key){
-    return (+key.slice(0,4))*12+(+key.slice(5,7))-1;
-  }
-  var byKey={}, byYearAmt={};
-  m.monthsList.forEach(function(key,idx){
-    var ret=m.byMonth[key];
-    var end=monthEnd[key]*scale;
-    var pr=prevRow[key];
-    /* 期初金額：上月底最後一筆淨值；顯示區間第一個月用區間
-       第一筆（該月報酬只算區間內變動，明說不完整） */
-    var start=(pr?pr.value:m.rows[0].value)*scale;
-    var startDate=pr?pr.date:m.rows[0].date;
-    var gapMonths=pr?Math.max(0,monthIdx(key)-monthIdx(pr.date.slice(0,7))-1):0;
-    byKey[key]={ret:ret,start:start,gain:end-start,end:end,
-      startDate:startDate,endDate:monthEndDate[key],
-      firstDate:monthFirstDate[key],gapMonths:gapMonths,
-      partialStart:idx===0,partialEnd:idx===m.monthsList.length-1};
-    var y=key.slice(0,4);
-    if(!byYearAmt[y]) byYearAmt[y]={start:start,gain:0,end:end,months:0,
-      gapMonths:0};
-    byYearAmt[y].gain+=end-start;
-    byYearAmt[y].end=end;
-    byYearAmt[y].months++;
-    byYearAmt[y].gapMonths+=gapMonths;
-  });
-  return {byKey:byKey,byYear:byYearAmt};
-}
-/* 配對交易與月份的關係：本月賣出／本月買進／跨月持有。
-   月份篩選列出「這個月持有過」的部位，沒有買賣的月份
-   也看得到跨月持有哪些股票，不再是空白一片；
-   每列損益是整段持有損益，不是單月損益，畫面明說。 */
-function pairMonthTag(x,key){
-  var buyM=x.buyDate?x.buyDate.slice(0,7):null;
-  var sellM=x.sellDate?x.sellDate.slice(0,7):null;
-  if(sellM===key&&buyM===key) return "本月買進並賣出";
-  if(sellM===key) return "本月賣出";
-  if(buyM===key) return "本月買進";
-  return "跨月持有（本月未買賣）";
-}
-function pairOverlapsMonth(x,key){
-  var buyM=x.buyDate?x.buyDate.slice(0,7):null;
-  var sellM=x.sellDate?x.sellDate.slice(0,7):null;
-  if(buyM&&buyM>key) return false;
-  if(sellM&&sellM<key) return false;
-  if(!buyM&&sellM!==key) return false;
-  return true;
-}
-function monthTradeSummary(st,key){
+/* King 定版（2026-12-21）：每月金額不再用淨值變動，
+   一律照下方交易紀錄逐筆加總。每一筆配對交易只計入一個月份：
+   已平倉照賣出月份、持有中照現價月份；損益＝（賣出價／現價－
+   買入價）×1,000 股，正的賺錢、負的賠錢。點選月份時下方只列
+   計入該月的紀錄，所以每月加總＝下方同月紀錄金額加總，
+   每月再全部相加＝下方全部紀錄金額加總，不重複計算跨月持有。
+   每月 %＝每月金額÷起始本金，與金額同方向、可逐月相加；
+   不再顯示舊股數放大的淨值變動金額與複利月報酬。 */
+function displayPairs(st){
+  /* 每月與交易紀錄共用同一份配對結果與同一組金額，
+     持有中取持股明細同一列的現價與損益，兩處數字一致 */
   var pairs=pairTrades(st.trades||[],st.params,pairTruth(st),fixedSharesOpts(st));
-  var rawBuy=0, rawSell=0;
-  (st.trades||[]).forEach(function(t){
-    if(String(t.date||"").slice(0,7)!==key) return;
-    if(t.side==="buy") rawBuy++; else if(t.side==="sell") rawSell++;
+  ensureTradeBuyEstimates(pairs);
+  var holdRowBySym={};
+  if((st.holdings||[]).length){
+    var holdData=buildHoldRows(st);
+    ensureHoldHist(holdData.rows);
+    holdData.rows.forEach(function(r){
+      holdRowBySym[String(r.h.symbol)]=r; });
+  }
+  pairs.forEach(function(x){
+    if(!x.sellDate){
+      var r=holdRowBySym[x.symbol];
+      if(r){
+        if(r.price!=null) x.sellPrice=r.price;
+        if(r.basePrice!=null) x.buyPrice=r.basePrice;
+        if(r.entryDate) x.buyDate=r.entryDate;
+        x.priceDate=r.priceDate||holdEndDate(st);
+        if(r.qty!=null&&r.qty>0) x.qty=r.qty;
+        x.signalQty=x.qty;
+        x.ret=r.cumPct; x.pnl=r.pnl;
+        if(x.buyDate&&x.priceDate)
+          x.days=Math.round((parseDate(x.priceDate)-parseDate(x.buyDate))/86400000);
+      }else if(x.buyPrice!=null&&x.sellPrice!=null){
+        var un=unrealizedNet(st,x.qty,x.buyPrice,x.sellPrice);
+        if(un){ x.ret=un.ret; x.pnl=un.pnl; }
+      }
+      x.buyAmount=(x.qty>0&&x.buyPrice!=null)?x.qty*x.buyPrice:null;
+    }
+    /* 計入月份：已平倉看賣出日，持有中看現價日；
+       缺現價日退回回測期末日，再缺退回買入日，不編日期 */
+    x.amountDate=x.sellDate||x.priceDate||holdEndDate(st)||x.buyDate||null;
+    x.amountMonth=x.amountDate?String(x.amountDate).slice(0,7):null;
+    if(x.amountMonth&&!/^\d{4}-\d{2}$/.test(x.amountMonth)) x.amountMonth=null;
   });
-  var overlap=pairs.filter(function(x){ return pairOverlapsMonth(x,key); });
-  var sold=pairs.filter(function(x){
-    return x.sellDate&&x.sellDate.slice(0,7)===key; });
-  var realizedKnown=0, realizedKnownCount=0, realizedMissing=0;
-  sold.forEach(function(x){
-    if(x.pnl!=null&&isFinite(x.pnl)){ realizedKnown+=x.pnl; realizedKnownCount++; }
-    else realizedMissing++;
+  return pairs;
+}
+function emptyAmountBucket(){
+  return {known:0,knownCount:0,missing:0,count:0,closed:0,open:0,gain:null,ret:null};
+}
+function addToBucket(b,x){
+  b.count++;
+  if(x.sellDate) b.closed++; else b.open++;
+  if(x.pnl!=null&&isFinite(x.pnl)){ b.known+=x.pnl; b.knownCount++; }
+  else b.missing++;
+}
+function finishBucket(b,capital){
+  /* 沒有紀錄的月份加總就是 0；有紀錄但金額全缺寫無法計算，
+     不把未知損益當 0；部分缺金額只加已知部分並明說 */
+  b.gain=(b.count===0)?0:(b.knownCount>0?b.known:null);
+  b.ret=(b.gain!=null&&capital>0)?b.gain/capital:null;
+  return b;
+}
+function monthlyTradeAmounts(st,m){
+  var basis=amountBasis(st), capital=basis.capital;
+  var pairs=displayPairs(st);
+  var byKey={}, byYear={}, total=emptyAmountBucket(), unassigned=emptyAmountBucket();
+  function ensureMonth(key){
+    if(!byKey[key]) byKey[key]=emptyAmountBucket();
+    return byKey[key];
+  }
+  function ensureYear(y){
+    if(!byYear[y]) byYear[y]=emptyAmountBucket();
+    return byYear[y];
+  }
+  /* 淨值有的月份全部列出（沒賣出就是 0 元），
+     交易計入月份不在淨值範圍內也補列，不漏加任何一筆 */
+  ((m&&m.monthsList)||[]).forEach(ensureMonth);
+  pairs.forEach(function(x){
+    addToBucket(total,x);
+    if(x.amountMonth){
+      addToBucket(ensureMonth(x.amountMonth),x);
+      addToBucket(ensureYear(x.amountMonth.slice(0,4)),x);
+    }else addToBucket(unassigned,x);
   });
-  return {pairs:pairs,overlap:overlap,sold:sold,rawBuy:rawBuy,rawSell:rawSell,
-    realizedKnown:realizedKnown,realizedKnownCount:realizedKnownCount,
-    realizedMissing:realizedMissing,
-    crossCount:overlap.filter(function(x){
-      return pairMonthTag(x,key).indexOf("跨月持有")===0; }).length};
+  Object.keys(byKey).forEach(function(k){
+    ensureYear(k.slice(0,4));
+    finishBucket(byKey[k],capital);
+  });
+  Object.keys(byYear).forEach(function(y){ finishBucket(byYear[y],capital); });
+  finishBucket(total,capital);
+  finishBucket(unassigned,capital);
+  var monthsTotal=emptyAmountBucket();
+  Object.keys(byKey).forEach(function(k){
+    var b=byKey[k];
+    monthsTotal.count+=b.count; monthsTotal.closed+=b.closed;
+    monthsTotal.open+=b.open; monthsTotal.known+=b.known;
+    monthsTotal.knownCount+=b.knownCount; monthsTotal.missing+=b.missing;
+  });
+  finishBucket(monthsTotal,capital);
+  var monthsList=Object.keys(byKey).sort();
+  var yearsList=Object.keys(byYear).sort();
+  return {pairs:pairs,byKey:byKey,byYear:byYear,total:total,monthsTotal:monthsTotal,
+    unassigned:unassigned,monthsList:monthsList,yearsList:yearsList,
+    basis:basis,capital:capital,
+    upMonths:monthsList.filter(function(k){ return byKey[k].gain>0; }).length,
+    knownMonths:monthsList.filter(function(k){ return byKey[k].gain!=null; }).length,
+    unknownMonths:monthsList.filter(function(k){ return byKey[k].gain==null; }).length};
 }
 /* 缺金額合計顯示：全缺寫無法計算、部分缺寫已知部分合計，
    絕不把未知損益寫成 0 元 */
@@ -3847,195 +3862,140 @@ function fmtKnownSumHtml(known,knownCount,missing,unit){
       ' 元</b>（另有 '+fmtNum(missing)+' '+unit+'缺金額，未計入，合計不完整）';
   return '<b class="'+cls(known)+'">'+fmtSignedMoney(known)+' 元</b>';
 }
+function bucketAmountHtml(b){
+  if(b.gain==null) return '<b>無法計算</b>（'+fmtNum(b.missing)+' 筆缺金額）';
+  return '<b class="'+cls(b.gain)+'">'+fmtSignedMoney(b.gain)+' 元</b>'+
+    (b.missing>0?'（已知部分合計，另有 '+fmtNum(b.missing)+' 筆缺金額未計入）':"");
+}
 function monthlyHTML(st,m){
-  var head='<section class="block"><div class="block-head"><h2>每月報酬</h2>'+
-    '<span class="note">'+(m? m.monthsList.length+" 個月中有 "+m.upMonths+" 個月上漲":"匯入淨值序列後計算")+'</span></div>';
-  if(!m) return head+'<div class="card empty"><h3>尚無每月報酬</h3><p>匯入淨值序列後，這裡會以熱力圖呈現每個月的報酬與淨值變動金額，紅色為上漲、綠色為下跌，點任一月份可看該月金額與該月持有過的股票。</p></div></section>';
-  var basis=amountBasis(st), capital=basis.capital;
-  var amts=monthlyAmounts(m,basis);
-  var years=m.yearsList.slice().reverse();
-  var maxAbs=Math.max.apply(null,m.monthsList.map(function(k){return Math.abs(m.byMonth[k]);}).concat([0.03]));
+  var amts=monthlyTradeAmounts(st,m);
+  var head='<section class="block"><div class="block-head"><h2>每月交易損益</h2>'+
+    '<span class="note">'+(amts.monthsList.length?
+      (amts.unknownMonths>0?
+        "可計算的 "+amts.knownMonths+" 個月中有 "+amts.upMonths+
+        " 個月損益為正，另有 "+amts.unknownMonths+" 個月缺金額無法判斷":
+        amts.monthsList.length+" 個月中有 "+amts.upMonths+" 個月損益為正"):
+      "跑回測或匯入交易紀錄後計算")+'</span></div>';
+  if(!amts.monthsList.length)
+    return head+'<div class="card empty"><h3>尚無每月交易損益</h3><p>跑一次回測或匯入交易紀錄後，這裡會照下方交易紀錄逐筆加總每個月的金額，紅色為賺錢、綠色為賠錢，點任一月份可看計入該月的紀錄。</p></div></section>';
+  var years=amts.yearsList.slice().reverse();
+  var maxAbs=Math.max.apply(null,amts.monthsList.map(function(k){
+    var r=amts.byKey[k].ret; return r==null?0:Math.abs(r); }).concat([0.03]));
   var grid='<div class="heat-grid"><div class="heat-row head"><div class="yh"></div>'+
     [1,2,3,4,5,6,7,8,9,10,11,12].map(function(mo){return '<div class="mh">'+mo+'月</div>';}).join("")+
     '<div class="mh mh-total">全年合計</div></div>';
   years.forEach(function(y,ri){
-    /* 交替列底＋已點選月份所在列整列高亮，方便沿列對到全年合計 */
     var rowCls="heat-row"+(ri%2?" alt":"")+
       ((ui.monthFilter&&ui.monthFilter.slice(0,4)===String(y))?" row-sel":"");
     grid+='<div class="'+rowCls+'"><div class="yh">'+y+'</div>';
-    /* 全年合計：當年各月報酬複利 ∏(1+月報酬)-1，不是簡單加總 */
-    var prod=1, monthCount=0;
+    var monthCount=0;
     for(var mo=1;mo<=12;mo++){
       var key=y+"-"+String(mo).padStart(2,"0");
-      var v=m.byMonth[key];
-      if(v==null){ grid+='<div class="heat-cell blank" data-mo="'+mo+'月"></div>'; }
+      var a=amts.byKey[key];
+      if(!a){ grid+='<div class="heat-cell blank" data-mo="'+mo+'月"></div>'; }
       else{
-        prod*=(1+v); monthCount++;
-        var a=amts.byKey[key];
+        monthCount++;
         var sel=ui.monthFilter===key?" sel":"";
+        var cellTxt=a.ret==null?"—":((a.ret>0?"+":"")+(a.ret*100).toFixed(1));
+        var cellTitle=y+' 年 '+mo+' 月交易紀錄金額加總 '+
+          (a.gain==null?"無法計算（"+fmtNum(a.missing)+" 筆缺金額）":
+            fmtSignedMoney(a.gain)+" 元（約 "+fmtWan(a.gain)+"）")+
+          '，計入 '+fmtNum(a.count)+' 筆（已平倉 '+fmtNum(a.closed)+
+          ' 筆、持有中 '+fmtNum(a.open)+' 筆），損益率＝金額÷起始本金 '+
+          fmtNum(Math.round(amts.capital))+' 元＝'+fmtPct(a.ret);
         grid+='<button type="button" class="heat-cell'+sel+'" data-month="'+key+'" data-mo="'+mo+'月" '+
-          'style="background:'+heatColor(v,maxAbs)+'" title="'+y+' 年 '+mo+' 月 '+fmtPct(v)+
-          '，淨值變動 '+fmtSignedMoney(a.gain)+' 元（約 '+fmtWan(a.gain)+'，含未實現），月底淨值 '+fmtNum(Math.round(a.end))+' 元">'+
-          (v>0?"+":"")+(v*100).toFixed(1)+'</button>';
+          'style="background:'+heatColor(a.ret||0,maxAbs)+'" title="'+esc(cellTitle)+'">'+
+          cellTxt+'</button>';
       }
     }
-    if(monthCount===0){
+    var ya=amts.byYear[y];
+    if(!ya||monthCount===0){
       grid+='<div class="heat-year none num" title="'+y+' 年尚無資料">'+
         '<span class="yt-label">全年合計</span><span class="yt-val"><span>—</span></span></div>';
     }else{
-      var yv=prod-1, ya=amts.byYear[y];
-      grid+='<div class="heat-year '+cls(yv)+' num" title="'+y+' 年'+(monthCount<12?'已有 '+monthCount+' 個月合計':'全年合計')+' '+fmtPct(yv)+'（'+monthCount+
-        ' 個月複利），淨值變動 '+fmtSignedMoney(ya.gain)+' 元（約 '+fmtWan(ya.gain)+'，含未實現），年底淨值 '+
-        fmtNum(Math.round(ya.end))+' 元"><span class="yt-label">全年合計</span>'+
-        '<span class="yt-val"><span>'+fmtPct(yv)+'</span>'+
-        '<span class="amt">'+fmtWan(ya.gain)+'</span></span></div>';
+      grid+='<div class="heat-year '+cls(ya.gain)+' num" title="'+y+' 年交易紀錄金額加總 '+
+        (ya.gain==null?"無法計算（"+fmtNum(ya.missing)+" 筆缺金額）":
+          fmtSignedMoney(ya.gain)+" 元（約 "+fmtWan(ya.gain)+"）")+
+        '，計入 '+fmtNum(ya.count)+' 筆，損益率＝全年金額÷起始本金＝'+fmtPct(ya.ret)+
+        '"><span class="yt-label">全年合計</span>'+
+        '<span class="yt-val"><span>'+fmtPct(ya.ret)+'</span>'+
+        '<span class="amt">'+(ya.gain==null?"無法計算":fmtWan(ya.gain))+'</span></span></div>';
     }
     grid+='</div>';
   });
   grid+="</div>";
-  /* 點選月份明細：未點選時先顯示最新月份，金額一眼可見。
-     金額是淨值變動（含未實現），不是該月賣出的實現損益；
-     下方對帳行把該月買賣筆數、賣出實現損益與跨月持有
-     一併列出，沒有買賣的月份也交代金額從哪來。 */
-  var selKey=(ui.monthFilter&&amts.byKey[ui.monthFilter])?ui.monthFilter:m.monthsList[m.monthsList.length-1];
+  /* 點選月份明細：未點選時先顯示最新月份 */
+  var selKey=(ui.monthFilter&&amts.byKey[ui.monthFilter])?ui.monthFilter:amts.monthsList[amts.monthsList.length-1];
   var sa=amts.byKey[selKey], sp=selKey.split("-");
   var detail='<div class="month-detail" aria-live="polite">'+
-    '<div class="md-main"><div class="md-label">'+sp[0]+' 年 '+Number(sp[1])+' 月淨值變動（含未實現）'+
-      (ui.monthFilter===selKey?"（已篩選下方交易紀錄，再點一次取消）":"（最新月份，點任一月份切換）")+'</div>'+
-      '<div class="md-amt num '+cls(sa.gain)+'">'+fmtSignedMoney(sa.gain)+' 元 <small>約 '+fmtWan(sa.gain)+'</small></div></div>'+
-    '<div class="md-item"><div class="k">月報酬</div><div class="v num '+cls(sa.ret)+'">'+fmtPct(sa.ret)+'</div></div>'+
-    '<div class="md-item"><div class="k">'+(sa.partialStart?"期初淨值金額":"上月底淨值金額")+'</div><div class="v num">'+fmtNum(Math.round(sa.start))+' 元</div>'+
-      '<div class="sub">'+fmtFullDate(sa.startDate)+'</div></div>'+
-    '<div class="md-item"><div class="k">月底淨值金額</div><div class="v num">'+fmtNum(Math.round(sa.end))+' 元</div>'+
-      '<div class="sub">'+fmtFullDate(sa.endDate)+'</div></div>'+
+    '<div class="md-main"><div class="md-label">'+sp[0]+' 年 '+Number(sp[1])+' 月交易紀錄金額加總'+
+      (ui.monthFilter===selKey?"（下方只列計入這個月的紀錄，再點一次取消）":"（最新月份，點任一月份切換）")+'</div>'+
+      '<div class="md-amt num '+cls(sa.gain)+'">'+
+      (sa.gain==null?"無法計算":fmtSignedMoney(sa.gain)+' 元 <small>約 '+fmtWan(sa.gain)+'</small>')+'</div></div>'+
+    '<div class="md-item"><div class="k">損益率（金額÷起始本金）</div><div class="v num '+cls(sa.ret)+'">'+fmtPct(sa.ret)+'</div></div>'+
+    '<div class="md-item"><div class="k">計入這個月的紀錄</div><div class="v num">'+fmtNum(sa.count)+' 筆</div>'+
+      '<div class="sub">已平倉 '+fmtNum(sa.closed)+' 筆・持有中 '+fmtNum(sa.open)+' 筆</div></div>'+
+    '<div class="md-item"><div class="k">起始本金</div><div class="v num">'+fmtNum(Math.round(amts.capital))+' 元</div></div>'+
   '</div>';
-  var ms=monthTradeSummary(st,selKey);
   var reconLines=[];
-  reconLines.push('<b>這個月怎麼對帳：</b>上方金額＝月底淨值－上月底淨值，'+
-    '含持有中股票的未實現漲跌，<b>不是</b>這個月賣掉股票的實現損益。');
-  if(ms.rawBuy===0&&ms.rawSell===0){
-    reconLines.push('這個月<b>沒有任何買進或賣出</b>（原始紀錄 0 筆），金額來自跨月持有'+
-      (ms.overlap.length?'的 '+fmtNum(ms.overlap.length)+' 檔股票在這個月的漲跌，下方交易紀錄已列出這些跨月持有部位；每列損益是整段持有損益，不是這個月的損益。'
-        :'部位的漲跌，但交易紀錄裡查不到這個月持有過的股票，無法逐檔對帳，不編造明細。'));
-  }else{
-    reconLines.push('這個月原始紀錄買進 '+fmtNum(ms.rawBuy)+' 筆、賣出 '+fmtNum(ms.rawSell)+
-      ' 筆；本月賣出的整段實現損益合計 '+
-      (ms.sold.length?fmtKnownSumHtml(ms.realizedKnown,ms.realizedKnownCount,ms.realizedMissing)
-        :"—（本月沒有賣出配對）")+
-      '。實現損益是買進到賣出整段的損益，其中一部分漲跌已在先前月份的淨值變動裡計過，'+
-      '所以不會等於上方單月淨值變動，兩者不可直接相加或互相取代。');
-    if(ms.crossCount)
-      reconLines.push('另有 '+fmtNum(ms.crossCount)+' 檔跨月持有（本月未買賣），其本月漲跌只反映在淨值變動裡，下方交易紀錄一併列出。');
-  }
-  if(sa.gapMonths>0)
-    reconLines.push('<b>資料缺口：</b>上一筆淨值在 '+fmtFullDate(sa.startDate)+
-      '，中間缺 '+fmtNum(sa.gapMonths)+' 個月的淨值，這個金額是整段期間的變動，不是單月變動。');
-  if(sa.partialStart)
-    reconLines.push('這是顯示區間的第一個月，金額只算 '+fmtFullDate(sa.startDate)+
-      ' 之後的變動，不是完整一個月。');
+  reconLines.push('<b>這個月怎麼加總：</b>上方金額就是下方計入這個月的交易紀錄逐筆相加，'+
+    '每一筆損益＝（賣出價／現價－買入價）×1,000 股，正的賺錢、負的賠錢；'+
+    '已平倉照<b>賣出月份</b>計入、持有中照<b>現價月份</b>計入，跨月持有未賣出不重複計入每個月。');
+  if(sa.count===0)
+    reconLines.push('這個月<b>沒有計入的交易紀錄</b>，加總就是 <b>0 元</b>；點這個月，下方也會是 0 筆、加總 0 元。');
+  else
+    reconLines.push('這個月計入 '+fmtNum(sa.count)+' 筆，下方交易紀錄金額加總 '+
+      bucketAmountHtml(sa)+(sa.gain==null?
+        '，上方每月金額同為<b>無法計算</b>，缺金額筆數相同。':
+        '，與上方每月金額<b>完全相等</b>'+
+        (sa.missing>0?'（兩邊都只加已知金額，缺金額筆數相同）':"")+'。'));
   var monthRecon='<div class="month-recon">'+reconLines.map(function(l){
     return '<span class="recon-line">'+l+'</span>'; }).join("")+'</div>';
-  /* 總計：顯示區間的淨值變動。金額比例固定用全期間起點
-     （amountBasis），切近 1 年／近 5 年或改參數起訖，
-     金額不會被重新放大；區間不是全期間時明說是本段期間，
-     不冒充回測總計。 */
-  var startAmt=m.rows[0].value*basis.scale;
-  var endAmt=m.rows[m.rows.length-1].value*basis.scale;
-  var totalGain=endAmt-startAmt;
-  var totalRet=startAmt>0?endAmt/startAmt-1:null;
-  var isFullPeriod=basis.firstDate===m.startDate&&basis.lastDate===m.endDate;
-  /* 回測歷時：起訖相差天數，另換算約幾年幾個月 */
-  var btD0=parseDate(m.startDate), btD1=parseDate(m.endDate);
-  var btDays=(btD0&&btD1)?Math.round((btD1-btD0)/86400000):null;
-  var btDur="";
-  if(btDays!=null){
-    var btY=btD1.getFullYear()-btD0.getFullYear(), btM=btD1.getMonth()-btD0.getMonth();
-    if(btD1.getDate()<btD0.getDate()) btM--;
-    if(btM<0){ btY--; btM+=12; }
-    btDur=(btY>0?btY+" 年":"")+(btM>0?(btY>0?" ":"")+btM+" 個月":"");
-    if(!btDur) btDur=btDays+" 天";
-  }
-  var total='<div class="month-detail backtest-total" title="顯示期間 '+fmtFullDate(m.startDate)+' 至 '+
-      fmtFullDate(m.endDate)+(btDays!=null?"，共歷時 "+fmtNum(btDays)+" 天":"")+'">'+
-    '<div class="md-main"><div class="md-label">'+(isFullPeriod?"回測總計":"本段期間總計（非全期間）")+
-      '（'+fmtFullDate(m.startDate)+' 至 '+fmtFullDate(m.endDate)+'）淨值變動</div>'+
-      '<div class="md-amt num '+cls(totalGain)+'">'+fmtSignedMoney(totalGain)+' 元 <small>約 '+
-      fmtWan(totalGain)+'</small></div></div>'+
-    '<div class="md-item"><div class="k">總報酬率</div><div class="v num '+cls(totalRet)+'">'+
-      fmtPct(totalRet)+'</div></div>'+
-    '<div class="md-item"><div class="k">期末淨值金額</div><div class="v num">'+
-      fmtNum(Math.round(endAmt))+' 元</div></div>'+
-    '<div class="md-item"><div class="k">'+(isFullPeriod?"起始本金":"期初淨值金額")+'</div><div class="v num">'+
-      fmtNum(Math.round(isFullPeriod?capital:startAmt))+' 元</div></div>'+
-    (btDays!=null?'<div class="md-item"><div class="k">期間長度</div><div class="v num">共 '+
-      fmtNum(btDays)+' 天</div><div class="sub">約 '+btDur+'</div></div>':"")+
-    '<div class="md-item"><div class="k">年化報酬</div><div class="v num '+cls(m.cagr)+'">'+
-      fmtPct(m.cagr)+'</div><div class="sub">平均每年複利報酬</div></div>'+
+  /* 總計：每月全部相加＝下方全部交易紀錄加總 */
+  var t=amts.total;
+  var firstMonth=amts.monthsList[0], lastMonth=amts.monthsList[amts.monthsList.length-1];
+  var total='<div class="month-detail backtest-total">'+
+    '<div class="md-main"><div class="md-label">交易紀錄金額總計（'+
+      firstMonth.replace("-"," 年 ")+' 月至 '+lastMonth.replace("-"," 年 ")+' 月'+
+      (amts.unassigned.count>0?'，每月合計＋無法歸入月份':'，每月全部相加')+'）</div>'+
+      '<div class="md-amt num '+cls(t.gain)+'">'+
+      (t.gain==null?"無法計算":fmtSignedMoney(t.gain)+' 元 <small>約 '+fmtWan(t.gain)+'</small>')+'</div></div>'+
+    '<div class="md-item"><div class="k">總損益率（總計÷起始本金）</div><div class="v num '+cls(t.ret)+'">'+fmtPct(t.ret)+'</div></div>'+
+    '<div class="md-item"><div class="k">全部交易紀錄</div><div class="v num">'+fmtNum(t.count)+' 筆</div>'+
+      '<div class="sub">已平倉 '+fmtNum(t.closed)+' 筆・持有中 '+fmtNum(t.open)+' 筆</div></div>'+
+    '<div class="md-item"><div class="k">起始本金</div><div class="v num">'+fmtNum(Math.round(amts.capital))+' 元</div></div>'+
   '</div>';
-  /* 全期間對帳：每列損益照（賣價－買價）×股數，淨值另外扣了
-     手續費／證交稅／滑價，所以淨值總變動 ＝ 已平倉損益 ＋
-     持有中未實現損益 － 已付交易成本 ＋ 差額。 */
-  var reconTotal="";
-  if(isFullPeriod&&(st.trades||[]).length){
-    var allPairs=pairTrades(st.trades,st.params,pairTruth(st),fixedSharesOpts(st));
-    var closedKnown=0, closedKnownCount=0, closedMissing=0, closedCount=0;
-    allPairs.forEach(function(x){
-      if(!x.sellDate) return;
-      closedCount++;
-      if(x.pnl!=null&&isFinite(x.pnl)){ closedKnown+=x.pnl; closedKnownCount++; }
-      else closedMissing++;
-    });
-    var holdRows=(st.holdings||[]).length?buildHoldRows(st).rows:[];
-    var openKnown=0, openKnownCount=0, openMissing=0;
-    holdRows.forEach(function(r){
-      if(r.pnl!=null&&isFinite(r.pnl)){ openKnown+=r.pnl; openKnownCount++; }
-      else openMissing++;
-    });
-    var tcRecon=tradeCosts(st.params), costsPaid=0, costsMissing=0;
-    (st.trades||[]).forEach(function(t){
-      var q=ENTRY_SHARES;
-      if(q>0&&t.price>0)
-        costsPaid+=q*t.price*(t.side==="buy"?tcRecon.buy:tcRecon.sell);
-      else costsMissing++;
-    });
-    var explained=closedKnown+openKnown-costsPaid;
-    var residual=totalGain-explained;
-    var truncated=st.backtestMeta&&st.backtestMeta.tradesStored!=null&&
-      st.backtestMeta.tradesTotal!=null&&
-      st.backtestMeta.tradesStored<st.backtestMeta.tradesTotal;
-    var rLines=[];
-    rLines.push('<b>全期間對帳：</b>淨值總變動 <b class="'+cls(totalGain)+'">'+
-      fmtSignedMoney(totalGain)+' 元</b>；已平倉實現損益 '+
-      fmtKnownSumHtml(closedKnown,closedKnownCount,closedMissing)+
-      '（共 '+fmtNum(closedCount)+' 筆）；持有中未實現損益 '+
-      (holdRows.length?(fmtKnownSumHtml(openKnown,openKnownCount,openMissing,"檔")+
-        '（共 '+fmtNum(holdRows.length)+' 檔）')
-        :"—（無期末持股資料）")+
-      '；已付交易成本（手續費／證交稅／滑價，扣在淨值裡） '+
-      (costsMissing?'無法計算（缺交易價格）'
-        :fmtNum(Math.round(costsPaid))+' 元')+'。');
-    if(closedMissing||openMissing||truncated){
-      rLines.push('差額<b>無法計算</b>：有缺金額筆數'+(truncated?'，且交易紀錄只保存最近 '+
-          fmtNum(st.backtestMeta.tradesStored)+' 筆（原始共 '+
-          fmtNum(st.backtestMeta.tradesTotal)+' 筆），早期損益缺失':"")+
-        '，資料不足以完整對帳，不以 0 代入、不硬湊、不編造。');
-    }else if(Math.abs(residual)<=Math.max(100,Math.abs(totalGain)*0.001)){
-      rLines.push('損益合計扣交易成本後與淨值總變動相符（差額 '+fmtSignedMoney(residual)+
-        ' 元，為股數／金額四捨五入）。');
-    }else{
-      rLines.push('損益合計扣交易成本後仍差 <b class="'+cls(residual)+'">'+
-        fmtSignedMoney(residual)+' 元</b>，代表淨值、交易紀錄與持股不是同一套'+
-        '完整資料（可能匯入來源不同、紀錄不完整，或持股現價日期與淨值期末不同），'+
-        '差額不硬湊；要對齊請用同一份資料重跑回測或重新匯入。');
-    }
-    reconTotal='<div class="month-recon">'+rLines.map(function(l){
-      return '<span class="recon-line">'+l+'</span>'; }).join("")+'</div>';
-  }else if(!isFullPeriod){
-    reconTotal='<div class="month-recon"><span class="recon-line">'+
-      '目前顯示的是部分區間，交易損益是全期間合計，兩者不直接對帳；'+
-      '切回「全部」區間會顯示全期間對帳。</span></div>';
+  var rLines=[];
+  if(amts.unassigned.count>0&&(amts.monthsTotal.gain==null||amts.unassigned.gain==null)){
+    rLines.push('<b>全部對帳：</b>每月計入 '+fmtNum(amts.monthsTotal.count)+
+      ' 筆、無法歸入月份 '+fmtNum(amts.unassigned.count)+
+      ' 筆（缺賣出／現價／買入日期，不編日期硬塞），合計下方全部 '+
+      fmtNum(t.count)+' 筆；因有紀錄缺金額，金額等式無法完成，'+
+      '只列已知金額部分：每月已知 '+
+      (amts.monthsTotal.knownCount?fmtSignedMoney(amts.monthsTotal.known)+' 元':'無')+
+      '＋無法歸入月份已知 '+
+      (amts.unassigned.knownCount?fmtSignedMoney(amts.unassigned.known)+' 元':'無')+
+      '＝全部已知 '+(t.knownCount?fmtSignedMoney(t.known)+' 元':'無')+
+      '，缺金額共 '+fmtNum(t.missing)+' 筆未計入。');
+  }else if(amts.unassigned.count>0){
+    rLines.push('<b>全部對帳：</b>每月金額合計 '+bucketAmountHtml(amts.monthsTotal)+
+      '（共 '+fmtNum(amts.monthsTotal.count)+' 筆）＋無法歸入月份 '+
+      bucketAmountHtml(amts.unassigned)+'（共 '+fmtNum(amts.unassigned.count)+
+      ' 筆，缺賣出／現價／買入日期，不編日期硬塞）＝下方全部交易紀錄金額加總 '+
+      bucketAmountHtml(t)+'（共 '+fmtNum(t.count)+' 筆）。');
+  }else{
+    rLines.push('<b>全部對帳：</b>每月金額全部相加＝下方全部交易紀錄金額加總 '+
+      bucketAmountHtml(t)+'（共 '+fmtNum(t.count)+' 筆），兩邊用同一份紀錄、同一算法。');
   }
-  /* 每月收益金額清單：可切換年份 */
+  if(isOldSizingMeta(st.backtestMeta))
+    rLines.push('這份是舊版回測紀錄：每月與交易金額已依每筆買進 1,000 股重算；'+
+      '上方淨值走勢仍是舊版股數，<b>重跑回測後</b>淨值才會跟 1,000 股算法一致，'+
+      '每月金額不再拿舊淨值變動計算。');
+  rLines.push('手續費／證交稅／滑價只扣在回測淨值裡，不混進每筆交易金額，'+
+    '所以每月加總與下方每列金額完全一致。');
+  var reconTotal='<div class="month-recon">'+rLines.map(function(l){
+    return '<span class="recon-line">'+l+'</span>'; }).join("")+'</div>';
+  /* 每月金額清單：可切換年份 */
   var amtYear=(ui.monthAmtYear&&amts.byYear[ui.monthAmtYear])?ui.monthAmtYear:years[0];
   var chips=years.map(function(y){
     return '<button type="button" data-month-amt-year="'+y+'"'+(y===amtYear?' class="on" aria-pressed="true"':' aria-pressed="false"')+'>'+y+' 年</button>';
@@ -4045,33 +4005,44 @@ function monthlyHTML(st,m){
     var k2=amtYear+"-"+String(mo2).padStart(2,"0"), a2=amts.byKey[k2];
     if(!a2) continue;
     rows+='<tr data-month="'+k2+'"'+(ui.monthFilter===k2?' class="sel"':"")+
-      ' title="點選看 '+amtYear+' 年 '+mo2+' 月淨值變動與該月持有過的股票">'+
-      '<td data-label="年月">'+amtYear+' 年 '+mo2+' 月'+
-        (a2.gapMonths>0?'<span class="wan">資料缺口：含前 '+fmtNum(a2.gapMonths)+' 個月變動</span>':"")+
-        (a2.partialStart?'<span class="wan">區間首月，不完整</span>':"")+'</td>'+
-      '<td data-label="月報酬" class="num '+cls(a2.ret)+'">'+fmtPct(a2.ret)+'</td>'+
-      '<td data-label="淨值變動" class="num '+cls(a2.gain)+'">'+fmtSignedMoney(a2.gain)+' 元'+
-        '<span class="wan">約 '+fmtWan(a2.gain)+'</span></td>'+
-      '<td data-label="月底淨值金額" class="num">'+fmtNum(Math.round(a2.end))+' 元'+
-        '<span class="wan">約 '+fmtWan(a2.end).replace("+","")+'</span></td></tr>';
+      ' title="點選看 '+amtYear+' 年 '+mo2+' 月計入的交易紀錄">'+
+      '<td data-label="年月">'+amtYear+' 年 '+mo2+' 月</td>'+
+      '<td data-label="損益率" class="num '+cls(a2.ret)+'">'+fmtPct(a2.ret)+'</td>'+
+      '<td data-label="交易紀錄金額加總" class="num '+cls(a2.gain)+'">'+
+        (a2.gain==null?"無法計算":fmtSignedMoney(a2.gain)+' 元'+
+          '<span class="wan">約 '+fmtWan(a2.gain)+'</span>')+
+        (a2.gain!=null&&a2.missing>0?'<span class="wan">已知部分，另有 '+fmtNum(a2.missing)+' 筆缺金額</span>':"")+'</td>'+
+      '<td data-label="計入筆數" class="num">'+fmtNum(a2.count)+' 筆'+
+        '<span class="wan">已平倉 '+fmtNum(a2.closed)+'・持有中 '+fmtNum(a2.open)+'</span></td></tr>';
   }
-  var ya2=amts.byYear[amtYear], yRet=ya2.end/ya2.start-1;
-  rows+='<tr class="year-total"><td data-label="年月">'+amtYear+' 年'+
-    (ya2.months<12?'已有 '+ya2.months+' 個月合計':'全年合計（12 個月）')+'</td>'+
-    '<td data-label="月報酬" class="num '+cls(yRet)+'">'+fmtPct(yRet)+'</td>'+
-    '<td data-label="淨值變動" class="num '+cls(ya2.gain)+'">'+fmtSignedMoney(ya2.gain)+' 元'+
-      '<span class="wan">約 '+fmtWan(ya2.gain)+'</span></td>'+
-    '<td data-label="月底淨值金額" class="num">'+fmtNum(Math.round(ya2.end))+' 元'+
-      '<span class="wan">約 '+fmtWan(ya2.end).replace("+","")+'</span></td></tr>';
-  var list='<div class="month-amounts"><div class="ma-head"><h3>每月淨值變動金額</h3>'+
+  var ya2=amts.byYear[amtYear];
+  rows+='<tr class="year-total"><td data-label="年月">'+amtYear+' 年全年合計</td>'+
+    '<td data-label="損益率" class="num '+cls(ya2.ret)+'">'+fmtPct(ya2.ret)+'</td>'+
+    '<td data-label="交易紀錄金額加總" class="num '+cls(ya2.gain)+'">'+
+      (ya2.gain==null?"無法計算":fmtSignedMoney(ya2.gain)+' 元'+
+        '<span class="wan">約 '+fmtWan(ya2.gain)+'</span>')+
+      (ya2.gain!=null&&ya2.missing>0?'<span class="wan">已知部分，另有 '+fmtNum(ya2.missing)+' 筆缺金額</span>':"")+'</td>'+
+    '<td data-label="計入筆數" class="num">'+fmtNum(ya2.count)+' 筆'+
+      '<span class="wan">已平倉 '+fmtNum(ya2.closed)+'・持有中 '+fmtNum(ya2.open)+'</span></td></tr>';
+  if(amts.unassigned.count>0){
+    var ua=amts.unassigned;
+    rows+='<tr class="year-total"><td data-label="年月">無法歸入月份（缺日期，不屬於任何一年）</td>'+
+      '<td data-label="損益率" class="num '+cls(ua.ret)+'">'+fmtPct(ua.ret)+'</td>'+
+      '<td data-label="交易紀錄金額加總" class="num '+cls(ua.gain)+'">'+
+        (ua.gain==null?"無法計算":fmtSignedMoney(ua.gain)+' 元'+
+          '<span class="wan">約 '+fmtWan(ua.gain)+'</span>')+'</td>'+
+      '<td data-label="計入筆數" class="num">'+fmtNum(ua.count)+' 筆'+
+        '<span class="wan">已平倉 '+fmtNum(ua.closed)+'・持有中 '+fmtNum(ua.open)+'</span></td></tr>';
+  }
+  var list='<div class="month-amounts"><div class="ma-head"><h3>每月交易紀錄金額加總</h3>'+
     '<div class="year-chips" role="group" aria-label="切換年份">'+chips+'</div></div>'+
-    '<p class="ma-note">'+amountBasisNote(st,basis)+
-    '每月金額＝月底淨值金額－上月底淨值金額，含持有中未實現漲跌，紅漲綠跌；'+
-    '沒有買賣的月份，持股漲跌照樣讓金額變動。逐月金額相加＝全年淨值變動；'+
-    '全年報酬 % 是各月複利，所以不會等於逐月 % 直接相加。點清單任一列也可切換上方明細。</p>'+
-    '<table><thead><tr><th>年月</th><th>月報酬</th><th>淨值變動（含未實現）</th><th>月底淨值金額</th></tr></thead>'+
+    '<p class="ma-note">每月金額＝下方計入該月的交易紀錄逐筆相加（已平倉照賣出月份、持有中照現價月份），'+
+    '每筆損益＝（賣出價／現價－買入價）×1,000 股，紅色賺錢、綠色賠錢；'+
+    '損益率＝金額÷起始本金 '+fmtNum(Math.round(amts.capital))+' 元，逐月損益率相加＝全年損益率。'+
+    '點清單任一列，下方只列計入該月的紀錄，加總與該列金額相等。</p>'+
+    '<table><thead><tr><th>年月</th><th>損益率（金額÷起始本金）</th><th>交易紀錄金額加總</th><th>計入筆數</th></tr></thead>'+
     '<tbody>'+rows+'</tbody></table></div>';
-  return head+'<div class="card heat"><div class="hint">點一個月份，看該月淨值變動與該月持有過的股票（紅漲綠跌）；金額含未實現漲跌，不是該月賣出的實現損益；全年合計為當年各月報酬複利與全年淨值變動，不滿整年以已有月份計算；滑鼠移到任一列，整列會亮起，方便沿列對照全年合計</div>'+
+  return head+'<div class="card heat"><div class="hint">點一個月份，下方只列計入該月的交易紀錄（已平倉照賣出月份、持有中照現價月份），每月金額就是下方那些紀錄逐筆相加；全年合計＝當年每月金額相加，損益率＝金額÷起始本金</div>'+
     grid+detail+monthRecon+total+reconTotal+list+'</div></section>';
 }
 
@@ -4399,15 +4370,20 @@ function ensureTradeBuyEstimates(pairs){
     });
   });
 }
-/* 買賣單位設定（明顯顯示）：策略訊號定版買 1 張，零股最低 1 股 */
-function unitSettingHTML(){
-  return '<div class="unit-setting" role="group" aria-label="買賣單位設定">'+
-    '<div class="us-title">買賣單位設定（1 張／零股）</div>'+
+/* 買賣單位設定（明顯顯示）：策略訊號定版買 1 張，零股最低 1 股。
+   設定位置：報告頁交易紀錄上方直接顯示；正式設定在
+   「AI 優化 → 進階參數」最上方，按鈕可直接跳過去看。 */
+function unitSettingHTML(id,showJump){
+  return '<div class="unit-setting"'+(id?' id="'+id+'"':"")+
+    ' role="group" aria-label="買賣單位設定" tabindex="-1">'+
+    '<div class="us-title">買賣單位設定（整張／零股）'+
+    (showJump?' <button type="button" class="btn us-jump" data-goto-unit>到設定位置看（AI 優化 → 進階參數）</button>':"")+
+    '</div>'+
     '<div class="us-opts">'+
-      '<div class="us-opt on"><b>1 張（1,000 股）</b><span class="us-tag">目前設定</span>'+
-        '<div class="help">策略買進訊號出現就買 1 張，賣出訊號出現就賣 1,000 股；買入金額＝1,000 股×買價，損益＝（賣出價－買入價）×1,000 股。</div></div>'+
+      '<div class="us-opt on"><b>整張：1 張（1,000 股）</b><span class="us-tag">目前設定</span>'+
+        '<div class="help">策略買進訊號出現就買 1 張，賣出訊號出現就賣 1,000 股；買入金額＝1,000 股×買價，損益＝（賣出價－買入價）×1,000 股，正的賺錢、負的賠錢。</div></div>'+
       '<div class="us-opt"><b>零股（最低 1 股）</b>'+
-        '<div class="help">買賣最低單位 1 股、股數一律整股；模擬帳戶手動下單可填 1 股起。策略訊號目前定版用 1 張，不買少於 1,000 股湊數。</div></div>'+
+        '<div class="help">買賣最低單位 1 股、股數一律整股；模擬帳戶手動下單可填 1 股起。策略訊號目前定版用整張 1,000 股，不買少於 1,000 股湊數。</div></div>'+
     '</div></div>';
 }
 function tradesHTML(st){
@@ -4416,41 +4392,12 @@ function tradesHTML(st){
      買入金額，右側報酬 %、買價 → 賣價、損益金額。
      每一次買進就是 1,000 股，買入金額＝1,000×買價，
      損益＝（賣出價－買入價）×1,000，正的賺錢、負的賠錢。 */
-  var pairs=pairTrades(st.trades,st.params,pairTruth(st),fixedSharesOpts(st));
-  ensureTradeBuyEstimates(pairs);
-  /* 持有中：取持股明細同一列的現價與損益，兩處數字一致 */
-  var holdRowBySym={};
-  if((st.holdings||[]).length){
-    var holdData=buildHoldRows(st);
-    ensureHoldHist(holdData.rows);
-    holdData.rows.forEach(function(r){
-      holdRowBySym[String(r.h.symbol)]=r; });
-  }
-  pairs.forEach(function(x){
-    if(x.sellDate) return;
-    var r=holdRowBySym[x.symbol];
-    if(r){
-      if(r.price!=null) x.sellPrice=r.price;
-      if(r.basePrice!=null) x.buyPrice=r.basePrice;
-      if(r.entryDate) x.buyDate=r.entryDate;
-      x.priceDate=r.priceDate||holdEndDate(st);
-      if(r.qty!=null&&r.qty>0) x.qty=r.qty;
-      x.signalQty=x.qty;
-      x.ret=r.cumPct; x.pnl=r.pnl;
-      if(x.buyDate&&x.priceDate)
-        x.days=Math.round((parseDate(x.priceDate)-parseDate(x.buyDate))/86400000);
-    }else if(x.buyPrice!=null&&x.sellPrice!=null){
-      var un=unrealizedNet(st,x.qty,x.buyPrice,x.sellPrice);
-      if(un){ x.ret=un.ret; x.pnl=un.pnl; }
-    }
-    x.buyAmount=(x.qty>0&&x.buyPrice!=null)?x.qty*x.buyPrice:null;
-  });
-  var totalPairs=pairs.length;
-  if(ui.monthFilter){
-    pairs=pairs.filter(function(x){
-      return pairOverlapsMonth(x,ui.monthFilter);
-    });
-  }
+  /* 與每月共用同一份配對與金額：每月加總＝這裡同月紀錄加總 */
+  var allPairs=displayPairs(st);
+  var totalPairs=allPairs.length;
+  var pairs=ui.monthFilter
+    ?allPairs.filter(function(x){ return x.amountMonth===ui.monthFilter; })
+    :allPairs;
   if(["recent","best","worst"].indexOf(ui.tradeSort)<0)
     ui.tradeSort="recent";
   var filterNote="";
@@ -4466,16 +4413,38 @@ function tradesHTML(st){
       return '<button type="button"'+(on?' class="on" aria-pressed="true"':"")+
         ' data-trade-sort="'+o[0]+'">'+o[1]+'</button>';
     }).join("")+'</span>';
+  /* 加總列：含分頁全部筆數逐筆相加，與上方每月金額完全相等 */
+  var sumBucket=emptyAmountBucket();
+  pairs.forEach(function(x){ addToBucket(sumBucket,x); });
+  finishBucket(sumBucket,amountBasis(st).capital);
+  var sumLabel=ui.monthFilter
+    ?(ui.monthFilter.replace("-"," 年 ")+" 月交易紀錄金額加總")
+    :"全部交易紀錄金額加總";
+  var sumNote='<div class="trade-sum" aria-live="polite"><span>'+sumLabel+
+    '（共 '+fmtNum(pairs.length)+' 筆，含分頁全部）</span>'+
+    '<b class="num '+cls(sumBucket.gain)+'">'+
+    (sumBucket.gain==null?"無法計算":fmtSignedMoney(sumBucket.gain)+' 元')+'</b>'+
+    '<span class="trade-sum-eq">'+(ui.monthFilter
+      ?"＝上方 "+ui.monthFilter.replace("-"," 年 ")+" 月每月金額"
+      :(sumBucket.gain==null
+        ?"上方每月合計同為無法計算"
+        :(allPairs.some(function(x){ return !x.amountMonth; })
+          ?"＝上方每月合計＋無法歸入月份金額"
+          :"＝上方每月金額全部相加")))+
+    (sumBucket.missing>0?(sumBucket.gain==null?
+      "（缺金額無法計算，另有 "+fmtNum(sumBucket.missing)+" 筆缺金額，兩邊相同）":
+      "（已知部分合計，另有 "+fmtNum(sumBucket.missing)+" 筆缺金額，兩邊相同）"):"")+
+    '</span></div>';
   var head='<section class="block" id="tradesBlock"><div class="block-head trade-head"><h2>交易紀錄'+
-    '<span class="trade-count">共 '+fmtNum(ui.monthFilter?pairs.length:totalPairs)+' 筆</span></h2>'+
+    '<span class="trade-count">共 '+fmtNum(pairs.length)+' 筆</span></h2>'+
     filterNote+sortSeg+'</div>'+
-    '<p class="small muted" style="margin:2px 0 10px">買賣單位：<b>1 張（1,000 股）</b>・零股最低 1 股；設定位置在「AI 優化 → 進階參數」最上方。</p>';
+    unitSettingHTML("unitSettingTrades",true)+sumNote;
   if(!st.trades.length)
-    return head+'<div class="card empty"><h3>這份報告還沒有交易紀錄</h3><p>跑一次回測或匯入交易紀錄後，這裡會列出每一筆買賣。</p>'+
+    return head+'<div class="card empty"><h3>這份報告還沒有交易紀錄</h3><p>跑一次回測或匯入交易紀錄後，這裡會列出每一筆買賣，每月金額也會照這裡逐筆加總。</p>'+
       '<div class="row"><button type="button" class="btn primary" data-open-import="trades">匯入交易紀錄</button></div></div></section>';
   if(!pairs.length)
-    return head+'<div class="card empty"><h3>這個月沒有交易紀錄</h3>'+
-      '<p>點上方熱力圖其他月份，或清除月份篩選看全部。</p></div></section>';
+    return head+'<div class="card empty"><h3>這個月沒有計入的交易紀錄</h3>'+
+      '<p>已平倉照賣出月份、持有中照現價月份計入；這個月 0 筆，加總 0 元，與上方每月金額相等。點上方其他月份，或清除月份篩選看全部。</p></div></section>';
   var sorted=pairs.slice();
   if(ui.tradeSort==="best")
     sorted.sort(function(a,b){
@@ -6801,7 +6770,7 @@ function aiHTML(st){
     '<summary>進階參數（買賣單位：1 張／零股在這裡） <span class="muted">不用自己調，空白的條件參數 AI 會尋優；這裡改了條件參數欄位＝輸入固定，AI 不可改變，沒改的不會被固定</span></summary>'+
     (st.oos?'<div class="lock-note" style="margin:0 20px 14px"><b>這支策略的參數已鎖定：</b>126 日動量、200 日均線只用 2015–2020 訓練期從 72 組中依夏普選出，2021–2026 驗證期未參與選參。下方欄位只影響報告期間篩選與成本敏感度試算，不會重跑策略、也不會用驗證期重新調參數——調了就不再是樣本外驗證。</div>':"")+
     '<div class="card" style="border:none;box-shadow:none"><div class="param-grid">'+
-      unitSettingHTML()+
+      unitSettingHTML("unitSettingOpt")+
       field("start","回測開始日期","date","","留空表示用資料第一天")+
       field("end","回測結束日期","date","","留空表示用資料最後一天")+
       field("holdingsCount","持股檔數","number","1")+
@@ -14148,7 +14117,7 @@ function goalPanelHTML(st){
     num("maxDrawdown","可接受回撤（%）","1","超過的變體加倍扣分")+
     sel("benchmark","比較基準",[["大盤","大盤"],["0050","0050 元大台灣50"]])+
     sel("benchPrice","基準股價",[["收盤","收盤"],["還原收盤","還原收盤"]])+
-    unitSettingHTML()+
+    unitSettingHTML("unitSettingResearch")+
     num("capital","起始本金（現金池，元）","10000","預設 100 萬，每訊號固定買 1,000 股")+
     num("feeRate","交易成本・手續費率（%）","0.0001","台股標準 0.1425%")+
     num("feeDiscount","手續費折扣（折）","0.1","例如 6 表示六折，引擎與持股／交易紀錄同口徑")+
@@ -21690,7 +21659,7 @@ var CHANGELOG=[
     "條件組合器上限 5 個，週／月／季換股，本機繁體中文指令解析器。",
     "Gemini 免費版串接：金鑰只存本機、模型偵測、舊模型自動遷移、失敗退回本機解析器。"]],
   ["W Pro 交易系統初版","2026年12月19日",[
-    "策略清單、持股／報告／AI 優化／程式頁籤、累計報酬走勢、策略體檢、蒙地卡羅試算、每月報酬熱力圖、交易紀錄。",
+    "策略清單、持股／報告／AI 優化／程式頁籤、累計報酬走勢、策略體檢、蒙地卡羅試算、每月交易損益熱力圖、交易紀錄。",
     "資料來源為富邦 API 資料庫匯出匯入；全部繁體中文、紅漲綠跌。"]]
 ];
 function serviceChangelogHTML(){
@@ -22246,6 +22215,27 @@ function bindContent(st){
   });
   var cm=document.getElementById("clearMonth");
   if(cm) cm.addEventListener("click",function(){ ui.monthFilter=null; ui.tradePage=1; renderContent(); });
+  /* 到買賣單位設定位置：跳 AI 優化、展開進階參數、捲到設定並框起來 */
+  document.querySelectorAll("[data-goto-unit]").forEach(function(b){
+    b.addEventListener("click",function(){
+      ui.tab="ai"; ui.optAdvOpen=true;
+      renderTabs(); renderContent();
+      var target=document.getElementById("unitSettingOpt")||
+        document.getElementById("optAdv");
+      if(target){
+        target.scrollIntoView({behavior:"auto",block:"start"});
+        target.classList.add("flash");
+        if(target.focus) target.focus({preventScroll:true});
+        /* 重繪可能把捲動拉回原位，稍後再對位一次，錄畫面才看得到設定 */
+        setTimeout(function(){
+          var t2=document.getElementById("unitSettingOpt");
+          if(t2) t2.scrollIntoView({behavior:"auto",block:"start"});
+        },350);
+        setTimeout(function(){ target.classList.remove("flash"); },2600);
+      }
+      toast("買賣單位設定在這裡：AI 優化 → 進階參數最上方");
+    });
+  });
   document.querySelectorAll("[data-range]").forEach(function(b){
     b.addEventListener("click",function(){
       var v=b.getAttribute("data-range");
