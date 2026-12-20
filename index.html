@@ -677,6 +677,25 @@ textarea.new-code-area{min-height:220px}
 .example-card .ex-name{font-weight:600;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .example-card .ex-ann{font-size:24px;font-weight:800;letter-spacing:-.5px;margin-top:6px}
 .example-card .ex-sub{font-size:12.5px;color:var(--muted);line-height:1.7}
+.fold-panel{border:1px solid var(--line);border-radius:18px;background:#fff;margin-top:14px;overflow:hidden}
+.fold-panel>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;padding:16px 20px;font-weight:800;font-size:16px;min-height:54px}
+.fold-panel>summary::-webkit-details-marker{display:none}
+.fold-panel>summary .fold-sub{font-weight:400;font-size:13px;color:var(--muted)}
+.fold-panel>summary .fold-chev{margin-left:auto;color:var(--muted);transition:transform .2s;flex:none}
+.fold-panel[open]>summary .fold-chev{transform:rotate(180deg)}
+.fold-panel>summary:hover{background:#fafbfa}
+.fold-body{padding:2px 14px 16px}
+.fold-body>.fund-panel,.fold-body>.gemini-panel,.fold-body>.price-panel,.fold-body>.auto-opt-card{margin-top:6px}
+.fold-body>.block{margin-top:6px}
+.best-cagr-card{display:flex;gap:18px;align-items:center;flex-wrap:wrap;border:2px solid var(--red);background:#fdf4f4;border-radius:18px;padding:18px 20px;margin:16px 0 6px}
+.best-cagr-card .bc-label{font-size:13px;font-weight:800;color:var(--red-dark);letter-spacing:.04em}
+.best-cagr-card .bc-num{font-size:44px;font-weight:800;letter-spacing:-1.5px;line-height:1.05}
+.best-cagr-card .bc-main{min-width:0;flex:1}
+.best-cagr-card .bc-name{font-weight:800;font-size:16.5px;margin-top:2px}
+.best-cagr-card .bc-sub{font-size:13.5px;color:#454b45;line-height:1.7;margin-top:4px}
+.best-cagr-card .bc-apply{border-radius:999px;background:var(--ink);color:#fff;font-weight:800;padding:13px 24px;min-height:50px;white-space:nowrap}
+.best-cagr-card .bc-apply:hover{background:#333}
+@media(max-width:680px){.best-cagr-card .bc-apply{width:100%}.best-cagr-card .bc-num{font-size:38px}.fold-panel>summary{padding:14px 16px}}
 .chat-wrap{margin-top:40px}
 .chat-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 .chat-head h3{margin:0;font-size:19px}
@@ -2349,7 +2368,7 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   fixedSignal:{running:false,progress:"",note:"",error:""},
   optSub:"overview", optRulesOpen:false, optBranchOpen:false, optAdvOpen:false, optFailedOpen:true,
   optAsk:{msgs:[],busy:false,draft:""}, optChat:[], optTry:{holdings:null,rebalance:null,liquidity:"keep",sort:"keep",running:false,progress:"",error:"",result:null}, optBottomDraft:"", optBottomImageName:"", optLuckCache:null, optQueue:[], optQueueActive:null, optQueueLog:[], optQueueNotice:"", optQueueTimer:null, optQueuePaused:"", optDirFail:{}, optDirHistory:{}, optGlobalBest:null, optDirShowAll:true, optDirDetail:null, optDiag:{results:{},busy:{},open:{}}, optCapacity:null, optTreeQuestions:[], optTreeQKey:"", optTreeQSource:"", optTreeQBusy:false,
-  genMode:"ai", reportPro:false, tradeSort:"recent", tradePage:1, holdSort:"pnl", holdShowAll:false, holdPeriod:"cum", holdColor:"ret",
+  genMode:"ai", researchFolds:{}, reportPro:false, tradeSort:"recent", tradePage:1, holdSort:"pnl", holdShowAll:false, holdPeriod:"cum", holdColor:"ret",
   holdHover:true, holdHideName:false, holdZoom:null, holdBin:null, holdRemind:true,
   holdDetailOpen:false, holdOrderOpen:false, holdHist:{}, holdHistLoading:{}, holdHistKey:"", yearSel:null, rangeYears:null, monthAmtYear:null,
   tradeEst:{}, tradeEstTried:{},
@@ -3104,8 +3123,8 @@ function createAiStrategy(){
   var st=newStrategy(uniqueStrategyName("未命名策略"));
   st.source="AI 研究生成（待輸入研究方向）";
   st.research={conditions:[],chat:[]};
-  ui.genMode="ai";
-  finishNewStrategy(st,"research","已建立新策略，在研究目標輸入研究方向開始生成");
+  ui.genMode="ai"; openResearchFold("goal");
+  finishNewStrategy(st,"research","已建立新策略，在下方展開的研究目標輸入研究方向開始生成");
   setTimeout(function(){
     var el=document.getElementById("goal-direction");
     if(el){ el.focus(); el.scrollIntoView({block:"center"}); }
@@ -8483,8 +8502,18 @@ function runAiOptimization(st,direction){
       if(score>bestScore){ bestScore=score; bestIdx=i; }
     });
     if(bestIdx>=0) ui.aiOpt.results.rows[bestIdx].best=true;
+    var topIdx=-1;
+    ui.aiOpt.results.rows.forEach(function(row,i){
+      if(row.status!=="done"||!row.metrics||row.metrics.cagr==null) return;
+      if(topIdx<0||row.metrics.cagr>ui.aiOpt.results.rows[topIdx].metrics.cagr) topIdx=i;
+    });
     var note=bestIdx>=0
-      ?"比較完成：最穩版本是「"+ui.aiOpt.results.rows[bestIdx].group+"・"+
+      ?"比較完成：最高年化報酬已選出並顯示在變體比較表上方字卡"+
+        (topIdx>=0?"（「"+ui.aiOpt.results.rows[topIdx].group+"・"+
+          ui.aiOpt.results.rows[topIdx].name+"」年化 "+
+          fmtPct(ui.aiOpt.results.rows[topIdx].metrics.cagr)+
+          "，可一鍵代入）":"")+
+        "；最穩版本是「"+ui.aiOpt.results.rows[bestIdx].group+"・"+
         ui.aiOpt.results.rows[bestIdx].name+
         "」（綜合評分＝夏普−|最大回撤|，回撤超過可接受 "+(g.maxDrawdown||40)+"% 加倍扣分、年化達目標 "+(g.targetCagr||20)+"% 小幅加分）。按該列「套用定稿」把條件與參數寫回目前策略，再按跑回測寫入報告。"+(g.avoidOverfit?"避免過度最佳化已開啟：請看鄰近變體（例如持股 10／15／20 檔）表現是否接近，單一尖峰不要直接定稿。":"")
       :"比較完成，但沒有變體成功跑出指標，請看各列跳過原因（多半是資料未匯入或期間太短）。";
@@ -13518,12 +13547,16 @@ function bindAiTab(st){
     ui.optSub="dialog";renderContent();window.scrollTo(0,0);});
   var editGoal=document.getElementById("optEditGoal");
   if(editGoal) editGoal.addEventListener("click",function(){
-    ui.tab="research";renderContent();window.scrollTo(0,0);
-    toast("研究目標在 AI 研究頁編輯，改完回 AI 優化");});
+    ui.tab="research";openResearchFold("goal");renderContent();
+    var fg=document.getElementById("fold-goal");
+    if(fg) fg.scrollIntoView({block:"start"});
+    toast("研究目標已在 AI 研究頁下方展開，改完回 AI 優化");});
   var editQ=document.getElementById("optEditQuestion");
   if(editQ) editQ.addEventListener("click",function(){
-    ui.tab="research";renderContent();window.scrollTo(0,0);
-    toast("研究問題在 AI 研究頁的研究目標編輯");});
+    ui.tab="research";openResearchFold("goal");renderContent();
+    var fq=document.getElementById("fold-goal");
+    if(fq) fq.scrollIntoView({block:"start"});
+    toast("研究問題已在 AI 研究頁下方研究目標展開編輯");});
   [["optTryHoldings","holdings"],["optTryRebalance","rebalance"],
    ["optTryLiquidity","liquidity"],["optTrySort","sort"]].forEach(function(pair){
     var el=document.getElementById(pair[0]);
@@ -13578,11 +13611,38 @@ function aiOptPanelHTML(st){
   var res=ao.results;
   var tableHTML="";
   if(res&&res.rows&&res.rows.length){
+    /* 最高年化報酬單獨選出來（和綜合評分選出的最穩版本分開）：
+       字卡顯示最好的年化，一鍵代入該版條件與參數並回測。 */
+    var topIdx=-1;
+    res.rows.forEach(function(row,i){
+      if(row.status!=="done"||!row.metrics||row.metrics.cagr==null) return;
+      if(topIdx<0||row.metrics.cagr>res.rows[topIdx].metrics.cagr) topIdx=i;
+    });
+    var topCard="";
+    if(topIdx>=0&&!ao.running){
+      var top=res.rows[topIdx], tm=top.metrics;
+      var stableRow=res.rows.filter(function(x){return x.best;})[0];
+      topCard='<div class="best-cagr-card" aria-label="最高年化報酬">'+
+        '<div><div class="bc-label">最高年化報酬'+(res.split?'（訓練期）':"")+'・已選出</div>'+
+        '<div class="bc-num num '+cls(tm.cagr)+'">'+fmtPct(tm.cagr)+'</div></div>'+
+        '<div class="bc-main"><div class="bc-name">'+esc(top.group)+'・'+esc(top.name)+'</div>'+
+        '<div class="bc-sub">夏普 '+(tm.sharpe==null?"—":tm.sharpe.toFixed(2))+
+        '・最大回撤 <span class="'+cls(tm.maxDD)+'">'+fmtPct(tm.maxDD)+'</span>'+
+        '・平均持有 '+(top.avgHoldDays!=null?Math.round(top.avgHoldDays)+" 天":"—")+
+        (top.best?'。這版同時是綜合評分選出的最穩版本。'
+          :(stableRow?'。注意：年化最高不一定最穩，綜合評分選出的最穩版本是「'+
+            esc(stableRow.group)+'・'+esc(stableRow.name)+'」（年化 '+
+            fmtPct(stableRow.metrics.cagr)+'、最大回撤 '+fmtPct(stableRow.metrics.maxDD)+
+            '），定稿前請對照下方變體比較表與鄰近變體，不要只挑單一尖峰。':""))+
+        '</div></div>'+
+        '<button type="button" class="bc-apply" data-ai-apply="'+topIdx+'">一鍵代入最高年化版並回測</button></div>';
+    }
     var body=res.rows.map(function(row,i){
       var m=row.metrics;
       return '<tr'+(row.best?' style="background:#fdf6e9"':"")+'>'+
         '<td class="l"><b>'+esc(row.group)+'</b><br>'+esc(row.name)+
         (row.best?' <span class="cond-badge wait">最穩版本</span>':"")+
+        (i===topIdx?' <span class="cond-badge none" style="background:#fdf4f4;color:var(--red-dark)">最高年化</span>':"")+
         (row.note?'<br><span class="small muted">'+esc(row.note)+'</span>':"")+
         '</td>'+
         '<td class="num '+(m?cls(m.cagr):"")+'">'+(m?fmtPct(m.cagr):"—")+'</td>'+
@@ -13594,7 +13654,7 @@ function aiOptPanelHTML(st){
             '" data-ai-apply="'+i+'" style="padding:4px 12px">一鍵套用定稿並回測</button>'
           :'<span class="small muted">已跳過</span>')+'</td></tr>';
     }).join("");
-    tableHTML='<h4 style="margin:16px 0 6px">變體比較表（研究方向：'+
+    tableHTML=topCard+'<h4 style="margin:16px 0 6px">變體比較表（研究方向：'+
       esc(res.direction)+(res.candidate?"，基準為未命名1最佳候選":(res.preset?"，基準為成長股波段正式版":""))+
       (res.split?'・只用訓練期比較':"")+'）</h4>'+
       '<div class="fund-table-wrap"><table class="fund-table"><thead><tr>'+
@@ -13620,7 +13680,7 @@ function aiOptPanelHTML(st){
     (splitCfgOf(goalOf(st))
       ?'（訓練／驗證切分已開，切分日 '+fmtFullDate(splitCfgOf(goalOf(st)).date)+
         '：變體只跑訓練期挑最穩版本，鎖定後才跑驗證期對照）':"")+
-    '：先確認資料欄位可用 → 建第一版回測 → 依序比較突破天數（10／30／60 日，條件只寫「突破高點」）、均線／RSI 天數、持股檔數（5／10／15／20／30，不超過研究目標持股上限）、換股頻率（不定期逐日訊號／每月／每季）、趨勢與流動性門檻（站上均線／雙均線、流動性前 70%／50%）、成長門檻（營收年增 20%／30%、營業利益成長 &gt;0／&gt;10%、稅後淨利成長）、排序取股（當月營收年增／平均營收年增）、條件增減、出場方式（跌破均線、停損 12%、移動停利、無固定出場）、長抱低報酬改善（時損：持有達天數且報酬低於門檻出場、慢牛收緊停利、最長持有上限、資金周轉）→ 用年化／夏普／最大回撤／平均持有四指標比較表標出最穩版本，可一鍵套用定稿。自動優化的邊界就是上方研究目標（回測起訖、目標年化、可接受回撤、持股上限、成本與滑價）。全部用回測引擎全市場真跑，資料不足的變體明說跳過原因，不假裝。全市場逐變體計算需要一段時間，跑的時候請不要關閉頁面。</p>'+
+    '：先確認資料欄位可用 → 建第一版回測 → 依序比較突破天數（10／30／60 日，條件只寫「突破高點」）、均線／RSI 天數、持股檔數（5／10／15／20／30，不超過研究目標持股上限）、換股頻率（不定期逐日訊號／每月／每季）、趨勢與流動性門檻（站上均線／雙均線、流動性前 70%／50%）、成長門檻（營收年增 20%／30%、營業利益成長 &gt;0／&gt;10%、稅後淨利成長）、排序取股（當月營收年增／平均營收年增）、條件增減、出場方式（跌破均線、停損 12%、移動停利、無固定出場）、長抱低報酬改善（時損：持有達天數且報酬低於門檻出場、慢牛收緊停利、最長持有上限、資金周轉）→ 用年化／夏普／最大回撤／平均持有四指標比較表標出最穩版本，可一鍵套用定稿。自動優化的邊界就是下方折起來的「研究目標」（回測起訖、目標年化、可接受回撤、持股上限、成本與滑價）。全部用回測引擎全市場真跑，資料不足的變體明說跳過原因，不假裝。全市場逐變體計算需要一段時間，跑的時候請不要關閉頁面。</p>'+
     '<div class="field"><label for="aiOptDirection">研究方向</label>'+
     '<input type="text" id="aiOptDirection" value="'+esc(ao.direction||"")+
     '" placeholder="例如：設計成長股波段策略，含選股條件、換股頻率與風險控管" autocomplete="off" '+
@@ -13676,6 +13736,21 @@ function dataQualityHTML(){
    輸入研究方向 → AI 展開研究方向 → 查資料欄位確認可用 →
    第一版回測 → 依序測試變體比較四指標選最穩 → 定稿自動命名 →
    後續調整 chips＋試出最好設定（自動優化）／往下延伸。 */
+/* 星空頁照 FinLab 排版：星圖在上、條件在下；生成入口／研究目標／
+   自動優化等圖一區塊折起來放下面，要用到再打開（開合狀態記在 ui，
+   重繪不自己合上；進行中的工作自動展開，停止／進度看得到）。 */
+function foldHTML(key,title,sub,body,forceOpen){
+  var open=forceOpen||!!(ui.researchFolds&&ui.researchFolds[key]);
+  return '<details class="fold-panel" data-fold="'+key+'" id="fold-'+key+'"'+
+    (open?" open":"")+"><summary><span>"+esc(title)+'</span>'+
+    '<span class="fold-sub">'+esc(sub)+'</span>'+
+    '<span class="fold-chev" aria-hidden="true">▾</span></summary>'+
+    '<div class="fold-body">'+body+'</div></details>';
+}
+function openResearchFold(key){
+  if(!ui.researchFolds) ui.researchFolds={};
+  ui.researchFolds[key]=true;
+}
 function genEntryHTML(st){
   var mode=ui.genMode||"ai";
   var steps=["輸入研究方向","AI 展開研究方向","查資料欄位確認可用",
@@ -13683,9 +13758,9 @@ function genEntryHTML(st){
     "後續調整／自動優化／往下延伸"];
   return '<div class="gen-entry" role="group" aria-label="新增策略入口">'+
     '<button type="button" data-gen-mode="ai" class="'+(mode==="ai"?"on":"")+'">'+
-    '<b>描述想法讓AI生成</b><span>先在下方研究目標寫研究方向與問題，AI 展開成條件組合、確認資料欄位可用、跑第一版回測，再依序比較變體選最穩版本定稿。</span></button>'+
+    '<b>描述想法讓AI生成</b><span>先展開下方「研究目標」寫研究方向與問題，AI 展開成條件組合、確認資料欄位可用、跑第一版回測，再依序比較變體選最穩版本定稿。</span></button>'+
     '<button type="button" data-gen-mode="rules" class="'+(mode==="rules"?"on":"")+'">'+
-    '<b>把想法整理成規則</b><span>自己在下方條件組合器挑條件、定參數，把想法寫成明確規則後跑回測；之後一樣可用自動優化比較變體。</span></button>'+
+    '<b>把想法整理成規則</b><span>自己在上方星空下方條件組合器挑條件、定參數，把想法寫成明確規則後跑回測；之後一樣可用自動優化比較變體。</span></button>'+
     '</div>'+
     '<div class="flow-steps" aria-label="AI 生成流程">'+
     steps.map(function(x,i){
@@ -13748,7 +13823,7 @@ function goalPanelHTML(st){
     '</div>'+
     '<div class="gemini-actions" style="margin-top:14px">'+
     '<button type="button" class="btn primary" id="saveGoal">儲存研究目標</button>'+
-    '<span class="small muted">儲存後同步回測起訖、初始資金、手續費率／折扣／證交稅、滑價與選股方式到策略參數（成本口徑：買＝手續費×折扣＋滑價，賣再加證交稅）；研究方向會帶入下方 AI 優化流程。</span></div>'+
+    '<span class="small muted">儲存後同步回測起訖、初始資金、手續費率／折扣／證交稅、滑價與選股方式到策略參數（成本口徑：買＝手續費×折扣＋滑價，賣再加證交稅）；研究方向會帶入上方「AI 優化流程」的試出最好設定。</span></div>'+
     '<div class="factor-grid">'+
     '<div class="factor-card"><h4>可控因子（你決定）</h4><ul>'+
     '<li>研究方向與研究問題</li><li>研究目標全部參數（起訖、訓練／驗證切分日、評分、目標年化、可接受回撤、基準、資金、成本、滑價、持股上限、選股方式）</li>'+
@@ -13808,7 +13883,7 @@ function researchHTML(st){
   var supportLine='<div class="cond-support-line">條件庫共 '+CONDITIONS.length+' 個：目前資料庫可直接回測 <b>'+supCounts.ok+'</b> 個'+
     (supCounts.wait?'、需先匯入資料庫 <b>'+supCounts.wait+'</b> 個（籌碼／歷史基本面／補充資料庫／股本資料庫／董監持股匯入後可回測）':"")+
     '、尚無資料來源 <b>'+supCounts.none+'</b> 個（品質分數高、現金股利調高，可選，但回測會明說未納入，不假裝有算）。'+
-    '股價庫夠算技術／量能條件，歷史基本面夠算營收／估值／ROE／獲利成長，補充資料庫夠算毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似），股本資料庫夠算大型／小型股（市值近似），董監持股解析得到比例才算董監持股高。下方「資料庫狀態」可看每個資料庫還缺哪一步。</div>';
+    '股價庫夠算技術／量能條件，歷史基本面夠算營收／估值／ROE／獲利成長，補充資料庫夠算毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似），股本資料庫夠算大型／小型股（市值近似），董監持股解析得到比例才算董監持股高。下方折起來的「資料庫匯入與狀態」打開可看每個資料庫還缺哪一步。</div>';
   var sel=ui.researchSel?condById(ui.researchSel):null;
   var selCond=null;
   if(sel) r.conditions.forEach(function(x){ if(x.id===sel.id) selCond=x; });
@@ -13902,7 +13977,7 @@ function researchHTML(st){
     "成長股波段","毛利率高 負債比低 大型股",
     "月增>20% 量比0.8到2","20檔 每檔5% 零股 每月換股","跑回測","說明現版策略","指令說明"]
     .map(function(t){return '<button type="button" data-chip="'+esc(t)+'">'+esc(t)+'</button>';}).join("");
-  return genEntryHTML(st)+goalPanelHTML(st)+autoOptCardHTML(st)+'<section class="research-hero">'+
+  return '<section class="research-hero">'+
     '<div class="idea-panel"><h2>從哪個想法開始？</h2>'+
     '<p>這片星空是台股：白星是全市場，亮起的藍白星是已選的條件。挑最多 '+MAX_CONDITIONS+' 個條件，點的條件越多，星星亮得越多、越亮；或直接在下方打字下指令。星空閒置時慢慢轉，也可以拖曳轉動。</p>'+
     '<div class="sky">'+skySVG(r.conditions)+'</div>'+
@@ -13915,8 +13990,8 @@ function researchHTML(st){
       '<div class="cond-support-line"><b>參數規則：</b>七類條件只選條件、參數空白不輸入，AI 自動優化會找最適參數；有輸入的參數是固定因子，AI 尋優不可改變。'+
       (r.conditions.length?esc(fixedBlankSummaryText(r.conditions,p)):"尚未選條件。")+'</div>'+
       '<div class="cat-tabs" role="tablist" aria-label="條件類別">'+catTabs+'</div>'+
-      '<div class="cond-desc"><span class="dash" aria-hidden="true"></span><span>'+desc+'</span></div>'+paramPanel+supportLine+
-      '<div class="cond-grid">'+condBtns+'</div>'+
+      '<div class="cond-desc"><span class="dash" aria-hidden="true"></span><span>'+desc+'</span></div>'+supportLine+
+      '<div class="cond-grid">'+condBtns+'</div>'+paramPanel+
       paramChipsHTML(st)+
       '<button type="button" class="builder-cta'+(ready?" ready":"")+'" id="applyConditions" '+(ready&&!ui.btRunning&&!ui.autoOptLoop.running?"":"disabled")+'>'+
         (ui.btRunning?"回測計算中…":(ready?(ui.priceDb&&ui.priceDb.count?"用股價資料庫跑回測（結果可一鍵套用）":"套用條件（尚未匯入股價資料庫）"):"先選一個條件"))+'</button>'+
@@ -13925,11 +14000,18 @@ function researchHTML(st){
         '<button type="button" class="btn" id="createFromConditions">用這組條件建立新策略</button>'+
         '<button type="button" class="btn" id="clearConditions">清除條件</button>'+
       '</div>'+
-    '</div></section>'+aiOptPanelHTML(st)+dataQualityHTML()+
-    '<section class="block"><div class="examples-head"><h3>已有策略範例</h3>'+
-    '<span class="note small muted">年化／夏普／最大回撤／波動率皆由淨值即時計算，點卡片切換策略</span></div>'+
-    '<div class="example-grid">'+examples+'</div></section>'+
-    priceDbPanelHTML(st)+fundChipPanelHTML(st)+geminiPanel+
+    '</div></section>'+aiOptPanelHTML(st)+
+    foldHTML("gen","生成入口與流程","描述想法讓AI生成／把想法整理成規則，要用到再打開",genEntryHTML(st))+
+    foldHTML("goal","研究目標","回測起訖・切分・目標年化・成本滑價・持股上限，自動優化的邊界",goalPanelHTML(st))+
+    foldHTML("autoopt","讓 AI 自動優化","逐回合真回測留下較好版本"+(ui.autoOptLoop.running?"・進行中":""),autoOptCardHTML(st),ui.autoOptLoop.running)+
+    foldHTML("quality","資料品質檢查清單","定稿前逐項確認：偷看未來／存活偏誤／流動性／成本",dataQualityHTML())+
+    foldHTML("examples","已有策略範例","年化／夏普／最大回撤由淨值即時計算，點卡片切換策略",
+      '<section class="block"><div class="example-grid">'+examples+'</div></section>')+
+    foldHTML("data","資料庫匯入與狀態","股價／基本面／籌碼／補充／股本／董監，要匯入或查狀態再打開",
+      priceDbPanelHTML(st)+fundChipPanelHTML(st),
+      !!(ui.priceImport.busy||ui.fundImport.busy||ui.chipImport.busy||ui.histImport.busy||ui.extraImport.busy||ui.capitalImport.busy||ui.directorImport.busy))+
+    foldHTML("gemini","Gemini AI 連線","填金鑰用自然語言對話；未填用本機指令解析器",geminiPanel,
+      !!(ui.geminiBusy||ui.geminiDetecting||ui.geminiModelNotice))+
     '<section class="chat-wrap"><div class="chat-head"><h3>研究對話</h3>'+
     '<span class="small muted">'+(hasKey?"Gemini 自然語言對話・失敗自動退回本機解析":"本機指令解析・填入金鑰後啟用 Gemini")+'</span></div>'+
     '<div class="chat-log" id="chatLog">'+chat+'</div>'+
@@ -14555,8 +14637,9 @@ function submitChat(st,raw,after){
   /* 誤把金鑰貼進聊天：遮罩後才記錄，且不送出 */
   if(/AIza[0-9A-Za-z_\-]{20,}/.test(text)){
     pushChat(st,"user",text.replace(/AIza[0-9A-Za-z_\-]{20,}/g,"[已遮罩的金鑰]"));
+    openResearchFold("gemini");
     pushChat(st,"bot",null,'<p>偵測到你貼的內容看起來像 API 金鑰，我已遮罩、沒有送出也沒有存進聊天紀錄。</p>'+
-      '<p>金鑰請貼在上方「Gemini API 金鑰」欄位按「儲存金鑰」；如果這把金鑰曾貼到其他地方，建議到 Google AI Studio 換一把新的。</p>');
+      '<p>金鑰請貼在下方已展開的「Gemini AI 連線」金鑰欄位按「儲存金鑰」；如果這把金鑰曾貼到其他地方，建議到 Google AI Studio 換一把新的。</p>');
     touch(); after(); return;
   }
   pushChat(st,"user",text);
@@ -14600,6 +14683,12 @@ function submitChat(st,raw,after){
 }
 function bindResearch(st){
   var r=researchOf(st);
+  document.querySelectorAll("[data-fold]").forEach(function(d){
+    d.addEventListener("toggle",function(){
+      if(!ui.researchFolds) ui.researchFolds={};
+      ui.researchFolds[d.getAttribute("data-fold")]=d.open;
+    });
+  });
   document.querySelectorAll("[data-cond-cat]").forEach(function(b){
     b.addEventListener("click",function(){ ui.researchCat=b.getAttribute("data-cond-cat"); renderContent(); });
   });
@@ -14723,7 +14812,9 @@ function bindResearch(st){
   });
   document.querySelectorAll("[data-gen-mode]").forEach(function(b){
     b.addEventListener("click",function(){
-      ui.genMode=b.getAttribute("data-gen-mode"); renderContent();
+      ui.genMode=b.getAttribute("data-gen-mode");
+      if(ui.genMode==="ai") openResearchFold("goal");
+      renderContent();
       var target=document.getElementById(ui.genMode==="ai"?"goal-direction":"chatInput");
       if(target){ target.scrollIntoView({behavior:"smooth",block:"center"}); target.focus(); }
     });
