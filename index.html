@@ -166,10 +166,13 @@ code.inline{background:#f1f3f1;border-radius:6px;padding:1px 6px;font-size:13px}
   position:absolute;right:4px;top:34px;background:rgba(255,255,255,.85);border:1px solid var(--line);
   border-radius:999px;padding:2px 11px;font-size:13px;font-weight:600;
 }
+.axis-note{font-size:13.5px;line-height:1.75;color:#555b55;margin:10px 2px 0}
+.axis-note b{color:#333833}
 .year-blocks{display:flex;gap:4px;margin-top:8px}
 .year-block{flex:1;min-width:0;text-align:center}
 .year-block .bar{height:30px;border-radius:5px}
-.year-block .yr{font-size:12px;color:#7a807a;margin-top:5px}
+.year-block .yr{font-size:12px;color:#7a807a;margin-top:5px;white-space:nowrap}
+@media (max-width:680px){.year-block .yr{font-size:10px;letter-spacing:-.5px}}
 .hero-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px}
 .hero-src{font-size:12.5px;color:#8a908a}
 .scale-seg{display:flex;background:#e9e6e3;border-radius:10px;padding:3px}
@@ -2649,12 +2652,14 @@ function monteCarlo(daily){
       belowZero:sharpes.filter(function(x){return x<0;}).length/trials, all:sharpes } };
 }
 function histogramSVG(values, opts){
-  /* opts: min,max,bins,colorFn,markers:[{x,label,color,dash}],xLabels:[{x,text}]
+  /* opts: min,max,bins,colorFn,markers:[{x,label,color,dash}],xLabels:[{x,text}],xTitle
+     座標標示：橫軸刻度＋xTitle 寫明代表什麼，縱軸是試算次數（柱越高，
+     越多試算落在該格），刻度標 0／一半／最高次數。
      標籤防重疊：先估標籤寬度、夾在圖內，再依 x 由左到右貪婪分層——
      同層會相撞就往上一層錯開，圖高隨層數增加；標籤中心偏離標記線時
      畫引線連回。手機上 SVG 等比縮小，層距與間隔以 viewBox 單位計算，
      縮小後仍不相疊。x 軸標籤相撞時捨棄中間者，保留左右兩端。 */
-  var W=720,padL=6,padR=6,padB=22,plotH=102;
+  var W=720,padL=46,padR=6,padB=opts.xTitle?46:22,plotH=102;
   var min=opts.min, max=opts.max, bins=opts.bins||36;
   var counts=new Array(bins).fill(0);
   values.forEach(function(v){
@@ -2686,7 +2691,20 @@ function histogramSVG(values, opts){
   });
   var levels=Math.max(1,levelRight.length);
   var padT=levels*17+9, H=padT+plotH+padB;
-  var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(opts.label||"分布圖")+'">';
+  var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(opts.label||"分布圖")+
+    (opts.xTitle?'，橫軸'+esc(opts.xTitle)+'，縱軸試算次數':"")+'">';
+  /* 縱軸：試算次數格線＋刻度＋軸名 */
+  [0,0.5,1].forEach(function(f){
+    var gy=H-padB-f*plotH;
+    s+='<line x1="'+padL+'" y1="'+gy.toFixed(1)+'" x2="'+(W-padR)+'" y2="'+gy.toFixed(1)+
+       '" stroke="#eef0ee" stroke-width="1"/>' +
+       '<text x="'+(padL-7)+'" y="'+(gy+4).toFixed(1)+'" font-size="12" fill="#8a908a" '+
+       'text-anchor="end">'+fmtNum(Math.round(cmax*f))+'</text>';
+  });
+  var yTitleY=padT+plotH/2;
+  s+='<text x="14" y="'+yTitleY.toFixed(1)+'" font-size="12.5" font-weight="700" fill="#555b55" '+
+     'text-anchor="middle" letter-spacing="2" transform="rotate(-90 14 '+yTitleY.toFixed(1)+')">'+
+     '縱軸：試算次數</text>';
   for(var i=0;i<bins;i++){
     var h=(counts[i]/cmax)*plotH;
     var mid=min+(i+0.5)/bins*(max-min);
@@ -2720,9 +2738,12 @@ function histogramSVG(values, opts){
     kept.push(xl);
   });
   kept.forEach(function(xl){
-    s+='<text x="'+xl.cx.toFixed(1)+'" y="'+(H-6)+'" font-size="12" fill="#8a908a" text-anchor="middle">'+
+    s+='<text x="'+xl.cx.toFixed(1)+'" y="'+(H-(opts.xTitle?26:6))+'" font-size="12" fill="#8a908a" text-anchor="middle">'+
        esc(xl.text)+'</text>';
   });
+  if(opts.xTitle)
+    s+='<text x="'+((padL+W-padR)/2)+'" y="'+(H-7)+'" font-size="13" font-weight="700" '+
+       'fill="#555b55" text-anchor="middle">橫軸：'+esc(opts.xTitle)+'</text>';
   return s+"</svg>";
 }
 
@@ -3162,7 +3183,13 @@ function addStrategy(){
 
 /* ---------- 報告：累計報酬大卡 ---------- */
 function heroChart(m){
-  var rows=m.rows, W=720, H=330, padL=4, padR=4, top=8, midH=218, ddTop=238, ddH=62;
+  /* 座標標示（King 指定標出來各代表什麼）：
+     橫軸＝日期（左舊右新，刻度標年份，期間短時標年月）；
+     上圖縱軸＝累計淨值倍數（期初＝1 倍，刻度標 1×、2×…；
+       線性每格差一樣多倍、對數每格同樣倍增 1→2→4→8 等距）；
+     下圖縱軸＝回撤（0% 在前高，往下是離前高跌幅）。
+     padL/padR 供拖曳查詢換算（data-pad-l/r），改版面要同步。 */
+  var rows=m.rows, W=720, H=368, padL=56, padR=12, top=30, midH=198, ddTop=260, ddH=54;
   var base=rows[0].value;
   var vals=rows.map(function(r){return r.value/base;});
   var bench=null;
@@ -3184,11 +3211,100 @@ function heroChart(m){
   for(var i=0;i<rows.length;i+=step){ linePts.push(X(i).toFixed(1)+","+Y(vals[i]).toFixed(1)); }
   if((rows.length-1)%step!==0) linePts.push(X(rows.length-1).toFixed(1)+","+Y(vals[rows.length-1]).toFixed(1));
   var color=m.cagr>=0?RED:GREEN;
-  var s='<svg id="heroSvg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="累計報酬走勢圖">';
+  function fmtMult(v){
+    var s=v>=100?String(Math.round(v)):String(parseFloat(v.toFixed(v<0.1?3:2)));
+    return s+"×";
+  }
+  /* 上圖縱軸刻度 */
+  var yTicks=[];
+  if(log){
+    var lo=Math.exp(tmin), hi=Math.exp(tmax);
+    for(var p=-6;p<=10;p++){
+      var pv=Math.pow(2,p);
+      if(pv>=lo&&pv<=hi) yTicks.push(pv);
+    }
+    if(yTicks.length<3){
+      /* 倍增刻度太少時改半倍增（×√2：0.35、0.5、0.71、1…） */
+      yTicks=[];
+      for(var hp=-12;hp<=20;hp++){
+        var hv=Math.pow(2,hp/2);
+        if(hv>=lo&&hv<=hi) yTicks.push(hv);
+      }
+    }
+    if(yTicks.length<3){
+      yTicks=[0.15,0.38,0.62,0.85].map(function(f){
+        return Math.exp(tmin+(tmax-tmin)*f);
+      });
+      if(lo<=1&&hi>=1&&yTicks.every(function(v){
+        return Math.abs(Math.log(v))>0.08;
+      })) yTicks.push(1);
+      yTicks.sort(function(a,b){return a-b;});
+    }
+  }else{
+    var raw=(tmax-tmin)/4||0.1;
+    var mag=Math.pow(10,Math.floor(Math.log(raw)/Math.LN10));
+    var norm=raw/mag;
+    var yStep=mag*(norm<1.5?1:(norm<3.5?2:(norm<7.5?5:10)));
+    for(var tv=Math.ceil(tmin/yStep)*yStep;tv<=tmax+1e-9;tv+=yStep)
+      yTicks.push(Math.round(tv*1e10)/1e10);
+    /* 期初 1 倍基準線要標得出來（離其他刻度太近才略過） */
+    if(tmin<=1&&tmax>=1&&yTicks.every(function(v){
+      return Math.abs(v-1)>yStep*0.35;
+    })){
+      yTicks.push(1);
+      yTicks.sort(function(a,b){return a-b;});
+    }
+  }
+  /* 橫軸刻度：每年第一筆標年份；不足 3 年改標年月 */
+  var xTicks=[], seenKey={};
+  rows.forEach(function(r,idx){
+    var y=String(r.date).slice(0,4);
+    if(!seenKey[y]){ seenKey[y]=1; xTicks.push({i:idx,label:y}); }
+  });
+  if(xTicks.length<3){
+    xTicks=[]; seenKey={};
+    rows.forEach(function(r,idx){
+      var ym=String(r.date).slice(0,7);
+      if(!seenKey[ym]){
+        seenKey[ym]=1;
+        xTicks.push({i:idx,label:ym.slice(0,4)+"/"+parseInt(ym.slice(5,7),10)});
+      }
+    });
+  }
+  if(xTicks.length>8){
+    var xStep=Math.ceil(xTicks.length/8);
+    var lastTick=xTicks[xTicks.length-1];
+    xTicks=xTicks.filter(function(t,idx){ return idx%xStep===0; });
+    if(xTicks[xTicks.length-1]!==lastTick&&
+       X(lastTick.i)-X(xTicks[xTicks.length-1].i)>46)
+      xTicks.push(lastTick);
+  }
+  var s='<svg id="heroSvg" viewBox="0 0 '+W+' '+H+'" role="img" '+
+    'data-pad-l="'+padL+'" data-pad-r="'+padR+'" '+
+    'aria-label="累計報酬走勢圖：橫軸日期，上圖縱軸累計淨值倍數（期初等於 1 倍），下圖縱軸回撤百分比">';
   s+='<defs><linearGradient id="heroFill" x1="0" y1="0" x2="0" y2="1">'+
      '<stop offset="0" stop-color="'+color+'" stop-opacity="0.20"/>'+
      '<stop offset="1" stop-color="'+color+'" stop-opacity="0.02"/></linearGradient></defs>';
+  /* 橫軸年份格線（貫穿上下圖，方便對日期） */
+  xTicks.forEach(function(t){
+    s+='<line x1="'+X(t.i).toFixed(1)+'" y1="'+top+'" x2="'+X(t.i).toFixed(1)+
+       '" y2="'+(ddTop+ddH)+'" stroke="#eae5e1" stroke-width="1"/>';
+  });
   s+='<polygon points="'+padL+','+(top+midH)+' '+linePts.join(" ")+' '+(W-padR)+','+(top+midH)+'" fill="url(#heroFill)"/>';
+  /* 上圖縱軸：格線＋倍數刻度＋軸名 */
+  yTicks.forEach(function(v){
+    var gy=Y(v);
+    s+='<line x1="'+padL+'" y1="'+gy.toFixed(1)+'" x2="'+(W-padR)+'" y2="'+gy.toFixed(1)+
+       '" stroke="'+(v===1?"#cfd4cf":"#e7e2de")+'" stroke-width="1"'+
+       (v===1?' stroke-dasharray="4 3"':"")+'/>' +
+       '<text x="'+(padL-8)+'" y="'+(gy+4.5).toFixed(1)+'" font-size="13" fill="#7a807a" '+
+       'text-anchor="end">'+fmtMult(v)+'</text>';
+  });
+  s+='<line x1="'+padL+'" y1="'+top+'" x2="'+padL+'" y2="'+(top+midH)+'" stroke="#d9ddd9"/>';
+  var yTitleY=top+midH/2;
+  s+='<text x="17" y="'+yTitleY+'" font-size="13.5" font-weight="700" fill="#555b55" '+
+     'text-anchor="middle" letter-spacing="2" transform="rotate(-90 17 '+yTitleY+')">'+
+     '縱軸：淨值倍數（期初＝1）</text>';
   if(bench){
     var bpts=[];
     for(var j=0;j<rows.length;j+=step){ if(bench[j]!=null) bpts.push(X(j).toFixed(1)+","+Y(bench[j]).toFixed(1)); }
@@ -3201,16 +3317,42 @@ function heroChart(m){
   var ddPts=[];
   for(var k=0;k<rows.length;k+=step) ddPts.push(X(k).toFixed(1)+","+DY(m.ddSeries[k]).toFixed(1));
   if((rows.length-1)%step!==0) ddPts.push(X(rows.length-1).toFixed(1)+","+DY(m.ddSeries[rows.length-1]).toFixed(1));
-  s+='<line x1="'+padL+'" y1="'+ddTop+'" x2="'+(W-padR)+'" y2="'+ddTop+'" stroke="#d9ddd9"/>';
+  s+='<text x="'+padL+'" y="'+(ddTop-10)+'" font-size="13" font-weight="700" fill="#555b55">'+
+     '下圖縱軸：回撤（離前高跌幅）</text>';
   s+='<polygon points="'+padL+','+ddTop+' '+ddPts.join(" ")+' '+(W-padR)+','+ddTop+'" fill="'+GREEN+'" opacity="0.35"/>';
   s+='<polyline points="'+ddPts.join(" ")+'" fill="none" stroke="'+GREEN+'" stroke-width="1.2" opacity="0.75"/>';
+  /* 下圖縱軸刻度：0%、-20%… */
+  var ddSteps=[0.01,0.02,0.05,0.1,0.2,0.25,0.5], ddStep=0.5;
+  for(var dsi=0;dsi<ddSteps.length;dsi++){
+    if(Math.abs(ddMin)/ddSteps[dsi]<=3.2){ ddStep=ddSteps[dsi]; break; }
+  }
+  var ddTickMax=Math.abs(ddMin)<=0.011?0:ddMin;
+  for(var dv=0;dv>=ddTickMax-1e-9;dv-=ddStep){
+    var dy=DY(dv);
+    s+='<line x1="'+padL+'" y1="'+dy.toFixed(1)+'" x2="'+(W-padR)+'" y2="'+dy.toFixed(1)+
+       '" stroke="'+(dv===0?"#d9ddd9":"#e7e2de")+'" stroke-width="1"/>' +
+       '<text x="'+(padL-8)+'" y="'+(dy+4.5).toFixed(1)+'" font-size="13" fill="#7a807a" '+
+       'text-anchor="end">'+fmtPct(dv,0)+'</text>';
+    if(dv===0&&ddMin>-ddStep) break;
+  }
+  s+='<line x1="'+padL+'" y1="'+ddTop+'" x2="'+padL+'" y2="'+(ddTop+ddH)+'" stroke="#d9ddd9"/>';
   if(m.maxDD<0){
     var tx=X(m.troughIdx), ty=DY(m.maxDD);
     s+='<circle cx="'+tx.toFixed(1)+'" cy="'+ty.toFixed(1)+'" r="3.2" fill="'+GREEN+'"/>';
     var anchor=tx>W-90?"end":(tx<70?"start":"middle");
-    s+='<text x="'+tx.toFixed(1)+'" y="'+Math.min(ty+16,H-4)+'" font-size="12.5" fill="'+GREEN+
+    s+='<text x="'+tx.toFixed(1)+'" y="'+(ty-ddTop>24?ty-9:ty+16).toFixed(1)+'" font-size="12.5" fill="'+GREEN+
        '" text-anchor="'+anchor+'" font-weight="700">'+fmtPct(m.maxDD)+'</text>';
   }
+  /* 橫軸：日期刻度＋軸名 */
+  xTicks.forEach(function(t){
+    var cx=Math.max(34,Math.min(W-34,X(t.i)));
+    s+='<line x1="'+X(t.i).toFixed(1)+'" y1="'+(ddTop+ddH)+'" x2="'+X(t.i).toFixed(1)+
+       '" y2="'+(ddTop+ddH+5)+'" stroke="#b9beb9"/>' +
+       '<text x="'+cx.toFixed(1)+'" y="'+(ddTop+ddH+21)+'" font-size="13" fill="#7a807a" '+
+       'text-anchor="middle">'+esc(t.label)+'</text>';
+  });
+  s+='<text x="'+((padL+W-padR)/2)+'" y="'+(H-6)+'" font-size="13.5" font-weight="700" '+
+     'fill="#555b55" text-anchor="middle">橫軸：日期（左邊較舊、右邊較新）</text>';
   /* 游標 */
   var hi=ui.hoverIdx!=null?ui.hoverIdx:rows.length-1;
   s+='<line x1="'+X(hi).toFixed(1)+'" y1="'+top+'" x2="'+X(hi).toFixed(1)+'" y2="'+(ddTop+ddH)+
@@ -3265,6 +3407,13 @@ function heroHTML(st,m){
       '<div class="readout num">'+readout+'</div>'+
       '<div class="mult-badge num">'+m.multiple.toFixed(1)+'×</div>'+
     '</div>'+
+    '<p class="axis-note"><b>座標怎麼看：</b>橫軸是<b>日期</b>（左邊較舊、右邊較新，刻度標年份）；'+
+      '上圖縱軸是<b>累計淨值倍數</b>（期初＝1 倍，'+(neg?'綠線':'紅線')+'是策略、灰色虛線是大盤基準，2× 就是本金變 2 倍、0.5× 就是剩一半）；'+
+      '下圖縱軸是<b>回撤</b>（0% 代表在前高，-20% 代表離前高跌了 20%）。'+
+      (ui.scale==="log"
+        ?'目前是<b>對數</b>座標：縱軸每格是同樣倍增（1×→2×→4×→8× 距離一樣），早期的小漲幅看得比較清楚；'
+        :'目前是<b>線性</b>座標：縱軸每格差一樣多倍（1×→2×→3× 距離一樣），後期的大漲幅會佔滿畫面；')+
+      '線性／對數只是縱軸畫法不同，上面顯示的數值不會變。</p>'+
     '<div class="year-blocks">'+yearBlocks+'</div>'+
     '<div class="hero-foot"><span class="hero-src">資料來源：'+esc(st.source||"富邦 API 資料庫")+
       '・'+fmtShortDate(m.startDate)+' 至 '+fmtShortDate(m.endDate)+
@@ -3279,7 +3428,7 @@ function heroHTML(st,m){
       '<button type="button" data-scale="log" class="'+(ui.scale==="log"?"on":"")+'">對數</button>'+
     '</div></div>'+
     '<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700;color:var(--red-dark)">怎麼算的</summary>'+
-    '<p class="small muted" style="line-height:1.8">年化報酬＝（期末淨值／期初淨值）^(1／年數)−1，年數以實際天數÷365.25 計；紅線是策略、灰色虛線是大盤基準，兩者都歸一到期初＝1。下方綠色區塊是回撤（離前高多遠）。近一年年化用最近約 252 個交易日換算。點年度色塊看該年報酬，拖曳曲線看任一天的累計報酬與回撤。</p></details>'+
+    '<p class="small muted" style="line-height:1.8">年化報酬＝（期末淨值／期初淨值）^(1／年數)−1，年數以實際天數÷365.25 計；'+(neg?'綠線':'紅線')+'是策略、灰色虛線是大盤基準，兩者都歸一到期初＝1。下方綠色區塊是回撤（離前高多遠）。近一年年化用最近約 252 個交易日換算。點年度色塊看該年報酬，拖曳曲線看任一天的累計報酬與回撤。</p></details>'+
   '</div>';
 }
 
@@ -3387,6 +3536,10 @@ function checkupHTML(st,m){
 }
 
 /* ---------- 蒙地卡羅三卡 ---------- */
+function axisNote(xWhat){
+  return '<p class="axis-note"><b>座標怎麼看：</b>橫軸是'+xWhat+
+    '；縱軸是<b>試算次數</b>，柱子越高，代表越多試算落在這個區間。</p>';
+}
 function monteCarloHTML(m){
   var head='<section class="block"><div class="block-head"><h2>未來一年可能多慘</h2>'+
     '<span class="note">以過去日報酬重抽樣試算，未來可能不同</span></div>';
@@ -3403,7 +3556,8 @@ function monteCarloHTML(m){
       {x:mc.dd.p05,label:"20 年一遇 "+fmtPct(mc.dd.p05),color:RED},
       {x:m.maxDD,label:"回測最深 "+fmtPct(m.maxDD),color:"#333833"}
     ],
-    xLabels:[{x:0,text:"0%"},{x:-0.2,text:"-20%"},{x:-0.4,text:"-40%"}]
+    xLabels:[{x:0,text:"0%"},{x:-0.2,text:"-20%"},{x:-0.4,text:"-40%"}],
+    xTitle:"一年最大回撤（越往左跌越深）"
   });
   var uwMax=Math.max(12,mc.uw.p90*1.2);
   var uwChart=histogramSVG(mc.uw.all,{
@@ -3413,14 +3567,16 @@ function monteCarloHTML(m){
       {x:mc.uw.p50,label:"典型 "+mc.uw.p50.toFixed(0)+" 個月",color:"#555b55",dash:true},
       {x:mc.uw.p90,label:"10 年一遇 "+mc.uw.p90.toFixed(0)+" 個月",color:"#333833"}
     ],
-    xLabels:[{x:0,text:"0"},{x:3,text:"3 個月"},{x:6,text:"6 個月"},{x:9,text:"9 個月"},{x:12,text:"整年"}]
+    xLabels:[{x:0,text:"0"},{x:3,text:"3 個月"},{x:6,text:"6 個月"},{x:9,text:"9 個月"},{x:12,text:"整年"}],
+    xTitle:"待在高點下方月數（越往右待越久）"
   });
   var shMin=Math.min(-0.2,mc.sh.p05-0.3), shMax=Math.max(2,mc.sh.p95+0.3);
   var shChart=histogramSVG(mc.sh.all,{
     label:"夏普比率重抽樣分布", min:shMin, max:shMax, bins:40,
     colorFn:function(v){ return (v>=mc.sh.p05&&v<=mc.sh.p95)? BLUE : "#bcd3f7"; },
     markers:[{x:m.sharpe||0,label:"回測 "+(m.sharpe!=null?m.sharpe.toFixed(2):"—"),color:"#333833"}],
-    xLabels:[{x:0,text:"0"},{x:(mc.sh.p05+mc.sh.p95)/2,text:"九成落在這段"},{x:2,text:"2"}]
+    xLabels:[{x:0,text:"0"},{x:(mc.sh.p05+mc.sh.p95)/2,text:"九成落在這段"},{x:2,text:"2"}],
+    xTitle:"夏普比率（越往右，每單位波動換到的報酬越多）"
   });
   var luckNote = mc.sh.belowZero<0.05 ? "✓ 不太像只是運氣" : "運氣成分偏高，留意";
   return head+'<div class="card">'+
@@ -3429,18 +3585,18 @@ function monteCarloHTML(m){
       '<p>從 100 萬高點出發，典型一年會跌到約 '+fmtMoney(cap*(1+mc.dd.p50))+' 元，10 年有 1 年跌破 '+
         fmtMoney(cap*(1+mc.dd.p10))+' 元；回測期間最深的一段剩下 '+fmtMoney(cap*(1+m.maxDD))+' 元。</p></div>'+
       '<div class="mc-big"><div class="v down num">'+fmtPct(mc.dd.p05)+'</div><div class="s">約 20 年有 1 年更糟</div></div></div>'+
-      '<div class="mc-chart">'+ddChart+'</div></div>'+
+      '<div class="mc-chart">'+ddChart+'</div>'+axisNote("一年最大回撤，越往左跌越深")+'</div>'+
     '<div class="mc-card"><div class="mc-top"><div>'+
       '<h3>最久回不到高點：一年可能在高點下方待多久</h3>'+
       '<p>有 '+fmtPct(mc.uw.neverRecover,1).replace("+","")+' 的試算整年都沒回到起點。</p></div>'+
       '<div class="mc-big"><div class="v num">'+mc.uw.p90.toFixed(0)+' <small>個月</small></div><div class="s">約 10 年有 1 年更久</div></div></div>'+
-      '<div class="mc-chart">'+uwChart+'</div></div>'+
+      '<div class="mc-chart">'+uwChart+'</div>'+axisNote("待在高點下方月數，越往右待越久")+'</div>'+
     '<div class="mc-card"><div class="mc-top"><div>'+
       '<h3>運氣成分：這份成績有多少可能只是運氣 <span class="small '+(mc.sh.belowZero<0.05?"down":"")+'" style="font-weight:600">'+luckNote+'</span></h3>'+
       '<p>回測中每單位波動換到 '+(m.sharpe!=null?m.sharpe.toFixed(2):"—")+' 單位報酬（夏普比率）。把過去的交易日重抽樣 '+
         fmtNum(mc.trials)+' 次，有 '+fmtPct(mc.sh.belowZero,1).replace("+","")+' 的結果比定存還差（夏普比率小於 0）。</p></div>'+
       '<div class="mc-big"><div class="v num">'+mc.sh.p05.toFixed(2)+' – '+mc.sh.p95.toFixed(2)+'</div><div class="s">九成重抽樣落在這段</div></div></div>'+
-      '<div class="mc-chart">'+shChart+'</div></div>'+
+      '<div class="mc-chart">'+shChart+'</div>'+axisNote("夏普比率，越往右每單位波動換到的報酬越多")+'</div>'+
     '<div class="mc-foot"><b>方法說明：</b>每次試算把過去連續 20 個交易日的日報酬拼成一年，共 '+fmtNum(mc.trials)+
       ' 次。重抽樣的年份通常比真實市場平順，極端行情可能更糟。</div>'+
   '</div></section>';
@@ -5122,7 +5278,9 @@ function spPriceSectionHTML(price){
   function Y(v){ return plotT+(max-v)/(max-min)*(plotB-plotT); }
   function dec(v){ return v<10?2:(v<100?1:0); }
   var svg='<svg class="sp-chart" viewBox="0 0 '+W+' '+H+'" role="img" '+
-    'aria-label="互動 K 線圖（紅漲綠跌，藍色陰影為本筆持有區間，箭頭標買進與賣出日期，可移動查詢、放大縮小）">';
+    'aria-label="互動 K 線圖：橫軸日期，右側縱軸股價（元），下方柱子成交量（紅漲綠跌，藍色陰影為本筆持有區間，箭頭標買進與賣出日期，可移動查詢、放大縮小）">'+
+    '<text x="'+(W-2)+'" y="13" font-size="10.5" font-weight="700" fill="#555b55" '+
+    'text-anchor="end">縱軸：股價（元）</text>';
   for(var g=0;g<=4;g++){
     var gv=min+(max-min)*g/4, gy=Y(gv);
     svg+='<line x1="'+plotL+'" y1="'+gy.toFixed(1)+'" x2="'+plotR+'" y2="'+
@@ -5248,6 +5406,10 @@ function spPriceSectionHTML(price){
     svg+='<text x="'+X(idx).toFixed(1)+'" y="'+(H-6)+'" font-size="11" '+
       'fill="#9aa09a" text-anchor="'+anchor+'">'+label+'</text>';
   });
+  svg+='<text x="'+(plotL+2)+'" y="'+(volT+12)+'" font-size="10.5" font-weight="700" '+
+    'fill="#555b55">成交量</text>'+
+    '<text x="'+(W-2)+'" y="'+(H-6)+'" font-size="10.5" font-weight="700" fill="#555b55" '+
+    'text-anchor="end">橫軸：日期</text>';
   /* 十字查詢圖層（移動／觸摸／方向鍵時由 spShowQuery 更新） */
   svg+='<g class="sp-cross" style="display:none" pointer-events="none">'+
     '<line class="sp-cross-v" x1="0" y1="'+plotT+'" x2="0" y2="'+volB+
@@ -5310,7 +5472,7 @@ function spPriceSectionHTML(price){
     svg+"</div>"+
     '<div class="sp-readout num" aria-live="polite">'+
     spReadoutHTML(bars[bars.length-1])+
-    '<br><span style="color:var(--faint)">移動或觸摸查詢；滾輪／雙指放大縮小，滑鼠拖曳平移，雙擊回預設；點上方按鈕開關 EMA 與 VEGAS 通道。</span></div>'+
+    '<br><span style="color:var(--faint)">座標：橫軸是日期（左舊右新），右側縱軸是股價（元），下方柱子是成交量。移動或觸摸查詢；滾輪／雙指放大縮小，滑鼠拖曳平移，雙擊回預設；點上方按鈕開關 EMA 與 VEGAS 通道。</span></div>'+
     zoomRow+
     '<div class="sp-range" role="group" aria-label="K 線區間">'+
     ranges.map(function(r){
@@ -5449,12 +5611,14 @@ function spRevenueSectionHTML(hist,fund){
     if(months.length>1){
       var maxA=0;
       months.forEach(function(x){ if(x.amt>maxA) maxA=x.amt; });
-      var W=364,H=104,base=82,step=W/months.length;
+      var W=364,H=126,base=92,step=W/months.length;
       var bw=Math.max(2,Math.min(12,step*0.66));
       var svg='<svg class="sp-chart" viewBox="0 0 '+W+' '+H+'" role="img" '+
-        'aria-label="近 24 個月月營收柱狀圖（紅色年增、綠色年減）">';
+        'aria-label="近 24 個月月營收柱狀圖：橫軸月份，縱軸月營收金額（紅色年增、綠色年減）">'+
+        '<text x="0" y="12" font-size="10.5" font-weight="700" fill="#555b55">'+
+        '縱軸：月營收（最高 '+esc(spMoneyText(maxA))+'）</text>';
       months.forEach(function(x,idx){
-        var bh=maxA>0?Math.max(1,(base-6)*x.amt/maxA):1;
+        var bh=maxA>0?Math.max(1,(base-20)*x.amt/maxA):1;
         var col=x.yoy==null?"#c9cec9":(x.yoy>=0?"#E5484D":"#0E9F6E");
         svg+='<rect x="'+(step*(idx+0.5)-bw/2).toFixed(1)+'" y="'+
           (base-bh).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+
@@ -5465,12 +5629,14 @@ function spRevenueSectionHTML(hist,fund){
       svg+='<line x1="0" y1="'+base+'" x2="'+W+'" y2="'+base+
         '" stroke="#e5e8e5"/>';
       [months[0],months[months.length-1]].forEach(function(x,li){
-        svg+='<text x="'+(li===0?0:W)+'" y="'+(H-4)+'" font-size="11" '+
+        svg+='<text x="'+(li===0?0:W)+'" y="'+(base+16)+'" font-size="11" '+
           'fill="#9aa09a" text-anchor="'+(li===0?"start":"end")+'">'+
           Math.floor(x.ym/100)+"-"+String(x.ym%100).padStart(2,"0")+'</text>';
       });
+      svg+='<text x="'+(W/2)+'" y="'+(H-4)+'" font-size="11" font-weight="700" '+
+        'fill="#555b55" text-anchor="middle">橫軸：月份（左邊較舊、右邊較新）</text>';
       svg+='</svg>';
-      html+=svg+'<p class="sp-note">近 '+months.length+
+      html+=svg+'<p class="sp-note">座標：橫軸是月份，縱軸是月營收金額（柱越高營收越多，最高一柱標在圖左上）。近 '+months.length+
         ' 個月月營收，紅柱年增、綠柱年減；合併造成的一次性跳升尚未排除，進場前逐檔查證。</p>';
     }
   }else if(fund&&(fund.yoy!=null||fund.mom!=null)){
@@ -5557,7 +5723,8 @@ function spInstSectionHTML(chip,extra){
       spInstMiniHTML("投信",chip.trust,chip.dates)+
       spInstMiniHTML("自營商",chip.dealer,chip.dates)+
       '</div>'+
-      '<p class="sp-note">柱狀圖為近 20 個交易日每日買賣超，紅買超、綠賣超；'+
+      '<p class="sp-note">座標：橫軸是近 20 個交易日（左邊較舊、右邊較新），'+
+      '縱軸是每日買賣超（紅柱向上買超、綠柱向下賣超，柱高依各法人自己近 20 日最大量縮放，三張圖不能直接比高低）；'+
       '張數由籌碼資料庫股數換算（÷1,000）。</p>'+marginHTML;
   }else{
     html+='<div class="sp-empty">籌碼資料庫查無此檔法人買賣超。'+
@@ -10367,7 +10534,7 @@ function autoOptLiveChartHTML(){
       ?"（"+best.label+"）":"（就是原版）"),
     best.metrics?best.metrics.cagr:null);
   if(!lines.length) return "";
-  var W=720,H=230,padL=10,padR=10,padT=14,padB=26;
+  var W=720,H=248,padL=56,padR=12,padT=16,padB=50;
   var all=[];
   lines.forEach(function(l){ l.pts.forEach(function(p){
     all.push(p.value); }); });
@@ -10414,24 +10581,45 @@ function autoOptLiveChartHTML(){
       ?'每跑完一組候選就更新：紫虛線是最近試跑的一組，'+
        '綜合評分贏過目前最佳版才留下、變成藍線；沒贏就捨棄。'
       :'藍線是本次留下的最佳版，紫虛線是最後試跑的一組。')+
-    '各線同起點正規化比走勢，圖例倍數是期間累計倍數；'+
+    '座標：橫軸是日期（左舊右新），縱軸是累計淨值倍數（起點＝1 倍，2× 就是本金變 2 倍）；各線同起點正規化比走勢，圖例倍數是期間累計倍數；'+
     esc(periodText)+'。紅漲綠跌。</p>'+
     '<div class="small" style="margin:6px 0 2px">'+legend+'</div>'+
     '<svg viewBox="0 0 '+W+' '+H+'" role="img" '+
-    'aria-label="目前最佳版、原版、最近試跑與 0050 淨值走勢" '+
+    'aria-label="目前最佳版、原版、最近試跑與 0050 淨值走勢：橫軸日期，縱軸累計淨值倍數（起點等於 1 倍）" '+
     'style="width:100%;height:auto;display:block">'+
+    (function(){
+      var raw=(max-min)/4||0.1;
+      var mag=Math.pow(10,Math.floor(Math.log(raw)/Math.LN10));
+      var norm=raw/mag;
+      var stp=mag*(norm<1.5?1:(norm<3.5?2:(norm<7.5?5:10)));
+      var out="";
+      for(var v=Math.ceil(min/stp)*stp;v<=max+1e-9;v+=stp){
+        var gy=yOf(v);
+        out+='<line x1="'+padL+'" y1="'+gy.toFixed(1)+'" x2="'+(W-padR)+'" y2="'+gy.toFixed(1)+
+          '" stroke="#eef0ee" stroke-width="1"/>'+
+          '<text x="'+(padL-8)+'" y="'+(gy+4.5).toFixed(1)+'" font-size="13" fill="#7a807a" '+
+          'text-anchor="end">'+(v>=100?Math.round(v):parseFloat(v.toFixed(2)))+'×</text>';
+      }
+      var cy=padT+(H-padT-padB)/2;
+      out+='<text x="17" y="'+cy+'" font-size="13.5" font-weight="700" fill="#555b55" '+
+        'text-anchor="middle" letter-spacing="2" transform="rotate(-90 17 '+cy+')">'+
+        '縱軸：淨值倍數（起點＝1）</text>';
+      return out;
+    })()+
     lines.map(function(l){
       return '<polyline fill="none" stroke="'+l.color+'" '+
         'stroke-width="'+(l.color===BLUE?2.4:1.8)+'"'+
         (l.dash?' stroke-dasharray="5 4"':"")+
         ' points="'+ptsStr(l.pts)+'"/>';
     }).join("")+
-    '<text x="'+padL+'" y="'+(H-6)+'" font-size="12" '+
+    '<text x="'+padL+'" y="'+(H-26)+'" font-size="12.5" '+
     'fill="#7a807a">'+esc(fmtFullDate(baseRows[0].date))+'</text>'+
-    '<text x="'+(W-padR)+'" y="'+(H-6)+'" font-size="12" '+
+    '<text x="'+(W-padR)+'" y="'+(H-26)+'" font-size="12.5" '+
     'fill="#7a807a" text-anchor="end">'+
-    esc(fmtFullDate(baseRows[baseRows.length-1].date))+
-    '</text></svg></div>';
+    esc(fmtFullDate(baseRows[baseRows.length-1].date))+'</text>'+
+    '<text x="'+((padL+W-padR)/2)+'" y="'+(H-6)+'" font-size="13.5" font-weight="700" '+
+    'fill="#555b55" text-anchor="middle">橫軸：日期（左邊較舊、右邊較新）</text>'+
+    '</svg></div>';
 }
 function autoOptProgressHTML(){
   var loop=ui.autoOptLoop, session=loop.session;
@@ -18809,13 +18997,18 @@ function industryHTML(){
 /* ----- 大盤指標 ----- */
 function scoreHistorySVG(series){
   if(series.length<2) return '<p class="muted">歷史資料不足，無法畫分數曲線。</p>';
-  var W=760,H=260,padL=36,padR=14,top=14,bottom=30;
+  var W=760,H=292,padL=44,padR=14,top=16,bottom=52;
   var plotH=H-top-bottom;
   function X(i){ return padL+i/(series.length-1)*(W-padL-padR); }
   function Y(v){ return top+(1-v/100)*plotH; }
   var pts=series.map(function(s,i){ return X(i).toFixed(1)+","+Y(s.score).toFixed(1); }).join(" ");
   var last=series[series.length-1];
-  var s='<svg class="score-chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="大盤多空綜合分數歷史曲線">';
+  var s='<svg class="score-chart" viewBox="0 0 '+W+' '+H+'" role="img" '+
+    'aria-label="大盤多空綜合分數歷史曲線：橫軸日期，縱軸綜合分數 0 到 100 分，50 分中性">';
+  var cyScore=top+plotH/2;
+  s+='<text x="15" y="'+cyScore+'" font-size="13" font-weight="700" fill="#555b55" '+
+     'text-anchor="middle" letter-spacing="2" transform="rotate(-90 15 '+cyScore+')">'+
+     '縱軸：綜合分數（分）</text>';
   [0,50,100].forEach(function(v){
     s+='<line x1="'+padL+'" y1="'+Y(v)+'" x2="'+(W-padR)+'" y2="'+Y(v)+
       '" stroke="'+(v===50?"#c9cdc9":"#eef0ee")+'" stroke-width="1"'+
@@ -18825,10 +19018,12 @@ function scoreHistorySVG(series){
   s+='<polyline points="'+pts+'" fill="none" stroke="#1c1e1c" stroke-width="2.2" stroke-linejoin="round"/>';
   s+='<circle cx="'+X(series.length-1)+'" cy="'+Y(last.score)+'" r="4.5" fill="'+
     (last.score>=50?"#E5484D":"#0E9F6E")+'"/>';
-  s+='<text x="'+padL+'" y="'+(H-8)+'" font-size="12" fill="#9aa09a">'+
+  s+='<text x="'+padL+'" y="'+(H-28)+'" font-size="12.5" fill="#9aa09a">'+
     fmtShortDate(intToDateStr(series[0].date))+'</text>';
-  s+='<text x="'+(W-padR)+'" y="'+(H-8)+'" font-size="12" fill="#9aa09a" text-anchor="end">'+
+  s+='<text x="'+(W-padR)+'" y="'+(H-28)+'" font-size="12.5" fill="#9aa09a" text-anchor="end">'+
     fmtShortDate(intToDateStr(last.date))+'</text>';
+  s+='<text x="'+((padL+W-padR)/2)+'" y="'+(H-7)+'" font-size="13" font-weight="700" '+
+     'fill="#555b55" text-anchor="middle">橫軸：日期（左邊較舊、右邊較新）</text>';
   s+='</svg>';
   return s;
 }
@@ -18879,7 +19074,7 @@ function marketHTML(){
     '<div class="score-scale-labels"><span>0 空頭偏強</span><span>50 中性</span><span>100 多頭偏強</span></div>'+
     '</div><div class="score-comps">'+comps+'</div></div>';
   var history='<section class="block"><div class="block-head"><h2>分數歷史曲線</h2>'+
-    '<span class="note">近 '+fmtNum(m.series.length)+' 個交易日・虛線為 50 分中性</span></div>'+
+    '<span class="note">近 '+fmtNum(m.series.length)+' 個交易日・橫軸日期、縱軸綜合分數（0–100 分）・虛線為 50 分中性</span></div>'+
     '<div class="card" style="padding:16px 12px 6px">'+scoreHistorySVG(m.series)+'</div></section>';
   var explain='<section class="block"><div class="block-head"><h2>算法白話說明</h2></div>'+
     '<div class="card oos-card"><ul class="oos-rules" style="margin-top:0">'+
@@ -21712,7 +21907,10 @@ function bindContent(st){
     }
     function pickFromEvent(e){
       var rect=svg.getBoundingClientRect();
-      var x=(e.clientX-rect.left)/rect.width;
+      /* 圖面左右有座標軸留白，依 heroChart 的 padL/padR 換算才對得準日期 */
+      var vbW=720, padL=parseFloat(svg.getAttribute("data-pad-l"))||0,
+          padR=parseFloat(svg.getAttribute("data-pad-r"))||0;
+      var x=((e.clientX-rect.left)/rect.width*vbW-padL)/(vbW-padL-padR);
       var idx=Math.round(x*(rows.length-1));
       idx=Math.max(0,Math.min(rows.length-1,idx));
       if(idx!==ui.hoverIdx){ ui.hoverIdx=idx; renderContent(); }
