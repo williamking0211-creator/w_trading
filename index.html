@@ -413,6 +413,13 @@ textarea.code{
 .modal .actions{display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap}
 .modal .err{color:var(--red-dark);font-size:13.5px;font-weight:600}
 .modal .ok{color:var(--green-dark);font-size:13.5px;font-weight:600}
+/* 手動改條件回測較好：已套用視窗與新舊比較表（聊天結果共用） */
+.manual-compare{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px}
+.manual-compare th,.manual-compare td{padding:8px 10px;border-bottom:1px solid var(--line-soft);text-align:right;white-space:nowrap}
+.manual-compare th:first-child,.manual-compare td:first-child{text-align:left;white-space:normal}
+.manual-compare thead th{color:var(--muted);font-size:13px}
+.manual-compare .num{font-variant-numeric:tabular-nums}
+@media (max-width:560px){.manual-compare{font-size:13px}.manual-compare th,.manual-compare td{padding:7px 6px}}
 .file-label{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:10px;padding:8px 14px;font-weight:600;font-size:14px;cursor:pointer;min-height:38px}
 .file-label:hover{background:#f4f6f4}
 .toast{
@@ -1678,6 +1685,13 @@ details.faq[open] summary::after,details.doc[open] summary::after{content:"－"}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
     <div id="newStrategyBody"></div>
+  </div>
+</div>
+
+<!-- 手動改條件回測較好：已套用視窗 -->
+<div class="modal-back" id="manualApplyModal" role="dialog" aria-modal="true" aria-labelledby="manualApplyTitle">
+  <div class="modal">
+    <div id="manualApplyBody"></div>
   </div>
 </div>
 
@@ -9579,7 +9593,7 @@ function researchHTML(st){
       '<div class="cond-grid">'+condBtns+'</div>'+
       paramChipsHTML(st)+
       '<button type="button" class="builder-cta'+(ready?" ready":"")+'" id="applyConditions" '+(ready&&!ui.btRunning&&!ui.autoOptLoop.running?"":"disabled")+'>'+
-        (ui.btRunning?"回測計算中…":(ready?(ui.priceDb&&ui.priceDb.count?"套用並用股價資料庫跑回測":"套用條件（尚未匯入股價資料庫）"):"先選一個條件"))+'</button>'+
+        (ui.btRunning?"回測計算中…":(ready?(ui.priceDb&&ui.priceDb.count?"用股價資料庫跑回測（比先前好才套用）":"套用條件（尚未匯入股價資料庫）"):"先選一個條件"))+'</button>'+
       '<div class="builder-sub">'+
         '<button type="button" class="btn" id="runBacktestBtn"'+(ui.btRunning||ui.autoOptLoop.running?" disabled":"")+'>跑回測</button>'+
         '<button type="button" class="btn" id="createFromConditions">用這組條件建立新策略</button>'+
@@ -9835,12 +9849,12 @@ function localReplyHTML(st,text){
   if(parsed.action==="growthPreset"){
     applyGrowthPreset(st);
     return '<p>已套用「<b>成長股波段正式版</b>」：流動性門檻（前70%・60日平均成交值）、收盤 &gt;10 元、營收年增 &gt;20%、稅後淨利成長 &gt;0（需歷史基本面，未匯入會明說未納入）、站上均線（60日）、依平均營收年增排序（近3月）取前 20 檔等權、每月底換股、無固定停損、無大盤濾網。</p>'+
-      '<p class="small muted">下一步：按「套用並用股價資料庫跑回測」看單版結果，或到上方「AI 優化流程」按「試出最好設定（自動優化）」，依序比較持股檔數／換股頻率／成長與流動性門檻／排序取股／條件增減／出場方式變體再定稿。</p>';
+      '<p class="small muted">下一步：按「用股價資料庫跑回測（比先前好才套用）」看單版結果，或到上方「AI 優化流程」按「試出最好設定（自動優化）」，依序比較持股檔數／換股頻率／成長與流動性門檻／排序取股／條件增減／出場方式變體再定稿。</p>';
   }
   if(parsed.action==="candidatePreset"){
     applyCandidatePreset(st);
     return '<p>已套用「<b>未命名1最佳候選</b>」：四碼普通股（排除 00／91 開頭）、流動性門檻（前50%・60日平均成交值）、收盤 &gt;10 元、營收年增 &gt;20%、營業利益成長 &gt;0（需補充資料庫，未匯入會明說未納入）、雙均線趨勢（20＋60日）、依營收年增排序取前 20 檔等權、每月換股、跌破均線出場（60日）、無固定停損。</p>'+
-      '<p class="small muted">下一步：按「套用並用股價資料庫跑回測」看單版結果，或到上方「AI 優化流程」比較變體再定稿。</p>';
+      '<p class="small muted">下一步：按「用股價資料庫跑回測（比先前好才套用）」看單版結果，或到上方「AI 優化流程」比較變體再定稿。</p>';
   }
   if(parsed.action==="clear"){
     researchOf(st).conditions=[]; ui.researchSel=null;
@@ -9866,9 +9880,9 @@ function localReplyHTML(st,text){
   if(parsed.action==="backtest"){
     var res1=hasWork?applyParsed(st,parsed):null;
     st.code=generatedCode(st);
-    queueBacktest(st,st);
-    return (res1&&res1.applied.length?'<p>已套用條件：<b>'+res1.applied.map(esc).join("、")+'</b>。</p>':"")+
-      '<p>準備用回測引擎跑回測（全市場逐檔計算，進度顯示在上方「股價資料庫・回測引擎」面板）…</p>';
+    queueBacktest(st,st,{manual:true});
+    return (res1&&res1.applied.length?'<p>這次要試的條件：<b>'+res1.applied.map(esc).join("、")+'</b>。</p>':"")+
+      '<p>準備用回測引擎跑回測（全市場逐檔計算，進度顯示在上方「股價資料庫・回測引擎」面板）。比先前好就直接套用並跳視窗通知，較差只顯示結果、不套用。</p>';
   }
   if(hasWork){
     var res=applyParsed(st,parsed);
@@ -9886,7 +9900,7 @@ function localReplyHTML(st,text){
     return (res.applied.length?'<p>已填入條件空位：<b>'+res.applied.map(esc).join("、")+'</b>（目前 '+researchOf(st).conditions.length+'/'+MAX_CONDITIONS+'）。</p>':"")+
       (paramNotes.length?'<p>參數更新：'+paramNotes.map(esc).join("、")+'。</p>':"")+
       (res.overflow.length?'<p>條件空位已滿，<b>'+res.overflow.map(esc).join("、")+'</b> 沒放進去；先移除一個空位再加。</p>':"")+
-      '<p class="small muted">下一步：按「套用並用股價資料庫跑回測」，或打「跑回測」「建立新策略」。</p>';
+      '<p class="small muted">下一步：按「用股價資料庫跑回測（比先前好才套用）」，或打「跑回測」「建立新策略」。</p>';
   }
   return '<p>這句我解析不出可執行的條件，不假裝理解。</p>'+helpHTML();
 }
@@ -10143,8 +10157,8 @@ function submitChat(st,raw,after){
     }else if(applied.action==="report"){
       ui.pendingTab="report";
     }else if(applied.action==="backtest"){
-      queueBacktest(st,st);
-      html+='<p>準備用回測引擎跑回測，結果接著回報；未納入的條件會逐項明說原因。</p>';
+      queueBacktest(st,st,{manual:true});
+      html+='<p>準備用回測引擎跑回測，結果接著回報；比先前好就直接套用並跳視窗通知，較差只顯示結果、不套用。未納入的條件會逐項明說原因。</p>';
     }else if(applied.action==="create"&&researchOf(st).conditions.length){
       html+=localReplyHTML(st,"建立新策略");
     }
@@ -10242,10 +10256,11 @@ function bindResearch(st){
   });
   function startBacktestFromBuilder(){
     st.code=generatedCode(st);
-    pushChat(st,"bot",null,'<p>已套用到「'+esc(st.name)+'」：條件 <b>'+
+    pushChat(st,"bot",null,'<p>手動改的條件：<b>'+
       (r.conditions.length?r.conditions.map(function(c){return esc(condLabel(c,st.params));}).join("、"):"（尚未選條件）")+
-      '</b>，'+freqLabel(st.params.rebalance)+'換股，程式頁籤已更新。準備用回測引擎跑回測…</p>');
-    queueBacktest(st,st);
+      '</b>，'+freqLabel(st.params.rebalance)+'換股。準備用回測引擎跑回測：比先前好就直接套用到「'+
+      esc(st.name)+'」並跳視窗通知，較差只顯示結果、不套用，報告維持先前結果。</p>');
+    queueBacktest(st,st,{manual:true});
     touch();
     maybeRunPendingBacktest(function(){ renderAll(); scrollChat(); });
   }
@@ -13167,7 +13182,97 @@ function setBtProgress(text,pct){
   if(t) t.textContent=ui.btText;
   if(bar) bar.style.width=Math.round(ui.btPct*100)+"%";
 }
-function runBacktestFlow(st){
+/* ---------- 手動改條件回測：較好才套用，較差只顯示不套用 ----------
+   比較基準＝目前策略既有回測的綜合評分（年化／夏普／最大回撤，
+   aiOptScore，與 AI 自動優化同一口徑）。每次回測結果被套用時，
+   把當時的條件、參數與指標存成 appliedSnapshot；手動改條件後
+   跑回測，綜合評分高於先前才覆寫報告並跳視窗，較差（或相同）
+   只顯示這次結果，報告／持股／交易維持先前，條件與參數恢復
+   快照。沒有先前回測時照常套用（無基準可比），不跳視窗。 */
+function cloneJSON(v){ return v==null?v:JSON.parse(JSON.stringify(v)); }
+function captureAppliedSnapshot(st,metrics,avgHoldDays){
+  if(!metrics) return;
+  st.appliedSnapshot={
+    conditions:cloneJSON(researchOf(st).conditions),
+    params:cloneJSON(st.params),
+    metrics:{cagr:metrics.cagr,sharpe:metrics.sharpe,maxDD:metrics.maxDD,
+      vol:metrics.vol,total:metrics.total},
+    avgHoldDays:(avgHoldDays==null?null:avgHoldDays),
+    score:aiOptScore(metrics,avgHoldDays,goalOf(st)),
+    savedAt:new Date().toISOString()};
+}
+/* 舊資料沒有快照：頁面載入時（使用者還沒開始改條件前）以目前
+   條件與既有回測指標補建，之後手動改了跑較差才能恢復先前組合 */
+function ensureAppliedSnapshot(st){
+  if(st.appliedSnapshot||!st.backtestMeta) return;
+  if(!st.equity||st.equity.length<2) return;
+  var m=computeMetrics(st.equity);
+  if(m) captureAppliedSnapshot(st,m,st.backtestMeta.avgHoldDays);
+}
+function manualBaseline(st){
+  var snap=st.appliedSnapshot||null;
+  var oldM=(snap&&snap.metrics)?snap.metrics:
+    ((st.equity&&st.equity.length>=2)?computeMetrics(st.equity):null);
+  if(!oldM||oldM.cagr==null||!isFinite(oldM.cagr)) return null;
+  var avgHold=snap?snap.avgHoldDays:
+    (st.backtestMeta?st.backtestMeta.avgHoldDays:null);
+  return {metrics:oldM,avgHoldDays:avgHold,
+    score:aiOptScore(oldM,avgHold,goalOf(st)),snapshot:snap};
+}
+function manualCompareHTML(oldM,newM,oldScore,newScore){
+  function row(label,oldV,newV,fmt){
+    var diff=(oldV==null||newV==null)?null:newV-oldV;
+    return '<tr><td>'+label+'</td><td class="num">'+fmt(oldV)+
+      '</td><td class="num"><b>'+fmt(newV)+'</b></td><td class="num '+
+      cls(diff)+'">'+(diff==null?"—":fmt(diff))+'</td></tr>';
+  }
+  function pct(v){ return fmtPct(v); }
+  function num2(v){ return v==null||!isFinite(v)?"—":v.toFixed(2); }
+  function num3(v){ return v==null||!isFinite(v)?"—":
+    (v>0?"+":"")+v.toFixed(3); }
+  return '<table class="manual-compare"><thead><tr><th>指標</th><th>先前</th>'+
+    '<th>這次</th><th>差異</th></tr></thead><tbody>'+
+    row("年化報酬",oldM.cagr,newM.cagr,pct)+
+    row("夏普比率",oldM.sharpe,newM.sharpe,num2)+
+    row("最大回撤",oldM.maxDD,newM.maxDD,pct)+
+    row("綜合評分（年化／夏普／回撤）",oldScore,newScore,num3)+
+    '</tbody></table>';
+}
+function closeManualApplyModal(){
+  var m=document.getElementById("manualApplyModal");
+  if(m) m.classList.remove("open");
+}
+function showManualApplyModal(st,baseline,newM,newScore){
+  var modal=document.getElementById("manualApplyModal");
+  var body=document.getElementById("manualApplyBody");
+  if(!modal||!body) return;
+  var conds=researchOf(st).conditions.map(function(c){
+    return esc(condLabel(c,st.params)); }).join("、");
+  body.innerHTML='<h2 id="manualApplyTitle">已套用目前較高收益的條件</h2>'+
+    '<p class="desc">手動改的條件回測綜合評分高於先前，已直接套用到「'+
+    esc(st.name)+'」，報告、持股與交易紀錄已更新為這次結果。</p>'+
+    manualCompareHTML(baseline.metrics,newM,baseline.score,newScore)+
+    '<p class="small muted" style="margin:0">已套用條件：<b>'+conds+'</b>。'+
+    '綜合評分與 AI 自動優化同一口徑（年化／夏普／最大回撤），'+
+    '同一段期間反覆比較屬探索性，建議紙上前向驗證。</p>'+
+    '<div class="actions">'+
+    '<button type="button" class="btn primary" id="manualApplyReport">看完整報告</button>'+
+    '<button type="button" class="btn" id="manualApplyClose">關閉</button></div>';
+  modal.classList.add("open");
+  var closeBtn=document.getElementById("manualApplyClose");
+  if(closeBtn) closeBtn.addEventListener("click",closeManualApplyModal);
+  var reportBtn=document.getElementById("manualApplyReport");
+  if(reportBtn) reportBtn.addEventListener("click",function(){
+    closeManualApplyModal();
+    state.activeId=st.id; ui.tab="report";
+    ui.monthFilter=null; ui.tradePage=1; ui.hoverIdx=null;
+    save(); renderAll(); window.scrollTo(0,0);
+  });
+}
+function runBacktestFlow(st,opts){
+  opts=opts||{};
+  var manual=!!opts.manual;
+  var baseline=manual?manualBaseline(st):null;
   var r=researchOf(st), split=splitConditions(r.conditions);
   if(!r.conditions.length)
     return Promise.resolve('<p>還沒有選條件。先點上方條件（例如「突破高點」），或打一句指令，再跑回測。</p>');
@@ -13244,6 +13349,41 @@ function runBacktestFlow(st){
     });
   }).then(function(result){
     ui.btRunning=false; setBtProgress("",0);
+    var newM=computeMetrics(result.equity);
+    var newScore=newM?aiOptScore(newM,result.meta.avgHoldDays,goalOf(st)):null;
+    var manualBetter=!!(manual&&baseline&&newM&&newScore>baseline.score);
+    if(manual&&baseline&&newM&&!manualBetter){
+      /* 較差（或相同）：只顯示這次結果，不套用。報告／持股／交易
+         維持先前結果，條件與參數恢復先前套用的快照 */
+      var reverted=false;
+      if(baseline.snapshot){
+        researchOf(st).conditions=cloneJSON(baseline.snapshot.conditions);
+        st.params=cloneJSON(baseline.snapshot.params);
+        st.code=generatedCode(st);
+        ui.researchSel=null;
+        reverted=true;
+      }
+      var worseHtml='<p>回測完成，這次手動改的條件<b>沒有比先前好，未套用</b>：'+
+        '綜合評分 '+newScore.toFixed(3)+'，先前 '+baseline.score.toFixed(3)+
+        '。報告、持股與交易紀錄維持先前結果'+
+        (reverted?'，條件與參數已恢復先前套用的組合。':
+          '；沒有先前條件快照可恢復，條件空位保留這次試的組合，報告仍是先前結果。')+'</p>'+
+        '<div class="metric-row">'+
+        '<div class="metric-cell"><div class="k">年化報酬（這次）</div><div class="v num '+cls(newM.cagr)+'">'+fmtPct(newM.cagr)+'</div></div>'+
+        '<div class="metric-cell"><div class="k">夏普比率（這次）</div><div class="v num">'+(newM.sharpe==null?"—":newM.sharpe.toFixed(2))+'</div></div>'+
+        '<div class="metric-cell"><div class="k">最大回撤（這次）</div><div class="v num '+cls(newM.maxDD)+'">'+fmtPct(newM.maxDD)+'</div></div>'+
+        '<div class="metric-cell"><div class="k">波動率（這次）</div><div class="v num">'+fmtPct(newM.vol).replace("+","")+'</div></div></div>'+
+        manualCompareHTML(baseline.metrics,newM,baseline.score,newScore)+
+        '<p>這次試的條件：<b>'+result.meta.used.map(esc).join("、")+'</b>，'+
+        '全市場 '+fmtNum(result.meta.universeCount)+' 檔、'+
+        fmtShortDate(result.meta.periodStart)+' 至 '+fmtShortDate(result.meta.periodEnd)+
+        '，成本買 0.1925%／賣 0.4925% 已計入。</p>'+
+        skippedNoteHTML(split.skipped,st.params)+
+        '<p class="small muted">綜合評分與 AI 自動優化同一口徑（年化／夏普／最大回撤）。'+
+        '想保留這組條件再調整，重新選一次即可；下次跑出比先前好的結果會直接套用並跳視窗通知。</p>'+
+        '<div class="msg-actions"><button type="button" class="btn primary" data-goto-report="1">看完整報告（先前結果）</button></div>';
+      return worseHtml;
+    }
     var MAX_TRADES=8000;
     var storedTrades=result.trades.slice(0,MAX_TRADES);
     result.meta.tradesStored=storedTrades.length;
@@ -13255,9 +13395,15 @@ function runBacktestFlow(st){
     st.benchName=calSymbol==="0050"?"0050 元大台灣50":null;
     delete st.oos;
     st.code=generatedCode(st);
+    captureAppliedSnapshot(st,newM,result.meta.avgHoldDays);
     ui.hoverIdx=null; ui.monthFilter=null; ui.tradePage=1;
     var m=computeMetrics(filteredEquity(st));
-    var html='<p>回測完成，已寫入「'+esc(st.name)+'」：全市場 '+fmtNum(result.meta.universeCount)+
+    var html=(manualBetter?
+      '<p><b>已套用目前較高收益的條件</b>：手動改的條件綜合評分 '+
+      newScore.toFixed(3)+'，高於先前 '+baseline.score.toFixed(3)+
+      '，已直接套用並更新報告。</p>'+
+      manualCompareHTML(baseline.metrics,newM,baseline.score,newScore):"")+
+      '<p>回測完成，已寫入「'+esc(st.name)+'」：全市場 '+fmtNum(result.meta.universeCount)+
       ' 檔、'+fmtShortDate(result.meta.periodStart)+' 至 '+fmtShortDate(result.meta.periodEnd)+'、'+
       freqLabel(cfg.rebalance)+'換股共 '+result.meta.rebalanceCount+' 次，平均持有 '+
       result.meta.avgHoldings.toFixed(1)+' 檔。</p>';
@@ -13279,6 +13425,7 @@ function runBacktestFlow(st){
       skippedNoteHTML(split.skipped,st.params)+
       '<p class="small muted">限制：股票池是目前上市櫃名單，含存活者偏差，絕對報酬高估；未計滑價與低流動性股票的成交困難；以金額權重模擬，未計整股取整。完整假設在報告頁。</p>'+
       '<div class="msg-actions"><button type="button" class="btn primary" data-goto-report="1">看完整報告</button></div>';
+    if(manualBetter) showManualApplyModal(st,baseline,newM,newScore);
     return html;
   }).catch(function(e){
     ui.btRunning=false; setBtProgress("",0);
@@ -13287,8 +13434,9 @@ function runBacktestFlow(st){
   });
 }
 var pendingBacktest=null;
-function queueBacktest(targetSt,chatSt){
-  pendingBacktest={targetId:targetSt.id,chatId:(chatSt||targetSt).id};
+function queueBacktest(targetSt,chatSt,opts){
+  pendingBacktest={targetId:targetSt.id,chatId:(chatSt||targetSt).id,
+    manual:!!(opts&&opts.manual)};
 }
 function maybeRunPendingBacktest(after){
   if(!pendingBacktest){ if(after) after(); return; }
@@ -13300,7 +13448,7 @@ function maybeRunPendingBacktest(after){
   });
   if(!target){ if(after) after(); return; }
   if(after) after(); /* 先顯示「準備跑回測」訊息與進度區 */
-  runBacktestFlow(target).then(function(html){
+  runBacktestFlow(target,{manual:pend.manual}).then(function(html){
     pushChat(chat||target,"bot",null,html);
     touch();
     if(after) after();
@@ -17081,8 +17229,11 @@ document.getElementById("closeNewStrategy").addEventListener("click",function(){
 document.getElementById("newStrategyModal").addEventListener("click",function(e){
   if(e.target===this) closeNewStrategy();
 });
+document.getElementById("manualApplyModal").addEventListener("click",function(e){
+  if(e.target===this) closeManualApplyModal();
+});
 document.addEventListener("keydown",function(e){
-  if(e.key==="Escape"){ closeImport(); closeNewStrategy();
+  if(e.key==="Escape"){ closeImport(); closeNewStrategy(); closeManualApplyModal();
     document.getElementById("moduleSheet").classList.remove("open");
     if(ui.holdZoom){ ui.holdZoom=null;
       if(ui.tab==="holdings") renderContent(); } }
@@ -17096,7 +17247,7 @@ document.getElementById("clearData").addEventListener("click",function(){
   if(ui.importType==="extra"){ clearAuxDbFlow("extra"); return; }
   if(ui.importType==="capital"){ clearAuxDbFlow("capital"); return; }
   if(ui.importType==="director"){ clearAuxDbFlow("director"); return; }
-  if(ui.importType==="equity"){ st.equity=[]; ui.hoverIdx=null; delete st.backtestMeta; }
+  if(ui.importType==="equity"){ st.equity=[]; ui.hoverIdx=null; delete st.backtestMeta; delete st.appliedSnapshot; }
   else if(ui.importType==="trades"){ st.trades=[]; ui.monthFilter=null; ui.tradePage=1; }
   else st.holdings=[];
   touch(); renderAll();
@@ -17160,6 +17311,9 @@ document.getElementById("priceSearch").addEventListener("input",function(e){
   ui.priceSearch=e.target.value; renderPriceSummary();
 });
 
+/* 載入時補建已套用快照（舊資料）：此時條件仍是先前套用的組合，
+   之後手動改條件跑出較差結果才能恢復先前條件與參數 */
+state.strategies.forEach(ensureAppliedSnapshot);
 save();
 renderAll();
 loadFundDb().then(function(){ renderAll(); renderFundSummary(); });
