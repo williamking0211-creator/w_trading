@@ -1356,7 +1356,7 @@ details.faq[open] summary::after,details.doc[open] summary::after{content:"－"}
 .fin-diag-verdict .fin-dot{width:13px;height:13px}
 .fin-diag-narrative{white-space:pre-wrap;line-height:1.8;margin:6px 0}
 .fin-diag-steps{margin:8px 0 2px;padding-left:20px;line-height:1.9;color:#47536b}
-.opt-msg{scroll-margin-bottom:150px;scroll-margin-top:76px}
+.opt-msg{scroll-margin-bottom:150px;scroll-margin-top:168px}
 .fin-stale{background:#fdf6e9;color:#8a6d1f;border-radius:999px;padding:3px 12px;font-size:13px;font-weight:800;white-space:nowrap}
 .fin-diag-rows{display:flex;flex-direction:column;margin-top:6px}
 .fin-diag-row{display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:10px;padding:8px 0;border-top:1px solid var(--line-soft);font-size:13.5px;line-height:1.65}
@@ -8348,8 +8348,10 @@ function optChatHTML(){
       if(m.role==="user")
         return '<div class="opt-msg user">'+esc(m.text)+'</div>';
       if(m.diagId) return diagMsgHTML(m);
-      return '<div class="opt-msg ai"><div class="opt-msg-head">AI</div>'+
-        '<div class="opt-msg-body">'+esc(m.busy?"思考中…":m.text)+'</div></div>';
+      return '<div class="opt-msg ai"><div class="opt-msg-head">'+
+        esc(m.head||"AI")+'</div>'+
+        '<div class="opt-msg-body">'+
+        esc(m.busy?(m.busyText||"思考中…"):m.text)+'</div></div>';
     }).join("")+'</div></section>';
 }
 function askDiag(st,id){
@@ -8482,47 +8484,151 @@ var OPT_NEXT=[
 function optNextHTML(st){
   return '<section class="fin-card" aria-label="下一步可以試">'+
     '<div class="fin-card-head"><h3>下一步可以試</h3></div>'+
-    '<p class="fin-sub">點選就開始，進度顯示在對話。</p>'+
+    '<p class="fin-sub">點任一張卡會跳到「對話」頁：你的需求會顯示成對話泡泡，AI 依目前策略數據回答（有 Gemini 金鑰由 Gemini 回答、無金鑰本機數據分析），該研究的會直接啟動研究，進度與結果都顯示在對話頁，不是固定字卡。</p>'+
     '<div class="fin-next-grid">'+OPT_NEXT.map(function(n){
       return '<button type="button" class="fin-dir-card" data-opt-next="'+n.id+
         '"><b>'+esc(n.t)+'</b><span>'+esc(n.d)+'</span></button>';
     }).join("")+'</div></section>';
 }
+/* 點「下一步可以試」任一卡 → 跳對話頁，使用者泡泡顯示需求，
+   AI 依目前策略數據回答（有 Gemini 金鑰由 Gemini 回答、無金鑰
+   或 Gemini 失敗時本機數據分析）；該研究的直接啟動對應研究，
+   進度與結果顯示在對話頁下方「進度與研究紀錄」。
+   不是連到問 AI 字卡的舊回答：捲動定位在這次的需求泡泡。 */
+function nextStepFacts(st){
+  var conds=researchOf(st).conditions, p=st.params, goal=goalOf(st);
+  var m=null;
+  try{ m=computeMetrics(filteredEquity(st)); }catch(e){ m=null; }
+  var session=ui.autoOptLoop.session;
+  return {conds:conds,p:p,goal:goal,m:m,session:session,
+    condText:conds.map(function(c){return condLabel(c,p);}).join("、")||"（尚無選股條件）",
+    metricText:m?("年化 "+fmtPct(m.cagr)+"、夏普 "+
+      (m.sharpe==null?"—":m.sharpe.toFixed(2))+"、最大回撤 "+fmtPct(m.maxDD))
+      :"尚無回測數字"};
+}
+function nextStepRulesText(st){
+  var f=nextStepFacts(st), p=f.p, goal=f.goal;
+  return "我把目前策略「"+st.name+"」（檢查的版本："+optCheckingLabel(st)+
+    "）的進出場規則用白話整理如下，數字都是現在設定裡的真值：\n"+
+    "・進場選股："+freqLabel(p.rebalance)+"換股一次，條件共 "+f.conds.length+
+    " 個——"+f.condText+"。符合條件的股票依排序取前 "+p.holdingsCount+" 檔"+
+    (p.positionPct?"，每檔權重 "+p.positionPct+"%":"，等權分配")+"。\n"+
+    "・出場方式："+exitModeLabel(p)+
+    (p.stopLoss?"；單檔停損 "+p.stopLoss+"%":"；未設單檔停損")+
+    (p.takeProfit?"；單檔停利 "+p.takeProfit+"%":"；未設單檔停利")+
+    (p.trailingStop?"；移動停利 "+p.trailingStop+"%（漲到 +"+
+      (p.trailingArm||0)+"% 後啟動，自高點回落就出場）":"；未設移動停利")+"。\n"+
+    "・目前回測表現："+f.metricText+"。\n"+
+    "・研究邊界：持股上限 "+(goal.holdingsCap||30)+" 檔、回測 "+
+    (goal.start||"資料起點")+" 至 "+(goal.end||"迄今")+"、滑價 "+
+    (goal.slippage||0)+"%、"+aiOptScoreText(goal)+"。\n"+
+    "想改哪一條規則，回總覽用「下一步可以試」其他卡，或在下方直接打字交代我。";
+}
+function nextStepPlanText(st,id,queued){
+  var f=nextStepFacts(st), p=f.p;
+  var head="好，我依目前策略「"+st.name+"」（檢查的版本："+optCheckingLabel(st)+
+    "）的數據來做：目前條件 "+f.conds.length+" 個——"+f.condText+
+    "；持股 "+p.holdingsCount+" 檔、"+freqLabel(p.rebalance)+"換股、"+
+    exitModeLabel(p)+"；目前回測 "+f.metricText+"。\n";
+  var body="";
+  if(id==="best")
+    body="我啟動「組合搭配」研究：把多個條件與參數一起搭配成不同組合，逐回合真回測跟原版比，綜合評分較好才留下，找整體最佳組合，不是一個參數一個參數慢慢調。";
+  else if(id==="trim")
+    body=(f.conds.length<=1
+      ?"目前只有 "+f.conds.length+" 個條件，能拿掉的空間不大，但我還是啟動「條件增減」研究，逐一加減條件真回測比較，看現有條件是不是真的出力、要不要補條件。"
+      :"我啟動「條件增減」研究：逐一拿掉或加入條件真回測比較，看哪個條件真的出力、哪個拿掉後成績不變甚至更好（只是噪音），較好的組合才留下。");
+  else if(id==="sort")
+    body="我啟動「排序鍵」研究：換不同的選股排序方式（例如依漲幅、營收年增、低波動）挑股票，逐回合真回測跟目前排序比，看哪種排序的選股眼光比較好。";
+  else if(id==="retune")
+    body="我啟動參數研究：突破天數（目前 "+(p.breakoutDays||20)+" 日）、均線天數（目前 "+
+      (p.maDays||60)+" 日）與組合搭配參數逐一換值真回測比較，較好才留下。";
+  var tail="\n"+queued.join("\n")+
+    "\n研究進度與結果會即時顯示在下方「進度與研究紀錄」；研究完成後回總覽看最佳版，要套用再按「套用並回測」，不會自動覆蓋原策略。";
+  return head+body+tail;
+}
+function nextStepGeminiSystem(){
+  return "你是 W Pro 的策略優化助理，服務對象是台灣投資人 King。"+
+    "一律用繁體中文白話回答，先講結論。只能依提供的本機策略數據與"+
+    "「本機已確認事實」回答，不可編造任何數字、持股或研究結果；"+
+    "研究還沒跑完就明說還沒結果。不要給買賣建議、不要預測漲跌。"+
+    "用 4 到 8 句話：先回應使用者的需求，再依數據說明你會怎麼做或"+
+    "規則是什麼，最後說下一步。";
+}
 function runNextStep(st,id){
   var item=OPT_NEXT.filter(function(n){return n.id===id;})[0];
   if(!item) return;
-  optQueueLogAdd("下一步可以試：「"+item.t+"」開始。");
-  ui.optSub="dialog"; renderContent(); window.scrollTo(0,0);
+  pushOptChat({role:"user",text:item.t+"——"+item.d});
+  var msg={role:"ai",head:"AI・"+item.t,text:"",busy:true,
+    busyText:"依目前策略數據整理中…"};
+  pushOptChat(msg);
+  ui.optSub="dialog"; renderContent(); scrollOptChat();
+  optQueueLogAdd("下一步可以試：「"+item.t+
+    "」開始，需求與 AI 回答在對話上方。");
+  function finish(text,source){
+    msg.text=text; msg.busy=false;
+    msg.head="AI・"+item.t+(source?"・"+source:"");
+    renderContent(); scrollOptChat();
+  }
+  function answerWithGeminiOrLocal(localText){
+    if(!getGeminiKey()){
+      finish(localText,"本機數據分析（尚未填 Gemini 金鑰；填了會改由 Gemini 依同一份數據回答）");
+      return;
+    }
+    msg.busyText="Gemini 依目前策略數據回答中…";
+    renderContent(); scrollOptChat();
+    callGeminiText(nextStepGeminiSystem(),
+      optContextText(st)+"\n\n使用者需求："+item.t+"——"+item.d+
+      "\n\n本機已確認事實（不可改動、不可編造研究結果）：\n"+localText+
+      "\n\n請依以上數據回答使用者的需求。",900)
+      .then(function(text){ finish(text,"Gemini 依本機數據回答"); })
+      .catch(function(e){
+        finish(localText+"\n（Gemini 回答失敗："+
+          ((e&&e.message)||"未知錯誤")+"，以上是本機依數據的回答。）",
+          "本機數據分析");
+      });
+  }
   if(id==="idea"){
+    msg.busyText=getGeminiKey()
+      ?"Gemini 依目前策略生成新的研究問句中…"
+      :"本機依目前條件生成新的研究問句中…";
+    renderContent(); scrollOptChat();
     generateTreeQuestions(st).then(function(qs){
-      optQueueLogAdd("發想新方向完成："+qs.map(function(q){
-        return "「"+q.q+"」（研究方向："+q.dir+"）";}).join("；")+
-        "。回總覽研究方向樹點「研究」加入佇列。");
-      renderContent();
+      var f=nextStepFacts(st);
+      finish("我依目前策略「"+st.name+"」的條件（"+f.condText+
+        "）與回測表現（"+f.metricText+"），生成了 "+qs.length+
+        " 個新的研究問句，已掛到總覽研究方向樹目前分支下：\n"+
+        qs.map(function(q,i){
+          return (i+1)+".「"+q.q+"」（研究方向："+q.dir+
+            (q.why?"；"+q.why:"")+"）";}).join("\n")+
+        "\n回總覽在方向樹點任一問句的「研究」，就會加入佇列逐一真回測；想再換一批，再點一次「發想新方向」。",
+        ui.optTreeQSource||"本機依條件生成");
+    }).catch(function(e){
+      finish("這次生成新方向沒有跑成："+((e&&e.message)||"未知錯誤")+
+        "。再點一次「發想新方向」會重跑。","本機數據分析");
     });
     return;
   }
   if(id==="rules"){
-    var conds=researchOf(st).conditions, p=st.params, goal=goalOf(st);
-    optQueueLogAdd("進出場規則："+freqLabel(p.rebalance)+"選股，條件「"+
-      (conds.map(function(c){return condLabel(c,p);}).join("、")||"（無）")+
-      "」，取前 "+p.holdingsCount+" 檔"+
-      (p.positionPct?"，每檔 "+p.positionPct+"%":"等權")+
-      "；出場："+exitModeLabel(p)+
-      (p.stopLoss?"、停損 "+p.stopLoss+"%":"")+
-      (p.takeProfit?"、停利 "+p.takeProfit+"%":"")+
-      (p.trailingStop?"、移動停利 "+p.trailingStop+"%（漲到 +"+
-        (p.trailingArm||0)+"% 後啟動）":"")+
-      "。研究邊界：持股上限 "+(goal.holdingsCap||30)+" 檔、回測 "+
-      (goal.start||"資料起點")+" 至 "+(goal.end||"迄今")+"、滑價 "+
-      (goal.slippage||0)+"%、"+aiOptScoreText(goal)+"。");
-    renderContent();
+    answerWithGeminiOrLocal(nextStepRulesText(st));
     return;
   }
   var map={best:["組合搭配"],trim:["條件增減"],sort:["排序鍵"],
     retune:["突破天數","均線天數","組合搭配"]};
-  (map[id]||[]).forEach(function(name){ queueOptDirection(st,name); });
-  ui.optSub="dialog"; renderContent();
+  var queued=(map[id]||[]).map(function(name){
+    var before=ui.optQueueActive===name?"active"
+      :((ui.optQueue||[]).indexOf(name)>=0?"queued":"new");
+    queueOptDirection(st,name);
+    if(before==="active")
+      return "「"+name+"」方向已經在研究中，不用重複排，進度看下方紀錄。";
+    var pos=(ui.optQueue||[]).indexOf(name)+1;
+    if(before==="queued")
+      return "「"+name+"」方向已在研究佇列第 "+pos+" 個，輪到會自動研究。";
+    return "已把「"+name+"」方向加入研究佇列（第 "+pos+
+      " 個），AI 會依序逐回合真回測 3 回合並跟原版比較。"+
+      (ui.optQueuePaused?"目前佇列暫停中（原因看下方紀錄），按「繼續研究佇列」才會開始。":"");
+  });
+  ui.optSub="dialog"; renderContent(); scrollOptChat();
+  answerWithGeminiOrLocal(nextStepPlanText(st,id,queued));
 }
 function optTryHTML(st){
   var t=ui.optTry, p=st.params;
