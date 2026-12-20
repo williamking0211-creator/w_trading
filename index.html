@@ -1149,8 +1149,8 @@ details.faq[open] summary::after,details.doc[open] summary::after{content:"－"}
 .row-no{color:var(--faint);font-weight:700;font-size:14px;text-align:right;font-variant-numeric:tabular-nums}
 td.row-no,th.row-no{text-align:right;padding-right:4px}
 .pair-row{display:grid;grid-template-columns:34px 44px minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px 20px;border-top:1px solid var(--line-soft)}
-/* 交易紀錄照 FinLab：無編號，頭像＋股名日期＋右側報酬價格損益 */
-.pair-row.trade-row{grid-template-columns:44px minmax(0,1fr) auto;padding:12px 20px}
+/* 交易紀錄：編號＋頭像＋股名日期＋右側報酬價格損益（King 指定每檔加編號） */
+.pair-row.trade-row{grid-template-columns:44px 44px minmax(0,1fr) auto;padding:12px 20px}
 .pair-row:first-child{border-top:none}
 .pair-avatar{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800;flex:none;overflow:hidden}
 .pair-avatar.has-logo{background:#eef4fc;border:1px solid var(--line-soft);box-sizing:border-box}
@@ -1254,7 +1254,7 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 .weight-rows{padding:14px 20px}
 .weight-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,2fr) 64px;gap:12px;align-items:center;padding:6px 0}
 .weight-row .weight-bar{min-width:0;width:100%}
-@media(max-width:760px){.gen-entry,.factor-grid{grid-template-columns:1fr}.goal-grid{grid-template-columns:1fr 1fr}.goal-grid .wide{grid-column:span 2}.pair-row{grid-template-columns:26px 38px minmax(0,1fr) auto;gap:8px;padding:12px 14px}.pair-row.trade-row{grid-template-columns:38px minmax(0,1fr) auto;padding:12px 14px}.pair-avatar{width:38px;height:38px;font-size:16px}.pair-avatar img{padding:5px}.pair-main .nm{font-size:15.5px}.pair-main .rsn{display:none}.pair-right .ret{font-size:16px}.trade-sort{margin-left:0}}
+@media(max-width:760px){.gen-entry,.factor-grid{grid-template-columns:1fr}.goal-grid{grid-template-columns:1fr 1fr}.goal-grid .wide{grid-column:span 2}.pair-row{grid-template-columns:26px 38px minmax(0,1fr) auto;gap:8px;padding:12px 14px}.pair-row.trade-row{grid-template-columns:32px 34px minmax(0,1fr) auto;padding:12px 14px}.pair-row.trade-row .row-no{font-size:12.5px}.pair-row.trade-row .pair-avatar{width:34px;height:34px;font-size:15px}.pair-avatar{width:38px;height:38px;font-size:16px}.pair-avatar img{padding:5px}.pair-main .nm{font-size:15.5px}.pair-main .rsn{display:none}.pair-right .ret{font-size:16px}.trade-sort{margin-left:0}}
 
 /* ---------- 持股明細（FinLab 版面） ---------- */
 .hold-head{align-items:center}
@@ -2551,7 +2551,7 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   fixedSignal:{running:false,progress:"",note:"",error:""},
   optSub:"overview", optRulesOpen:false, optBranchOpen:false, optAdvOpen:false, optFailedOpen:true,
   optAsk:{msgs:[],busy:false,draft:""}, optChat:[], optTry:{holdings:null,rebalance:null,liquidity:"keep",sort:"keep",running:false,progress:"",error:"",result:null}, optBottomDraft:"", optBottomImageName:"", optLuckCache:null, optQueue:[], optQueueActive:null, optQueueLog:[], optQueueNotice:"", optQueueTimer:null, optQueuePaused:"", optDirFail:{}, optDirHistory:{}, optGlobalBest:null, optDirShowAll:true, optDirDetail:null, optDiag:{results:{},busy:{},open:{}}, optCapacity:null, optTreeQuestions:[], optTreeQKey:"", optTreeQSource:"", optTreeQBusy:false,
-  genMode:"ai", researchFolds:{}, reportPro:false, tradeSort:"recent", tradeSortDir:1, tradePage:1, holdSort:"pnl", holdShowAll:false, holdPeriod:"cum", holdColor:"ret",
+  genMode:"ai", researchFolds:{}, reportPro:false, tradeSort:"recent", tradeSortDir:1, tradeSortMode:"amount", tradePage:1, holdSort:"pnl", holdShowAll:false, holdPeriod:"cum", holdColor:"ret",
   holdHover:true, holdHideName:false, holdZoom:null, holdBin:null, holdRemind:true,
   holdDetailOpen:false, holdOrderOpen:false, holdHist:{}, holdHistLoading:{}, holdHistKey:"", yearSel:null, rangeYears:null, monthAmtYear:null,
   tradeEst:{}, tradeEstTried:{}, priceCheckCache:{}, priceCheckTried:{},
@@ -4573,7 +4573,11 @@ function unitSettingHTML(id,showJump,st){
 }
 function tradesHTML(st){
   /* FinLab 版式（King 定版）：標題＋共 N 筆，清單正上方排序列
-     （最近／賺最多／賠最多／金額／名稱／持有天數，再點反向）；
+     （最近／賺最多／賠最多／金額／名稱／持有天數）；
+     賺最多／賠最多三段切換（King 指定）：第一次依損益金額排序
+     （賺最多金額大→小、賠最多金額小→大），再點一次改依報酬率 %
+     排序（賺最多高→低、賠最多低→高），第三次取消、回到「最近」；
+     其餘排序再點一次反向。每列最前面加編號（依目前排序與分頁連號）。
      每列頭像＋股名代號、買賣日期・天數、買進股數與
      買入金額，右側報酬 %、買價 → 賣價、損益金額。
      每一次買進就是 1,000 股，買入金額＝1,000×買價，
@@ -4585,12 +4589,20 @@ function tradesHTML(st){
     ?allPairs.filter(function(x){ return x.amountMonth===ui.monthFilter; })
     :allPairs;
   /* 排序列緊貼清單正上方（King 指定這裡要可以排序）：
-     最近／賺最多／賠最多／金額／名稱／持有天數，
-     再點同一個按鈕反向；缺值（—）永遠排最後 */
+     最近／賺最多／賠最多／金額／名稱／持有天數；
+     賺最多／賠最多：第一次金額、第二次 %、第三次取消回最近；
+     其餘再點同一個按鈕反向；缺值（—）永遠排最後 */
+  var bwMode=(ui.tradeSortMode==="pct")?"pct":"amount";
   var TRADE_SORTS=[
     ["recent","最近","新→舊","舊→新","依賣出日排序，持有中看現價日"],
-    ["best","賺最多","報酬率高→低","報酬率低→高","依報酬率排序，賺最多的在最上面"],
-    ["worst","賠最多","報酬率低→高","報酬率高→低","依報酬率排序，賠最多的在最上面"],
+    ["best","賺最多",
+      bwMode==="pct"?"報酬率 % 高→低":"賺錢金額大→小",
+      "報酬率 % 高→低",
+      "第一次點依賺錢金額大→小排序，再點一次改依報酬率 % 高→低，第三次取消回到最近"],
+    ["worst","賠最多",
+      bwMode==="pct"?"報酬率 % 低→高":"賠錢金額大→小（損益金額小→大）",
+      "報酬率 % 低→高",
+      "第一次點依賠錢金額大→小排序（損益金額小→大），再點一次改依報酬率 % 低→高，第三次取消回到最近"],
     ["amount","金額","損益金額大→小","損益金額小→大","依損益金額排序，賺最多錢的在最上面"],
     ["name","名稱","名稱順序","名稱反序","依股票名稱排序"],
     ["days","持有天數","天數多→少","天數少→多","依持有天數排序，抱最久的在最上面"]];
@@ -4639,12 +4651,16 @@ function tradesHTML(st){
       '<p>已平倉照賣出月份、持有中照現價月份計入；這個月 0 筆，加總 0 元，與上方每月金額相等。點上方其他月份，或清除月份篩選看全部。</p></div></section>';
   var sorted=pairs.slice();
   /* 每種排序的預設方向：最近／賺最多／金額／持有天數由大到小，
-     賠最多由小到大，名稱順序；再點一次整體反向，
-     但缺值（報酬率／金額／天數算不出來）不論方向永遠排最後 */
+     賠最多由小到大，名稱順序；賺最多／賠最多第一次看金額、
+     第二次看 %（方向不變），其餘再點一次整體反向；
+     缺值（報酬率／金額／天數算不出來）不論方向永遠排最後 */
   var sortBase={recent:-1,best:-1,worst:1,amount:-1,name:1,days:-1};
   function sortVal(x){
-    if(ui.tradeSort==="best"||ui.tradeSort==="worst")
-      return (x.ret!=null&&isFinite(x.ret))?x.ret:null;
+    if(ui.tradeSort==="best"||ui.tradeSort==="worst"){
+      if(bwMode==="pct")
+        return (x.ret!=null&&isFinite(x.ret))?x.ret:null;
+      return (x.pnl!=null&&isFinite(x.pnl))?x.pnl:null;
+    }
     if(ui.tradeSort==="amount")
       return (x.pnl!=null&&isFinite(x.pnl))?x.pnl:null;
     if(ui.tradeSort==="name") return x.name||x.symbol||null;
@@ -4663,12 +4679,17 @@ function tradesHTML(st){
         :(va-vb);
       if(d) return d*sortBase[ui.tradeSort]*sortDir;
     }
-    /* 次要鍵：金額大→小、日期新→舊、代號小→大，同方向一起反向 */
-    var pa=(a.pnl!=null&&isFinite(a.pnl))?a.pnl:null;
-    var pb=(b.pnl!=null&&isFinite(b.pnl))?b.pnl:null;
+    /* 次要鍵：賺最多／賠最多用另一項（金額排序時看 %、% 排序時
+       看金額）同方向排；其餘金額大→小；再來日期新→舊、代號小→大 */
+    var bw=(ui.tradeSort==="best"||ui.tradeSort==="worst");
+    var pa=bw?(bwMode==="pct"?a.pnl:a.ret):a.pnl;
+    var pb=bw?(bwMode==="pct"?b.pnl:b.ret):b.pnl;
+    pa=(pa!=null&&isFinite(pa))?pa:null;
+    pb=(pb!=null&&isFinite(pb))?pb:null;
     if(pa==null&&pb!=null) return 1;
     if(pb==null&&pa!=null) return -1;
-    if(pa!=null&&pb!=null&&pa!==pb) return (pb-pa)*sortDir;
+    if(pa!=null&&pb!=null&&pa!==pb)
+      return bw?(pa-pb)*sortBase[ui.tradeSort]:(pb-pa)*sortDir;
     var da=a.amountDate||a.sellDate||a.buyDate||"";
     var db=b.amountDate||b.sellDate||b.buyDate||"";
     if(da!==db) return (da<db?1:-1)*sortDir;
@@ -4682,7 +4703,7 @@ function tradesHTML(st){
   var page=ui.tradePage;
   var startIdx=(page-1)*PAGE_SIZE;
   var shown=sorted.slice(startIdx,startIdx+PAGE_SIZE), body="";
-  shown.forEach(function(x){
+  shown.forEach(function(x,xi){
     var buyTxt=x.buyDate?((x.estDate?"約 ":"")+fmtShortDate(x.buyDate))
       :"買入日不詳";
     var sellTxt=x.sellDate?fmtShortDate(x.sellDate):"持有中";
@@ -4702,8 +4723,10 @@ function tradesHTML(st){
       '" data-stock-name="'+esc(x.name||x.symbol)+
       '" data-stock-buy="'+esc(x.buyDate||"")+
       '" data-stock-sell="'+esc(x.sellDate||"")+
-      '" tabindex="0" role="button" aria-label="查看 '+
-      esc(x.name||x.symbol)+' 股票資訊">'+
+      '" tabindex="0" role="button" aria-label="編號 '+(startIdx+xi+1)+
+      '，查看 '+esc(x.name||x.symbol)+' 股票資訊">'+
+      '<span class="row-no num" aria-label="編號 '+(startIdx+xi+1)+'">'+
+      (startIdx+xi+1)+'</span>'+
       holdAvatarHTML(x.name,x.symbol)+
       '<div class="pair-main"><div><span class="nm">'+esc(x.name||x.symbol)+'</span>'+
         '<span class="sym num">'+esc(x.symbol)+'</span></div>'+
@@ -4745,14 +4768,26 @@ function tradesHTML(st){
     'aria-label="交易紀錄排序"><span class="sort-bar-label">排序</span>'+
     TRADE_SORTS.map(function(o){
       var on=ui.tradeSort===o[0];
+      var bwBtn=(o[0]==="best"||o[0]==="worst");
+      var label=o[1]+(on&&bwBtn?(bwMode==="pct"?"・%":"・金額"):"");
+      var nextTxt=bwBtn
+        ?(on?(bwMode==="pct"?"；再點一次取消，回到最近排序"
+              :"；再點一次改依報酬率 % 排序")
+            :"；第一次依金額排序，再點一次依 %，第三次取消")
+        :(on?'；再點一次改為'+(sortDir>0?o[3]:o[2]):"");
       return '<button type="button"'+(on?' class="on" aria-pressed="true"':"")+
-        ' data-trade-sort="'+o[0]+'" title="'+esc(o[4])+
-        (on?'；再點一次改為'+(sortDir>0?o[3]:o[2]):"")+'">'+o[1]+
+        ' data-trade-sort="'+o[0]+'" title="'+esc(o[4]+nextTxt)+'">'+label+
         '<span class="sort-arrow" aria-hidden="true">'+
         (on?(sortDir>0?"▼":"▲"):"↕")+'</span></button>';
     }).join("")+
     '<span class="trade-sort-now" aria-live="polite">目前依「'+curSort[1]+
-    '」排序（'+(sortDir>0?curSort[2]:curSort[3])+'），再點一次反向'+
+    ((ui.tradeSort==="best"||ui.tradeSort==="worst")
+      ?(bwMode==="pct"?"・%":"・金額"):"")+
+    '」排序（'+(sortDir>0?curSort[2]:curSort[3])+'）'+
+    ((ui.tradeSort==="best"||ui.tradeSort==="worst")
+      ?(bwMode==="pct"?"，再點一次取消回到最近"
+        :"，再點一次改依報酬率 % 排序，再點一次取消")
+      :"，再點一次反向")+
     (totalPages>1?'・第 '+fmtNum(startIdx+1)+'–'+
       fmtNum(startIdx+shown.length)+' 筆，共 '+fmtNum(sorted.length)+' 筆':"")+
     '</span></div>';
@@ -22836,8 +22871,22 @@ function bindContent(st){
   document.querySelectorAll("[data-trade-sort]").forEach(function(b){
     b.addEventListener("click",function(){
       var key=b.getAttribute("data-trade-sort");
-      if(ui.tradeSort===key) ui.tradeSortDir=ui.tradeSortDir<0?1:-1;
-      else{ ui.tradeSort=key; ui.tradeSortDir=1; }
+      if(key==="best"||key==="worst"){
+        /* 賺最多／賠最多三段（King 指定）：第一次金額、第二次 %、
+           第三次取消回到「最近」 */
+        if(ui.tradeSort!==key){
+          ui.tradeSort=key; ui.tradeSortMode="amount"; ui.tradeSortDir=1;
+        }else if(ui.tradeSortMode!=="pct"){
+          ui.tradeSortMode="pct"; ui.tradeSortDir=1;
+        }else{
+          ui.tradeSort="recent"; ui.tradeSortMode="amount";
+          ui.tradeSortDir=1;
+        }
+      }else if(ui.tradeSort===key){
+        ui.tradeSortDir=ui.tradeSortDir<0?1:-1;
+      }else{
+        ui.tradeSort=key; ui.tradeSortDir=1; ui.tradeSortMode="amount";
+      }
       ui.tradePage=1; renderContent();
       /* 重繪後焦點回到同一顆排序按鈕，鍵盤操作不中斷 */
       var nb=document.querySelector('[data-trade-sort="'+key+'"]');
