@@ -575,6 +575,8 @@ textarea.new-code-area{min-height:220px}
 .slots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--line);border-radius:18px;overflow:hidden;background:#fff}
 .slot{min-height:104px;padding:14px 12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;position:relative}
 .slot + .slot{border-left:1px solid var(--line-soft)}
+.slot:nth-child(6){border-left:none}
+.slot:nth-child(n+6){border-top:1px solid var(--line-soft)}
 .slot .plus{font-size:26px;color:var(--faint);font-weight:300;line-height:1}
 .slot .slot-hint{font-size:12px;color:var(--faint)}
 .slot.filled{background:#fdf4f4}
@@ -675,7 +677,7 @@ textarea.new-code-area{min-height:220px}
 @media (max-width:480px){
   .cond-grid{grid-template-columns:minmax(0,1fr)}
   .slots{grid-template-columns:repeat(3,minmax(0,1fr))}
-  .slot:nth-child(4){border-left:none}
+  .slot:nth-child(4),.slot:nth-child(7),.slot:nth-child(10){border-left:none}
   .slot:nth-child(n+4){border-top:1px solid var(--line-soft)}
   .slot{min-height:92px;padding:10px 6px}
   .slot .slot-name{font-size:13.5px}
@@ -1950,7 +1952,7 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   btRunning:false, btText:"", btPct:0,
   aiOpt:{running:false,direction:"",progress:"",results:null,note:"",fieldCheck:null},
   autoOptLoop:{running:false,stopRequested:false,rounds:10,progress:"",note:"",session:null,confirmApply:false,instruction:"",model:"gemini",branchTop:3},
-  optSub:"overview", optRulesOpen:false, optBranchOpen:false, optAdvOpen:false,
+  optSub:"overview", optRulesOpen:false, optBranchOpen:false, optAdvOpen:false, optFailedOpen:true,
   optAsk:{msgs:[],busy:false,draft:""}, optChat:[], optTry:{holdings:null,rebalance:null,liquidity:"keep",sort:"keep",running:false,progress:"",error:"",result:null}, optBottomDraft:"", optBottomImageName:"", optLuckCache:null, optQueue:[], optQueueActive:null, optQueueLog:[], optQueueNotice:"", optQueueTimer:null, optQueuePaused:"", optDirFail:{}, optDirHistory:{}, optGlobalBest:null, optDirShowAll:true, optDirDetail:null, optDiag:{results:{},busy:{},open:{}}, optCapacity:null, optTreeQuestions:[], optTreeQKey:"", optTreeQSource:"", optTreeQBusy:false,
   genMode:"ai", reportPro:false, tradeSort:"recent", tradePage:1, holdSort:"pnl", holdShowAll:false, holdPeriod:"cum", holdColor:"ret",
   holdHover:true, holdHideName:false, holdZoom:null, holdBin:null, holdRemind:true,
@@ -4429,7 +4431,7 @@ function codeHTML(st){
    指標一律用頁面既有淨值序列（種子或匯入資料）即時計算，
    不產生新條件的假績效。 */
 var COND_CATS=["熱門","價值","成長","獲利","動能","籌碼","風險"];
-var MAX_CONDITIONS=5; /* 條件空位上限：UI、解析器、Gemini 與計數共用 */
+var MAX_CONDITIONS=10; /* 條件空位上限：UI 空位、計數、本機解析器、Gemini 填入、程式頁籤與自動優化條件增減共用 */
 var CONDITIONS=[
  {id:"breakout", name:"突破高點", cats:["熱門","動能"], desc:"股價突破近 N 個交易日的最高收盤價，代表買盤強到創下新高，常是趨勢啟動的訊號。天數是參數（預設 20 日），點已加入的條件可改，或讓 AI 自動優化比較選出最佳天數。", icon:"M3 19l5-6 4 3 6-8M14 8h4v4"},
  {id:"revYoy", name:"營收年增", cats:["熱門","成長"], desc:"最新已公布單月營收比去年同月成長，代表生意正在變大；要留意合併造成的一次性跳升不算真成長。", icon:"M4 20V10M10 20V4M16 20v-8M22 20H2"},
@@ -7483,7 +7485,7 @@ function optDirectionsHTML(st){
       "在研究目標邊界內，逐方向真回測、跟原版比較，留下比較好的版本。")+'</p>'+
     '<p class="fin-sub">樹狀研究流程：原版是根節點，每個有進步的版本變成新分支，後續方向從該版衍生；AI 依策略生成的問句（'+
     esc(ui.optTreeQSource||"本機依條件生成")+'）掛在目前分支下。既有 '+dirs.length+
-    ' 個參數方向全在樹裡，點卡片看詳情，按「研究」加入佇列逐一研究，佇列沒有數量上限，研究過的也能按「再研究」重排；比原版更好才算有進步，失敗的摺疊在未採用。</p>'+
+    ' 個參數方向全在樹裡，點卡片看詳情，按「研究」加入佇列逐一研究，佇列沒有數量上限，研究過的也能按「再研究」重排；比原版更好才算有進步，失敗的列在下方未採用（預設展開，不需要可點標題隱藏）。</p>'+
     '<p class="fin-sub" role="status"><b>研究佇列：</b>'+
     ((ui.optQueueActive||queue.length)
       ?optQueueSummary()+'。逐一研究，完成後變有進步或沒進步，過程寫在對話頁。'
@@ -7499,8 +7501,10 @@ function optDirectionsHTML(st){
     '<div class="fin-tree" aria-label="研究方向樹">'+
     branches.map(branchHTML).join("")+'</div>'+
     (failed.length
-      ?'<details class="fin-failed"><summary>'+failed.length+
-        ' 個沒有成功的嘗試・未採用 ▾</summary>'+
+      ?'<details class="fin-failed" id="optFailed"'+(ui.optFailedOpen?" open":"")+
+        '><summary>'+failed.length+
+        ' 個沒有成功的嘗試・未採用 <span id="optFailedHint">'+
+        (ui.optFailedOpen?"（點此隱藏）▴":"（點此展開）▾")+'</span></summary>'+
         sortBarHTML("optDirsFailed",[
           {key:"cagr",label:"最佳年化",dir:-1},
           {key:"rounds",label:"回合數",dir:-1},{key:"name",label:"方向名稱"}])+
@@ -8955,6 +8959,13 @@ function bindAiTab(st){
   var adv=document.getElementById("optAdv");
   if(adv) adv.addEventListener("toggle",function(){
     ui.optAdvOpen=adv.open;
+  });
+  /* 未採用預設展開；記住隱藏／展開，整頁重繪時不被關回去 */
+  var failedBox=document.getElementById("optFailed");
+  if(failedBox) failedBox.addEventListener("toggle",function(){
+    ui.optFailedOpen=failedBox.open;
+    var hint=document.getElementById("optFailedHint");
+    if(hint) hint.textContent=failedBox.open?"（點此隱藏）▴":"（點此展開）▾";
   });
   var viewLog=document.getElementById("optViewLog");
   if(viewLog) viewLog.addEventListener("click",function(){
@@ -15877,7 +15888,7 @@ var SERVICE_MODULES=[
   ["今日盤勢","三時段盤勢卡、強弱產業與個股排行","brief"],
   ["產業資訊","產業熱力圖（紅漲綠跌）與個股排行","industry"],
   ["大盤指標","多空綜合分數與子指標曲線","market"],
-  ["AI 研究","5 個條件組合器、Gemini 對話、回測引擎","research"],
+  ["AI 研究",MAX_CONDITIONS+" 個條件組合器、Gemini 對話、回測引擎","research"],
   ["策略庫","策略卡、搜尋、分類篩選與排序","library"],
   ["資料目錄","資料集、欄位、更新狀態與缺口說明","catalog"],
   ["模擬帳戶","紙上交易、限價委託、策略持股帶入","paper"],
@@ -16050,7 +16061,7 @@ var DOC_CHAPTERS=[
    "回測品質先看資料。還原股價把除權息調整回去，避免把配息造成的價格跳空誤判成下跌。W Pro 用富邦 API 下載 2010 年起還原日K；股票池是目前上市櫃名單，已下市股票不在裡面，這叫存活者偏差，會讓絕對報酬高估。基本面（營收、財報）與籌碼（法人買賣超）是另外的資料集：歷史基本面用 FinMind 月營收／估值／財報歷史，依公布日防偷看未來（月營收次月 11 日後可用、財報公布日估計）；尚未匯入前相關條件不能驗證。",
    "catalog","看資料目錄"],
   ["選股條件怎麼組",
-   "條件分技術、基本、籌碼、量能等面向。好的組合通常有邏輯互補：例如「突破 20 日高點」抓趨勢啟動、「營收年增與月增」確認成長是真的、「量比 0.8–2」避開爆量追高。條件不是越多越好，太多會過度配適、選不到股票。W Pro 最多組 5 個條件，並明說哪些條件因缺資料未納入回測。",
+   "條件分技術、基本、籌碼、量能等面向。好的組合通常有邏輯互補：例如「突破 20 日高點」抓趨勢啟動、「營收年增與月增」確認成長是真的、「量比 0.8–2」避開爆量追高。條件不是越多越好，太多會過度配適、選不到股票。W Pro 最多組 "+MAX_CONDITIONS+" 個條件，並明說哪些條件因缺資料未納入回測。",
    "research","到 AI 研究"],
   ["換股頻率與持股檔數",
    "換股太頻繁，成本與滑價吃掉報酬；太慢，又抱不住趨勢。持股檔數決定分散程度：10 檔集中、波動大，20 檔 × 5% 零股分散、小資金也買得起高價股。先前實測顯示持股太久會錯過新訊號，但錯過的訊號品質較差，20 檔分散是較穩健的解法。這些都要用自己的資料回測確認，不要照抄別人的參數。",
