@@ -301,6 +301,51 @@ td{padding:11px 14px;border-bottom:1px solid var(--line-soft);text-align:right;f
 th:first-child,td:first-child{text-align:left}
 th.l,td.l{text-align:left}
 tr:last-child td{border-bottom:none}
+/* 可排序標題列：點標題升／降切換，箭頭指示目前方向 */
+th.sortable{cursor:pointer;user-select:none;-webkit-user-select:none}
+th.sortable:hover{color:var(--ink);background:#f4f6f4}
+th.sortable:focus-visible{outline:2px solid rgba(229,72,77,.45);outline-offset:-2px}
+th.sortable .sort-arrow{display:inline-block;margin-left:5px;font-size:10px;color:#b7bcb7;vertical-align:1px}
+th.sortable.sorted{color:var(--ink)}
+th.sortable.sorted .sort-arrow{color:var(--red);font-size:11px}
+/* 卡片清單排序列（無標題列的清單用） */
+.sort-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.sort-bar .sort-bar-label{font-size:13px;color:var(--muted);font-weight:600;margin-right:2px}
+.sort-bar button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 13px;
+  font-size:13px;color:var(--muted);min-height:32px}
+.sort-bar button:hover{color:var(--ink);border-color:#c4c9c4}
+.sort-bar button.on{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:700}
+.sort-bar button .sort-arrow{margin-left:4px;font-size:10px}
+/* 手機表格隱藏標題列時，改用表格上方排序列（桌面不顯示） */
+.table-sort-bar{display:none}
+@media (max-width:680px){
+  .table-sort-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+    padding:10px 14px;border-bottom:1px solid var(--line-soft);background:#fbfcfb}
+  .table-sort-bar .sort-bar-label{font-size:13px;color:var(--muted);font-weight:600}
+  .table-sort-bar button{border:1px solid var(--line);background:#fff;border-radius:999px;
+    padding:5px 12px;font-size:13px;color:var(--muted);min-height:32px}
+  .table-sort-bar button.on{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:700}
+  .table-sort-bar button .sort-arrow{margin-left:4px;font-size:10px}
+}
+/* 產業排行標題列 */
+.industry-head{cursor:default;background:#fbfcfb}
+.industry-head:hover{background:#fbfcfb}
+.industry-head .ih{font-size:13px;color:var(--muted);font-weight:600;cursor:pointer;
+  user-select:none;-webkit-user-select:none;text-align:left;padding:2px 0}
+.industry-head .ih:hover{color:var(--ink)}
+.industry-head .ih.sorted{color:var(--ink)}
+.industry-head .ih .sort-arrow{margin-left:4px;font-size:10px;color:#b7bcb7}
+.industry-head .ih.sorted .sort-arrow{color:var(--red);font-size:11px}
+@media (max-width:680px){
+  .industry-head{grid-template-columns:minmax(0,1.3fr) 84px 96px;gap:8px;padding:10px 14px}
+  .industry-head .ih:nth-child(4),.industry-head .ih:nth-child(5){display:none}
+}
+/* 每月熱力圖標題列可點排序年份 */
+.heat-grid .mh.sortable{cursor:pointer;user-select:none;-webkit-user-select:none;border-radius:5px}
+.heat-grid .mh.sortable:hover{color:var(--ink);background:#eef1ee}
+.heat-grid .mh.sortable.sorted{color:var(--ink);font-weight:800}
+.heat-grid .mh .sort-arrow{margin-left:2px;font-size:9px;color:#b7bcb7}
+.heat-grid .mh.sorted .sort-arrow{color:var(--red)}
 .side-tag{display:inline-block;padding:1px 9px;border-radius:999px;font-size:12.5px;font-weight:700}
 .side-tag.buy{background:var(--red-soft);color:var(--red-dark)}
 .side-tag.sell{background:var(--green-soft);color:var(--green-dark)}
@@ -2076,8 +2121,12 @@ function monteCarlo(daily){
       belowZero:sharpes.filter(function(x){return x<0;}).length/trials, all:sharpes } };
 }
 function histogramSVG(values, opts){
-  /* opts: min,max,bins,colorFn,markers:[{x,label,color,dash}],xLabels:[{x,text}] */
-  var W=720,H=150,padL=6,padR=6,padT=26,padB=22;
+  /* opts: min,max,bins,colorFn,markers:[{x,label,color,dash}],xLabels:[{x,text}]
+     標籤防重疊：先估標籤寬度、夾在圖內，再依 x 由左到右貪婪分層——
+     同層會相撞就往上一層錯開，圖高隨層數增加；標籤中心偏離標記線時
+     畫引線連回。手機上 SVG 等比縮小，層距與間隔以 viewBox 單位計算，
+     縮小後仍不相疊。x 軸標籤相撞時捨棄中間者，保留左右兩端。 */
+  var W=720,padL=6,padR=6,padB=22,plotH=102;
   var min=opts.min, max=opts.max, bins=opts.bins||36;
   var counts=new Array(bins).fill(0);
   values.forEach(function(v){
@@ -2088,26 +2137,63 @@ function histogramSVG(values, opts){
   var cmax=Math.max.apply(null,counts)||1;
   var bw=(W-padL-padR)/bins;
   function X(v){ return padL+(v-min)/(max-min)*(W-padL-padR); }
+  function textW(t,fs){
+    var w=0;
+    for(var i=0;i<t.length;i++) w+= t.charCodeAt(i)>255 ? fs : fs*0.56;
+    return w;
+  }
+  /* 標記標籤分層 */
+  var markers=(opts.markers||[]).map(function(mk){
+    var x=X(Math.max(min,Math.min(max,mk.x)));
+    var w=textW(mk.label,12.5);
+    var cx=Math.max(w/2+3,Math.min(W-w/2-3,x));
+    return {mk:mk,x:x,w:w,cx:cx,level:0};
+  }).sort(function(a,b){ return a.cx-b.cx; });
+  var levelRight=[]; /* 每層目前最右邊界 */
+  markers.forEach(function(m){
+    var lv=0;
+    while(levelRight[lv]!=null && m.cx-m.w/2 < levelRight[lv]+10) lv++;
+    m.level=lv;
+    levelRight[lv]=m.cx+m.w/2;
+  });
+  var levels=Math.max(1,levelRight.length);
+  var padT=levels*17+9, H=padT+plotH+padB;
   var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(opts.label||"分布圖")+'">';
   for(var i=0;i<bins;i++){
-    var h=(counts[i]/cmax)*(H-padT-padB);
+    var h=(counts[i]/cmax)*plotH;
     var mid=min+(i+0.5)/bins*(max-min);
     s+='<rect x="'+(padL+i*bw+0.7).toFixed(1)+'" y="'+(H-padB-h).toFixed(1)+'" width="'+(bw-1.4).toFixed(1)+
        '" height="'+h.toFixed(1)+'" rx="1.5" fill="'+opts.colorFn(mid)+'"/>';
   }
   s+='<line x1="'+padL+'" y1="'+(H-padB)+'" x2="'+(W-padR)+'" y2="'+(H-padB)+'" stroke="#d9ddd9"/>';
-  (opts.markers||[]).forEach(function(mk){
-    var x=X(Math.max(min,Math.min(max,mk.x)));
-    s+='<line x1="'+x.toFixed(1)+'" y1="'+(padT-8)+'" x2="'+x.toFixed(1)+'" y2="'+(H-padB)+
-       '" stroke="'+mk.color+'" stroke-width="1.4"'+(mk.dash?' stroke-dasharray="4 3"':'')+'/>';
-    var anchor = x>W-170?"end":(x<90?"start":"middle");
-    s+='<text x="'+x.toFixed(1)+'" y="'+(padT-13)+'" font-size="12.5" fill="'+mk.color+
-       '" text-anchor="'+anchor+'" font-weight="600">'+esc(mk.label)+'</text>';
+  markers.forEach(function(m){
+    var labelY=padT-13-m.level*17;
+    s+='<line x1="'+m.x.toFixed(1)+'" y1="'+(padT-8)+'" x2="'+m.x.toFixed(1)+'" y2="'+(H-padB)+
+       '" stroke="'+m.mk.color+'" stroke-width="1.4"'+(m.mk.dash?' stroke-dasharray="4 3"':'')+'/>';
+    if(Math.abs(m.cx-m.x)>6 || m.level>0)
+      s+='<line x1="'+m.x.toFixed(1)+'" y1="'+(padT-8)+'" x2="'+m.cx.toFixed(1)+'" y2="'+(labelY+4)+
+         '" stroke="'+m.mk.color+'" stroke-width="1" opacity="0.55"/>';
+    s+='<text x="'+m.cx.toFixed(1)+'" y="'+labelY+'" font-size="12.5" fill="'+m.mk.color+
+       '" text-anchor="middle" font-weight="600">'+esc(m.mk.label)+'</text>';
   });
-  (opts.xLabels||[]).forEach(function(xl){
+  /* x 軸標籤：夾在圖內，相撞捨棄（最後一個優先保留） */
+  var xls=(opts.xLabels||[]).map(function(xl){
     var x=X(Math.max(min,Math.min(max,xl.x)));
-    var anchor = x>W-40?"end":(x<40?"start":"middle");
-    s+='<text x="'+x.toFixed(1)+'" y="'+(H-6)+'" font-size="12" fill="#8a908a" text-anchor="'+anchor+'">'+esc(xl.text)+'</text>';
+    var w=textW(xl.text,12);
+    return {text:xl.text,w:w,cx:Math.max(w/2+3,Math.min(W-w/2-3,x))};
+  }).sort(function(a,b){ return a.cx-b.cx; });
+  var kept=[];
+  xls.forEach(function(xl,idx){
+    var last=kept[kept.length-1];
+    if(last && xl.cx-xl.w/2 < last.cx+last.w/2+8){
+      if(idx===xls.length-1) kept[kept.length-1]=xl;
+      return;
+    }
+    kept.push(xl);
+  });
+  kept.forEach(function(xl){
+    s+='<text x="'+xl.cx.toFixed(1)+'" y="'+(H-6)+'" font-size="12" fill="#8a908a" text-anchor="middle">'+
+       esc(xl.text)+'</text>';
   });
   return s+"</svg>";
 }
@@ -3148,10 +3234,14 @@ function tradesHTML(st){
     filterNote='<span class="filter-chip">'+parts[0]+' 年 '+Number(parts[1])+' 月'+
       '<button type="button" id="clearMonth" aria-label="清除月份篩選">✕</button></span>';
   }
-  var sortSeg='<span class="trade-sort" role="group" aria-label="交易排序">'+
-    [["recent","最近"],["best","賺最多"],["worst","賠最多"]].map(function(o){
-      return '<button type="button"'+(ui.tradeSort===o[0]?' class="on" aria-pressed="true"':"")+
-        ' data-trade-sort="'+o[0]+'">'+o[1]+'</button>';
+  var sortSeg='<span class="trade-sort" role="group" aria-label="交易排序（再點目前選項切換方向）">'+
+    [["recent","最近"],["best","賺最多"],["worst","賠最多"],["pnl","金額"],["name","名稱"],["days","持有天數"]]
+    .map(function(o){
+      var on=ui.tradeSort===o[0];
+      return '<button type="button"'+(on?' class="on" aria-pressed="true"':"")+
+        ' data-trade-sort="'+o[0]+'" title="依'+o[1]+'排序'+(on?"，再點切換方向":"")+'">'+o[1]+
+        (on?'<span class="sort-arrow" aria-hidden="true">'+(ui.tradeSortDir<0?"▲":"▼")+'</span>':"")+
+        '</button>';
     }).join("")+'</span>';
   var head='<section class="block" id="tradesBlock"><div class="block-head trade-head"><h2>交易紀錄'+
     (pairs.length?'<span class="trade-count">共 '+fmtNum(pairs.length)+' 筆</span>':"")+'</h2>'+
@@ -3173,11 +3263,22 @@ function tradesHTML(st){
     sorted.sort(function(a,b){
       var d=(a.ret==null?Infinity:a.ret)-(b.ret==null?Infinity:b.ret);
       return d||((a.pnl||0)-(b.pnl||0)); });
+  else if(ui.tradeSort==="pnl")
+    sorted.sort(function(a,b){
+      var d=(b.pnl==null?-Infinity:b.pnl)-(a.pnl==null?-Infinity:a.pnl);
+      return d||((b.ret||0)-(a.ret||0)); });
+  else if(ui.tradeSort==="name")
+    sorted.sort(function(a,b){
+      return String(a.name||a.symbol).localeCompare(String(b.name||b.symbol),"zh-Hant",{numeric:true}); });
+  else if(ui.tradeSort==="days")
+    sorted.sort(function(a,b){
+      return (b.days==null?-Infinity:b.days)-(a.days==null?-Infinity:a.days); });
   else
     sorted.sort(function(a,b){
       var da=a.sellDate||a.buyDate||"", db=b.sellDate||b.buyDate||"";
       return da<db?1:(da>db?-1:0);
     });
+  if(ui.tradeSortDir<0) sorted.reverse();
   /* 全部分頁顯示：每頁 50 筆，不截斷總筆數；
      月份篩選與排序變更時在事件處理處把頁碼重置為第 1 頁，
      這裡再依目前總筆數夾住頁碼，避免篩選後停在不存在的頁 */
@@ -3841,6 +3942,9 @@ holdMapHTML(st,data)+'</section>';
 var sort=ui.holdSort||"pnl";
 var sorted=rows.slice().sort(function(a,b){
 if(sort==="weight") return b.weight-a.weight;
+if(sort==="name") return String(a.h.name||a.h.symbol)
+  .localeCompare(String(b.h.name||b.h.symbol),"zh-Hant",{numeric:true});
+if(sort==="price") return (b.h.price==null?-Infinity:b.h.price)-(a.h.price==null?-Infinity:a.h.price);
 if(sort==="entry"){
 var da=a.sortDate||"", db=b.sortDate||"";
 if(da!==db) return da<db?1:-1;
@@ -3848,6 +3952,7 @@ return (b.cumPct==null?-Infinity:b.cumPct)-(a.cumPct==null?-Infinity:a.cumPct);
 }
 return (b.cumPct==null?-Infinity:b.cumPct)-(a.cumPct==null?-Infinity:a.cumPct);
 });
+if(ui.holdSortDir<0) sorted.reverse();
 var showAll=!!ui.holdShowAll||sorted.length<=8;
 var shown=showAll?sorted:sorted.slice(0,8);
 function dTxt(date){ return fmtShortDate(date); }
@@ -3890,9 +3995,13 @@ return '<div class="pair-row">'+holdAvatarHTML(h.name,h.symbol)+
 (r.cumPct!=null?fmtPct(r.cumPct,2):"—")+'</div>'+
 '<div class="px num">'+fmtPct(r.weight,1).replace("+","")+'</div></div></div>';
 }).join("");
-var sortPills=[["pnl","盈虧"],["weight","比重"],["entry","進場"]].map(function(o){
-return '<button type="button" class="'+(sort===o[0]?"on":"")+
-'" data-hold-sort="'+o[0]+'">'+o[1]+'</button>';
+var sortPills=[["pnl","盈虧"],["weight","比重"],["entry","進場"],["name","名稱"],["price","現價"]]
+.map(function(o){
+var on=sort===o[0];
+return '<button type="button" class="'+(on?"on":"")+
+'" data-hold-sort="'+o[0]+'" title="依'+o[1]+'排序'+(on?"，再點切換方向":"")+'">'+o[1]+
+(on?'<span class="sort-arrow" aria-hidden="true">'+(ui.holdSortDir<0?"▲":"▼")+'</span>':"")+
+'</button>';
 }).join("");
 var more=sorted.length>8
 ?'<div class="hold-more"><button type="button" id="holdShowAll">'+
@@ -3933,7 +4042,9 @@ function holdingsExtrasHTML(st){
   var recent=st.trades.slice().sort(function(a,b){
     return a.date<b.date?1:(a.date>b.date?-1:0); }).slice(0,20);
   var log=recent.length?recent.map(function(t){
-    return '<div class="pair-row">'+holdAvatarHTML(t.name,t.symbol)+
+    return '<div class="pair-row" data-sort-name="'+esc(t.name||t.symbol)+
+      '" data-sort-date="'+esc(t.date)+'" data-sort-pnl="'+(t.pnl==null?"":t.pnl)+
+      '" data-sort-price="'+(t.price==null?"":t.price)+'">'+holdAvatarHTML(t.name,t.symbol)+
       '<div class="pair-main"><div><span class="nm">'+esc(t.name||t.symbol)+'</span>'+
       '<span class="sym num">'+esc(t.symbol)+'</span></div>'+
       '<div class="dt num" title="'+esc(t.date)+'">'+fmtShortDate(t.date)+' '+(t.side==="buy"?"買進":"賣出")+
@@ -3945,7 +4056,10 @@ function holdingsExtrasHTML(st){
   return '<div style="margin-top:16px"><div class="block-head" style="margin-bottom:8px">'+
     '<h3 style="margin:0;font-size:16px">換股紀錄</h3>'+
     '<span class="note">最近 20 筆</span></div>'+
-    '<div class="card pair-list">'+log+'</div></div>';
+    (recent.length?sortBarHTML("rebLog",[{key:"date",label:"日期",dir:-1},
+      {key:"pnl",label:"盈虧",dir:-1},{key:"name",label:"名稱"},
+      {key:"price",label:"價格",dir:-1}]):"")+
+    '<div class="card pair-list" id="rebLog">'+log+'</div></div>';
 }
 /* ---------- AI 優化頁籤（FinLab 版式） ----------
    本質與 FinLab 相同：不是使用者自己調參數，而是 AI 連續跑回合，
@@ -6251,7 +6365,12 @@ function optDirStatus(d){
 function optDirCardHTML(d,origCagr){
   var st=optDirStatus(d);
   var started=d.rounds>0||st[0]==="研究中";
+  var statusRank={"↗ 有進步":0,"研究中":1,"佇列中":2,"未開始":3,"沒進步":4,"無法真跑":5}[st[0]];
   return '<div class="fin-dir" role="button" tabindex="0" data-opt-dir="'+esc(d.name)+
+    '" data-sort-name="'+esc(d.name)+
+    '" data-sort-cagr="'+(d.bestCagr!=null?d.bestCagr:"")+
+    '" data-sort-rounds="'+(d.rounds||0)+
+    '" data-sort-status="'+(statusRank==null?9:statusRank)+
     '" aria-label="'+esc(OPT_DIR_QUESTION[d.name]||d.name)+'，點開詳情">'+
     '<span class="fin-dir-main"><b>'+esc(OPT_DIR_QUESTION[d.name]||d.name)+'</b>'+
     '<span class="fin-dir-desc">'+esc(d.name)+'・'+esc(OPT_DIR_DESC[d.name]||"")+'</span></span>'+
@@ -6346,11 +6465,18 @@ function optDirectionsHTML(st){
       "在研究目標邊界內，逐方向真回測、跟原版比較，留下比較好的版本。")+'</p>'+
     '<p class="fin-sub">AI 一個接一個研究下列方向，每個都回測並跟原版比較；比原版更好才算有進步。點卡片看詳情，按「研究」加入佇列逐一研究。</p>'+
     (queue.length?'<p class="fin-sub"><b>研究佇列：</b>'+esc(queue.join(" → "))+'</p>':"")+
-    '<div class="fin-dirs">'+visible.map(function(d){
+    sortBarHTML("optDirsMain",[
+      {key:"status",label:"狀態"},{key:"cagr",label:"最佳年化",dir:-1},
+      {key:"rounds",label:"回合數",dir:-1},{key:"name",label:"方向名稱"}])+
+    '<div class="fin-dirs" id="optDirsMain">'+visible.map(function(d){
       return optDirCardHTML(d,origCagr);}).join("")+'</div>'+
     (failed.length
       ?'<details class="fin-failed"><summary>'+failed.length+
-        ' 個沒有成功的嘗試・未採用 ▾</summary><div class="fin-dirs">'+
+        ' 個沒有成功的嘗試・未採用 ▾</summary>'+
+        sortBarHTML("optDirsFailed",[
+          {key:"cagr",label:"最佳年化",dir:-1},
+          {key:"rounds",label:"回合數",dir:-1},{key:"name",label:"方向名稱"}])+
+        '<div class="fin-dirs" id="optDirsFailed">'+
         failed.map(function(d){return optDirCardHTML(d,origCagr);}).join("")+
         '</div></details>':"")+
     '</section>'+optDirDetailHTML(st);
@@ -9668,7 +9794,8 @@ function dbStatusOverviewHTML(){
       :done?'<span class="db-ok">已匯入 '+esc(countText)+'</span>'
       :'<span class="db-wait">尚未匯入</span>'+
         '<span class="db-next">下一步：'+esc(nextText)+'</span>';
-    return '<li><span class="db-name">'+esc(name)+'</span>'+
+    return '<li data-sort-name="'+esc(name)+'" data-sort-status="'+(done?0:(loading?1:2))+
+      '"><span class="db-name">'+esc(name)+'</span>'+
       '<span class="db-state">'+stateHTML+
       ' <button type="button" class="btn" data-open-import="'+importType+
       '" style="padding:2px 10px;font-size:12.5px;margin-left:6px">'+
@@ -9676,7 +9803,8 @@ function dbStatusOverviewHTML(){
   }
   var extra=ui.extra||{}, capital=ui.capital||{}, director=ui.director||{};
   return '<div class="db-status"><h3>資料庫狀態</h3>'+
-    '<ul class="db-status-list">'+
+    sortBarHTML("dbStatusList",[{key:"name",label:"名稱"},{key:"status",label:"狀態（已匯入優先）"}])+
+    '<ul class="db-status-list" id="dbStatusList">'+
     row("股價庫",ui.priceDb,
       fmtNum((ui.priceDb||{}).count||0)+" 檔・"+fmtNum((ui.priceDb||{}).totalRows||0)+" 筆日K",
       "在你電腦跑 fetch_all.js 下載全市場日K，再把 wpro_股價資料庫_XX.json 全部選進來","prices")+
@@ -11617,9 +11745,21 @@ function industryHTML(){
     svg+='</g>';
   });
   svg+='</svg>';
+  var rankHead='<div class="industry-row industry-head" data-sort-bar="industryList">'+
+    '<button type="button" class="ih" data-sort-key="name">產業<span class="sort-arrow" aria-hidden="true">↕</span></button>'+
+    '<button type="button" class="ih" data-sort-key="ret" data-sort-dir="-1">'+periodLabel(period)+
+      '漲跌<span class="sort-arrow" aria-hidden="true">↕</span></button>'+
+    '<button type="button" class="ih" data-sort-key="up" data-sort-dir="-1">上漲／下跌<span class="sort-arrow" aria-hidden="true">↕</span></button>'+
+    '<button type="button" class="ih" data-sort-key="share" data-sort-dir="-1">金額占比<span class="sort-arrow" aria-hidden="true">↕</span></button>'+
+    '<button type="button" class="ih" data-sort-key="count" data-sort-dir="-1">檔數<span class="sort-arrow" aria-hidden="true">↕</span></button></div>';
   var rankRows=groups.map(function(g){
     return '<button type="button" class="industry-row'+(ui.industrySel===g.name?" on":"")+
-      '" data-industry="'+esc(g.name)+'">'+
+      '" data-industry="'+esc(g.name)+
+      '" data-sort-name="'+esc(g.name)+
+      '" data-sort-ret="'+(g.ret==null?"":g.ret)+
+      '" data-sort-up="'+(g.up||0)+
+      '" data-sort-share="'+(g.share==null?"":g.share)+
+      '" data-sort-count="'+(g.count||0)+'">'+
       '<span class="industry-name">'+esc(g.name)+'</span>'+
       '<span class="num '+cls(g.ret)+'"><b>'+fmtPct(g.ret,2)+'</b></span>'+
       '<span class="muted small">上漲 '+g.up+'／下跌 '+g.down+'</span>'+
@@ -11657,8 +11797,9 @@ function industryHTML(){
     '<span class="muted">顏色深淺以 '+periodLabel(period)+' 漲跌 '+
     fmtPct(scale,0).replace("+","")+' 為滿格</span></div></div>'+
     '<section class="block"><div class="block-head"><h2>產業排行</h2>'+
-    '<span class="note">依成交金額大小排序，點產業展開個股</span></div>'+
-    '<div class="card industry-list">'+rankRows+'</div></section>'+detail+
+    '<span class="note">預設依成交金額大小排序，點標題列可改排序，點產業展開個股</span></div>'+
+    '<div class="card industry-list">'+rankHead+
+    '<div id="industryList">'+rankRows+'</div></div></section>'+detail+
     '<p class="footer-note">'+(ui.hist&&ui.hist.count
       ?'產業分類：使用歷史基本面資料庫（FinMind）的正式產業對照表；對照表沒有的股票才退回股價檔產業欄位或內建近似分類，無法分類歸「其他」'
       :'產業分類：尚未匯入歷史基本面正式產業對照，先用股價資料庫 JSON 的產業欄位；沒有時用內建主要個股對照表＋代號區間近似分類，電子股未細分者歸「電子工業（未細分）」，無法分類歸「其他」')+
@@ -11861,12 +12002,18 @@ function libFilteredStrategies(){
     if(ui.libSort==="updated") return st.updatedAt||0;
     return m?m.cagr:null;
   }
-  list.sort(function(a,b){
-    var x=key(a), y=key(b);
-    if(x==null&&y==null) return (b.updatedAt||0)-(a.updatedAt||0);
-    if(x==null) return 1; if(y==null) return -1;
-    return y-x;
-  });
+  if(ui.libSort==="name"){
+    list.sort(function(a,b){
+      return String(a.name).localeCompare(String(b.name),"zh-Hant",{numeric:true}); });
+  }else{
+    list.sort(function(a,b){
+      var x=key(a), y=key(b);
+      if(x==null&&y==null) return (b.updatedAt||0)-(a.updatedAt||0);
+      if(x==null) return 1; if(y==null) return -1;
+      return y-x;
+    });
+  }
+  if(ui.libSortDir<0) list.reverse();
   return list;
 }
 function libGridHTML(){
@@ -11923,7 +12070,9 @@ function exampleCardHTML(def){
     (hasDb?"用股價資料庫回測":"尚未匯入股價資料庫，無法回測")+'</button>';
   else btn='<button type="button" class="btn primary" data-lib-example="'+def.id+'"'+(ui.btRunning?" disabled":"")+'>'+
     (hasDb?"建立並用股價資料庫回測":"建立範例（先標未回測）")+'</button>';
-  return '<article class="card strat-card" style="cursor:default">'+
+  return '<article class="card strat-card" style="cursor:default" data-sort-name="'+esc(def.name)+
+    '" data-sort-cagr="'+(m?m.cagr:"")+'" data-sort-sharpe="'+(m&&m.sharpe!=null?m.sharpe:"")+
+    '" data-sort-maxdd="'+(m?m.maxDD:"")+'">'+
     '<div class="strat-head"><div style="min-width:0"><div class="strat-name">'+esc(def.name)+'</div>'+
     '<div class="strat-sub">'+esc(def.desc)+'</div></div>'+
     '<span style="margin-left:auto" class="tag-row"><span class="tag example">範例策略</span>'+status+'</span></div>'+
@@ -11961,14 +12110,18 @@ function libraryHTML(){
     '<input type="search" class="lib-search" id="libSearch" placeholder="搜尋策略名稱、條件或來源…" '+
     'value="'+esc(ui.libSearch)+'" aria-label="搜尋策略">'+
     '<label class="small muted">排序 <select class="lib-sort" id="libSort" aria-label="策略庫排序">'+
-    [["annual","年化報酬"],["sharpe","夏普比率"],["maxDD","最大回撤（小到大）"],["winRate","勝率"],["updated","最近更新"]]
+    [["annual","年化報酬"],["sharpe","夏普比率"],["maxDD","最大回撤"],["winRate","勝率"],["updated","最近更新"],["name","名稱"]]
       .map(function(o){ return '<option value="'+o[0]+'"'+(ui.libSort===o[0]?" selected":"")+'>'+o[1]+'</option>'; }).join("")+
-    '</select></label></div>'+
+    '</select></label>'+
+    '<button type="button" class="btn" id="libSortDir" title="切換排序方向">'+
+    (ui.libSortDir<0?"▲ 由小到大":"▼ 由大到小")+'</button></div>'+
     '<div class="tag-row" style="margin-bottom:16px">'+cats.map(function(c){
       return '<button type="button" class="chip-btn'+(ui.libCat===c?" on":"")+'" data-lib-cat="'+esc(c)+'">'+esc(c)+'</button>';
     }).join("")+'</div>';
   var examples='<section class="block"><div class="block-head"><h2>範例策略</h2>'+
     '<span class="note">用現有條件組合建立；績效用你的股價資料庫真跑才顯示</span></div>'+
+    sortBarHTML("exGrid",[{key:"name",label:"名稱"},{key:"cagr",label:"年化報酬",dir:-1},
+      {key:"sharpe",label:"夏普比率",dir:-1},{key:"maxdd",label:"最大回撤",dir:-1}])+
     '<div class="lib-grid" id="exGrid">'+EXAMPLE_DEFS.map(exampleCardHTML).join("")+'</div>'+
     '<p class="footer-note">回測含存活者偏差（股票池為目前上市櫃名單），絕對報酬會高估；過去績效不代表未來，非投資建議。</p></section>';
   return head+msg+banner+tools+'<div id="libGrid">'+libGridHTML()+'</div>'+examples;
@@ -12003,6 +12156,9 @@ function bindLibrary(){
   });
   var sort=document.getElementById("libSort");
   if(sort) sort.addEventListener("change",function(){ ui.libSort=sort.value; renderContent(); });
+  var sortDir=document.getElementById("libSortDir");
+  if(sortDir) sortDir.addEventListener("click",function(){
+    ui.libSortDir=ui.libSortDir<0?1:-1; renderContent(); });
   document.querySelectorAll("[data-lib-cat]").forEach(function(b){
     b.addEventListener("click",function(){ ui.libCat=b.getAttribute("data-lib-cat"); renderContent(); });
   });
@@ -12263,7 +12419,8 @@ function catalogHTML(){
         (s.conds?'<div class="tag-row" style="margin-top:8px">'+s.conds+'</div>':"")+
         (s.action?'<div class="gemini-actions">'+s.action+'</div>':"")+'</div>';
     }
-    return '<article class="card ds-card"><div class="ds-head"><h3>'+esc(s.name)+'</h3>'+
+    return '<article class="card ds-card" data-sort-name="'+esc(s.name)+
+      '" data-sort-status="'+esc(s.status[1])+'"><div class="ds-head"><h3>'+esc(s.name)+'</h3>'+
       '<span class="status-badge '+s.status[0]+'">'+esc(s.status[1])+'</span>'+
       '<button type="button" class="btn" style="margin-left:auto" data-catalog-toggle="'+s.id+'" aria-expanded="'+open+'">'+
       (open?"收起詳情":"看詳情")+'</button></div>'+
@@ -12272,7 +12429,9 @@ function catalogHTML(){
         return '<div><div class="k">'+esc(pair[0])+'</div><div class="v">'+esc(pair[1])+'</div></div>';
       }).join("")+'</div>'+detail+'</article>';
   }).join("");
-  return head+metrics+'<div class="ds-list">'+cards+'</div>'+
+  return head+metrics+
+    sortBarHTML("dsList",[{key:"name",label:"名稱"},{key:"status",label:"狀態"}])+
+    '<div class="ds-list" id="dsList">'+cards+'</div>'+
     '<p class="footer-note">資料只保存在此瀏覽器，不上傳、不進 GitHub；富邦金鑰與憑證只在你自己的電腦使用。</p>';
 }
 function bindCatalog(){
@@ -13062,7 +13221,10 @@ function schedCardHTML(s){
   var due=s.enabled&&s.nextRunAt&&s.nextRunAt<=Date.now();
   var running=ui.schedRunningId===s.id;
   var conds=st?researchOf(st).conditions:[];
-  return '<article class="card sched-card"><div class="sched-head"><div style="min-width:0">'+
+  return '<article class="card sched-card" data-sort-name="'+esc(st?st.name:(s.strategyName||""))+
+    '" data-sort-next="'+(s.enabled&&s.nextRunAt?s.nextRunAt:"")+
+    '" data-sort-last="'+(s.lastRunAt||"")+
+    '" data-sort-status="'+(s.enabled?0:1)+'"><div class="sched-head"><div style="min-width:0">'+
     '<div class="sched-name">'+esc(st?st.name:(s.strategyName||"（策略已刪除）"))+'</div>'+
     '<div class="sched-sub">'+esc(schedFreqLabel(s))+
     (conds.length?"・"+esc(conds.map(condLabel).join("、")):"・尚未選條件")+'</div></div>'+
@@ -13112,7 +13274,9 @@ function scheduleHTML(){
       '<p class="small muted" id="btProgressText" style="margin:6px 0 0">'+esc(ui.btText||"")+'</p></div></div>'
     :"";
   var body=list.length
-    ?'<div class="sched-list">'+list.map(schedCardHTML).join("")+'</div>'
+    ?sortBarHTML("schedList",[{key:"next",label:"下次執行"},{key:"last",label:"最近執行",dir:-1},
+        {key:"name",label:"策略名稱"},{key:"status",label:"狀態（啟用優先）"}])+
+      '<div class="sched-list" id="schedList">'+list.map(schedCardHTML).join("")+'</div>'
     :'<div class="card empty"><h3>尚無排程</h3><p>新增第一個排程：選一支已組好條件的策略、設定每日／每週／每月與時間。到期後開啟頁面會提示，一鍵重跑回測更新報告。</p>'+
       '<div class="row"><button type="button" class="btn primary" id="schedNewEmpty">＋ 新增排程</button>'+
       '<button type="button" class="btn" data-go="library">先到策略庫看策略</button></div></div>';
@@ -13367,7 +13531,9 @@ function generateReport(){
 }
 function reportCardHTML(r){
   var open=ui.reportOpenId===r.id;
-  return '<article class="card report-card"><div class="strat-head"><div style="min-width:0">'+
+  return '<article class="card report-card" data-sort-name="'+esc(r.title)+
+    '" data-sort-date="'+(r.createdAt||"")+'" data-sort-cat="'+esc(r.cat)+
+    '"><div class="strat-head"><div style="min-width:0">'+
     '<div class="report-title">'+esc(r.title)+'</div>'+
     '<div class="strat-sub">'+esc(r.cat)+"・生成 "+fmtDateTime(r.createdAt)+
     "・數據日期 "+fmtShortDate(r.dataDate||"—")+"・Gemini（"+esc(r.model||"")+"）</div></div>"+
@@ -13421,7 +13587,9 @@ function reportsHTML(){
     body='<div class="card empty"><h3>尚無研究報告</h3><p>這裡不放預先寫好的假報告。匯入股價資料庫、填好 Gemini 金鑰後，用上方表單生成第一份，內容會依你的數據撰寫。</p></div>';
   else if(!list.length)
     body='<div class="card empty"><h3>沒有符合的報告</h3><p>換個搜尋字或分類看看。</p></div>';
-  else body='<div class="report-grid" id="reportGrid">'+list.map(reportCardHTML).join("")+'</div>';
+  else body=sortBarHTML("reportGrid",[{key:"date",label:"生成時間",dir:-1},
+      {key:"name",label:"標題"},{key:"cat",label:"分類"}])+
+    '<div class="report-grid" id="reportGrid">'+list.map(reportCardHTML).join("")+'</div>';
   return head+genCard+tools+body+
     '<p class="footer-note">研究報告由 AI 依本機數據生成，可能有誤，請對照原始數據判斷；非投資建議。</p>';
 }
@@ -13748,7 +13916,9 @@ function serviceStatusHTML(){
   var db=ui.priceDb||{}, hasKey=!!getGeminiKey(), paper=loadPaper();
   var gem=ui.svcGemini;
   function row(title,desc,badge,action){
-    return '<div class="svc-row"><div class="grow"><h4>'+esc(title)+'</h4><p>'+desc+'</p></div>'+
+    var ready=/status-badge (ok|local)/.test(badge)?0:1;
+    return '<div class="svc-row" data-sort-name="'+esc(title)+
+      '" data-sort-status="'+ready+'"><div class="grow"><h4>'+esc(title)+'</h4><p>'+desc+'</p></div>'+
       badge+(action||"")+'</div>';
   }
   var rows="";
@@ -13810,14 +13980,18 @@ function serviceStatusHTML(){
     '<button type="button" class="btn" data-go="schedule">到排程管理</button>');
   var modules='<section class="block"><div class="block-head"><h2>模組完成狀態</h2>'+
     '<span class="note">全部模組已完成，點名稱直接前往</span></div>'+
-    '<div class="card paper-card"><div class="svc-rows">'+
+    '<div class="card paper-card">'+
+    sortBarHTML("svcModules",[{key:"name",label:"名稱"}])+
+    '<div class="svc-rows" id="svcModules">'+
     SERVICE_MODULES.map(function(mo){
-      return '<div class="svc-row"><div class="grow"><h4>'+esc(mo[0])+'</h4><p>'+esc(mo[1])+'</p></div>'+
+      return '<div class="svc-row" data-sort-name="'+esc(mo[0])+
+        '"><div class="grow"><h4>'+esc(mo[0])+'</h4><p>'+esc(mo[1])+'</p></div>'+
         '<span class="status-badge ok">已完成</span>'+
         '<button type="button" class="btn" data-go="'+mo[2]+'">開啟</button></div>';
     }).join("")+'</div></div></section>';
   return '<section class="card paper-card" style="margin-bottom:18px"><h3>服務狀態</h3>'+
-    '<div class="svc-rows">'+rows+'</div></section>'+modules;
+    sortBarHTML("svcStatus",[{key:"name",label:"名稱"},{key:"status",label:"狀態（已就緒優先）"}])+
+    '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
   ["歷史基本面資料庫（FinMind）","2026年12月19日",[
@@ -13849,8 +14023,10 @@ var CHANGELOG=[
     "資料來源為富邦 API 資料庫匯出匯入；全部繁體中文、紅漲綠跌。"]]
 ];
 function serviceChangelogHTML(){
-  return '<div class="log-list">'+CHANGELOG.map(function(entry){
-    return '<article class="card log-card"><div class="strat-head"><div><h3>'+esc(entry[0])+'</h3>'+
+  return sortBarHTML("logList",[{key:"date",label:"日期",dir:-1},{key:"name",label:"標題"}])+
+    '<div class="log-list" id="logList">'+CHANGELOG.map(function(entry){
+    return '<article class="card log-card" data-sort-name="'+esc(entry[0])+
+      '" data-sort-date="'+esc(entry[1])+'"><div class="strat-head"><div><h3>'+esc(entry[0])+'</h3>'+
       '<div class="strat-sub">'+esc(entry[1])+'</div></div></div><ul>'+
       entry[2].map(function(x){ return '<li>'+esc(x)+'</li>'; }).join("")+'</ul></article>';
   }).join("")+'</div>';
@@ -13975,6 +14151,239 @@ function bindPhase3(){
 }
 
 /* ---------- 主渲染 ---------- */
+/* ---------- 全站排序：有標題列的表格／清單都可點標題排序 ----------
+   表格：點 thead 標題升／降切換（手機標題列隱藏時改顯示表格上方排序列）。
+   卡片清單：sortBarHTML 產生排序列，卡片以 data-sort-<key> 帶值。
+   排序狀態以標題簽名記住，重繪後自動套回；空值（—）永遠排最後。 */
+var SORT_STATE={};
+function parseSortValue(text){
+  var t=String(text==null?"":text).trim();
+  if(!t||t==="—"||t==="–"||t==="-"||t==="未回測"||t==="尚未執行"||t==="尚未匯入")
+    return {empty:true,t:t};
+  /* 日期：2026/12/20、2026-12-20、2026年12月20日、2026/12、2026年12月、12/20 */
+  var dm=t.match(/(\d{4})[\/\-年](\d{1,2})(?:[\/\-月](\d{1,2}))?/);
+  if(dm) return {n:(+dm[1])*10000+(+dm[2])*100+(dm[3]?+dm[3]:0),t:t};
+  dm=t.match(/^(\d{1,2})\/(\d{1,2})$/);
+  if(dm) return {n:(+dm[1])*100+(+dm[2]),t:t};
+  /* 數字：取第一個數字，處理千分位、%、萬／億、括號負數 */
+  var nm=t.replace(/,/g,"").match(/([+\-]?\d+(?:\.\d+)?)\s*(億|萬)?/);
+  if(nm && /[\d]/.test(t) && !/^[^\d+\-]*[A-Za-z\u4e00-\u9fff]{2,}/.test(t.replace(/^[+\-]?\d/,""))){
+    var v=parseFloat(nm[1]);
+    if(nm[2]==="萬") v*=10000; else if(nm[2]==="億") v*=100000000;
+    if(/^\(.*\)$/.test(t)) v=-Math.abs(v);
+    return {n:v,t:t};
+  }
+  if(nm && /^[\+\-]?\d/.test(t)){
+    var v2=parseFloat(nm[1]);
+    if(nm[2]==="萬") v2*=10000; else if(nm[2]==="億") v2*=100000000;
+    return {n:v2,t:t};
+  }
+  return {t:t};
+}
+function compareSortValues(a,b,dir){
+  if(a.empty&&b.empty) return 0;
+  if(a.empty) return 1;
+  if(b.empty) return -1;
+  var d;
+  if(a.n!=null&&b.n!=null) d=a.n-b.n;
+  else d=String(a.t).localeCompare(String(b.t),"zh-Hant",{numeric:true});
+  return d*dir;
+}
+function sortRowsInPlace(rows,getValue,dir){
+  var decorated=rows.map(function(r,i){ return {r:r,i:i,v:parseSortValue(getValue(r))}; });
+  decorated.sort(function(a,b){
+    var d=compareSortValues(a.v,b.v,dir);
+    return d||(a.i-b.i);
+  });
+  return decorated.map(function(x){ return x.r; });
+}
+function tableSignature(table,heads){
+  var sec=table.closest("section,article,.card");
+  var h=sec?sec.querySelector("h2,h3"):null;
+  return (h?h.textContent.trim():"")+"|"+heads.join("|");
+}
+function applyTableSort(table,col,dir){
+  var tbody=table.tBodies[0];
+  if(!tbody) return;
+  var rows=Array.prototype.slice.call(tbody.rows);
+  var pinned=rows.filter(function(r){ return r.classList.contains("year-total"); });
+  var normal=rows.filter(function(r){ return !r.classList.contains("year-total"); });
+  var sorted=sortRowsInPlace(normal,function(r){
+    var cell=r.cells[col];
+    return cell?cell.textContent:"";
+  },dir);
+  sorted.concat(pinned).forEach(function(r){ tbody.appendChild(r); });
+  var ths=table.tHead?table.tHead.rows[0].cells:[];
+  Array.prototype.forEach.call(ths,function(th,i){
+    var arrow=th.querySelector(".sort-arrow");
+    if(i===col){
+      th.classList.add("sorted");
+      th.setAttribute("aria-sort",dir>0?"ascending":"descending");
+      if(arrow) arrow.textContent=dir>0?"▲":"▼";
+    }else{
+      th.classList.remove("sorted");
+      th.removeAttribute("aria-sort");
+      if(arrow) arrow.textContent="↕";
+    }
+  });
+  var bar=table.parentNode?table.parentNode.querySelector(":scope > .table-sort-bar"):null;
+  if(bar) Array.prototype.forEach.call(bar.querySelectorAll("button[data-sort-col]"),function(b){
+    var on=+b.getAttribute("data-sort-col")===col;
+    b.classList.toggle("on",on);
+    var arrow=b.querySelector(".sort-arrow");
+    if(arrow) arrow.textContent=on?(dir>0?"▲":"▼"):"↕";
+  });
+}
+function enhanceSortableTables(root){
+  (root||document).querySelectorAll("table").forEach(function(table){
+    if(table.dataset.sortReady) return;
+    if(!table.tHead||!table.tBodies[0]||table.tBodies[0].rows.length<2) return;
+    var ths=Array.prototype.slice.call(table.tHead.rows[0].cells);
+    var heads=ths.map(function(th){ return th.textContent.trim(); });
+    if(!heads.some(function(h){ return h; })) return;
+    table.dataset.sortReady="1";
+    var sig=tableSignature(table,heads);
+    table.dataset.sortSig=sig;
+    /* 手機排序列：插在表格前，桌面隱藏 */
+    var bar=document.createElement("div");
+    bar.className="table-sort-bar";
+    bar.innerHTML='<span class="sort-bar-label">排序</span>';
+    ths.forEach(function(th,i){
+      if(!heads[i]||th.querySelector("button,input,select")) return;
+      th.classList.add("sortable");
+      th.tabIndex=0;
+      th.title="點一下依「"+heads[i]+"」排序，再點切換升／降";
+      var arrow=document.createElement("span");
+      arrow.className="sort-arrow"; arrow.setAttribute("aria-hidden","true");
+      arrow.textContent="↕";
+      th.appendChild(arrow);
+      function toggle(){
+        var cur=SORT_STATE[sig];
+        var dir=(cur&&cur.col===i)?-cur.dir:1;
+        SORT_STATE[sig]={col:i,dir:dir};
+        applyTableSort(table,i,dir);
+      }
+      th.addEventListener("click",toggle);
+      th.addEventListener("keydown",function(e){
+        if(e.key==="Enter"||e.key===" "){ e.preventDefault(); toggle(); }
+      });
+      var b=document.createElement("button");
+      b.type="button"; b.setAttribute("data-sort-col",i);
+      b.innerHTML=esc(heads[i])+'<span class="sort-arrow" aria-hidden="true">↕</span>';
+      b.addEventListener("click",toggle);
+      bar.appendChild(b);
+    });
+    if(bar.querySelector("button")&&table.parentNode)
+      table.parentNode.insertBefore(bar,table);
+    var saved=SORT_STATE[sig];
+    if(saved&&saved.col<ths.length) applyTableSort(table,saved.col,saved.dir);
+  });
+}
+/* 卡片清單排序列：options=[{key,label,dir}]，卡片帶 data-sort-<key> */
+function sortBarHTML(targetId,options){
+  return '<div class="sort-bar" data-sort-bar="'+esc(targetId)+'">'+
+    '<span class="sort-bar-label">排序</span>'+
+    options.map(function(o){
+      return '<button type="button" data-sort-key="'+esc(o.key)+'"'+
+        (o.dir?' data-sort-dir="'+o.dir+'"':"")+'>'+esc(o.label)+
+        '<span class="sort-arrow" aria-hidden="true">↕</span></button>';
+    }).join("")+'</div>';
+}
+function applyListSort(targetId,key,dir,bar){
+  var list=document.getElementById(targetId);
+  if(!list) return;
+  var items=Array.prototype.slice.call(list.children).filter(function(el){
+    return el.hasAttribute("data-sort-"+key)||el.hasAttribute("data-sort-name");
+  });
+  if(items.length<2) return;
+  var sorted=sortRowsInPlace(items,function(el){
+    return el.getAttribute("data-sort-"+key);
+  },dir);
+  sorted.forEach(function(el){ list.appendChild(el); });
+  if(bar) bar.querySelectorAll("button[data-sort-key]").forEach(function(b){
+    var on=b.getAttribute("data-sort-key")===key;
+    b.classList.toggle("on",on);
+    var arrow=b.querySelector(".sort-arrow");
+    if(arrow) arrow.textContent=on?(dir>0?"▲":"▼"):"↕";
+  });
+}
+function enhanceSortBars(root){
+  (root||document).querySelectorAll("[data-sort-bar]").forEach(function(bar){
+    var targetId=bar.getAttribute("data-sort-bar");
+    var saved=SORT_STATE["list:"+targetId];
+    if(saved&&!bar.dataset.sortApplied){
+      bar.dataset.sortApplied="1";
+      applyListSort(targetId,saved.key,saved.dir,bar);
+    }
+  });
+}
+/* 每月熱力圖：點月份／全年標題，依該欄排序年份列 */
+function enhanceHeatGrids(root){
+  (root||document).querySelectorAll(".heat-grid").forEach(function(grid){
+    if(grid.dataset.sortReady) return;
+    var head=grid.querySelector(".heat-row.head");
+    if(!head) return;
+    var rows=grid.querySelectorAll(".heat-row:not(.head)");
+    if(rows.length<2) return;
+    grid.dataset.sortReady="1";
+    Array.prototype.forEach.call(head.children,function(cell,i){
+      if(i===0) return; /* 年份欄不排序 */
+      cell.classList.add("sortable");
+      cell.title="點一下依這一欄排序年份，再點切換升／降";
+      var arrow=document.createElement("span");
+      arrow.className="sort-arrow"; arrow.setAttribute("aria-hidden","true");
+      arrow.textContent="↕";
+      cell.appendChild(arrow);
+      cell.addEventListener("click",function(){
+        var cur=SORT_STATE["heat"];
+        var dir=(cur&&cur.col===i)?-cur.dir:-1;
+        SORT_STATE["heat"]={col:i,dir:dir};
+        var list=Array.prototype.slice.call(grid.querySelectorAll(".heat-row:not(.head)"));
+        var sorted=sortRowsInPlace(list,function(r){
+          var c=r.children[i];
+          return c?c.textContent:"";
+        },dir);
+        sorted.forEach(function(r){ grid.appendChild(r); });
+        Array.prototype.forEach.call(head.children,function(c,j){
+          var a=c.querySelector(".sort-arrow");
+          c.classList.toggle("sorted",j===i);
+          if(a) a.textContent=j===i?(dir>0?"▲":"▼"):"↕";
+        });
+      });
+    });
+    var saved=SORT_STATE["heat"];
+    if(saved&&head.children[saved.col]){
+      var list=Array.prototype.slice.call(grid.querySelectorAll(".heat-row:not(.head)"));
+      var sorted=sortRowsInPlace(list,function(r){
+        var c=r.children[saved.col];
+        return c?c.textContent:"";
+      },saved.dir);
+      sorted.forEach(function(r){ grid.appendChild(r); });
+      var cell=head.children[saved.col];
+      cell.classList.add("sorted");
+      var a=cell.querySelector(".sort-arrow");
+      if(a) a.textContent=saved.dir>0?"▲":"▼";
+    }
+  });
+}
+function enhanceSortable(root){
+  enhanceSortableTables(root);
+  enhanceSortBars(root);
+  enhanceHeatGrids(root);
+}
+document.addEventListener("click",function(e){
+  var btn=e.target.closest?e.target.closest("[data-sort-bar] button[data-sort-key]"):null;
+  if(!btn) return;
+  var bar=btn.closest("[data-sort-bar]");
+  var targetId=bar.getAttribute("data-sort-bar");
+  var key=btn.getAttribute("data-sort-key");
+  var cur=SORT_STATE["list:"+targetId];
+  var dir=(cur&&cur.key===key)?-cur.dir:(+(btn.getAttribute("data-sort-dir")||1));
+  SORT_STATE["list:"+targetId]={key:key,dir:dir};
+  bar.dataset.sortApplied="1";
+  applyListSort(targetId,key,dir,bar);
+});
+
 function renderContent(){
   var st=active(), el=document.getElementById("content");
   el.classList.toggle("wide", isWatchTab(ui.tab)||isPhase2Tab(ui.tab)||isPhase3Tab(ui.tab));
@@ -13994,6 +14403,7 @@ function renderContent(){
   else if(ui.tab==="service") el.innerHTML=serviceHTML();
   else el.innerHTML=reportHTML(st);
   bindContent(st);
+  enhanceSortable(el);
 }
 function renderTabs(){
   document.querySelectorAll("[data-tab]").forEach(function(b){
@@ -14108,7 +14518,10 @@ function bindContent(st){
   });
   document.querySelectorAll("[data-hold-sort]").forEach(function(b){
     b.addEventListener("click",function(){
-      ui.holdSort=b.getAttribute("data-hold-sort"); renderContent();
+      var key=b.getAttribute("data-hold-sort");
+      if(ui.holdSort===key) ui.holdSortDir=ui.holdSortDir<0?1:-1;
+      else{ ui.holdSort=key; ui.holdSortDir=1; }
+      renderContent();
     });
   });
   var holdAll=document.getElementById("holdShowAll");
@@ -14198,7 +14611,9 @@ function bindContent(st){
   }
   document.querySelectorAll("[data-trade-sort]").forEach(function(b){
     b.addEventListener("click",function(){
-      ui.tradeSort=b.getAttribute("data-trade-sort");
+      var key=b.getAttribute("data-trade-sort");
+      if(ui.tradeSort===key) ui.tradeSortDir=ui.tradeSortDir<0?1:-1;
+      else{ ui.tradeSort=key; ui.tradeSortDir=1; }
       ui.tradePage=1; renderContent();
     });
   });
