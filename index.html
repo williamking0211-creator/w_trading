@@ -1059,6 +1059,10 @@ details.faq[open] summary::after,details.doc[open] summary::after{content:"－"}
   padding:9px 26px;font-weight:600;font-size:14.5px;min-height:42px}
 .hold-more button:hover{border-color:#c9cdc9;background:#fafbfa}
 .hold-summary{color:var(--muted);font-size:13.5px;line-height:1.8;margin:14px 2px 0}
+.hold-head .trade-sort{border-radius:20px}
+.pair-right .amt .amt-label{font-weight:500;color:var(--muted);font-size:12.5px}
+@media(max-width:760px){.pair-right .amt{font-size:13px;white-space:normal;line-height:1.4}
+.pair-right .amt .wan{display:block}}
 
 /* ---------- 持股頁（FinLab 新版：持股地圖→下次換股→持股明細） ---------- */
 .hm-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
@@ -4118,8 +4122,15 @@ var mapSection='<section class="block"><div class="hm-head"><h2>'+esc(title)+'</
 '<div class="hm-sentence">'+sentence+'</div></div>'+
 holdMapHTML(st,data)+'</section>';
 /* ----- 持股明細 ----- */
+/* 每檔收益金額＝初始資金×比重×累計盈虧%（續抱用累計、非本期）；
+   進場價未提供（累計盈虧算不出）就不編金額，顯示「—」 */
+var holdCapital=(st.params&&st.params.capital>0)?st.params.capital:1000000;
+rows.forEach(function(r){
+r.gainAmt=r.cumPct!=null?holdCapital*r.weight*r.cumPct:null;
+});
 var sort=ui.holdSort||"pnl";
 var sorted=rows.slice().sort(function(a,b){
+if(sort==="gain") return (b.gainAmt==null?-Infinity:b.gainAmt)-(a.gainAmt==null?-Infinity:a.gainAmt);
 if(sort==="weight") return b.weight-a.weight;
 if(sort==="name") return String(a.h.name||a.h.symbol)
   .localeCompare(String(b.h.name||b.h.symbol),"zh-Hant",{numeric:true});
@@ -4166,16 +4177,28 @@ line2="進場資訊未提供"+
 (h.cost!=null?" · 成本價 "+fmtNum(h.cost,2):"")+" · 現價 "+priceTxt;
 title2="匯入持股沒有進場日／訊號日，盈虧以成本價為基準";
 }
+var amtHtml;
+if(r.gainAmt!=null){
+var amtR=Math.round(r.gainAmt);
+amtHtml='<div class="amt num '+cls(amtR)+'" title="收益金額＝初始資金 '+
+fmtNum(holdCapital)+' 元 × 比重 '+fmtPct(r.weight,1).replace("+","")+
+' × 累計盈虧 '+fmtPct(r.cumPct,2)+'"><span class="amt-label">收益 </span>'+
+fmtSignedMoney(amtR)+' 元'+
+(Math.abs(amtR)>=10000?' <span class="wan">（'+fmtWan(amtR)+'元）</span>':"")+'</div>';
+}else{
+amtHtml='<div class="amt num" title="進場價未提供，收益金額無法計算">'+
+'<span class="amt-label">收益 </span>—</div>';
+}
 return '<div class="pair-row">'+holdAvatarHTML(h.name,h.symbol)+
 '<div class="pair-main"><div><span class="nm">'+esc(h.name||h.symbol)+'</span>'+
 '<span class="sym num">'+esc(h.symbol)+'</span>'+
 (r.continued?'<span class="hold-tag">續抱</span>':"")+'</div>'+
 '<div class="dt num" title="'+esc(title2)+'">'+esc(line2)+'</div></div>'+
 '<div class="pair-right"><div class="ret num '+cls(r.cumPct)+'">'+
-(r.cumPct!=null?fmtPct(r.cumPct,2):"—")+'</div>'+
+(r.cumPct!=null?fmtPct(r.cumPct,2):"—")+'</div>'+amtHtml+
 '<div class="px num">'+fmtPct(r.weight,1).replace("+","")+'</div></div></div>';
 }).join("");
-var sortPills=[["pnl","盈虧"],["weight","比重"],["entry","進場"],["name","名稱"],["price","現價"]]
+var sortPills=[["pnl","盈虧"],["gain","收益金額"],["weight","比重"],["entry","進場"],["name","名稱"],["price","現價"]]
 .map(function(o){
 var on=sort===o[0];
 return '<button type="button" class="'+(on?"on":"")+
@@ -4207,6 +4230,8 @@ var summary='<p class="hold-summary">總市值 '+fmtNum(Math.round(data.totalMv)
 :"")+
 (data.totalCost&&!st.oos?'・未實現損益 <span class="'+cls(data.totalPnl)+'">'+
 fmtSignedMoney(data.totalPnl)+' 元（'+fmtPct(data.totalPnl/data.totalCost)+'，以成本價計）</span>':"")+
+(rows.some(function(r){return r.cumPct!=null;})
+?'・每檔收益金額＝初始資金 '+fmtNum(holdCapital)+' 元 × 比重 × 累計盈虧%（續抱用累計，非本期）':"")+
 '</p>';
 var detailSection='<section class="block"><div class="block-head hold-head"><h2>持股明細'+
 '<span class="hold-count">'+rows.length+'</span></h2>'+
