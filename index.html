@@ -6507,7 +6507,7 @@ function aiHTML(st){
         '<span class="small muted">每回合輪流從年化報酬前 N 名的版本接著改，改完仍跟目前最佳版比，較好才留下；選前 1 名就是只在最佳版上繼續。</span></div>'
       :"")+
     '<br><span class="small muted">邊界（研究目標）：持股上限 '+(goal.holdingsCap||30)+' 檔・回測 '+fmtShortDate(goal.start||"資料起點")+' 至 '+fmtShortDate(goal.end||"迄今")+
-    (splitCfgOf(goal)?'・訓練／驗證切分 '+fmtFullDate(splitCfgOf(goal).date)+'（只用訓練期選版，鎖定後才跑驗證期）':'・訓練／驗證切分已關（整段期間選版，屬探索性）')+
+    (splitCfgOf(goal)?'・訓練／驗證切分 '+fmtFullDate(splitCfgOf(goal).date)+'（只用訓練期選版，鎖定後才跑驗證期）':'・固定參數全期間模式（AI 尋優看全期間挑版，不算固定參數）')+
     '・滑價 '+(goal.slippage||0)+'%・'+esc(aiOptScoreText(goal))+'</span></div>'+
     '<div class="opt-branch" style="margin-top:4px"><button type="button" class="opt-link" id="optRulesToggle" aria-expanded="'+(!!ui.optRulesOpen)+'">執行規則 '+(ui.optRulesOpen?"▾":"▸")+'</button>'+
     (ui.optRulesOpen
@@ -6520,7 +6520,7 @@ function aiHTML(st){
         '<li>失敗換方向照 FinLab 規則：一個方向連續 6 次執行失敗、或同一個錯誤出現 3 次，就換下一個方向不再研究它；連續 5 個方向都沒有成功的回測才停止。執行失敗指提案無法解析、提案與已試組合重複、條件缺資料或回測跑不出來；成功回測但沒進步不算失敗。</li>'+
         '<li>網頁要開著跑：關掉或重新整理就停止，不會在雲端或背景繼續（這點和 FinLab 不同）。Gemini 每回合呼叫一次，100／300 回合免費額度可能先用完；無金鑰或額度用完、呼叫失敗時，自動退回本機優化引擎接著逐回合真回測並明說，不假裝有 Gemini 結果。</li>'+
         (splitCfgOf(goal)?'<li>訓練／驗證切分（切分日 '+fmtFullDate(splitCfgOf(goal).date)+'，研究目標可改）：每一回合只跑訓練期（'+esc(splitPeriodText(splitCfgOf(goal),goal.start,goal.end))+'），只用訓練期綜合評分挑最佳版，Gemini 也只看訓練期結果；最佳版鎖定後才跑驗證期顯示年化／夏普／最大回撤對照；驗證期切分日空手重算、不帶訓練期末持股延續，與報告驗證期及固定訊號（切分日後）同一口徑，驗證結果不回頭改參數。反覆看著驗證期改版重跑會污染驗證期，定版後建議紙上前向驗證。</li>'
-          :'<li>訓練／驗證切分已關：整段期間反覆比較選版，屬探索性、過度配適風險高；到「AI 研究」研究目標開啟切分（預設訓練 2015–2020、驗證 2021 起）可改成只用訓練期選版。</li>')+
+          :'<li>目前是固定參數全期間模式（預設）：一般回測與固定參數回測參數先定、從頭跑到最後一天、不看未來。但 AI 自動優化會看全期間結果逐回合挑版，不算固定參數，屬探索性、過度配適風險高；要固定參數就先定好條件參數直接跑回測，不要先尋優再挑。想讓 AI 只用訓練期選版，到「AI 研究」研究目標把回測方式改成訓練／驗證切分。</li>')+
         '<li>隨時可以停止，正在跑的這一回合跑完才停，保留目前最佳版；結束後原版 vs 最佳版比較表，套用前先確認，不自動覆蓋原策略。尚未匯入股價資料庫或條件缺資料時明說無法真跑，不假裝有結果。'+(goal.avoidOverfit?'避免過度最佳化已開啟：評分需高出目前最佳版至少 0.01 才留下，同一段期間反覆比較屬探索性，建議紙上前向驗證。':"")+'</li>'+
         '</ul></div>'
       :"")+
@@ -6612,7 +6612,7 @@ function condById(id){
 }
 function defaultGoal(){
   return { direction:"", question:"", start:"2015-01-01", end:"",
-    splitEnabled:true, splitDate:"2021-01-01",
+    splitEnabled:false, splitDate:"2021-01-01",
     wfPreset:"24-3", wfRounds:3,
     scoring:"綜合評分", avoidOverfit:true, targetCagr:20, maxDrawdown:40,
     benchmark:"大盤", benchPrice:"收盤", capital:1000000, feeRate:0.1425,
@@ -6643,10 +6643,20 @@ function goalOf(st){
     if(st.params&&st.params.start==="2016-01-01")
       st.params.start="2015-01-01";
   }
+  /* 固定參數回測定版（King 2026-12-21）：條件與參數先定好，
+     從回測開始連續跑到最後一天，不分訓練／驗證、不看未來、
+     有訊號就買賣、不回改訊號。既有策略一次性把切分關掉改為
+     固定參數全期間；之後使用者自己在研究目標開啟切分不再被動。 */
+  if(r.goal._fixedParamInit==null){
+    r.goal._fixedParamInit=1;
+    r.goal.splitEnabled=false;
+  }
   return r.goal;
 }
 /* ---------- 訓練期／驗證期切分（不偷看驗證選參數） ----------
-   研究目標可設切分日，預設訓練期 2015–2020、驗證期 2021 起。
+   預設關閉：先以固定參數全期間回測（參數先定、從頭跑到最後
+   一天、不看未來、不回改訊號）。研究目標開啟切分時才分訓練／
+   驗證（預設訓練期 2015–2020、驗證期 2021 起）。
    AI 自動優化與變體比較每一回合只跑訓練期（結束日＝切分日前一天）、
    只用訓練期綜合評分挑最佳版，Gemini 也只看訓練期結果；最佳版
    鎖定後才跑驗證期對照。驗證期一律「切分日空手重算」：不帶
@@ -6889,11 +6899,53 @@ function splitValidationHTML(split,start,end,versions){
     '改版重跑，驗證期就會被偷看污染，建議紙上前向驗證。</p>';
   return html;
 }
+/* 報告頁固定參數說明（預設模式）：主成績就是上方大卡全期間，
+   這張卡把規則講清楚，不另外造一組數字 */
+function fixedParamReportHTML(st){
+  var m=computeMetrics(st.equity);
+  if(!m) return "";
+  var used=(st.backtestMeta&&st.backtestMeta.used)||[];
+  var snap=used.filter(function(u){
+    return u.indexOf("董監")>=0||u.indexOf("大型股")>=0||
+      u.indexOf("小型股")>=0; });
+  return '<section class="block"><div class="block-head">'+
+    '<h2>固定參數回測</h2><span class="note">參數先定・'+
+    esc(fmtFullDate(m.startDate))+' 至 '+esc(fmtFullDate(m.endDate))+
+    '・不分訓練／驗證</span></div>'+
+    '<div class="card oos-card">'+
+    '<p class="oos-verdict">結論：<b>全期間年化 '+fmtPct(m.cagr)+
+    '</b>（夏普 '+(m.sharpe==null?"—":m.sharpe.toFixed(2))+
+    '、最大回撤 <b class="down">'+fmtPct(m.maxDD)+'</b>、累計 '+
+    fmtPct(m.total)+
+    (m.benchCagr!=null?'；同期 0050 年化 '+fmtPct(m.benchCagr):"")+
+    '），與上方大卡同一組數字。</p>'+
+    '<ul class="oos-rules">'+
+    '<li><b>怎麼跑：</b>條件與參數先定好，從回測開始連續跑到'+
+    '最後一天，中間不分段、不空手重算；有訊號就買賣，買賣訊號'+
+    '不因後來漲跌回頭增刪或改位置。</li>'+
+    '<li><b>不看未來：</b>每個訊號只用至訊號日收盤為止的資料'+
+    '判定（月營收次月 11 日後、財報公布期限後才可用，籌碼／'+
+    '估值取訊號日當日或之前最近一筆），不用之後的行情挑股或'+
+    '改出場；訊號日收盤判定、以收盤價模擬成交。</li>'+
+    '<li><b>前提：</b>參數要在跑之前定好。若參數是看過這段'+
+    '結果才挑的，或看過結果再改重跑挑最好的一版（AI 自動優化'+
+    '也是看結果挑版），就不算固定參數、成績會偏樂觀；定版後'+
+    '建議紙上前向驗證。想另外看訓練／驗證對照，到「AI 研究」'+
+    '研究目標把回測方式改成訓練／驗證切分再跑。</li>'+
+    '</ul>'+
+    (snap.length?'<div class="oos-limit"><b>前視限制：</b>這版含'+
+      esc(snap.join('、'))+'，該資料是匯入當下快照、無歷史日期，'+
+      '全期間套用同一值回推過去；這一項不能宣稱完全不看未來，'+
+      '其餘訊號仍照固定規則不改。</div>':"")+
+    '<div class="oos-limit"><b>注意：</b>股票池是目前上市櫃名單，'+
+    '含存活者偏差，絕對報酬會高估；過去績效不代表未來，'+
+    '非投資建議。</div></div></section>';
+}
 /* 報告頁訓練／驗證對照（動量輪動樣本外策略已有專屬表，不重複） */
 function splitReportHTML(st){
   if(st.oos||!st.equity||st.equity.length<2) return "";
   var goal=goalOf(st),split=splitCfgOf(goal);
-  if(!split) return "";
+  if(!split) return fixedParamReportHTML(st);
   var meta=st.backtestMeta;
   var stored=(meta&&meta.split&&meta.split.date===split.date)
     ?meta.split:null;
@@ -6955,8 +7007,8 @@ function splitReportHTML(st){
     '<li><b>固定訊號規則：</b>驗證期就是目前版本固定訊號、不尋優、'+
     '不改進出訊號、切分日空手重算後直接依訊號進出的成績；每個'+
     '訊號只用至訊號日收盤為止的資料判定，不用之後的行情回頭挑股'+
-    '或改出場。到「AI 優化」按「只跑固定訊號回測（不尋優）」可把'+
-    '目前版本鎖定重跑一次並保存，報告會另外列出同一口徑的結果。</li>'+
+    '或改出場。到「AI 優化」按「跑固定參數回測（鎖定目前版本）」可把'+
+    '目前版本鎖定、從頭跑到最後一天並保存，報告會另外列出全期間主成績。</li>'+
     '</ul>'+
     '<div class="oos-limit"><b>注意：</b>反覆看著驗證期數字改版重跑，'+
     '驗證期就會被偷看污染、不再是樣本外；定版後建議紙上前向驗證。'+
@@ -7832,45 +7884,53 @@ function retryWfLatestBacktest(st){
   }
   runWfLatestBacktest(st);
 }
-/* ---------- 目前版本固定訊號回測（不尋優、不看未來） ----------
+/* ---------- 目前版本固定參數回測（先定參數、全期間、不看未來） ----------
    按下時把目前版本的條件、參數、選股順序、持股檔數、換股頻率、
    停損停利／移動停利／時損與成本原樣鎖定，整段不尋優、不改
    進出訊號，直接依原訊號進出。每個訊號只用至訊號日收盤為止
    的資料判定（月營收次月 11 日後、財報公布期限後才可用，
    籌碼／估值取訊號日當日或之前最近一筆），不用訊號日之後的
    行情回頭挑股或改出場；訊號日收盤判定、以收盤價模擬成交，
-   與全站回測同一口徑。乾淨成績只算切分日（驗證期起）之後，
-   而且切分日空手重算：不帶切分日前持股延續，切分日前一交易日
-   收盤以鎖定訊號重新選股進場，進場價、停損／移動停利高點與
-   買進成本全部重算，之後連續持有到結束日。與報告驗證期、
-   AI 鎖定後驗證表同一口徑；同一版本、同一結束日與成本時
-   數字相同。切分日前數字是選版期間，僅供對照、不作結論。 */
-function fixedSignalRulesHTML(lockDate){
+   與全站回測同一口徑。主成績是全期間：從回測開始連續持有到
+   結束日（留空＝資料最後一天），不分訓練／驗證、不空手重算。
+   研究目標開著切分時，另外附切分日後空手重算作次要對照，
+   不取代全期間主成績。參數若看過這段結果才挑、或看過再改
+   重跑挑最好一版，就不再是先定參數，畫面明說。 */
+function fixedSignalRulesHTML(lockDate,legacy){
   return '<ul class="fixed-signal-rules">'+
-    '<li><b>鎖定不改：</b>按下時鎖定目前版本的條件、參數、選股順序、'+
-    '持股檔數、換股頻率、停損停利／移動停利／時損與成本；整段'+
-    '不尋優、不改進出訊號，不因後來漲跌增刪交易，直接依原訊號進出。</li>'+
+    '<li><b>參數先定、鎖定不改：</b>按下時鎖定目前版本的條件、參數、'+
+    '選股順序、持股檔數、換股頻率、停損停利／移動停利／時損與成本；'+
+    '整段不尋優、不改進出訊號，不因後來漲跌增刪交易，有訊號就買賣、'+
+    '直接依原訊號進出。</li>'+
+    '<li><b>從頭跑到最後一天：</b>由回測開始連續持有到結束日'+
+    '（留空＝資料最後一天），中間不分段、不空手重算、不回改'+
+    '買賣訊號；上方全期間年化／夏普／最大回撤就是這次固定參數'+
+    '回測的成績。</li>'+
     '<li><b>不看未來行情：</b>每個訊號只用至訊號日收盤為止的資料'+
     '判定；月營收次月 11 日後、財報公布期限後才可用，籌碼／估值'+
     '取訊號日當日或之前最近一筆。不用訊號日之後的行情回頭挑股'+
     '或改出場。訊號日收盤判定、以收盤價模擬成交，與全站同一口徑。</li>'+
-    '<li><b>乾淨成績只算切分日後、而且空手重算：</b>'+
-    (lockDate?'切分日 '+esc(fmtFullDate(lockDate))+' 起':'切分日（驗證期起）')+
-    '才是未參與選版的固定訊號成績。不帶切分日前持股延續：'+
-    '切分日前一交易日收盤以鎖定訊號重新選股進場，進場價、'+
-    '停損／移動停利高點與買進成本全部重算，之後連續持有到'+
-    '結束日、不逐段清算重啟。指標暖身可用切分日前資料，'+
-    '那不是持股延續。切分日前是選版期間，數字僅供對照。'+
-    '與報告驗證期同一口徑；同一版本、同一結束日與成本時數字相同。'+
-    '滾動公平對照的原版固定訊號也是同口徑，但那是開始優化時的'+
-    '原版、結束日是同期間結束日，數字本來就跟這裡不同。</li>'+
-    '<li><b>看過就污染：</b>看過切分日後結果再改條件重跑，這段就'+
-    '被看過、不再是未看過行情；要驗證新版，換新鎖定日或紙上前向驗證。</li>'+
+    (legacy
+      ?'<li><b>舊紀錄口徑：</b>這份是舊版只算切分日 '+
+       esc(fmtFullDate(lockDate))+' 後的紀錄，不是現在的全期間主成績；'+
+       '按「跑固定參數回測」重跑就會改成從頭跑到最後一天。</li>'
+      :lockDate
+      ?'<li><b>切分對照（次要）：</b>研究目標開著訓練／驗證切分'+
+       '（切分日 '+esc(fmtFullDate(lockDate))+'），所以另外附切分日後'+
+       '空手重算數字作對照；主成績仍是上方全期間固定參數，'+
+       '不拿切分段取代。</li>'
+      :'<li><b>不分訓練／驗證：</b>目前是固定參數全期間模式，'+
+       '沒有切分日；想另外看訓練／驗證對照，到「AI 研究」研究目標'+
+       '把回測方式改成訓練／驗證切分再跑。</li>')+
+    '<li><b>看過再改就不算先定：</b>參數若是看過這段回測結果才挑的，'+
+    '或看過結果再改條件重跑挑最好的一版，這段行情就被看過、成績會'+
+    '偏樂觀；先定參數再跑、跑完不回頭改，才是乾淨的固定參數回測。'+
+    'AI 自動優化會看結果挑版，不算固定參數。</li>'+
     '</ul>';
 }
 function fixedSignalResultHTML(st,includeRules){
   var r=st.fixedSignal;
-  if(!r||!r.valid) return "";
+  if(!r||(!r.valid&&!r.full)) return "";
   var goal=goalOf(st),split=splitCfgOf(goal);
   var curParams=Object.assign({},st.params,{
     holdingsCount:Math.min(goal.holdingsCap||30,
@@ -7878,48 +7938,58 @@ function fixedSignalResultHTML(st,includeRules){
   var curSummary=versionSummaryText({
     conditions:researchOf(st).conditions,params:curParams});
   var stale=(r.baseSummary&&r.baseSummary!==curSummary)||
-    !split||split.date!==r.lockDate;
+    (r.lockDate&&(!split||split.date!==r.lockDate));
+  var fullMode=r.mode==="fixed-full"&&r.full;
+  var v=fullMode?r.full:r.valid;
   var newBasis=r.basis===SPLIT_VALID_BASIS;
-  var v=r.valid;
-  var html='<p class="oos-verdict">固定訊號結論：<b>切分日 '+
-    esc(fmtFullDate(r.lockDate))+' 後'+
-    (newBasis?'（空手重算）':'（舊口徑）')+'年化 '+fmtPct(v.cagr)+'</b>'+
+  var rows=[];
+  if(fullMode){
+    rows.push({label:"固定參數（全期間）",m:r.full,
+      sub:fmtFullDate(r.full.startDate)+" 至 "+
+        fmtFullDate(r.full.endDate)+"・參數先定・連續持有・不回改訊號"});
+    if(r.valid) rows.push({label:"切分日後（對照）",m:r.valid,
+      sub:fmtFullDate(r.lockDate)+" 起・切分日空手重算・僅供對照"});
+    if(r.train) rows.push({label:"切分日前（對照）",m:r.train,
+      sub:"切分日前・僅供對照"});
+  }else{
+    rows.push({label:"固定訊號（切分日後）",m:r.valid,
+      sub:fmtFullDate(r.lockDate)+" 起・未參與選版・乾淨成績・"+
+        (newBasis?"切分日空手重算、不帶持股延續":"舊口徑・帶持股延續")});
+    rows.push({label:"固定訊號（切分日前）",m:r.train,
+      sub:"選版期間・僅供對照・不帶持股進切分日後"});
+  }
+  var html='<p class="oos-verdict">固定參數結論：<b>'+
+    (fullMode
+      ?'全期間（'+esc(fmtFullDate(r.full.startDate))+' 至 '+
+       esc(fmtFullDate(r.full.endDate))+'）年化 '+fmtPct(v.cagr)+'</b>'
+      :'切分日 '+esc(fmtFullDate(r.lockDate))+' 後'+
+       (newBasis?'（空手重算）':'（舊口徑）')+'年化 '+fmtPct(v.cagr)+'</b>')+
     '（夏普 '+(v.sharpe==null?"—":v.sharpe.toFixed(2))+
     '、最大回撤 '+fmtPct(v.maxDD)+'、累計 '+fmtPct(v.total)+
     (v.benchCagr!=null?'；同期 0050 年化 '+fmtPct(v.benchCagr):"")+
-    '）。這是目前版本鎖定不尋優、不改訊號、'+
-    (newBasis
-      ?'切分日空手重算（不帶切分日前持股延續）後直接依訊號進出'+
-       '的連續回測，與報告驗證期同一口徑；'
-      :'舊口徑回測（帶切分日前持股延續進切分日後），不是現在的'+
-       '空手重算；')+
-    '切分日前數字含選版期間，只作對照。</p>'+
-    (!newBasis?'<p class="small muted"><b>舊紀錄提醒：</b>這份固定'+
-      '訊號是舊口徑（帶切分日前持股延續），數字不要跟新版驗證期'+
-      '直接比；按「只跑固定訊號回測（不尋優）」重跑就會改成'+
-      '切分日空手重算。</p>':"")+
-    (stale?'<p class="small muted">注意：目前條件或切分日已與這次'+
-      '鎖定時不同，以下是先前鎖定版的固定訊號結果；要看目前版本，'+
-      '請重跑固定訊號回測。</p>'+
+    '）。這是條件與參數先定好、鎖定不尋優、不改訊號、每個訊號'+
+    '只用當天以前資料，從頭連續跑到最後一天的結果'+
+    (fullMode?'；不分訓練／驗證。'
+      :'。這份是舊版只算切分日後的紀錄，按「跑固定參數回測」重跑'+
+       '就會改成全期間主成績。')+'</p>'+
+    (stale?'<p class="small muted">注意：目前條件'+
+      (r.lockDate?'或切分日':'')+'已與這次鎖定時不同，以下是先前'+
+      '鎖定版的固定參數結果；要看目前版本，請重跑固定參數回測。</p>'+
       (r.conditions&&r.conditions.length
         ?'<div class="row" style="margin:8px 0">'+
           versionApplyBtnHTML(st.id,
             {conditions:r.conditions,params:r.params||{}},
-            "固定訊號鎖定版",
-            "固定訊號鎖定版一鍵套用",
+            "固定參數鎖定版",
+            "固定參數鎖定版一鍵套用",
             "一鍵套用鎖定版並回測","btn primary")+
           '<span class="small muted">套用先前鎖定版的條件與參數，覆蓋目前策略並自動回測。</span></div>'
         :""):"")+
-    wfMetricsTableHTML("固定訊號（鎖定目前版本）",[
-      {label:"固定訊號（切分日後）",m:v,
-       sub:fmtFullDate(r.lockDate)+" 起・未參與選版・乾淨成績・"+
-         (newBasis?"切分日空手重算、不帶持股延續":"舊口徑・帶持股延續")},
-      {label:"固定訊號（切分日前）",m:r.train,
-       sub:"選版期間・僅供對照・不帶持股進切分日後"}])+
+    wfMetricsTableHTML("固定參數回測（鎖定目前版本）",rows)+
     '<p class="small muted">鎖定版本：'+esc(r.summaryText||"")+
-    '。全市場 '+fmtNum(r.universeCount||0)+' 檔；切分日後買賣紀錄 '+
-    fmtNum(r.validTrades||0)+' 筆（買進與賣出各算一筆）；'+
-    (newBasis?'切分日後':'全期間')+'平均持有 '+
+    '。全市場 '+fmtNum(r.universeCount||0)+' 檔；'+
+    (fullMode?'全期間':'切分日後')+'買賣紀錄 '+
+    fmtNum((fullMode?r.totalTrades:r.validTrades)||0)+
+    ' 筆（買進與賣出各算一筆）；平均持有 '+
     (r.avgHoldings!=null?r.avgHoldings.toFixed(1):"—")+' 檔'+
     (r.avgEligible!=null?'、平均每天符合條件 '+
       r.avgEligible.toFixed(1)+' 檔':"")+
@@ -7931,7 +8001,7 @@ function fixedSignalResultHTML(st,includeRules){
           return esc(h.symbol)+' '+esc(h.name||"");
         }).join('、')+'。這是回測期末持股，不是即時帳戶持股。</p>'
       :'<p class="small muted">回測期末無持股（空手）。</p>')+
-    (includeRules?fixedSignalRulesHTML(r.lockDate):"")+
+    (includeRules?fixedSignalRulesHTML(r.lockDate,!fullMode):"")+
     ((r.snapshotWarnings&&r.snapshotWarnings.length)
       ?'<div class="oos-limit"><b>前視限制：</b>這版含'+
         esc(r.snapshotWarnings.join('、'))+
@@ -7947,19 +8017,19 @@ function fixedSignalHTML(st){
   var busy=fs.running||ui.walkForward.running||ui.autoOptLoop.running||
     ui.aiOpt.running||ui.btRunning;
   return '<div class="fixed-signal">'+
-    '<h4>目前版本固定訊號回測（不尋優、不看未來）</h4>'+
-    '<p class="fin-sub">可以這樣規定，而且這裡直接照規定真跑：'+
-    '鎖定目前版本，不尋優、不改進出訊號，直接依原訊號進出；'+
-    (split?'乾淨成績只算切分日 '+esc(fmtFullDate(split.date))+
-      '（驗證期起）之後，而且切分日空手重算、不帶切分日前'+
-      '持股延續，與報告驗證期同一口徑。'
-      :'目前訓練／驗證切分是關閉的，沒有鎖定日；先到「AI 研究」'+
-       '研究目標開啟切分並設定切分日，才分得出哪段沒參與選版。')+
+    '<h4>目前版本固定參數回測（先定參數・全期間・不看未來）</h4>'+
+    '<p class="fin-sub">條件與參數先定好，鎖定目前版本，從回測開始'+
+    '連續跑到最後一天：不尋優、不分訓練／驗證、不改進出訊號，'+
+    '每個訊號只用當天以前資料，有訊號就買賣。主成績是全期間'+
+    '年化／夏普／最大回撤'+
+    (split?'；研究目標開著切分（切分日 '+esc(fmtFullDate(split.date))+
+      '），會另外附切分日後空手重算作對照，主成績仍看全期間。'
+      :'。')+
     '不用重跑整批滾動尋優，只跑這一版一次。</p>'+
     fixedSignalRulesHTML(split?split.date:null)+
     '<button type="button" class="opt-start" id="startFixedSignal"'+
     (busy?" disabled":"")+' style="margin-left:0">'+
-    (fs.running?'固定訊號回測中…':'只跑固定訊號回測（不尋優）')+
+    (fs.running?'固定參數回測中…':'跑固定參數回測（鎖定目前版本）')+
     '</button>'+
     (fs.progress?'<p class="fin-sub" role="status">'+
       esc(fs.progress)+'</p>':"")+
@@ -7970,10 +8040,11 @@ function fixedSignalHTML(st){
     '</div>';
 }
 function fixedSignalReportHTML(st){
-  if(!st.fixedSignal||!st.fixedSignal.valid) return "";
+  if(!st.fixedSignal||(!st.fixedSignal.valid&&!st.fixedSignal.full))
+    return "";
   return '<section class="block"><div class="block-head">'+
-    '<h2>固定訊號回測</h2><span class="note">鎖定目前版本・不尋優・'+
-    '不改訊號・切分日空手重算計分</span></div>'+
+    '<h2>固定參數回測</h2><span class="note">參數先定・全期間連續跑・'+
+    '不看未來・不回改訊號</span></div>'+
     '<div class="card oos-card">'+fixedSignalResultHTML(st,true)+
     '</div></section>';
 }
@@ -7999,17 +8070,15 @@ function runFixedSignalBacktest(st){
   function fail(msg){
     fs.error=msg; renderContent(); return Promise.resolve();
   }
-  if(!split)
-    return fail("訓練／驗證切分是關閉的，沒有鎖定日，分不出哪段"+
-      "行情沒參與選版。先到「AI 研究」研究目標開啟切分並設定"+
-      "切分日，再跑固定訊號回測。");
-  var splitErr=splitErrorOf(goal,params.start,params.end);
+  /* 固定參數全期間是主模式，不需要切分日；切分開著時才另外
+     附切分日後空手重算對照 */
+  var splitErr=split?splitErrorOf(goal,params.start,params.end):"";
   if(splitErr) return fail(splitErr);
   if(!conds.length)
-    return fail("目前策略還沒有選股條件，無法鎖定固定訊號。"+
+    return fail("目前策略還沒有選股條件，無法鎖定固定參數。"+
       "先到「AI 研究」選條件，再開始。");
   if(!ui.priceDb||!ui.priceDb.count)
-    return fail("尚未匯入股價資料庫，固定訊號回測無法真跑，"+
+    return fail("尚未匯入股價資料庫，固定參數回測無法真跑，"+
       "不會假裝有結果。先匯入股價資料庫再開始。");
   var splitConds=splitConditions(conds);
   if(splitConds.skipped.length)
@@ -8030,10 +8099,10 @@ function runFixedSignalBacktest(st){
     if(c.id==="insider") snapshotWarnings.push("董監持股快照");
   });
   fs.running=true;
-  fs.progress="固定訊號回測：已鎖定目前版本，載入全市場資料中…";
+  fs.progress="固定參數回測：已鎖定目前版本，載入全市場資料中…";
   renderContent();
   return loadUniverseForOpt(need,function(msg){
-    fs.progress="固定訊號回測："+msg;
+    fs.progress="固定參數回測："+msg;
   }).then(function(uni){
     function runOne(runParams,label){
       var cfg=btConfig(st,{conditions:conds,params:runParams});
@@ -8041,12 +8110,12 @@ function runFixedSignalBacktest(st){
         throw new Error("條件缺資料："+cfg.skipped.map(function(x){
           return condLabel(x.cond,runParams)+"（"+x.reason+"）";
         }).join("；"));
-      fs.progress="固定訊號回測："+label;
+      fs.progress="固定參數回測："+label;
       renderContent();
       return runBacktestCore({
         cfg:cfg,calendarStock:uni.calendarStock,
         onProgress:function(text){
-          fs.progress="固定訊號回測："+label+text; renderContent();
+          fs.progress="固定參數回測："+label+text; renderContent();
         },
         forEachStock:function(cb){
           var inner=Promise.resolve(),idx=0;
@@ -8064,48 +8133,53 @@ function runFixedSignalBacktest(st){
       });
     }
     var fullResult=null;
-    return runOne(params,"切分日前對照與全期間真跑中…")
+    return runOne(params,"全期間固定參數真跑中（從頭跑到最後一天）…")
     .then(function(result){
       fullResult=result;
+      if(!split) return null;
       return runOne(emptyRestartParams(params,split.date),
-        "切分日空手重算（不帶切分日前持股延續）真跑中…");
+        "切分日後空手重算對照真跑中…");
     }).then(function(emptyResult){
-      var sm=splitMetricsOf(fullResult.equity,split.date);
-      var valid=slimSplitMetrics(computeMetrics(emptyResult.equity));
-      if(!sm||!valid)
-        throw new Error("切分日後空手重算淨值不足，算不出固定訊號年化／"+
-          "夏普／最大回撤，請確認回測期間跨過切分日。");
+      var full=slimSplitMetrics(computeMetrics(fullResult.equity));
+      if(!full)
+        throw new Error("全期間淨值不足，算不出固定參數年化／"+
+          "夏普／最大回撤，請確認回測期間與股價資料範圍。");
+      var sm=split?splitMetricsOf(fullResult.equity,split.date):null;
+      var valid=emptyResult
+        ?slimSplitMetrics(computeMetrics(emptyResult.equity)):null;
       st.fixedSignal={
-        ranAt:new Date().toISOString(),lockDate:split.date,
-        basis:SPLIT_VALID_BASIS,
+        mode:"fixed-full",
+        ranAt:new Date().toISOString(),
+        lockDate:split?split.date:null,
+        basis:split?SPLIT_VALID_BASIS:null,
         conditions:conds,params:params,
         baseSummary:versionSummaryText(
           {conditions:conds,params:params}),
         summaryText:versionSummaryText(
           {conditions:conds,params:params}),
-        train:sm.train,valid:valid,
-        full:slimSplitMetrics(computeMetrics(fullResult.equity)),
-        universeCount:emptyResult.meta.universeCount,
-        avgHoldings:emptyResult.meta.avgHoldings,
-        avgHoldDays:emptyResult.meta.avgHoldDays,
-        avgEligible:emptyResult.meta.avgEligible,
-        validTrades:emptyResult.trades.length,
+        train:sm?sm.train:null,valid:valid,
+        full:full,
+        universeCount:fullResult.meta.universeCount,
+        avgHoldings:fullResult.meta.avgHoldings,
+        avgHoldDays:fullResult.meta.avgHoldDays,
+        avgEligible:fullResult.meta.avgEligible,
+        validTrades:emptyResult?emptyResult.trades.length:null,
         totalTrades:fullResult.trades.length,
-        holdings:(emptyResult.holdings||[]).map(function(h){
+        holdings:(fullResult.holdings||[]).map(function(h){
           return {symbol:h.symbol,name:h.name||""}; }),
         snapshotWarnings:snapshotWarnings};
       st.updatedAt=Date.now();
       save();
-      fs.note="固定訊號回測完成：切分日 "+fmtFullDate(split.date)+
-        " 後空手重算年化 "+fmtPct(valid.cagr)+"、夏普 "+
-        (valid.sharpe==null?"—":valid.sharpe.toFixed(2))+
-        "、最大回撤 "+fmtPct(valid.maxDD)+
-        "。不帶切分日前持股延續，與報告驗證期同一口徑；"+
-        "整段沒有尋優、沒有改進出訊號；切分日前數字只作對照。"+
-        "報告頁也有同一份結果。";
+      fs.note="固定參數回測完成：全期間（"+
+        fmtFullDate(full.startDate)+" 至 "+fmtFullDate(full.endDate)+
+        "）年化 "+fmtPct(full.cagr)+"、夏普 "+
+        (full.sharpe==null?"—":full.sharpe.toFixed(2))+
+        "、最大回撤 "+fmtPct(full.maxDD)+
+        "。參數先定、整段沒有尋優、沒有改進出訊號、"+
+        "每個訊號只用當天以前資料；報告頁也有同一份結果。";
     });
   }).catch(function(e){
-    fs.error="固定訊號回測沒有跑成："+
+    fs.error="固定參數回測沒有跑成："+
       ((e&&e.message)||"未知錯誤")+"。既有策略資料沒有被改動。";
   }).then(function(){
     fs.running=false; fs.progress="";
@@ -13619,7 +13693,7 @@ function computeDiag(st,id,data){
         "行情回頭挑股或改出場；切分日前是選版期間，不算乾淨成績。"+
         "看過這段結果再改條件重跑，這段就被污染。","warn");
     else if(researchOf(st).conditions.length)
-      row("固定訊號驗證","還沒跑：到 AI 優化頁按「只跑固定訊號回測"+
+      row("固定訊號驗證","還沒跑：到 AI 優化頁按「跑固定參數回測"+
         "（不尋優）」，會鎖定目前版本、不改訊號、切分日空手重算後"+
         "直接依訊號進出，只把切分日後算作乾淨成績。","na");
     if(st.walkForward&&st.walkForward.aggregate){
@@ -15035,7 +15109,7 @@ function goalPanelHTML(st){
   return '<section class="fund-panel" aria-label="研究目標">'+
     '<div class="gemini-head"><h3>研究目標</h3>'+
     '<span class="gemini-status">可控因子・自動優化的邊界</span></div>'+
-    '<p>這裡全部由你控制，也是自動優化不能越過的邊界：變體只在回測起訖、持股上限、成本與滑價之內比較，選版時依目標年化與可接受回撤評分。訓練／驗證切分開啟時（預設開、切分日 2021-01-01），AI 優化只用訓練期挑最佳版、鎖定後才跑驗證期對照（驗證期切分日空手重算、不帶訓練期持股延續，與固定訊號同一口徑），不偷看驗證選參數；逐回合尋優跑完會自動接著跑滾動前向驗證（週期與每輪回合在下方設定），不用另外按。改完按「儲存研究目標」套用到參數與 AI 優化流程。</p>'+
+    '<p>這裡全部由你控制，也是自動優化不能越過的邊界：變體只在回測起訖、持股上限、成本與滑價之內比較，選版時依目標年化與可接受回撤評分。預設是固定參數回測：條件與參數先定好，從回測開始連續跑到最後一天，不分訓練／驗證、每個訊號只用當天以前資料、有訊號就買賣、不回改訊號。訓練／驗證切分改為可選（預設關、切分日 2021-01-01）；開啟時 AI 優化只用訓練期挑最佳版、鎖定後才跑驗證期對照（驗證期切分日空手重算、不帶訓練期持股延續），不偷看驗證選參數。注意 AI 自動優化本身會看回測結果挑版，不算固定參數；要固定參數就先定好條件參數、直接跑回測或「固定參數回測」，不要先尋優再挑。逐回合尋優跑完會自動接著跑滾動前向驗證（週期與每輪回合在下方設定），不用另外按。改完按「儲存研究目標」套用到參數與 AI 優化流程。</p>'+
     '<div class="goal-grid">'+
     '<div class="field wide"><label for="goal-direction">研究方向</label>'+
     '<input id="goal-direction" data-goal="direction" type="text" value="'+esc(g.direction)+
@@ -15047,12 +15121,12 @@ function goalPanelHTML(st){
     '<input id="goal-start" data-goal="start" type="date" value="'+esc(g.start)+'"></div>'+
     '<div class="field"><label for="goal-end">回測結束（留空＝迄今）</label>'+
     '<input id="goal-end" data-goal="end" type="date" value="'+esc(g.end)+'"></div>'+
-    sel("splitEnabled","訓練／驗證切分",[["true","開（只用訓練期選版）"],
-      ["false","關（整段期間選版）"]])+
+    sel("splitEnabled","回測方式",[["false","固定參數全期間（預設）"],
+      ["true","訓練／驗證切分（只用訓練期選版）"]])+
     '<div class="field"><label for="goal-splitDate">切分日（驗證期起點）</label>'+
     '<input id="goal-splitDate" data-goal="splitDate" type="date" value="'+
     esc(g.splitDate||"2021-01-01")+'">'+
-    '<div class="help">預設訓練期 2015–2020、驗證期 2021 起：AI 優化只用訓練期挑最佳版，鎖定後才跑驗證期對照，不偷看驗證選參數。驗證期切分日空手重算、不帶訓練期持股延續，與報告驗證期及固定訊號（切分日後）同一口徑。建議設 1 月 1 日，訓練／驗證數字與報告切分完全一致</div></div>'+
+    '<div class="help">固定參數全期間（預設）不用切分日：參數先定、從回測開始跑到最後一天。開啟切分時預設訓練期 2015–2020、驗證期 2021 起：AI 優化只用訓練期挑最佳版，鎖定後才跑驗證期對照；驗證期切分日空手重算、不帶訓練期持股延續。建議設 1 月 1 日</div></div>'+
     sel("wfPreset","滾動前向週期（自動優化自動跑）",
       [["6-1","學習 6 個月／實戰 1 個月"],["12-3","學習 12 個月／實戰 3 個月"],
        ["24-3","學習 24 個月／實戰 3 個月（預設）"],
@@ -19622,6 +19696,10 @@ function runBacktestFlow(st,opts){
         (m.benchCagr!=null?'<p class="small muted">同期 0050 年化 <span class="'+cls(m.benchCagr)+'">'+fmtPct(m.benchCagr)+'</span>，累計淨值 '+m.multiple.toFixed(2)+' 倍。</p>':"");
     }
     html+=splitLine(splitData,"");
+    if(!splitCfg) html+='<p class="small muted"><b>固定參數回測：</b>'+
+      '條件與參數照跑之前定好的版本，從回測開始連續跑到最後一天，'+
+      '不分訓練／驗證；每個訊號只用當天以前資料，有訊號就買賣、'+
+      '不回改訊號。看過結果再改參數重跑挑最好一版，就不算先定參數。</p>';
     html+='<p>實際納入的條件：<b>'+result.meta.used.map(esc).join("、")+'</b>。'+
       (cfg.needsChip?'籌碼條件用籌碼資料庫歷史真跑（近 5 日累計買超且連買至少 2 日）。':"")+
       (cfg.needsHist?'歷史基本面條件用 FinMind 歷史真跑，依公布日防偷看未來（月營收次月 11 日後可用、估值用訊號日當日或之前最近一筆、財報公布日季底＋45 天／年報＋90 天估計）。':"")+
