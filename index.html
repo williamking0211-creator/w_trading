@@ -1114,6 +1114,7 @@ details.faq[open] summary::after,details.doc[open] summary::after{content:"－"}
 .auto-opt-confirm{margin-top:14px;border:1px solid #f0d9a8;background:#fdf6e9;border-radius:12px;padding:14px 16px;font-size:14px;line-height:1.75;color:#5c4a1f}
 .auto-opt-confirm .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
 .result-tag{display:inline-block;padding:1px 10px;border-radius:999px;font-size:12.5px;font-weight:800;white-space:nowrap}
+.opt-param-changed td{background:rgba(46,160,67,.08)}
 .result-tag.kept{background:var(--red-soft);color:var(--red-dark)}
 .result-tag.dropped{background:var(--green-soft);color:var(--green-dark)}
 .result-tag.skipped{background:#eef0ee;color:var(--muted)}
@@ -1515,7 +1516,8 @@ function defaultParams(){
     liquidityDays:60, exitMaDays:60, rankDays:126,
     revNewHighMonths:12, revStreakMonths:3,
     chipBuyDays:5, chipBuyStreak:2, holderCompareDays:20,
-    growthQuarters:4, roeQuarters:4 };
+    growthQuarters:4, roeQuarters:4,
+    maAbovePct:100, grossMarginMin:20, growthRateMin:0 };
 }
 function defaultCode(){
   return [
@@ -1840,7 +1842,7 @@ function dateStr(d){
 function fmtShortDate(s){
   if(!s) return "";
   var p=String(s).trim().split(/[-/]/);
-  if(p.length<3||!/^\d{4}$/.test(p[0])) return String(s);
+  if(p.length<3||!/^\d{4}$/.test(p[0])) return esc(s);
   return (+p[0]!==new Date().getFullYear()?p[0]+"/":"")+
     parseInt(p[1],10)+"/"+parseInt(p[2],10);
 }
@@ -1849,7 +1851,7 @@ function fmtShortDate(s){
 function fmtFullDate(s){
   if(!s) return "";
   var p=String(s).trim().split(/[-/]/);
-  if(p.length<3||!/^\d{4}$/.test(p[0])) return String(s);
+  if(p.length<3||!/^\d{4}$/.test(p[0])) return esc(s);
   return p[0]+"/"+parseInt(p[1],10)+"/"+parseInt(p[2],10);
 }
 var toastTimer=null;
@@ -3923,6 +3925,9 @@ function aiHTML(st){
       field("rankDays","排序漲幅期間（日）","number","1","預設 126 日")+
       field("volExpandDays","成交量放大均量天數（日）","number","1","預設 20 日")+
       field("volExpandMultiple","成交量放大倍數","number","0.1","預設 1.5 倍")+
+      field("maAbovePct","站上均線比例（%）","number","1","收盤價須達均線的此比例，100 表示站上均線")+
+      field("grossMarginMin","毛利率下限（%）","number","1","毛利率高條件的門檻，AI 優化會試 20／30／40")+
+      field("growthRateMin","成長率下限（%）","number","1","營業利益／稅後淨利成長門檻，AI 優化會試 0／10／20／30")+
       field("volRatioDays","量比均量天數（日）","number","1","預設 20 日")+
       field("lowVolDays","低波動期間（日）","number","1","預設 60 日")+
       field("lowVolMaxPct","低波動上限（%）","number","1","預設 35%")+
@@ -3954,12 +3959,12 @@ function aiHTML(st){
   var loop=ui.autoOptLoop, session=loop.session, goal=goalOf(st);
   var busy=loop.running||ui.aiOpt.running||ui.btRunning;
   var conds=researchOf(st).conditions;
-  var roundsOpts=[5,10,15,20,30];
+  var roundsOpts=[5,10,15,20,30,50];
   if(roundsOpts.indexOf(loop.rounds||10)<0) roundsOpts.push(loop.rounds);
   var hero='<section class="opt-hero" aria-label="讓 AI 自動優化">'+
     '<h2>讓 AI 自動優化</h2>'+
     '<p class="opt-lead">AI 連續做 '+(loop.rounds||10)+' 回合：每回合改程式、回測，留下比之前更好的版本。<br>隨時可以停止。</p>'+
-    '<p class="opt-sub">你不用自己調參數。AI 每回合自己挑一個研究方向（突破天數、均線／RSI 天數、持股檔數、換股頻率、成長／流動性門檻、趨勢條件、排序鍵、出場方式、條件增減等），改完用回測引擎全市場真跑，跟目前最佳版比年化／夏普／最大回撤／平均持有，綜合評分較好才留下，下一回合在留下的版本上繼續。目前策略「'+esc(st.name)+'」'+
+    '<p class="opt-sub">你不用自己調參數。AI 每回合自己挑一個研究方向（組合搭配多參數、突破天數、持股檔數、成長門檻、停損／停利、換股頻率、均線天數與站上比例、RSI 天數與門檻、出場方式、移動停利、流動性門檻、趨勢條件、排序鍵、條件增減、每檔權重與交易單位、量比區間、價值門檻、高點／量能／波動／營收／籌碼／動量／財報期間等進階參數全部涵蓋），改完用回測引擎全市場真跑，跟目前最佳版比年化／夏普／最大回撤／平均持有，綜合評分較好才留下，下一回合在留下的版本上繼續。目前策略「'+esc(st.name)+'」'+
     (conds.length?'，條件：'+esc(conds.map(function(c){return condLabel(c,p);}).join("、"))+'。':'，還沒有選股條件，先到「AI 研究」選條件（例如「突破高點」）再開始。')+'</p>'+
     '<div class="opt-instruct-label">每回合交代 AI（選填）</div>'+
     '<div class="opt-instruct">'+
@@ -3996,7 +4001,7 @@ function aiHTML(st){
     '<div class="opt-branch" style="margin-top:4px"><button type="button" class="opt-link" id="optRulesToggle" aria-expanded="'+(!!ui.optRulesOpen)+'">執行規則 '+(ui.optRulesOpen?"▾":"▸")+'</button>'+
     (ui.optRulesOpen
       ?'<div class="opt-rules-body"><ul>'+
-        '<li>先以目前策略為原版真回測當基準，再連續跑 '+(loop.rounds||10)+' 回合；每回合只研究一個方向，期間參數方向會依序試幾個天數值（例如突破 10／30／60 日），取評分最高者跟目前最佳版比。</li>'+
+        '<li>先以目前策略為原版真回測當基準，再連續跑 '+(loop.rounds||10)+' 回合；每回合研究一個方向（「組合搭配」一回合同時搭配多個參數／條件），每個參數準備 2–4 個候選值（例如突破 10／30／60 日、停損 8／12／15%、量比 0.8–2／0–2），每回合實際真回測最多 3 組候選（單一方向 1 組），候選池在後續回合輪替接著試，取評分最高者跟目前最佳版比，避免一回合跑太多組造成過度最佳化與等待過久。進階參數全部在搜尋範圍：持股檔數、換股頻率、停損／停利、動量期間、營收年增／月增下限、突破／均線／雙均線／RSI／接近高點／創區間新高／流動性／跌破均線出場／成交量放大／波動率天數與門檻、站上均線比例、毛利率下限、成長率下限、移動停利啟動與回落、量比下限／上限、每檔權重、交易單位（整股／零股），以及條件增減搭配。回合數可選 30／50 回合研究更多組合。</li>'+
         '<li>留下／捨棄看綜合評分（年化／夏普／最大回撤／平均持有四指標），不是只看年化；評分較好才留下成為新最佳版，較差捨棄。</li>'+
         '<li>交代文字會被解析成限制：例如「不要多加買進條件」就不新增條件、「只換選股用的資料」只動排序／門檻／資料期間、「不要改出場」跳過出場方向、「只調天數」只試期間參數、「降低回撤」改回撤優先評分。解析結果會寫在對話紀錄裡。</li>'+
         '<li>隨時可以停止，正在跑的這一回合跑完才停，保留目前最佳版；結束後原版 vs 最佳版比較表，套用前先確認，不自動覆蓋原策略。</li>'+
@@ -4699,7 +4704,7 @@ function cfgSignature(cfg){
     mc:cfg.minClose,slip:cfg.slippage,start:cfg.start,end:cfg.end,
     cap:cfg.capital,odd:cfg.oddLot,
     bd:cfg.breakoutDays,md:cfg.momentumDays,
-    ma:cfg.maDays,dma:[cfg.dualMaShort,cfg.dualMaLong],
+    ma:[cfg.maDays,cfg.maAbovePct],dma:[cfg.dualMaShort,cfg.dualMaLong],
     mb:[cfg.maBullShort,cfg.maBullMid,cfg.maBullLong],
     rsi:[cfg.rsiDays,cfg.rsiMin],
     nh:[cfg.nearHighDays,cfg.nearHighPct],nnh:cfg.newHighDays,
@@ -4713,7 +4718,7 @@ function cfgSignature(cfg){
     chip:[cfg.chipBuyDays,cfg.chipBuyStreak],holder:cfg.holderCompareDays,
     fin:[cfg.growthQuarters,cfg.roeQuarters,cfg.sortRevMonths],
     th:[cfg.peMax,cfg.yieldMin,cfg.roeMin,cfg.pbMax,
-        cfg.opGrowthMin,cfg.netGrowthMin,cfg.grossMarginMin,
+        cfg.opGrowthMin,cfg.netGrowthMin,cfg.grossMarginMin,cfg.growthRateMin,
         cfg.opMarginMin,cfg.lowDebtMax,cfg.insiderMin,
         cfg.smallCapMaxYi,cfg.largeCapMinYi]
   });
@@ -4768,12 +4773,15 @@ function versionSummaryText(version){
     freqLabel(p.rebalance)+"換股・"+exitModeLabel(p);
 }
 var AUTO_OPT_CATEGORIES=[
-  {name:"突破天數",multi:true},{name:"均線天數",multi:true},
-  {name:"RSI天數",multi:true},{name:"持股檔數",multi:false},
-  {name:"換股頻率",multi:false},{name:"成長門檻",multi:false},
-  {name:"流動性門檻",multi:true},{name:"趨勢條件",multi:false},
-  {name:"排序鍵",multi:true},{name:"出場方式",multi:false},
-  {name:"條件增減",multi:false},{name:"高點期間",multi:true},
+  {name:"組合搭配",multi:true},{name:"突破天數",multi:true},
+  {name:"持股檔數",multi:false},{name:"成長門檻",multi:true},
+  {name:"停損停利",multi:true},{name:"換股頻率",multi:false},
+  {name:"均線天數",multi:true},{name:"出場方式",multi:true},
+  {name:"移動停利",multi:true},{name:"流動性門檻",multi:true},
+  {name:"趨勢條件",multi:false},{name:"排序鍵",multi:true},
+  {name:"條件增減",multi:true},{name:"權重與單位",multi:true},
+  {name:"量比區間",multi:true},{name:"價值門檻",multi:true},
+  {name:"RSI天數",multi:true},{name:"高點期間",multi:true},
   {name:"量能天數",multi:true},{name:"波動天數",multi:true},
   {name:"營收期間",multi:true},{name:"籌碼天數",multi:true},
   {name:"動量期間",multi:true},{name:"財報期間",multi:true}
@@ -4812,6 +4820,16 @@ function autoOptCandidates(category,best,goal,attempt){
     list=list.filter(Boolean);
     return {applicable:list.length>0,candidates:list};
   }
+  /* 新方向候選池每回合最多露出 4 組（每參數 2–4 個候選值），
+     後續回合以 attempt 輪替窗口接著試，不一回合全跑。 */
+  function someWin(list){
+    list=list.filter(Boolean);
+    if(list.length>4){
+      var st=(attempt*3)%list.length;
+      list=list.slice(st).concat(list.slice(0,st)).slice(0,4);
+    }
+    return {applicable:list.length>0,candidates:list};
+  }
   var out=[], i;
   if(category==="突破天數"){
     if(!has("breakout")) return none();
@@ -4836,6 +4854,11 @@ function autoOptCandidates(category,best,goal,attempt){
                pair[1]!==(params.dualMaLong||60); }).map(function(pair){
         return cand("雙均線改為 "+pair[0]+"＋"+pair[1]+" 日",null,
           {dualMaShort:pair[0],dualMaLong:pair[1]}); });
+    });
+    if(has("aboveQuarter")) builders.push(function(){
+      return [95,105,110,100].filter(function(pct){
+        return pct!==(params.maAbovePct||100); }).map(function(pct){
+        return cand("站上均線比例改為 "+pct+"%",null,{maAbovePct:pct}); });
     });
     if(has("maBull")) builders.push(function(){
       return [[5,20,60],[10,30,90],[3,10,30]].filter(function(t){
@@ -4917,6 +4940,15 @@ function autoOptCandidates(category,best,goal,attempt){
     if(!has("revYoy")){
       var addY=addCond({id:"revYoy",value:20});
       if(addY) out.push(cand("加入營收年增 >20%",addY,{revenueYoyMin:20}));
+    }
+    if(has("opGrowth")||has("netGrowth")){
+      [20,30,10,0].forEach(function(v){
+        if(v!==(params.growthRateMin||0))
+          out.push(cand("成長率下限改為 "+v+"%（營業利益／稅後淨利成長）",
+            cloneC().map(function(c){
+              return (c.id==="opGrowth"||c.id==="netGrowth")
+                ?{id:c.id,value:v}:c; }),{growthRateMin:v}));
+      });
     }
     return some(out);
   }
@@ -5001,7 +5033,10 @@ function autoOptCandidates(category,best,goal,attempt){
       {id:"liquidityTop70",value:70},{id:"revYoy",value:20},
       {id:"netGrowth",value:0},{id:"opGrowth",value:0},
       {id:"sortRevYoy3m",value:3},{id:"breakout",value:20},
-      {id:"momentum"},{id:"lowVol"}];
+      {id:"momentum"},{id:"lowVol"},{id:"revMom",value:0},
+      {id:"lowPE",value:15},{id:"grossMargin",value:20},
+      {id:"rsiStrong"},{id:"near52"},{id:"volRatio"},
+      {id:"smallCap",value:100},{id:"roe",value:15}];
     function addCandidates(){
       var list=[];
       pool.forEach(function(cond){
@@ -5152,6 +5187,171 @@ function autoOptCandidates(category,best,goal,attempt){
     });
     return some(out);
   }
+
+  if(category==="停損停利"){
+    var slList=[8,12,15,0], tpList=[20,30,0,50];
+    if(attempt%3===0){
+      slList.forEach(function(v){
+        if(v!==(params.stopLoss||0))
+          out.push(cand(v?"單檔停損改為 "+v+"%":"取消單檔停損",null,{stopLoss:v}));
+      });
+    }else if(attempt%3===1){
+      tpList.forEach(function(v){
+        if(v!==(params.takeProfit||0))
+          out.push(cand(v?"單檔停利改為 "+v+"%":"取消單檔停利",null,{takeProfit:v}));
+      });
+    }else{
+      [[8,20],[12,30],[15,0],[0,30],[10,25]].forEach(function(pair){
+        if(pair[0]!==(params.stopLoss||0)||pair[1]!==(params.takeProfit||0))
+          out.push(cand("停損 "+pair[0]+"%＋停利 "+(pair[1]||"不設")+(pair[1]?"%":""),
+            null,{stopLoss:pair[0],takeProfit:pair[1]}));
+      });
+    }
+    return someWin(out);
+  }
+  if(category==="移動停利"){
+    [[18,20],[10,15],[25,25],[0,0]].forEach(function(pair){
+      if(pair[0]!==(params.trailingArm||0)||pair[1]!==(params.trailingStop||0))
+        out.push(cand(pair[1]
+          ?("移動停利：漲到 +"+pair[0]+"% 後啟動、自高點回落 "+pair[1]+"% 出場")
+          :"取消移動停利",null,{trailingArm:pair[0],trailingStop:pair[1]}));
+    });
+    return someWin(out);
+  }
+  if(category==="權重與單位"){
+    var capW=goal.holdingsCap||30;
+    [[20,5],[10,10],[15,6.5],[30,3.3],[5,20]].forEach(function(pair){
+      if(pair[0]<=capW&&(pair[0]!==params.holdingsCount||pair[1]!==(params.positionPct||0)))
+        out.push(cand("持股 "+pair[0]+" 檔・每檔權重 "+pair[1]+"%",null,
+          {holdingsCount:pair[0],positionPct:pair[1]}));
+    });
+    if(params.positionPct)
+      out.push(cand("每檔權重改為依檔數均分",null,{positionPct:0}));
+    out.push(cand(params.oddLot?"交易單位改為整股":"交易單位改為零股",null,
+      {oddLot:!params.oddLot}));
+    out.push(cand("20 檔・每檔 5%・零股交易",null,
+      {holdingsCount:Math.min(20,capW),positionPct:5,oddLot:true}));
+    return someWin(out);
+  }
+  if(category==="量比區間"){
+    var vrPairs=[[0.8,2],[0,2],[0.5,1.5],[0,0]];
+    vrPairs.forEach(function(pair){
+      if(pair[0]===(params.volRatioMin||0)&&pair[1]===(params.volRatioMax||0)&&has("volRatio")) return;
+      var list=has("volRatio")?cloneC():addCond({id:"volRatio"});
+      if(!list) return;
+      out.push(cand("量比區間改為 "+pair[0]+"–"+(pair[1]||"不限")+
+        (has("volRatio")?"":"（加入量比區間條件）"),list,
+        {volRatioMin:pair[0],volRatioMax:pair[1]}));
+    });
+    return someWin(out);
+  }
+  if(category==="價值門檻"){
+    var specs=[
+      ["lowPE","本益比上限",[10,15,20,12]],
+      ["yield","殖利率門檻",[3,4,5,6]],
+      ["lowPB","股價淨值比上限",[1,1.5,2]],
+      ["roe","ROE 門檻",[10,15,20]],
+      ["grossMargin","毛利率下限",[20,30,40]],
+      ["opMargin","營業利益率門檻",[10,15,25]],
+      ["lowDebt","負債比上限",[40,50,60]],
+      ["insider","董監持股門檻",[10,20,30]],
+      ["smallCap","小型股市值上限（億）",[50,100,200]],
+      ["largeCap","大型股市值下限（億）",[300,500,1000]]
+    ];
+    var present=specs.filter(function(sp){ return has(sp[0]); });
+    if(present.length){
+      var sp=present[attempt%present.length];
+      var curV=get(sp[0]).value;
+      sp[2].forEach(function(v){
+        if(curV==null||+curV!==v){
+          var patch={};
+          if(sp[0]==="grossMargin") patch.grossMarginMin=v;
+          out.push(cand(sp[1]+"改為 "+v,setVal(sp[0],v),patch));
+        }
+      });
+    }else{
+      [["lowPE",15],["grossMargin",20],["roe",15],["yield",4],["lowPB",1.5]]
+      .forEach(function(pair){
+        var added=addCond({id:pair[0],value:pair[1]});
+        if(added) out.push(cand("加入「"+condLabel({id:pair[0],value:pair[1]},params)+"」",
+          added,pair[0]==="grossMargin"?{grossMarginMin:pair[1]}:{}));
+      });
+    }
+    return someWin(out);
+  }
+  if(category==="組合搭配"){
+    /* 一回合同時搭配多個參數／條件（照 FinLab：AI 自己搭配組合，
+       真回測比四指標綜合評分，較好才留下） */
+    var capC=goal.holdingsCap||30;
+    var combos=[];
+    [[10,"monthly"],[20,"monthly"],[15,"quarterly"],[20,"quarterly"],[10,"weekly"]]
+    .forEach(function(pair){
+      if(pair[0]<=capC) combos.push(["持股 "+pair[0]+" 檔＋"+freqLabel(pair[1])+"換股",
+        null,{holdingsCount:pair[0],positionPct:0,rebalance:pair[1]}]);
+    });
+    [[12,18,20],[8,10,15],[0,18,20],[15,25,25]].forEach(function(t){
+      combos.push(["停損 "+t[0]+"%＋移動停利（漲到 +"+t[1]+"% 啟動、回落 "+t[2]+"%）",
+        null,{stopLoss:t[0],trailingArm:t[1],trailingStop:t[2]}]);
+    });
+    if(has("revYoy")){
+      combos.push(["營收年增 >30%＋持股 10 檔",setVal("revYoy",30),
+        {revenueYoyMin:30,holdingsCount:10,positionPct:0}]);
+      combos.push(["營收年增 >10%＋持股 "+Math.min(20,capC)+" 檔",setVal("revYoy",10),
+        {revenueYoyMin:10,holdingsCount:Math.min(20,capC),positionPct:0}]);
+      if(has("revMom")) combos.push(["營收年增 >20%＋月增 >20%",
+        cloneC().map(function(c){
+          if(c.id==="revYoy") return {id:"revYoy",value:20};
+          if(c.id==="revMom") return {id:"revMom",value:20};
+          return c; }),{revenueYoyMin:20,revenueMomMin:20}]);
+    }
+    if(has("breakout")){
+      var addVr=has("volRatio")?setVal("breakout",10)
+        :(function(){ var l=addCond({id:"volRatio"});
+            return l?l.map(function(c){
+              return c.id==="breakout"?{id:"breakout",value:10}:c; }):null; })();
+      if(addVr) combos.push(["突破 10 日＋量比 0.8–2",addVr,
+        {breakoutDays:10,volRatioMin:0.8,volRatioMax:2}]);
+      combos.push(["突破 30 日＋停損 12%",setVal("breakout",30),
+        {breakoutDays:30,stopLoss:12}]);
+      combos.push(["突破 20 日＋移動停利（漲到 +18% 啟動、回落 20%）",
+        setVal("breakout",20),{breakoutDays:20,trailingArm:18,trailingStop:20}]);
+    }
+    if(has("aboveQuarter")){
+      combos.push(["站上 20 日均線（比例 100%）＋跌破 20 日均線出場",null,
+        {maDays:20,maAbovePct:100,exitBelowQuarter:true,exitMaDays:20}]);
+      combos.push(["站上 60 日均線（比例 105%）＋跌破 60 日均線出場",null,
+        {maDays:60,maAbovePct:105,exitBelowQuarter:true,exitMaDays:60}]);
+    }
+    if(has("dualMA"))
+      combos.push(["雙均線 20＋60 日＋跌破 60 日均線出場",null,
+        {dualMaShort:20,dualMaLong:60,exitBelowQuarter:true,exitMaDays:60}]);
+    if(has("grossMargin")||has("opGrowth")||has("netGrowth")){
+      var gmList=has("grossMargin")?setVal("grossMargin",30):cloneC();
+      combos.push(["毛利率下限 30%＋成長率下限 20%",gmList,
+        {grossMarginMin:30,growthRateMin:20}]);
+    }
+    combos.push(["持股 "+Math.min(20,capC)+" 檔・每檔 5%・零股＋每月換股",null,
+      {holdingsCount:Math.min(20,capC),positionPct:5,oddLot:true,rebalance:"monthly"}]);
+    if(conds.length<=MAX_CONDITIONS-2){
+      var pairAdds=[[ {id:"dualMA"},{id:"liquidityTop70",value:70} ],
+                    [ {id:"revYoy",value:20},{id:"sortRevYoy3m",value:3} ],
+                    [ {id:"aboveQuarter"},{id:"liquidityTop70",value:70} ]];
+      pairAdds.forEach(function(pair){
+        if(has(pair[0].id)||has(pair[1].id)) return;
+        var list=cloneC(); list.push(Object.assign({},pair[0]));
+        list.push(Object.assign({},pair[1]));
+        combos.push(["同時加入「"+condLabel(pair[0],params)+"」＋「"+
+          condLabel(pair[1],params)+"」",list,
+          pair[0].id==="revYoy"?{revenueYoyMin:20}:{}]);
+      });
+    }
+    var start=combos.length?(attempt*3)%combos.length:0;
+    for(i=0;i<combos.length;i++){
+      var cb=combos[(start+i)%combos.length];
+      out.push(cand("組合："+cb[0],cb[1],cb[2]));
+    }
+    return someWin(out);
+  }
   if(category==="財報期間"){
     var builders6=[];
     if(has("epsGrowth")||has("netGrowth")) builders6.push(function(){
@@ -5219,14 +5419,14 @@ function parseOptInstruction(text){
     res.notes.push("不新增買進條件（只在現有條件上調天數／門檻／排序）");
   }
   if(/只換選股用的資料|只換[^，。]*資料|只改選股|只動選股/.test(t)){
-    res.allowed=["排序鍵","成長門檻","流動性門檻","營收期間","財報期間","籌碼天數"];
+    res.allowed=["排序鍵","成長門檻","流動性門檻","營收期間","財報期間","籌碼天數","價值門檻"];
     res.notes.push("只換選股用的資料（排序／成長與流動性門檻／資料期間）");
   }
   if(/不要拿掉|不要移除|不要刪|保留[^，。]*條件/.test(t)){
     res.noRemove=true; res.notes.push("不拿掉現有條件");
   }
   if(/不要改出場|不動出場|出場不變|不要動停損|不要改停損/.test(t)){
-    res.blocked.push("出場方式"); res.notes.push("不改出場方式");
+    res.blocked.push("出場方式","停損停利","移動停利"); res.notes.push("不改出場方式／停損停利／移動停利");
   }
   if(/不要改持股|持股不變|持股檔數不變/.test(t)){
     res.blocked.push("持股檔數"); res.notes.push("不改持股檔數");
@@ -5272,7 +5472,7 @@ function runAutoOptLoop(st,rounds,opts){
     toast("回測或 AI 優化進行中，先等它完成"); return Promise.resolve();
   }
   rounds=Math.round(+rounds)||10;
-  rounds=Math.min(30,Math.max(1,rounds));
+  rounds=Math.min(50,Math.max(1,rounds));
   loop.rounds=rounds; loop.confirmApply=false; loop.note="";
   opts=opts||{};
   var instruction=opts.instruction!=null?String(opts.instruction):(loop.instruction||"");
@@ -5297,7 +5497,8 @@ function runAutoOptLoop(st,rounds,opts){
   }
   var fieldCheck=aiOptFieldCheck(origConds.concat([
     {id:"revYoy"},{id:"opGrowth"},{id:"netGrowth"},
-    {id:"sortRevYoy3m"},{id:"dualMA"},{id:"liquidityTop70"}]));
+    {id:"sortRevYoy3m"},{id:"dualMA"},{id:"liquidityTop70"},
+    {id:"grossMargin"},{id:"lowPE"},{id:"roe"},{id:"smallCap"}]));
   var session={strategyId:st.id,strategyName:st.name,
     goal:Object.assign({},goal),totalRounds:rounds,
     completedRounds:0,keptCount:0,stopped:false,finished:false,
@@ -5333,7 +5534,9 @@ function runAutoOptLoop(st,rounds,opts){
   renderContent();
   var need={chip:false,hist:false,extra:false,capital:false,director:false};
   origConds.concat([{id:"revYoy"},{id:"opGrowth"},{id:"netGrowth"},
-    {id:"sortRevYoy3m"}]).forEach(function(c){
+    {id:"sortRevYoy3m"},{id:"grossMargin"},{id:"lowPE"},{id:"yield"},
+    {id:"lowPB"},{id:"roe"},{id:"smallCap"},{id:"largeCap"},
+    {id:"insider"}]).forEach(function(c){
     var sup=condSupport(c.id);
     if(sup.ok&&need[sup.kind]!=null) need[sup.kind]=true;
   });
@@ -5443,6 +5646,11 @@ function runAutoOptLoop(st,rounds,opts){
                 return optCandidateAllowed(cand,baseVersion,restrictions);
               });
               if(!gen.candidates.length) continue;
+              if(gen.candidates.length>1&&attempt>0){
+                var rot=attempt%gen.candidates.length;
+                gen.candidates=gen.candidates.slice(rot)
+                  .concat(gen.candidates.slice(0,rot));
+              }
               pickedCat=cat; pickedGen=gen;
               session.catAttempts[cat.name]=attempt+1;
               break;
@@ -5633,6 +5841,74 @@ function autoOptApplyHTML(session){
     return '<p class="small muted" style="margin-top:12px">最佳版就是原版，沒有需要套用的改進。</p>';
   return "";
 }
+
+/* 最佳組合完整參數表：進階參數全部列出原版 vs 最佳版，
+   改過的列標示，套用前一眼看清 AI 搭配出的組合。 */
+function autoOptParamRows(version){
+  var p=version.params||{};
+  function condVal(id,fallback){
+    var found=null;
+    version.conditions.forEach(function(c){ if(c.id===id) found=c; });
+    if(found&&found.value!=null&&isFinite(+found.value)) return +found.value;
+    return fallback;
+  }
+  function has(id){ return version.conditions.some(function(c){return c.id===id;}); }
+  function pct(v){ return v?v+"%":"不設"; }
+  return [
+    ["條件組合",version.conditions.map(function(c){
+      return condLabel(c,p); }).join("、")||"（無）"],
+    ["持股檔數",(p.holdingsCount||10)+" 檔"],
+    ["換股頻率",freqLabel(p.rebalance)],
+    ["單檔停損",pct(p.stopLoss)],
+    ["單檔停利",pct(p.takeProfit)],
+    ["動量期間",(p.momentumMonths||6)+" 個月"],
+    ["月營收年增下限",">"+condVal("revYoy",p.revenueYoyMin||0)+"%"],
+    ["月營收月增下限",">"+condVal("revMom",p.revenueMomMin||0)+"%"],
+    ["突破高點天數",condVal("breakout",p.breakoutDays||20)+" 日"],
+    ["站上均線天數／比例",(p.maDays||60)+" 日／"+(p.maAbovePct||100)+"%"],
+    ["雙均線短／長",(p.dualMaShort||20)+"／"+(p.dualMaLong||60)+" 日"],
+    ["RSI 天數／門檻",(p.rsiDays||14)+" 日／≥"+(p.rsiMin||60)],
+    ["接近高點期間／比例",(p.nearHighDays||252)+" 日／≥"+(p.nearHighPct||90)+"%"],
+    ["創區間新高期間",(p.newHighDays||252)+" 日"],
+    ["流動性成交值期間",(p.liquidityDays||60)+" 日"],
+    ["跌破均線出場",(p.exitBelowQuarter
+      ?("跌破 "+(p.exitMaDays||60)+" 日均線出場"):"不設")],
+    ["排序漲幅期間",(p.rankDays||126)+" 日"],
+    ["成交量放大天數／倍數","前 "+(p.volExpandDays||20)+" 日／"+(p.volExpandMultiple||1.5)+" 倍"],
+    ["量比均量天數／下限／上限","前 "+(p.volRatioDays||20)+" 日／"+
+      (p.volRatioMin||0)+"／"+(p.volRatioMax||"不限")],
+    ["波動率天數／上限",(p.lowVolDays||60)+" 日／≤"+(p.lowVolMaxPct||35)+"%"],
+    ["毛利率下限",has("grossMargin")
+      ?("≥"+condVal("grossMargin",p.grossMarginMin||20)+"%")
+      :("≥"+(p.grossMarginMin||20)+"%（未加入毛利率條件）")],
+    ["成長率下限",(p.growthRateMin||0)+"%（營業利益／稅後淨利成長）"],
+    ["移動停利啟動／回落",p.trailingStop
+      ?("漲到 +"+(p.trailingArm||0)+"% 啟動、回落 "+p.trailingStop+"%"):"不設"],
+    ["每檔權重",p.positionPct?(p.positionPct+"%"):"依檔數均分"],
+    ["交易單位",p.oddLot?"零股":"整股"]
+  ];
+}
+function autoOptParamTableHTML(session){
+  if(!session||!session.original||!session.best) return "";
+  var oRows=autoOptParamRows(session.original);
+  var bRows=autoOptParamRows(session.best);
+  var changed=0;
+  var body=oRows.map(function(row,i){
+    var diff=row[1]!==bRows[i][1];
+    if(diff) changed++;
+    return '<tr'+(diff?' class="opt-param-changed"':"")+
+      '><td data-label="參數" class="l"><b>'+esc(row[0])+'</b>'+
+      (diff?' <span class="result-tag kept">已改</span>':"")+'</td>'+
+      '<td data-label="原版" class="l">'+esc(row[1])+'</td>'+
+      '<td data-label="最佳版" class="l">'+(diff?"<b>":"")+esc(bRows[i][1])+
+      (diff?"</b>":"")+'</td></tr>';
+  }).join("");
+  return '<h4>最佳組合完整參數表（原版 vs 最佳版，共改 '+changed+' 項）</h4>'+
+    '<p class="small muted" style="margin:0 0 8px">進階參數全部列出；標「已改」的是 AI 這次搭配調整過的項目，其餘維持原版。套用最佳版會把整組參數一起寫入策略。</p>'+
+    '<div class="fund-table-wrap"><table class="fund-table"><thead><tr>'+
+    '<th class="l">參數</th><th class="l">原版</th><th class="l">最佳版</th>'+
+    '</tr></thead><tbody>'+body+'</tbody></table></div>';
+}
 function autoOptSessionHTML(st,opts){
   opts=opts||{};
   var loop=ui.autoOptLoop, session=loop.session;
@@ -5703,7 +5979,7 @@ function autoOptSessionHTML(st,opts){
         function(v){return v==null?"—":String(Math.round(v));})+
       diffCell("綜合評分",o.score,b.score,
         function(v){return v==null?"—":v.toFixed(3);})+
-      '</tbody></table></div>'+autoOptApplyHTML(session);
+      '</tbody></table></div>'+autoOptParamTableHTML(session)+autoOptApplyHTML(session);
   }
   if(opts.showLog&&session.roundsLog&&session.roundsLog.length){
     html+='<h4>每回合紀錄</h4><div class="fund-table-wrap">'+
@@ -5767,9 +6043,9 @@ function autoOptCardHTML(st){
     '</div>'+
     '<div class="auto-opt-controls">'+
     '<div class="field"><label for="autoOptRounds">回合數</label>'+
-    '<input type="number" id="autoOptRounds" min="1" max="30" step="1" value="'+
+    '<input type="number" id="autoOptRounds" min="1" max="50" step="1" value="'+
     esc(loop.rounds||10)+'"'+(loop.running?" disabled":"")+'>'+
-    '<div class="help">預設 10 回合，可改 1–30 回合</div></div>'+
+    '<div class="help">預設 10 回合，可改 1–50 回合（研究方向已擴大，建議 30 回合以上看更多組合）</div></div>'+
     '<div class="auto-opt-meta">研究目標邊界：持股上限 '+(goal.holdingsCap||30)+
     ' 檔・回測 '+fmtShortDate(goal.start||"資料起點")+" 至 "+fmtShortDate(goal.end||"迄今")+
     '・滑價 '+(goal.slippage||0)+'%<br>'+esc(aiOptScoreText(goal))+
@@ -5963,7 +6239,7 @@ function bindAutoOptControls(st){
   var roundsInp=document.getElementById("autoOptRounds");
   if(roundsInp) roundsInp.addEventListener("change",function(){
     var v=Math.round(parseFloat(roundsInp.value))||10;
-    ui.autoOptLoop.rounds=Math.min(30,Math.max(1,v));
+    ui.autoOptLoop.rounds=Math.min(50,Math.max(1,v));
     roundsInp.value=ui.autoOptLoop.rounds;
   });
   var stopBtn=document.getElementById("stopAutoOpt");
@@ -5997,7 +6273,7 @@ function bindAiTab(st){
   });
   var roundsSel=document.getElementById("optRounds");
   if(roundsSel) roundsSel.addEventListener("change",function(){
-    ui.autoOptLoop.rounds=Math.min(30,Math.max(1,Math.round(+roundsSel.value)||10));
+    ui.autoOptLoop.rounds=Math.min(50,Math.max(1,Math.round(+roundsSel.value)||10));
     renderContent();
   });
   var branchToggle=document.getElementById("optBranchToggle");
@@ -9084,12 +9360,13 @@ function btConfig(st,overrides){
     trailingStop:p.trailingStop||0, trailingArm:p.trailingArm||0,
     start:p.start||"", end:p.end||"", oddLot:!!p.oddLot,
     exitBelowQuarter:!!p.exitBelowQuarter, slippage:p.slippage||0,
-    opGrowthMin:0, netGrowthMin:0,
+    opGrowthMin:0, netGrowthMin:0, growthRateMin:p.growthRateMin||0,
     fourDigitOnly:!!p.fourDigitOnly, minClose:p.minClose||0,
     breakoutDays:20, volRatioMin:0, volRatioMax:0,
     revYoyMin:20, revMomMin:0, peMax:15, yieldMin:4, roeMin:15, pbMax:1.5,
     /* 天數／期間／門檻參數（條件名稱不寫死數字，預設只是起點） */
     maDays:num(p.maDays,60,5,250,true),
+    maAbovePct:num(p.maAbovePct,100,50,200,false),
     dualMaShort:num(p.dualMaShort,20,3,120,true),
     dualMaLong:num(p.dualMaLong,60,10,250,true),
     maBullShort:num(p.maBullShort,5,2,60,true),
@@ -9133,9 +9410,9 @@ function btConfig(st,overrides){
     if(c.id==="breakout") cfg.breakoutDays=num(
       (c.value!=null&&isFinite(+c.value)&&+c.value>0)?+c.value:p.breakoutDays,
       20,2,250,true);
-    if(c.id==="opGrowth") cfg.opGrowthMin=(c.value!=null&&isFinite(+c.value))?+c.value:0;
-    if(c.id==="netGrowth") cfg.netGrowthMin=(c.value!=null&&isFinite(+c.value))?+c.value:0;
-    if(c.id==="grossMargin") cfg.grossMarginMin=num(c.value,30,0,90,false);
+    if(c.id==="opGrowth") cfg.opGrowthMin=(c.value!=null&&isFinite(+c.value))?+c.value:(p.growthRateMin||0);
+    if(c.id==="netGrowth") cfg.netGrowthMin=(c.value!=null&&isFinite(+c.value))?+c.value:(p.growthRateMin||0);
+    if(c.id==="grossMargin") cfg.grossMarginMin=num((c.value!=null&&isFinite(+c.value))?+c.value:p.grossMarginMin,20,0,90,false);
     if(c.id==="opMargin") cfg.opMarginMin=num(c.value,15,0,80,false);
     if(c.id==="lowDebt") cfg.lowDebtMax=num(c.value,50,5,95,false);
     if(c.id==="insider") cfg.insiderMin=(c.value!=null&&isFinite(+c.value))?+c.value:10;
@@ -9203,7 +9480,7 @@ function btDefinitions(cfg){
     if(c.id==="yield") defs.push("高殖利率：訊號日當日或之前最近一筆估值的殖利率 ≥"+cfg.yieldMin+"%（歷史基本面 FinMind 估值歷史）");
     if(c.id==="roe") defs.push("ROE 高：近 "+cfg.roeQuarters+" 季稅後淨利合計／最新權益 ≥"+cfg.roeMin+"%，財報公布日以季底＋45 天、年報（12 月季底）＋90 天估計，訊號日在估計公布日之後才計入該季（歷史基本面 FinMind 財報，公布日為估計）");
     if(c.id==="newHigh1y") defs.push("創區間新高：收盤價突破前 "+cfg.newHighDays+" 個交易日最高收盤價（天數為參數）");
-    if(c.id==="aboveQuarter") defs.push("站上均線：收盤價在 "+cfg.maDays+" 日均線之上（天數為參數）");
+    if(c.id==="aboveQuarter") defs.push("站上均線：收盤價達 "+cfg.maDays+" 日均線的 "+cfg.maAbovePct+"% 以上（天數與比例為參數）");
     if(c.id==="maBull") defs.push("均線多頭排列："+cfg.maBullShort+" 日均線 > "+cfg.maBullMid+" 日均線 > "+cfg.maBullLong+" 日均線（天數為參數）");
     if(c.id==="volExpand") defs.push("成交量放大：當日成交量 ≥ 前 "+cfg.volExpandDays+" 日平均量的 "+cfg.volExpandMultiple+" 倍（天數與倍數為參數）");
     if(c.id==="rsiStrong") defs.push("RSI 強勢："+cfg.rsiDays+" 日 RSI（近 "+cfg.rsiDays+" 日平均漲幅／平均跌幅）≥ "+cfg.rsiMin+"（天數與門檻為參數）");
@@ -9589,7 +9866,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt){
     if(pass&&max252Prev&&!(ptr>=cfg.newHighDays&&c[ptr]>max252Prev[ptr])) pass=false;
     if(pass&&ids.indexOf("aboveQuarter")>=0){
       var ma60=maAt(ptr,cfg.maDays);
-      if(!(ma60!=null&&c[ptr]>ma60)) pass=false;
+      if(!(ma60!=null&&c[ptr]>ma60*((cfg.maAbovePct||100)/100))) pass=false;
     }
     if(pass&&cfg.minClose&&!(c[ptr]>cfg.minClose)) pass=false;
     if(pass&&ids.indexOf("dualMA")>=0){
