@@ -1157,6 +1157,9 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 .pair-avatar{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800;flex:none;overflow:hidden}
 .pair-avatar.has-logo{background:#eef4fc;border:1px solid var(--line-soft);box-sizing:border-box}
 .pair-avatar img{width:100%;height:100%;object-fit:contain;padding:6px;box-sizing:border-box;display:block}
+/* logo 本身有非白色底色：圓圈沿用該底色、logo 填滿不留白邊 */
+.pair-avatar.logo-fill{border:none}
+.pair-avatar.logo-fill img,.sp-head .pair-avatar.logo-fill img{padding:0}
 .pair-row[data-stock-sym]{cursor:pointer}
 .pair-row[data-stock-sym]:hover{background:#f7f9f7}
 .pair-row[data-stock-sym]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
@@ -4959,8 +4962,11 @@ function reportHTML(st){
 }
 
 /* 持股頁新版函式在 deriveEntryFromTrades 之後（holdingsHTML） */
-/* 股名前徽章：本機顯示股名首字（無股名用代號首字，底色依代號固定挑色）。
-   不向外部圖庫查詢公司標誌，避免把持股／交易代號送到第三方。 */
+/* 股名前徽章：先顯示股名首字（無股名用代號首字，底色依代號固定挑色），
+   再依代號向公開圖庫載入公司 logo（上市 .TW、上櫃 .TWO），抓不到就保留首字。
+   底色規則（King 指定）：logo 本身有非白色底色，就把該底色套用到圓圈底色
+   並填滿；logo 是白色底（或透明底），圓圈改成很淡的淡藍色、接近白色，
+   白底轉透明避免出現白色方框。 */
 function holdAvatarHTML(name,symbol){
   var palette=[["#1d4e89","#fff"],["#0e7c66","#fff"],["#b7791f","#fff"],
     ["#7c3aed","#fff"],["#c2410c","#fff"],["#0f766e","#fff"],
@@ -4969,10 +4975,98 @@ function holdAvatarHTML(name,symbol){
   for(var i=0;i<sym.length;i++) hash=(hash*31+sym.charCodeAt(i))>>>0;
   var pal=palette[hash%palette.length];
   var initial=(name||sym).trim().charAt(0)||"股";
-  return '<div class="pair-avatar" aria-hidden="true" style="background:'+pal[0]+
-    ';color:'+pal[1]+'">'+esc(initial)+'</div>';
+  var code=sym.trim().toUpperCase().replace(/\.(TW|TWO)$/,"");
+  var logoAttr=/^[0-9A-Z]{4,6}$/.test(code)?' data-logo-sym="'+esc(code)+'"':"";
+  return '<div class="pair-avatar" aria-hidden="true"'+logoAttr+
+    ' style="background:'+pal[0]+';color:'+pal[1]+'">'+esc(initial)+'</div>';
 }
-function hydrateStockLogos(root){ /* 徽章已在本機繪製，無需載入外部標誌 */ }
+var stockLogoCache={};
+function stockLogoMedian(arr){
+  var s=arr.slice().sort(function(a,b){return a-b;});
+  return s[Math.floor(s.length/2)];
+}
+/* 讀 logo 邊框判底色，回傳 {src,bg,fill}；讀不到像素時退回淡藍底原圖 */
+function processStockLogo(img){
+  var lightBlue="#eef4fc";
+  try{
+    var w=img.naturalWidth,h=img.naturalHeight;
+    if(!w||!h) return null;
+    var scale=Math.min(1,256/Math.max(w,h));
+    var cw=Math.max(1,Math.round(w*scale)),ch=Math.max(1,Math.round(h*scale));
+    var canvas=document.createElement("canvas");
+    canvas.width=cw;canvas.height=ch;
+    var ctx=canvas.getContext("2d");
+    ctx.drawImage(img,0,0,cw,ch);
+    var data=ctx.getImageData(0,0,cw,ch),px=data.data;
+    var step=Math.max(1,Math.floor(Math.min(cw,ch)/50));
+    var rs=[],gs=[],bs=[],total=0;
+    function sample(x,y){
+      total++;
+      var i=(y*cw+x)*4;
+      if(px[i+3]>200){rs.push(px[i]);gs.push(px[i+1]);bs.push(px[i+2]);}
+    }
+    for(var x=0;x<cw;x+=step){sample(x,0);sample(x,ch-1);}
+    for(var y=0;y<ch;y+=step){sample(0,y);sample(cw-1,y);}
+    /* 透明底：圓圈用很淡的淡藍色 */
+    if(rs.length<total*0.25)
+      return {src:canvas.toDataURL(),bg:lightBlue,fill:false};
+    var r=stockLogoMedian(rs),g=stockLogoMedian(gs),b=stockLogoMedian(bs);
+    if(Math.min(r,g,b)>=240){
+      /* 白色底：白轉透明（邊緣羽化），圓圈改很淡的淡藍色 */
+      for(var i=0;i<px.length;i+=4){
+        if(!px[i+3]) continue;
+        var m=Math.min(px[i],px[i+1],px[i+2]);
+        if(m>=246) px[i+3]=0;
+        else if(m>=232) px[i+3]=Math.round(px[i+3]*(246-m)/14);
+      }
+      ctx.putImageData(data,0,0);
+      return {src:canvas.toDataURL(),bg:lightBlue,fill:false};
+    }
+    /* 非白色底色：沿用 logo 底色填滿圓圈 */
+    return {src:canvas.toDataURL(),bg:"rgb("+r+","+g+","+b+")",fill:true};
+  }catch(e){
+    return {src:img.src,bg:lightBlue,fill:false};
+  }
+}
+function applyStockLogo(el,result){
+  if(!result) return; /* 抓不到 logo，保留股名首字徽章 */
+  el.classList.add("has-logo");
+  if(result.fill) el.classList.add("logo-fill");
+  el.style.background=result.bg;
+  el.style.color="transparent";
+  el.innerHTML='<img alt="" src="'+result.src+'">';
+}
+function loadStockLogo(code,done){
+  var suffixes=[".TW",".TWO"],idx=0;
+  function attempt(){
+    if(idx>=suffixes.length){done(null);return;}
+    var img=new Image();
+    img.crossOrigin="anonymous";
+    img.onload=function(){done(processStockLogo(img));};
+    img.onerror=function(){idx++;attempt();};
+    img.src="https://financialmodelingprep.com/image-stock/"+
+      encodeURIComponent(code+suffixes[idx])+".png";
+  }
+  attempt();
+}
+function hydrateStockLogos(root){
+  if(!root||!root.querySelectorAll) return;
+  root.querySelectorAll(".pair-avatar[data-logo-sym]:not([data-logo-done])")
+    .forEach(function(el){
+      el.setAttribute("data-logo-done","1");
+      var code=el.getAttribute("data-logo-sym");
+      var cached=stockLogoCache[code];
+      if(cached&&cached.status==="done"){applyStockLogo(el,cached.result);return;}
+      if(cached&&cached.status==="loading"){cached.waiters.push(el);return;}
+      var entry={status:"loading",waiters:[el],result:null};
+      stockLogoCache[code]=entry;
+      loadStockLogo(code,function(result){
+        entry.status="done";entry.result=result;
+        entry.waiters.forEach(function(w){applyStockLogo(w,result);});
+        entry.waiters=[];
+      });
+    });
+}
 /* ---------- 股票資訊側欄（點持股／交易股票開啟） ----------
    右側欄位照 FinLab：K 線＋均線、基本面、營收、法人動向。
    資料只用已匯入的資料庫（股價／歷史基本面／基本面快照／籌碼／
