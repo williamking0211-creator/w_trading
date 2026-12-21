@@ -3021,8 +3021,17 @@ function splitRows(text){
 }
 function pick(row, names){
   for(var i=0;i<names.length;i++){
-    var k=names[i].toLowerCase();
-    if(row[k]!=null && row[k]!=="") return row[k];
+    if(row[names[i]]!=null && row[names[i]]!=="") return row[names[i]];
+  }
+  /* 英文欄位不分大小寫（foreignBuy／ForeignBuy 都認） */
+  var keys=Object.keys(row);
+  for(var j=0;j<names.length;j++){
+    var want=names[j].toLowerCase();
+    for(var m=0;m<keys.length;m++){
+      if(keys[m].toLowerCase()===want&&
+         row[keys[m]]!=null&&row[keys[m]]!=="")
+        return row[keys[m]];
+    }
   }
   return null;
 }
@@ -7732,15 +7741,23 @@ function runLockedValidation(st,uni,split,versions,onProgress){
         params:emptyRestartParams(v.params,split.date)});
       var valid=null,full=null,errs=[];
       return runOne(emptyCfg).then(function(result){
-        valid=slimSplitMetrics(computeMetrics(result.equity));
-        if(!valid) errs.push("驗證期空手重算淨值不足，算不出年化／夏普／最大回撤");
+        if(!(result.meta.tradesTotal>0))
+          errs.push("驗證期無交易（不是 0% 成績）："+
+            noTradeNote(result.meta,v.conditions.length));
+        else{
+          valid=slimSplitMetrics(computeMetrics(result.equity));
+          if(!valid) errs.push("驗證期空手重算淨值不足，算不出年化／夏普／最大回撤");
+        }
       }).catch(function(e){
         errs.push("驗證期空手重算失敗："+((e&&e.message)||"未知錯誤"));
       }).then(function(){
         if(onProgress) onProgress("最佳版已鎖定，正在跑全期間（"+
           v.label+"，真正使用數字；驗證結果不回頭改參數）…");
         return runOne(cfg).then(function(result){
-          full=slimSplitMetrics(computeMetrics(result.equity));
+          if(!(result.meta.tradesTotal>0))
+            errs.push("全期間無交易（不是 0% 成績）："+
+              noTradeNote(result.meta,v.conditions.length));
+          else full=slimSplitMetrics(computeMetrics(result.equity));
         }).catch(function(e){
           errs.push("全期間回測失敗："+((e&&e.message)||"未知錯誤"));
         });
@@ -8205,12 +8222,17 @@ function runFixedSignalBacktest(st){
       return runOne(emptyRestartParams(params,split.date),
         "切分日後空手重算對照真跑中…");
     }).then(function(emptyResult){
+      if(!(fullResult.meta.tradesTotal>0))
+        throw new Error("這組條件全期間沒有成交，不是 0% 成績："+
+          noTradeNote(fullResult.meta,conds.length)+
+          " 先到「AI 研究」用同組條件跑一次回測，訊息會列逐條件通過率，"+
+          "看哪個條件卡住（資料缺失／全為 0 或門檻太嚴）。");
       var full=slimSplitMetrics(computeMetrics(fullResult.equity));
       if(!full)
         throw new Error("全期間淨值不足，算不出固定參數年化／"+
           "夏普／最大回撤，請確認回測期間與股價資料範圍。");
       var sm=split?splitMetricsOf(fullResult.equity,split.date):null;
-      var valid=emptyResult
+      var valid=(emptyResult&&emptyResult.meta.tradesTotal>0)
         ?slimSplitMetrics(computeMetrics(emptyResult.equity)):null;
       st.fixedSignal={
         mode:"fixed-full",
@@ -10510,10 +10532,29 @@ function parseOptInstruction(text){
   }
   return res;
 }
+/* 原本條件鎖定（King 定版 2026-12-21）：使用者自己選進來的
+   條件就是固定條件，AI 自動優化不可拿掉——參數空白只代表
+   參數可尋優，不代表條件可移除；AI 可以加新條件、調空白
+   參數、改出場與持股，但原本條件一個都不能少。要拿掉原本
+   條件，只能使用者自己在條件格移除。流動性嚴／寬換檔不算
+   拿掉（fixedCondMatch）。回傳被拿掉的原本條件名稱，沒拿掉
+   回傳 ""。 */
+function lockedCondViolation(candidate,restrictions){
+  var locked=restrictions&&restrictions.lockedCondIds;
+  if(!locked||!locked.length||!candidate) return "";
+  for(var i=0;i<locked.length;i++){
+    if(!fixedCondMatch(candidate.conditions,locked[i])){
+      var def=condById(locked[i]);
+      return def?def.name:locked[i];
+    }
+  }
+  return "";
+}
 function optCandidateAllowed(candidate,base,restrictions){
   /* 固定因子：有輸入的參數 AI 不可改變、不可拿掉該條件繞過；
      空白參數不在此限，交給 AI 尋優。 */
   if(candidateFixedViolation(candidate,base.conditions,base.params)) return false;
+  if(lockedCondViolation(candidate,restrictions)) return false;
   restoreFixedOnCandidate(candidate,base.conditions,base.params);
   if(!restrictions) return true;
   var baseIds={};
@@ -10733,6 +10774,10 @@ function optProposalPrompt(st,session,baseVersion,roundNo,rounds,goal,restrictio
     (restrictions.notes.length?restrictions.notes.join("；"):"無硬限制")+"\n"+
     "條件參數固定／空白規則（最高優先）："+fixedText+
     "有輸入的固定因子不可改變、不可拿掉該條件；空白參數請優先提案尋優找最適值。"+
+    "使用者原本選的條件（"+session.original.conditions.map(function(c){
+      return c.id; }).join("、")+
+    "）是固定條件，每一回合提案的 conditions 都必須全部保留、不可拿掉"+
+    "（參數空白只調參數）；只能另外加新條件，或拿掉 AI 後來加的條件。"+
     "換股方式是獨立條件：已鎖定時 params 不要給 rebalance、不可改換股方式。"+
     "策略型態不先預選波段或趨勢：提案可以是波段型（突破進場配停損／移動停利／跌破均線出場）或趨勢型（站上均線／雙均線／多頭排列抱趨勢），跑完由使用者自己選改。\n"+
     "這是第 "+roundNo+"／"+rounds+" 回合。邊界：最多 "+MAX_CONDITIONS+
@@ -10951,6 +10996,11 @@ function sanitizeGeminiProposal(text,baseVersion,restrictions,goal,session){
       error:"Gemini 提案"+fixedViolation+
         "，固定因子不可改變（空白參數才交給 AI 尋優）"};
   restoreFixedOnCandidate(candidate,baseVersion.conditions,baseVersion.params);
+  var lockedRemoved=lockedCondViolation(candidate,restrictions);
+  if(lockedRemoved)
+    return {ok:false,cat:cat,name:candidate.name,reason:reason,
+      error:"Gemini 提案拿掉原本固定條件「"+lockedRemoved+
+        "」，原本條件不可拿掉（參數空白只調參數），這一回合不執行"};
   if(!optCandidateAllowed(candidate,baseVersion,restrictions))
     return {ok:false,cat:cat,name:candidate.name,reason:reason,
       error:"Gemini 提案違反交代限制（不新增或不拿掉現有條件）"};
@@ -10986,6 +11036,14 @@ function runAutoOptLoop(st,rounds,opts){
   var goal=Object.assign({},goalOf(st));
   if(restrictions.mode){ goal.autoOptMode=restrictions.mode; goal.scoring=restrictions.mode; }
   var origConds=cloneCondList(researchOf(st).conditions);
+  /* 原本條件鎖定：King 自己選的條件 AI 不可拿掉（參數空白只
+     調參數），本機引擎與 Gemini 提案都經 optCandidateAllowed
+     擋下；「條件增減」方向只能加新條件，或拿掉 AI 後來加的 */
+  restrictions.lockedCondIds=origConds.map(function(c){ return c.id; });
+  if(origConds.length) restrictions.notes.push(
+    "原本條件不可拿掉（"+origConds.map(function(c){
+      return condLabel(c,st.params); }).join("、")+
+    "）：參數空白只調參數，AI 只能加新條件或拿掉 AI 後來加的條件");
   var cap=goal.holdingsCap||30;
   var origParams=Object.assign({},st.params,{
     start:goal.start||st.params.start||"",
@@ -11025,6 +11083,9 @@ function runAutoOptLoop(st,rounds,opts){
       :"本機優化引擎在 25 個研究方向的候選池逐回合真回測比對；交代文字解析成方向限制，留空就由 AI 自己挑方向。網頁要開著跑，關掉或重新整理就停止。")+
       " 條件參數規則："+fixedBlankSummaryText(origConds,origParams)+
       "空白參數對應方向排前面先尋優，固定因子每一回合都不可改變。"+
+      "你原本選的 "+origConds.length+" 個條件是固定條件，AI 不可拿掉"+
+      "（參數空白只調參數）；AI 只能加新條件，或拿掉 AI 後來加的條件，"+
+      "要移除原本條件請自己在條件格拿掉。"+
       (splitCfg?" 訓練／驗證切分已開（切分日 "+splitCfg.date+"）：每一回合只跑訓練期、只用訓練期評分挑最佳版，Gemini 也只看訓練期結果；最佳版鎖定後才跑驗證期對照，驗證結果不回頭改參數。"
         :" 訓練／驗證切分已關：整段期間選版屬探索性，過度配適風險高。"),
     pool:[],
@@ -17426,16 +17487,35 @@ function chipDateInt(v){
   if(m) return (+m[1]+1911)*10000+(+m[2])*100+(+m[3]);
   return ymdIntFromStr(s);
 }
+/* 籌碼欄位別名：富邦回傳欄位名未經實帳驗證，匯入時除了已知
+   別名，再掃「機構名＋買賣超」字樣的欄位，避免欄位對不上
+   整批被讀成 0、回測 0 成交還看不出原因（King 回報） */
+function chipFieldOf(r,exact,inst){
+  var v=pick(r,exact);
+  if(v!=null) return v;
+  var keys=Object.keys(r);
+  for(var i=0;i<keys.length;i++){
+    var k=keys[i];
+    if(k.indexOf(inst)>=0&&
+       (k.indexOf("買賣超")>=0||k.indexOf("買超")>=0||
+        /net/i.test(k))&&r[k]!=null&&r[k]!=="")
+      return r[k];
+  }
+  return null;
+}
 function normalizeChipRecord(symbol,name,rows){
   var byDate={};
   (rows||[]).forEach(function(r){
     var d,f,t,dl;
     if(Array.isArray(r)){ d=r[0]; f=r[1]; t=r[2]; dl=r[3]; }
     else if(r&&typeof r==="object"){
-      d=pick(r,["日期","date","交易日"]);
-      f=pick(r,["外資買賣超","外資","foreign"]);
-      t=pick(r,["投信買賣超","投信","trust"]);
-      dl=pick(r,["自營商買賣超","自營商","dealer"]);
+      d=pick(r,["日期","date","交易日","交易日期"]);
+      f=chipFieldOf(r,["外資買賣超","外資","foreign","foreignBuy",
+        "foreignNet","foreign_net"],"外資");
+      t=chipFieldOf(r,["投信買賣超","投信","trust","trustBuy",
+        "trustNet","trust_net","investmentTrust"],"投信");
+      dl=chipFieldOf(r,["自營商買賣超","自營商","dealer","dealerBuy",
+        "dealerNet","dealer_net"],"自營");
     }else return;
     var di=chipDateInt(d);
     if(di==null) return;
@@ -17454,7 +17534,13 @@ function normalizeChipRecord(symbol,name,rows){
   return rec;
 }
 function chipRecordSummary(rec){
-  return { name:rec.name||"", count:rec.dates.length,
+  /* nonzero：法人買賣超非零筆數。匯入欄位對不上時整批會被
+     讀成 0，這個數字讓匯入訊息與狀態列能立刻警告，
+     不等回測 0 成交才發現（King 回報） */
+  var nonzero=0;
+  for(var i=0;i<rec.dates.length;i++)
+    if(rec.foreign[i]||rec.trust[i]||rec.dealer[i]) nonzero++;
+  return { name:rec.name||"", count:rec.dates.length, nonzero:nonzero,
     first:rec.dates[0], last:rec.dates[rec.dates.length-1] };
 }
 function parseChipJSON(text){
@@ -17481,15 +17567,17 @@ function chipDbGet(symbol){
 function refreshChipState(meta){
   var symbols=(meta&&meta.symbols)||{};
   var codes=Object.keys(symbols);
-  var totalRows=0, first=null, last=null;
+  var totalRows=0, first=null, last=null, nonzeroRows=0, nonzeroKnown=false;
   codes.forEach(function(code){
     var s=symbols[code];
     totalRows+=s.count||0;
+    if(s.nonzero!=null){ nonzeroKnown=true; nonzeroRows+=s.nonzero||0; }
     if(s.first&&(first==null||s.first<first)) first=s.first;
     if(s.last&&(last==null||s.last>last)) last=s.last;
   });
   ui.chip={ status:codes.length?"ready":"empty", count:codes.length,
     totalRows:totalRows, first:first, last:last,
+    nonzeroRows:nonzeroKnown?nonzeroRows:null,
     generated:(meta&&meta.generated)||"", startDate:(meta&&meta.startDate)||"",
     importedAt:(meta&&meta.updatedAt)||null, summaries:symbols };
   return ui.chip;
@@ -17511,7 +17599,13 @@ function chipStatusText(){
   if(!c.count) return "尚未匯入籌碼資料庫";
   return "籌碼資料庫已匯入 "+fmtNum(c.count)+" 檔・"+fmtNum(c.totalRows)+" 筆法人買賣超・"+
     fmtShortDate(intToDateStr(c.first))+" 至 "+fmtShortDate(intToDateStr(c.last))+
-    (c.generated?"・產生日期 "+rocDateText(c.generated):"");
+    (c.generated?"・產生日期 "+rocDateText(c.generated):"")+
+    (c.nonzeroRows!=null
+      ?"・非零筆數 "+fmtNum(c.nonzeroRows)+
+       (c.nonzeroRows===0
+         ?"（警告：買賣超全為 0，欄位可能對不上，籌碼條件回測會 0 成交，請重新匯入或把匯入訊息截圖給助理）"
+         :"")
+      :"");
 }
 function setChipImportProgress(text,pct){
   ui.chipImport.text=text||""; ui.chipImport.pct=(pct==null?null:pct);
@@ -17575,8 +17669,13 @@ function importChipFiles(fileList){
     var c=ui.chip;
     var msg="匯入完成：本次處理 "+fmtNum(doneStocks)+" 檔，資料庫目前共 "+fmtNum(c.count)+
       " 檔、"+fmtNum(c.totalRows)+" 筆法人買賣超"+
+      (c.nonzeroRows!=null?"（非零筆數 "+fmtNum(c.nonzeroRows)+"）":"")+
       (c.count?"，日期 "+fmtShortDate(intToDateStr(c.first))+" 至 "+fmtShortDate(intToDateStr(c.last)):"")+
-      "。外資買超／法人買超條件現在可納入回測。";
+      "。外資買超／投信買超／法人買超條件現在可納入回測。";
+    if(c.count&&c.nonzeroRows===0)
+      msg+=" 警告：買賣超非零筆數是 0，代表檔案欄位對不上、數值全被讀成 0，"+
+        "籌碼條件回測會 0 成交。請確認匯入的是 fetch_chip 輸出的 "+
+        "wpro_籌碼資料庫_XX.json，並把這則訊息截圖給助理看，不要直接拿去回測。";
     if(errors.length) msg+=" 有 "+errors.length+" 個問題："+errors.slice(0,5).join("；")+
       (errors.length>5?"…（其餘略）":"");
     ui.chipImport.msg=msg;
@@ -20304,58 +20403,115 @@ function runBacktestFlow(st,opts){
     if(!calStock.name&&summaries[calSymbol]) calStock.name=summaries[calSymbol].name||"";
     return priceDbKeys().then(function(keys){
       var total=keys.length;
+      function loadStockForCfg(sym,runCfg){
+        return priceDbGet(sym).then(function(stock){
+          if(!stock) return null;
+          if(!stock.name&&summaries[sym]) stock.name=summaries[sym].name||"";
+          var loads=[];
+          if(runCfg.needsChip) loads.push(chipDbGet(sym).then(function(ch){
+            stock.chip=ch||null;
+          }).catch(function(){ stock.chip=null; }));
+          if(runCfg.needsHist) loads.push(histDbGet(sym).then(function(hd){
+            stock.hist=hd||null;
+          }).catch(function(){ stock.hist=null; }));
+          if(runCfg.needsExtra) loads.push(extraDbGet(sym).then(function(xd){
+            stock.extra=xd||null;
+          }).catch(function(){ stock.extra=null; }));
+          if(runCfg.needsCapital||runCfg.needsDirector) loads.push(capitalDbGet(sym).then(function(cd){
+            stock.capital=cd||null;
+          }).catch(function(){ stock.capital=null; }));
+          if(runCfg.needsDirector) loads.push(directorDbGet(sym).then(function(dd){
+            stock.director=dd||null;
+          }).catch(function(){ stock.director=null; }));
+          if(loads.length) return Promise.all(loads).then(function(){ return stock; });
+          return stock;
+        });
+      }
+      function streamStocks(runCfg,label,cb){
+        var done=0, chain=Promise.resolve();
+        keys.forEach(function(sym){
+          chain=chain.then(function(){
+            done++;
+            if(sym==="0050") return null;
+            return loadStockForCfg(sym,runCfg).then(function(stock){
+              if(stock) cb(stock);
+            }).then(function(){
+              if(done%25===0){
+                setBtProgress(label+"：已掃描 "+fmtNum(done)+"／"+fmtNum(total)+
+                  " 檔（逐檔算指標，不會一次載入全部）",0.05+0.75*done/Math.max(total,1));
+                return tick();
+              }
+            });
+          });
+        });
+        return chain;
+      }
       function runOnce(runCfg,label){
-        var done=0;
         return runBacktestCore({
         cfg:runCfg, calendarStock:calStock,
         onProgress:function(text,pct){
           setBtProgress(label+"："+text,pct); },
         forEachStock:function(cb){
-          var chain=Promise.resolve();
-          keys.forEach(function(sym){
-            chain=chain.then(function(){
-              done++;
-              if(sym==="0050") return null;
-              return priceDbGet(sym).then(function(stock){
-                if(!stock) return null;
-                if(!stock.name&&summaries[sym]) stock.name=summaries[sym].name||"";
-                var loads=[];
-                if(runCfg.needsChip) loads.push(chipDbGet(sym).then(function(ch){
-                  stock.chip=ch||null;
-                }).catch(function(){ stock.chip=null; }));
-                if(runCfg.needsHist) loads.push(histDbGet(sym).then(function(hd){
-                  stock.hist=hd||null;
-                }).catch(function(){ stock.hist=null; }));
-                if(runCfg.needsExtra) loads.push(extraDbGet(sym).then(function(xd){
-                  stock.extra=xd||null;
-                }).catch(function(){ stock.extra=null; }));
-                if(runCfg.needsCapital||runCfg.needsDirector) loads.push(capitalDbGet(sym).then(function(cd){
-                  stock.capital=cd||null;
-                }).catch(function(){ stock.capital=null; }));
-                if(runCfg.needsDirector) loads.push(directorDbGet(sym).then(function(dd){
-                  stock.director=dd||null;
-                }).catch(function(){ stock.director=null; }));
-                if(loads.length) return Promise.all(loads).then(function(){ cb(stock); });
-                cb(stock);
-                return null;
-              }).then(function(){
-                if(done%25===0){
-                  setBtProgress(label+"：回測計算中：已掃描 "+fmtNum(done)+"／"+fmtNum(total)+
-                    " 檔（逐檔算指標，不會一次載入全部）",0.05+0.75*done/Math.max(total,1));
-                  return tick();
-                }
-              });
-            });
-          });
-          return chain;
+          return streamStocks(runCfg,label+"：回測計算中",cb);
         },
         getStock:function(sym){ return priceDbGet(sym); }
         });
+      }
+      /* 無交易逐條件通過率（串流版）：每個條件單獨掃全市場，
+         找出哪個條件從來沒有股票通過（多半是資料缺失／全為 0，
+         不是市場真的沒有），不把 0.0% 當成績給使用者猜。 */
+      function funnelRates(){
+        var calDates=Array.prototype.slice.call(calStock.dates);
+        var startInt=cfg.start?ymdIntFromStr(cfg.start):null;
+        var endInt=cfg.end?ymdIntFromStr(cfg.end):null;
+        var startIdx=0,endIdx=calDates.length-1;
+        while(startIdx<calDates.length&&startInt&&calDates[startIdx]<startInt) startIdx++;
+        while(endIdx>=0&&endInt&&calDates[endIdx]>endInt) endIdx--;
+        var minRebIdx=Math.max(startIdx,cfg.lookback||0);
+        var rebDatesInt=rebalanceIndices(calDates,cfg.rebalance,minRebIdx,endIdx)
+          .map(function(i){ return calDates[i]; });
+        var results=[], chain=Promise.resolve();
+        cfg.used.forEach(function(cond){
+          chain=chain.then(function(){
+            if(cond.id==="liquidityTop50"||cond.id==="liquidityTop70"){
+              results.push({id:cond.id,label:condLabel(cond,st.params),
+                rate:null,note:"相對排名（前 X%），不列通過率"});
+              return null;
+            }
+            var cfg1=btConfig(st,{conditions:[cond]});
+            if(!cfg1.used.length||cfg1.skipped.length){
+              results.push({id:cond.id,label:condLabel(cond,st.params),
+                rate:null,note:"資料未匯入，本次未納入"});
+              return null;
+            }
+            var pass=0,totalN=0;
+            return streamStocks(cfg1,"無交易診斷：檢查「"+
+              condLabel(cond,st.params)+"」",function(stock){
+              var sig=stockSignalSeries(stock,cfg1,rebDatesInt);
+              sig.forEach(function(x){
+                if(!x) return; totalN++; if(x.pass) pass++;
+              });
+            }).then(function(){
+              results.push({id:cond.id,label:condLabel(cond,st.params),
+                rate:totalN?pass/totalN:null,note:""});
+            });
+          });
+        });
+        return chain.then(function(){ return results; })
+          .catch(function(){ return results; });
       }
       /* 全期間連續持有跑完後，驗證期另外切分日空手重算真跑
          一次（不帶訓練期末持股延續），與固定訊號同一口徑；
          空手重算失敗不拖垮全期間結果，驗證期顯示 — 並明說。 */
       return runOnce(cfg,"全期間").then(function(result){
+        /* 0 成交不是 0% 成績（King 回報）：不跑驗證期重算，
+           改逐條件檢查哪個條件卡住，結果不覆蓋先前報告 */
+        if(!(result.meta.tradesTotal>0)){
+          setBtProgress("這次回測沒有成交，正在逐條件檢查哪個條件卡住…",0.9);
+          return funnelRates().then(function(rates){
+            return {result:result,splitData:null,noTrade:true,rates:rates};
+          });
+        }
         var splitCfg0=splitCfgOf(goalOf(st));
         var splitData=splitCfg0
           ?splitMetricsOf(result.equity,splitCfg0.date):null;
@@ -20381,6 +20537,66 @@ function runBacktestFlow(st,opts){
   }).then(function(bundle){
     var result=bundle.result, splitData=bundle.splitData;
     ui.btRunning=false; setBtProgress("",0);
+    if(bundle.noTrade){
+      /* 0 成交：明說原因＋逐條件通過率，不顯示 0.0% 成績、
+         不覆蓋報告／持股／交易紀錄，條件保留在條件格讓
+         使用者直接放寬或檢查資料（King 回報） */
+      var rates=(bundle.rates||[]).slice().sort(function(a,b){
+        return (a.rate==null?2:a.rate)-(b.rate==null?2:b.rate); });
+      var zeroConds=rates.filter(function(x){ return x.rate===0; });
+      var rateRows=rates.map(function(x){
+        return '<tr><td>'+esc(x.label)+'</td><td class="num'+
+          (x.rate===0?' neg':'')+'">'+
+          (x.rate==null?esc(x.note||"—"):(x.rate*100).toFixed(1)+"%")+
+          '</td></tr>';
+      }).join("");
+      var suspect="";
+      zeroConds.forEach(function(x){
+        var kind=COND_KIND[x.id];
+        if(kind==="chip")
+          suspect+='<p><b>「'+esc(x.label)+'」從來沒有股票通過</b>：籌碼資料庫'+
+            '雖顯示已匯入，但回測期間法人買賣超沒有出現可用的正值，'+
+            '多半是匯入檔案的欄位對不上、數值全被讀成 0，或籌碼日期'+
+            '範圍沒有涵蓋回測期間——不是市場真的沒有股票符合。'+
+            '請到「資料管理」看籌碼資料庫狀態（現在會顯示非零筆數），'+
+            '重新匯入 fetch_chip 輸出的 wpro_籌碼資料庫_XX.json 後再跑；'+
+            '匯入完成訊息若寫非零筆數是 0，就是檔案欄位有問題，'+
+            '把那則訊息截圖給助理看。</p>';
+        else if(kind==="hist"||kind==="extra"||kind==="capital"||kind==="director")
+          suspect+='<p><b>「'+esc(x.label)+'」從來沒有股票通過</b>：'+
+            '這個條件的資料可能缺失、全為 0，或日期範圍沒有涵蓋回測期間，'+
+            '不是市場真的沒有股票符合。請檢查對應資料庫的匯入狀態與日期範圍，'+
+            '重新匯入後再跑。</p>';
+        else
+          suspect+='<p><b>「'+esc(x.label)+'」從來沒有股票通過</b>：'+
+            '門檻可能太嚴，或參數設定有問題，請放寬這個條件再跑。</p>';
+      });
+      var diffOldSnap0=st.appliedSnapshot||null;
+      var diffListHTML0=condDiffListHTML(
+        diffOldSnap0?diffOldSnap0.conditions:[],
+        diffOldSnap0?diffOldSnap0.params:{},
+        researchOf(st).conditions,st.params);
+      return '<p><b>這次回測沒有成交，不是 0% 成績</b>：'+
+        esc(noTradeNote(result.meta,cfg.used.length))+'</p>'+
+        suspect+
+        (rateRows?'<p>逐條件單獨通過率（全市場 × 換股日，全部條件'+
+          '同時符合才進場，通過率越低越卡）：</p>'+
+          '<table class="manual-compare"><thead><tr><th>條件</th>'+
+          '<th>單獨通過率</th></tr></thead><tbody>'+rateRows+
+          '</tbody></table>':"")+
+        '<p>這次試的項目：<b>'+diffListHTML0+'</b>'+
+        condDiffLegendHTML(!!diffOldSnap0)+'，全市場 '+
+        fmtNum(result.meta.universeCount)+' 檔、'+
+        fmtShortDate(result.meta.periodStart)+' 至 '+
+        fmtShortDate(result.meta.periodEnd)+'。</p>'+
+        skippedNoteHTML(split.skipped,st.params)+
+        '<p class="small muted">報告、持股與交易紀錄維持先前結果，'+
+        '沒有被這次 0 成交覆蓋；條件保留在上方條件格，'+
+        '放寬門檻、移除卡住的條件或補齊資料後直接再跑一次即可。</p>'+
+        '<div class="msg-actions">'+
+        '<button type="button" class="btn" data-goto-report="1">'+
+        '看完整報告（先前結果）</button></div>';
+    }
     var newM=computeMetrics(result.equity);
     var goal=goalOf(st),splitCfg=splitCfgOf(goal);
     if(splitData) result.meta.split=splitData;
@@ -20534,7 +20750,7 @@ function runBacktestFlow(st,opts){
       (cfg.needsDirector?'董監持股高用持股股數÷（實收資本額÷10）換算比例真跑（最新月份快照、無歷史日期、全期間套用同一比例，有前視限制）。':"")+
       '成本跟參數一致（'+esc(costText(st.params))+'）已計入，持股與交易紀錄同一口徑。</p>'+
       skippedNoteHTML(split.skipped,st.params)+
-      '<p class="small muted">限制：股票池是目前上市櫃名單，含存活者偏差，絕對報酬高估；滑價已依參數計入，但低流動性股票的成交困難未計；每訊號買 "+fmtNum(result.meta.entryShares||1000)+" 股、用起始本金現金池買股，總資產變大不放大股數，現金不足的訊號跳過'+(result.meta.skippedCashBuys?'（這次跳過 '+fmtNum(result.meta.skippedCashBuys)+' 次）':"")+'。完整假設在報告頁。</p>'+
+      '<p class="small muted">限制：股票池是目前上市櫃名單，含存活者偏差，絕對報酬高估；滑價已依參數計入，但低流動性股票的成交困難未計；每訊號買 '+fmtNum(result.meta.entryShares||1000)+' 股、用起始本金現金池買股，總資產變大不放大股數，現金不足的訊號跳過'+(result.meta.skippedCashBuys?'（這次跳過 '+fmtNum(result.meta.skippedCashBuys)+' 次）':"")+'。完整假設在報告頁。</p>'+
       '<div class="msg-actions">'+
       (manual?'<button type="button" class="btn" disabled>已一鍵套用</button>':"")+
       '<button type="button" class="btn primary" data-goto-report="1">看完整報告</button></div>';
