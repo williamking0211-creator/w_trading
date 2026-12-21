@@ -7920,8 +7920,8 @@ return '<div class="api-panel" id="apiPanel" aria-label="連 API 更新資料教
 '<h4>方法一：富邦即時行情（盤中即時更新持股，推薦）</h4>'+
 '<p>公開網頁不能直接登入你的富邦帳戶，所以即時行情這樣接：<b>你的電腦跑一支小程式（橋接）登入富邦</b>，這一頁再連你的電腦拿即時價。金鑰與憑證只在你電腦輸入，不進網頁、不進 GitHub，只查行情、不下單。</p>'+
 '<ol>'+
-'<li>按下面藍色大按鈕下載橋接程式，把檔案移到 <code>C:\\Wpro</code>。</li>'+
-'<li>在 <code>C:\\Wpro</code> 開啟 PowerShell，貼上 <code>node WPro_富邦即時橋接_v1.js</code> 按 Enter，照畫面輸入登入 ID、API 金鑰、憑證檔路徑、憑證密碼（輸入不會顯示）。</li>'+
+'<li>按下面藍色大按鈕下載橋接程式 <b>v2</b>（舊版 v1 有錯誤、不要再用），把檔案移到 <code>C:\\Wpro</code>。</li>'+
+'<li>在 <code>C:\\Wpro</code> 開啟 PowerShell，貼上 <code>node WPro_富邦即時橋接_v2.js</code> 按 Enter，照畫面輸入登入 ID、API 金鑰、憑證檔路徑、憑證密碼（輸入不會顯示）。</li>'+
 '<li>登入成功後，黑色視窗會顯示<b>8 碼配對碼</b>。回到這一頁，把配對碼填到下方欄位，按「連富邦即時行情」。</li>'+
 '<li>連上後目前持股 '+nHold+' 檔＋0050 的即時價每 3 秒更新一次，地圖色塊、總市值、未實現損益一起動。盤中不要關閉黑色視窗；收盤後在黑色視窗按 Ctrl+C 結束即可。</li>'+
 '</ol>'+
@@ -8056,19 +8056,19 @@ renderContent(); updateSourceUI();
 }
 /* ---------- 富邦即時行情（本機橋接） ----------
    公開靜態頁不能登入富邦帳戶：King 電腦跑橋接程式
-   （WPro_富邦即時橋接_v1.js）登入富邦訂閱即時成交，
+   （WPro_富邦即時橋接_v2.js）登入富邦訂閱即時成交，
    這一頁連 127.0.0.1:8765 拿即時價，配對碼防其他網站亂連。
    即時價只放頁面記憶體不存檔，重整回到收盤價；
    地圖／市值／未實現損益走同一套 buildHoldRows 與 holdHist。 */
 function rtBridgeScript(){
 return [
-"// W Pro 交易系統 — 富邦即時行情橋接程式 v1（Node.js 版）",
+"// W Pro 交易系統 — 富邦即時行情橋接程式 v2（Node.js 版）",
 "// 在你自己的電腦執行：登入富邦 API 訂閱即時成交價，",
 "// 再把即時價提供給同一台電腦開啟的 W Pro 網頁。",
 "// 只查詢行情、不下單。金鑰與憑證密碼執行時輸入（不顯示、不寫入任何檔案）。",
 "//",
 "// 用法（在 C:\\Wpro 資料夾開啟 PowerShell）：",
-"//   node WPro_富邦即時橋接_v1.js",
+"//   node WPro_富邦即時橋接_v2.js",
 "// 登入成功後畫面會顯示 8 碼配對碼，回到 W Pro 持股頁",
 "// 「連 API 更新」輸入配對碼，按「連富邦即時行情」。",
 "// 盤中不要關閉這個視窗；收盤後按 Ctrl+C 結束。",
@@ -8142,6 +8142,10 @@ return [
 "    [extractPrice({ closePrice: 88.5 }), 88.5],",
 "    [extractPrice({ data: {} }), null],",
 "    [extractPrice(null), null],",
+"    // v1 錯誤回歸測試：正確名稱 webSocketClient 必須取得 stock",
+"    [(() => { const md = { webSocketClient: { stock: \"OK\" } };",
+"      const c = md.webSocketClient || md.websocketClient || md.websocket_client;",
+"      return c && c.stock; })(), \"OK\"],",
 "  ];",
 "  for (const [got, want] of cases) {",
 "    if (got !== want) { console.error(\"自我測試失敗：\" + got + \" != \" + want); process.exit(1); }",
@@ -8230,13 +8234,14 @@ return [
 "  }",
 "  if (msg.event === \"data\" && msg.channel === \"trades\" && msg.data) {",
 "    const d = msg.data;",
+"    if (d.isTrial) return; // 試撮價不是成交價，不顯示",
 "    const p = Number(d.price);",
 "    if (d.symbol && p > 0) {",
 "      quotes[d.symbol] = {",
 "        price: p,",
 "        bid: Number(d.bid) > 0 ? Number(d.bid) : null,",
 "        ask: Number(d.ask) > 0 ? Number(d.ask) : null,",
-"        volume: Number(d.volume) > 0 ? Number(d.volume) : null,",
+"        volume: Number(d.size || d.volume) > 0 ? Number(d.size || d.volume) : null,",
 "        time: Date.now(),",
 "      };",
 "    }",
@@ -8253,7 +8258,11 @@ return [
 "}",
 "",
 "function connectWs() {",
-"  try { ws.connect(); } catch (e) {",
+"  try {",
+"    const r = ws.connect();",
+"    if (r && typeof r.catch === \"function\")",
+"      r.catch((e) => log(\"即時行情連線失敗：\" + (e && e.message ? e.message : e)));",
+"  } catch (e) {",
 "    log(\"即時行情連線失敗：\" + (e && e.message ? e.message : e));",
 "  }",
 "  // 正常會收到 authenticated 事件才訂閱；5 秒還沒收到就直接試訂閱一次",
@@ -8286,7 +8295,7 @@ return [
 "    }",
 "    failCount = 0;",
 "    if (req.method === \"GET\" && req.url === \"/ping\") {",
-"      send(200, { ok: true, version: \"v1\", connected: wsConnected, mock: MOCK });",
+"      send(200, { ok: true, version: \"v2\", connected: wsConnected, mock: MOCK });",
 "      return;",
 "    }",
 "    if (req.method === \"GET\" && req.url === \"/quotes\") {",
@@ -8319,7 +8328,7 @@ return [
 "  server.listen(PORT, \"127.0.0.1\", () => {",
 "    console.log(\"\");",
 "    console.log(\"========================================\");",
-"    console.log(\"  W Pro 富邦即時橋接已啟動（v1）\");",
+"    console.log(\"  W Pro 富邦即時橋接已啟動（v2）\");",
 "    console.log(\"  配對碼：\" + CODE.slice(0, 4) + \"-\" + CODE.slice(4));",
 "    console.log(\"  回到 W Pro 持股頁「連 API 更新」，\");",
 "    console.log(\"  輸入配對碼後按「連富邦即時行情」。\");",
@@ -8330,7 +8339,7 @@ return [
 "}",
 "",
 "(async () => {",
-"  console.log(\"WPro_富邦即時橋接_v1（只查詢行情、不下單）\");",
+"  console.log(\"WPro_富邦即時橋接_v2（只查詢行情、不下單）\");",
 "  if (MOCK) {",
 "    console.log(\"模擬模式：不登入富邦，即時價是假的，只供測試網頁連線。\");",
 "    wsConnected = true;",
@@ -8368,10 +8377,18 @@ return [
 "  }",
 "  log(\"富邦登入成功\");",
 "  sdk.initRealtime();",
-"  reststock = sdk.marketdata.restClient.stock;",
-"  ws = sdk.marketdata.websocketClient",
-"    ? sdk.marketdata.websocketClient.stock",
-"    : sdk.marketdata.websocket_client.stock;",
+"  const md = sdk.marketdata || {};",
+"  reststock = md.restClient && md.restClient.stock;",
+"  // 富邦 SDK 正確名稱是 webSocketClient（大寫 S）；舊版 v1 寫錯會出現",
+"  // Cannot read properties of undefined (reading 'stock') 錯誤",
+"  const wsClient = md.webSocketClient || md.websocketClient || md.websocket_client;",
+"  ws = wsClient && wsClient.stock;",
+"  if (!ws) {",
+"    console.error(\"找不到富邦即時行情連線（webSocketClient.stock）。\");",
+"    console.error(\"sdk.marketdata 目前有的項目：\" + Object.keys(md).join(\"、\"));",
+"    console.error(\"請把上面這行截圖給助理（不要截登入輸入區）。\");",
+"    process.exit(1);",
+"  }",
 "  ws.on(\"message\", handleWsMessage);",
 "  ws.on(\"disconnect\", (code, message) => {",
 "    wsConnected = false;",
@@ -8385,7 +8402,11 @@ return [
 "  ws.on(\"error\", (e) => log(\"即時行情錯誤：\" + (e && e.message ? e.message : e)));",
 "  connectWs();",
 "  startServer();",
-"})();"
+"})().catch((e) => {",
+"  console.error(\"橋接程式發生錯誤：\" + (e && e.message ? e.message : e));",
+"  console.error(\"請把這行與上面幾行截圖給助理（不要截登入輸入區）。\");",
+"  process.exit(1);",
+"});"
 ].join("\n")+"\n";
 }
 function downloadRtBridge(){
@@ -8393,10 +8414,10 @@ var blob=new Blob(["\ufeff"+rtBridgeScript()],
 {type:"text/plain;charset=utf-8"});
 var a=document.createElement("a");
 a.href=URL.createObjectURL(blob);
-a.download="WPro_富邦即時橋接_v1.js";
+a.download="WPro_富邦即時橋接_v2.js";
 document.body.appendChild(a); a.click(); a.remove();
 setTimeout(function(){ URL.revokeObjectURL(a.href); },2000);
-ui.rtMsg="橋接程式已下載。把它移到 C:\\Wpro，在 PowerShell 貼上 node WPro_富邦即時橋接_v1.js 執行，登入後把黑色視窗的配對碼填回來。";
+ui.rtMsg="橋接程式已下載。把它移到 C:\\Wpro，在 PowerShell 貼上 node WPro_富邦即時橋接_v2.js 執行，登入後把黑色視窗的配對碼填回來。";
 ui.rtMsgErr=false;
 toast("富邦即時橋接程式已下載");
 renderContent();
