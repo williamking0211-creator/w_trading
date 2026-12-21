@@ -2759,44 +2759,117 @@ function cashCheckHTML(st,pairs){
 /* 停損檢查（King 2026-12-21 更正）：有設停損／單筆淨賠上限
    就逐筆驗證已平倉最差一筆賠多少、幾筆超過上限，寫在交易
    紀錄上方，不用自己翻賠最多猜停損有沒有套上。超過上限
-   的多半是跳空跌停開盤出場（市場賣不掉），逐筆原因在
-   交易紀錄的出場原因看得到。 */
-function stopCheckHTML(st,pairs){
-  var p=st.params||{};
-  var cap=p.stopLossNetCap>0?+p.stopLossNetCap:null;
-  var sl=p.stopLoss>0?+p.stopLoss:null;
-  if(cap==null&&sl==null) return "";
+   必須逐筆分清：開盤已跌破觸發價的跳空出場（市場跳空、
+   盤中觸發來不及在觸發價成交）、非跳空卻超過（停損沒守住、
+   這份結果不可信）、舊紀錄沒記開盤／觸發價無法證明是跳空。
+   不可再寫「通常是跳空」把三種混在一起。檢查口徑以這份
+   紀錄回測當下的參數（backtestMeta）為準；目前參數與紀錄
+   不同時明說，避免改了參數卻拿新上限檢查舊紀錄。 */
+function stopOverStatsFromPairs(pairs,cap,sl){
   var closed=(pairs||[]).filter(function(x){
     return x.sellDate&&x.ret!=null&&isFinite(x.ret); });
-  if(!closed.length) return "";
-  var worst=closed[0];
+  var limit=cap!=null?cap:(sl!=null?sl+1:null);
+  var over=limit==null?[]:closed.filter(function(x){
+    return x.ret<-(limit/100)-0.00005; });
+  var gap=over.filter(function(x){ return x.gapDown===true; });
+  var nonGap=over.filter(function(x){ return x.gapDown===false; });
+  var unknown=over.filter(function(x){
+    return x.gapDown!==true&&x.gapDown!==false; });
+  var worst=closed.length?closed[0]:null;
   closed.forEach(function(x){ if(x.ret<worst.ret) worst=x; });
-  var limit=cap!=null?cap:(sl+1); /* 無淨賠上限時價格停損＋成本約 1% 容忍 */
-  var over=closed.filter(function(x){
-    return x.ret<-(limit/100)-1e-9; });
+  return {closed:closed,worst:worst,limit:limit,over:over,
+    gapOver:gap,nonGapOver:nonGap,unknownOver:unknown};
+}
+function stopCheckHTML(st,pairs){
+  var p=st.params||{}, meta=st.backtestMeta||null;
+  var metaCap=(meta&&meta.stopLossNetCap>0)?+meta.stopLossNetCap:null;
+  var metaSl=(meta&&meta.stopLoss>0)?+meta.stopLoss:null;
+  var cap=meta?metaCap:(p.stopLossNetCap>0?+p.stopLossNetCap:null);
+  var sl=meta?metaSl:(p.stopLoss>0?+p.stopLoss:null);
+  if(cap==null&&sl==null) return "";
+  var stats=stopOverStatsFromPairs(pairs,cap,sl);
+  if(!stats.closed.length) return "";
+  var worst=stats.worst, over=stats.over;
   var head=cap!=null
     ?"單筆淨賠上限檢查：上限 "+cap+"%（含成本）"
     :"單檔停損檢查：停損 "+sl+"%（價格跌幅，淨賠含成本約再多 0.6%）";
-  var txt=head+"・已平倉 "+fmtNum(closed.length)+
+  var txt=head+"・已平倉 "+fmtNum(stats.closed.length)+
     " 筆・最差一筆 "+(worst.name||worst.symbol)+" "+worst.symbol+
     " "+fmtPct(worst.ret,1)+"（"+fmtShortDate(worst.buyDate)+
     " → "+fmtShortDate(worst.sellDate)+"）";
+  var paramCap=p.stopLossNetCap>0?+p.stopLossNetCap:null;
+  var paramSl=p.stopLoss>0?+p.stopLoss:null;
+  if(meta&&(paramCap!==cap||paramSl!==sl))
+    txt+="・注意：目前參數（單筆淨賠上限 "+
+      (paramCap!=null?paramCap+"%":"不設")+"、單檔停損 "+
+      (paramSl!=null?paramSl+"%":"不設")+
+      "）與這份紀錄回測當下不同，上方檢查照紀錄當下參數；"+
+      "要照目前參數看結果請重跑回測";
+  if(meta&&meta.tradesStored!=null&&meta.tradesTotal!=null&&
+     meta.tradesStored<meta.tradesTotal)
+    txt+="・原始紀錄只保存最近 "+fmtNum(meta.tradesStored)+
+      "／"+fmtNum(meta.tradesTotal)+" 筆，本檢查只涵蓋保存下來的紀錄";
+  var clsName="ok";
   if(over.length){
-    var reasonCount={};
-    over.forEach(function(x){
-      var r=x.reason||"未記錄出場原因";
-      reasonCount[r]=(reasonCount[r]||0)+1;
-    });
-    txt+="・超過上限 "+over.length+" 筆（出場原因："+
-      Object.keys(reasonCount).map(function(r){
-        return r+" "+reasonCount[r]+" 筆"; }).join("、")+
-      "）；停損出場還超過上限，通常是開盤跳空跌破觸發價"+
-      "以開盤價出場（市場賣不掉）；換股賣出超過上限代表"+
-      "那筆沒有停損守住，先確認參數已套用並重跑回測";
+    txt+="・超過上限 "+fmtNum(over.length)+" 筆，其中開盤跳空跌破觸發價 "+
+      fmtNum(stats.gapOver.length)+" 筆";
+    if(stats.nonGapOver.length){
+      clsName="bad";
+      txt+="、非跳空卻超過 "+fmtNum(stats.nonGapOver.length)+
+        " 筆（停損沒守住，這份結果不可信，請勿採用並重跑；"+
+        "逐筆在下方交易紀錄標出觸發價與開盤價）";
+    }
+    if(stats.unknownOver.length){
+      if(clsName!=="bad") clsName="warn";
+      txt+="、舊紀錄未記開盤／觸發價無法證明是跳空 "+
+        fmtNum(stats.unknownOver.length)+
+        " 筆（請重跑回測，新版會逐筆記觸發價、開盤價與是否跳空）";
+    }
+    if(!stats.nonGapOver.length&&!stats.unknownOver.length){
+      clsName="warn";
+      txt+="（全部是開盤已跌破觸發價才超過，盤中觸發來不及在觸發價成交；"+
+        "每一筆的觸發價與開盤價標在下方交易紀錄）";
+    }
   }else
     txt+="・沒有一筆超過上限，停損有守住";
-  return '<p class="cash-check '+(over.length?"warn":"ok")+
+  return '<p class="cash-check '+clsName+
     '" role="status">'+esc(txt)+'</p>';
+}
+/* 優化評估共用：由引擎賣出紀錄算最差單筆與超過上限拆分，
+   最佳版卡在套用前就明說超過的是跳空還是非跳空。 */
+function stopOverStatsFromTrades(trades,cfg){
+  var cap=(cfg&&cfg.stopLossNetCap>0)?+cfg.stopLossNetCap:null;
+  var sl=(cfg&&cfg.stopLoss>0)?+cfg.stopLoss:null;
+  var limit=cap!=null?cap:(sl!=null?sl+1:null);
+  var closed=0,worst=null,over=0,gapOver=0,nonGapOver=0,unknownOver=0,wins=0;
+  (trades||[]).forEach(function(tr){
+    if(tr.side!=="sell"||tr.pnl==null||!(tr.buyPrice>0)||!(tr.qty>0)) return;
+    var basis=tr.buyPrice*tr.qty*(1+((cfg&&cfg.costs)?cfg.costs.buy:0));
+    if(!(basis>0)) return;
+    var r=tr.pnl/basis;
+    closed++;
+    if(worst==null||r<worst) worst=r;
+    if(tr.pnl>0) wins++;
+    if(limit!=null&&r<-(limit/100)-0.00005){
+      over++;
+      if(tr.gapDown===true) gapOver++;
+      else if(tr.gapDown===false) nonGapOver++;
+      else unknownOver++;
+    }
+  });
+  return {closedTrades:closed,worstRet:worst,
+    winRate:closed?wins/closed:null,stopLimit:limit,
+    overCap:over,gapOverCap:gapOver,nonGapOverCap:nonGapOver,
+    unknownOverCap:unknownOver};
+}
+function stopOverText(metrics){
+  if(!metrics||metrics.stopLimit==null||metrics.overCap==null) return "";
+  if(!metrics.overCap) return "超過上限 0 筆";
+  var t="超過上限 "+fmtNum(metrics.overCap)+" 筆（跳空 "+
+    fmtNum(metrics.gapOverCap||0)+" 筆";
+  if(metrics.nonGapOverCap) t+="、非跳空 "+fmtNum(metrics.nonGapOverCap)+" 筆";
+  if(metrics.unknownOverCap) t+="、無法證明跳空 "+fmtNum(metrics.unknownOverCap)+" 筆";
+  return t+"）";
 }
 function simplePnl(qty,buyPrice,endPrice){
   if(!(qty>0)||!(buyPrice>0)||endPrice==null||!isFinite(endPrice)) return null;
@@ -5140,6 +5213,9 @@ function pairTrades(trades,params,truth,opts){
     return {date:t.date,symbol:String(t.symbol),name:t.name||"",side:t.side,
       qty:num(t.qty),price:num(t.price),pnl:num(t.pnl),
       buyDate:t.buyDate||null,buyPrice:num(t.buyPrice),reason:t.reason||"",
+      stopTrigger:num(t.stopTrigger),exitOpen:num(t.exitOpen),
+      exitLow:num(t.exitLow),exitPrevClose:num(t.exitPrevClose),
+      gapDown:(t.gapDown===true?true:(t.gapDown===false?false:null)),
       entryQty:num(t.entryQty),signalDate:t.signalDate||null,
       cashBefore:num(t.cashBefore),cashAfter:num(t.cashAfter)};
   }).sort(function(a,b){
@@ -5276,6 +5352,9 @@ function pairTrades(trades,params,truth,opts){
         fifoPrice:fifoPrice,lotCount:lotCount,avgPrice:avgPrice,
         avgUnknown:avgUnknown,
         reason:t.reason||"",note:note,estDate:estDate,
+        stopTrigger:t.stopTrigger,exitOpen:t.exitOpen,
+        exitLow:t.exitLow,exitPrevClose:t.exitPrevClose,
+        gapDown:t.gapDown,
         /* 有買價但缺買入日就到股價資料庫估計買入日（含舊紀錄只有買價者） */
         needEst:!!(!buyDate&&buyPrice!=null)});
     }
@@ -5731,6 +5810,38 @@ function tradesHTML(st){
         ' 元（含成本）・舊紀錄無買進前剩餘現金，無法驗證'+
         '當時買得起，請重跑回測</div>';
     }
+    /* 出場原因直接標在列上（King 查超過 8% 為什麼）：跳空
+       超過上限逐筆列觸發價／開盤價／前收盤；非跳空超過明說
+       停損沒守住；舊紀錄沒記開盤／觸發價明說無法證明是跳空。 */
+    var stopNote="";
+    var recMeta=st.backtestMeta||null;
+    var recCap=(recMeta&&recMeta.stopLossNetCap>0)?+recMeta.stopLossNetCap
+      :((st.params&&st.params.stopLossNetCap>0)?+st.params.stopLossNetCap:null);
+    var recSl=(recMeta&&recMeta.stopLoss>0)?+recMeta.stopLoss
+      :((st.params&&st.params.stopLoss>0)?+st.params.stopLoss:null);
+    var recLimit=recCap!=null?recCap:(recSl!=null?recSl+1:null);
+    var isOverCap=!!(x.sellDate&&x.ret!=null&&recLimit!=null&&
+      x.ret<-(recLimit/100)-0.00005);
+    if(x.sellDate&&(x.gapDown===true||x.gapDown===false||isOverCap)){
+      var trigTxt=x.stopTrigger!=null?fmtPrice(x.stopTrigger):"未記錄";
+      var openTxt=x.exitOpen!=null?fmtPrice(x.exitOpen):"未記錄";
+      var prevTxt=x.exitPrevClose!=null?fmtPrice(x.exitPrevClose):"未記錄";
+      if(x.gapDown===true)
+        stopNote='<div class="dt num cash-bad">停損跳空出場：觸發價 '+
+          trigTxt+'、賣出日開盤 '+openTxt+'（已跌破觸發價，前收盤 '+
+          prevTxt+'），以開盤價出場，淨賠超過上限是開盤跳空、'+
+          '盤中觸發來不及在觸發價成交</div>';
+      else if(x.gapDown===false&&isOverCap)
+        stopNote='<div class="dt num cash-bad">非跳空卻超過上限：觸發價 '+
+          trigTxt+'、賣出日開盤 '+openTxt+'（未跌破觸發價），'+
+          '停損沒守住，這筆不可信，請重跑回測</div>';
+      else if(x.gapDown===false)
+        stopNote='<div class="dt num">停損出場：觸發價 '+trigTxt+
+          '、賣出日開盤 '+openTxt+'，盤中跌到觸發價出場</div>';
+      else
+        stopNote='<div class="dt num cash-bad">超過上限，舊紀錄未記'+
+          '觸發價／開盤價，無法證明是跳空，請重跑回測看逐筆原因</div>';
+    }
     var amtHtml=x.pnl!=null
       ?'<div class="amt num '+cls(x.pnl)+'" title="'+
         esc(costTitleText(x,!x.sellDate)||
@@ -5749,7 +5860,7 @@ function tradesHTML(st){
       '<div class="pair-main"><div><span class="nm">'+esc(x.name||x.symbol)+'</span>'+
         '<span class="sym num">'+esc(x.symbol)+'</span></div>'+
         '<div class="dt num" title="'+esc(fullTitle)+'">'+buyTxt+' → '+sellTxt+
-        (x.days!=null?"・"+fmtNum(x.days)+" 天":"")+'</div>'+cashNote+
+        (x.days!=null?"・"+fmtNum(x.days)+" 天":"")+'</div>'+cashNote+stopNote+
         '</div>'+
       '<div class="pair-right"><div class="ret num '+cls(x.ret)+'">'+
         (x.ret!=null?fmtPct(x.ret,1):"—")+'</div>'+
@@ -7813,13 +7924,13 @@ function holdAvatarHTML(name,symbol){
 }
 var stockLogoCache={};
 var LOGO_OPTIN_KEY="wpro_logo_optin_v1";
-/* 預設關閉（隱私）：公司標誌由外部圖庫載入，會把顯示中
-   的股票代號送到該圖庫；只有 King 明確按「載入公司標誌」
-   （存 "1"）才載入，沒按過就只顯示股名首字徽章，
-   不自動送出任何持股代號。 */
+/* 預設直接載入（King 2026-12-21 指定改回）：公司標誌由
+   外部圖庫依顯示中的股票代號載入，沒按過任何按鈕就直接
+   載入；只有 King 明確按「關閉公司標誌」（存 "0"）後才
+   不載入、只顯示股名首字徽章，按「載入公司標誌」可恢復。 */
 function stockLogoOptedIn(){
-  try{ return localStorage.getItem(LOGO_OPTIN_KEY)==="1"; }
-  catch(e){ return false; }
+  try{ return localStorage.getItem(LOGO_OPTIN_KEY)!=="0"; }
+  catch(e){ return true; }
 }
 function setStockLogoOptIn(on){
   try{
@@ -10874,7 +10985,7 @@ var mapSection='<section class="block">'+assetSummary+
 '<span style="margin-left:auto;display:inline-flex;gap:8px;flex-wrap:wrap">'+
 '<button type="button" class="hm-share" id="logoOptBtn" aria-pressed="'+
 (stockLogoOptedIn()?"true":"false")+
-'" title="公司標誌預設關閉，不送出任何股票代號，只顯示股名首字徽章；按「載入公司標誌」才會把顯示中的股票代號送到外部圖庫抓標誌">'+
+'" title="公司標誌預設直接載入：顯示中的股票代號會送到外部圖庫抓標誌；按「關閉公司標誌」才停止載入、只顯示股名首字徽章">'+
 (stockLogoOptedIn()?"關閉公司標誌":"載入公司標誌")+'</button>'+
 '<button type="button" class="hm-share" id="apiToggleBtn" aria-expanded="'+
 (!!ui.apiPanelOpen)+'">連 API 更新</button>'+
@@ -14611,19 +14722,8 @@ function runAiOptimizationOnce(st,direction,opts){
         row.note=(row.note?row.note+"；":"")+
           noTradeNote(result.meta,v.conditions.length);
       }else{
-        var worstRet2=null,winRate2=null,closed2=0;
-        (result.trades||[]).forEach(function(tr){
-          if(tr.side!=="sell"||tr.pnl==null||!(tr.buyPrice>0)||!(tr.qty>0)) return;
-          var basis2=tr.buyPrice*tr.qty*(1+(cfg.costs?cfg.costs.buy:0));
-          if(!(basis2>0)) return;
-          var r2=tr.pnl/basis2;
-          closed2++;
-          if(worstRet2==null||r2<worstRet2) worstRet2=r2;
-          if(tr.pnl>0) winRate2=(winRate2||0)+1;
-        });
-        if(closed2) winRate2=(winRate2||0)/closed2;
-        row.metrics=m?{cagr:m.cagr,sharpe:m.sharpe,maxDD:m.maxDD,benchCagr:m.benchCagr,
-          worstRet:worstRet2,winRate:winRate2,closedTrades:closed2}:null;
+        var stopStats2=stopOverStatsFromTrades(result.trades,cfg);
+        row.metrics=m?Object.assign({cagr:m.cagr,sharpe:m.sharpe,maxDD:m.maxDD,benchCagr:m.benchCagr},stopStats2):null;
         if(!row.metrics){
           row.status="skipped";
           row.note="跳過：回測淨值不足，算不出年化／夏普／最大回撤";
@@ -15979,21 +16079,15 @@ function runVariantOnUniverse(st,uni,conditions,params,cache){
   }).then(function(result){
     var m=computeMetrics(result.equity);
     var noTrade=!(result.meta.tradesTotal>0);
-    var worstRet=null,winRate=null,closedTrades=0;
-    (result.trades||[]).forEach(function(tr){
-      if(tr.side!=="sell"||tr.pnl==null||!(tr.buyPrice>0)||!(tr.qty>0)) return;
-      var basis=tr.buyPrice*tr.qty*(1+(cfg.costs?cfg.costs.buy:0));
-      if(!(basis>0)) return;
-      var r=tr.pnl/basis;
-      closedTrades++;
-      if(worstRet==null||r<worstRet) worstRet=r;
-      if(tr.pnl>0) winRate=(winRate||0)+1;
-    });
-    if(closedTrades) winRate=(winRate||0)/closedTrades;
+    var stopStats=stopOverStatsFromTrades(result.trades,cfg);
     var out={status:noTrade?"notrade":(m?"done":"skipped"),cfg:cfg,
       metrics:(!noTrade&&m)?{cagr:m.cagr,sharpe:m.sharpe,maxDD:m.maxDD,benchCagr:m.benchCagr,
         total:m.total,byYear:m.byYear,startDate:m.startDate,endDate:m.endDate,vol:m.vol,
-        worstRet:worstRet,winRate:winRate,closedTrades:closedTrades}:null,
+        worstRet:stopStats.worstRet,winRate:stopStats.winRate,
+        closedTrades:stopStats.closedTrades,stopLimit:stopStats.stopLimit,
+        overCap:stopStats.overCap,gapOverCap:stopStats.gapOverCap,
+        nonGapOverCap:stopStats.nonGapOverCap,
+        unknownOverCap:stopStats.unknownOverCap}:null,
       daily:(!noTrade&&m)?m.daily:null,
       equityLite:slimEquityRows(result.equity),
       avgHoldDays:result.meta.avgHoldDays,
@@ -19543,6 +19637,7 @@ function optBestHTML(st){
     '</div>'+
     '<div class="fin-best-metrics"><span>夏普 <b>'+(best.metrics.sharpe==null?'—':best.metrics.sharpe.toFixed(2))+'</b></span>'+'<span>回檔 <b class="'+cls(best.metrics.maxDD)+'">'+fmtPct(best.metrics.maxDD,1)+'</b></span>'+
     (best.metrics.worstRet!=null?'<span>最差單筆 <b class="'+cls(best.metrics.worstRet)+'">'+fmtPct(best.metrics.worstRet,1)+'</b></span>':"")+
+    (stopOverText(best.metrics)?'<span>'+esc(stopOverText(best.metrics))+'</span>':"")+
     (best.metrics.winRate!=null?'<span>勝率 <b>'+(best.metrics.winRate*100).toFixed(1)+'%</b></span>':"")+
     '</div>'+
     (session&&session.split&&session.validation&&
@@ -21949,6 +22044,8 @@ function aiOptResultsHTML(st,res,running){
         '<div class="bc-sub">夏普 '+(tm.sharpe==null?"—":tm.sharpe.toFixed(2))+
         '・最大回撤 <span class="'+cls(tm.maxDD)+'">'+fmtPct(tm.maxDD)+'</span>'+
         '・平均持有 '+(top.avgHoldDays!=null?Math.round(top.avgHoldDays)+" 天":"—")+
+        (tm.worstRet!=null?'・最差單筆 <span class="'+cls(tm.worstRet)+'">'+fmtPct(tm.worstRet,1)+'</span>':"")+
+        (stopOverText(tm)?'・'+esc(stopOverText(tm)):"")+
         (top.best?'。這版同時是綜合評分選出的最穩版本。':"")+
         '</div></div>'+
         aiApplyBtnHTML(st,res,topIdx,"套用最高年化版並回測","bc-apply")+
@@ -22862,7 +22959,7 @@ function generatedCode(st){
     '    "開始投資日期": "'+(p.start||"資料第一天")+'",  # 指定日期空手開始，開始日先建倉',
     '    "資金規模": '+(p.capital||1000000)+',  # 起始本金現金池，賣出款回到現金池，現金不足跳過',
     '    "買賣單位": "'+(unitModeOf(p)==="odd"?"零股":"整張")+'", "每訊號買進股數": '+entrySharesOf(p)+',  # 用起始本金現金池買，總資產變大不放大股數，現金不足跳過',
-    '    "停損": '+(p.stopLoss?p.stopLoss/100:0)+', "單筆淨賠上限": '+(p.stopLossNetCap?p.stopLossNetCap/100:0)+',  # 停損盤中最低價觸發，淨賠上限含成本封頂，跳空跌停除外',
+    '    "停損": '+(p.stopLoss?p.stopLoss/100:0)+', "單筆淨賠上限": '+(p.stopLossNetCap?p.stopLossNetCap/100:0)+',  # 停損盤中最低價觸發以觸發價出場，淨賠上限含成本封頂；開盤跳空跌破觸發價以開盤價出場並逐筆標跳空，淨賠可超過上限',
     '    "移動停利": '+(p.trailingStop?p.trailingStop/100:0)+
       (p.trailingArm?'  # 漲到 +'+p.trailingArm+'% 後啟動':"")+',' ,
     '    "時損天數": '+(p.timeStopDays||0)+', "時損報酬門檻": '+((p.timeStopReturn||0)/100)+',  # 持有達天數且報酬低於門檻出場，0＝不設',
@@ -26691,7 +26788,7 @@ function btDefinitions(cfg){
   if(cfg.rebalance==="daily") defs.push("換股方式：不定期（逐日訊號）——每個交易日收盤檢查條件，符合且持股未滿 "+cfg.holdingsCount+" 檔（有空位）才依排序遞補進場，不等換股日；已持有者不因條件不符合自動賣出，也不加碼／減碼再平衡，出場只靠停損／停利／移動停利／時損"+(cfg.exitBelowQuarter?"／跌破均線":"")+"；當日出場的股票當天不買回，隔日訊號仍符合才再進場（時損／最長持有出場者須等訊號曾不符合才可再進場）");
   defs.push("交易成本（跟參數一致）："+costText(cfg.params)+"，買賣各計一次、不重複算滑價；持股明細與交易紀錄同一口徑");
   defs.push("部位大小與股數：買賣單位是"+unitLabelOf(cfg.params)+"，每一次買進就是 "+fmtNum(cfg.entryShares)+" 股，買入金額＝"+fmtNum(cfg.entryShares)+" 股×買價，賣出淨損益＝（賣出價－買入價）×"+fmtNum(cfg.entryShares)+" 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢；用起始本金 "+fmtNum(cfg.capital)+" 元現金池買股，賣出款回到現金池，之後不加碼、不減碼，賣出也是 "+fmtNum(cfg.entryShares)+" 股。每次買進先檢查當時剩餘現金，買進金額（含成本）不可超過買進前剩餘現金；現金不足買滿 "+fmtNum(cfg.entryShares)+" 股的訊號跳過、不借錢，跳過次數會在回測假設列出。買進金額可以超過起始本金，前提是先前賣出獲利已回到現金池、當時剩餘現金真的夠；買賣最低單位 1 股，股數一律整股");
-  if(cfg.stopLoss>0||cfg.stopLossNetCap>0) defs.push("單檔停損：持有期間盤中最低價跌到觸發價就出場（開盤跳空跌破觸發價時以開盤價出場，跌停鎖死賣不掉的跳空可能賠超過上限，這是市場限制、不是沒設停損）"+(cfg.stopLossNetCap>0?"；單筆淨賠上限 "+cfg.stopLossNetCap+"%：觸發價已把買進／賣出成本算進去，正常成交時每筆淨損益不低於 -"+cfg.stopLossNetCap+"%（跳空跌停開盤出場除外，會在交易紀錄看得到）":"；停損 "+cfg.stopLoss+"% 指價格跌幅，淨損益還要再扣買賣成本")); 
+  if(cfg.stopLoss>0||cfg.stopLossNetCap>0) defs.push("單檔停損：持有期間盤中最低價跌到觸發價就出場（開盤跳空跌破觸發價時以開盤價出場，跌停鎖死賣不掉的跳空可能賠超過上限，這是市場限制、不是沒設停損）"+(cfg.stopLossNetCap>0?"；單筆淨賠上限 "+cfg.stopLossNetCap+"%：觸發價已把買進／賣出成本算進去，正常成交時每筆淨損益不低於 -"+cfg.stopLossNetCap+"%（開盤跳空跌破觸發價時以開盤價出場、淨賠可超過上限，交易紀錄逐筆標觸發價／開盤價／是否跳空）":"；停損 "+cfg.stopLoss+"% 指價格跌幅，淨損益還要再扣買賣成本")); 
   if(cfg.timeStopDays) defs.push("時損：持有達 "+cfg.timeStopDays+" 天（日曆天，買進當天算第 1 天）且報酬（現價÷加權進場價－1，未扣成本）低於 "+cfg.timeStopReturn+"% 即以收盤價出場；出場後該股須等曾不在選股名單（訊號重置）才可再進場，避免賣掉又立刻買回");
   if(cfg.maxHoldDays) defs.push("最長持有上限：持有達 "+cfg.maxHoldDays+" 天（買進當天算第 1 天）不論報酬一律以收盤價出場；出場後同樣須等訊號重置才可再進場");
   if(cfg.slowDays) defs.push("慢牛收緊停利：持有達 "+cfg.slowDays+" 天（買進當天算第 1 天）且報酬不超過 "+cfg.slowGainMax+"%（慢牛佔位）時，改以自持有期高點回落 "+cfg.slowTrailingStop+"% 出場（比一般移動停利緊）；賺超過門檻者不收緊，讓趨勢跑");
@@ -27231,7 +27328,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         skippedCashSet[pick.symbol]=true; skippedCashBuys++; } return false; }
     var pos={symbol:pick.symbol,name:pick.name||"",shares:entryShares,
       costBasis:spend,entryPrice:price,entryShares:entryShares,
-      peak:price,lastPrice:price,lastOpen:price,lastLow:price,ptr:-1,
+      peak:price,lastPrice:price,lastOpen:price,lastLow:price,prevClose:price,ptr:-1,
       entryDateInt:dateInt,signalDateInt:dateInt,
       keyStop:(pick.keyStop!=null&&isFinite(+pick.keyStop))?+pick.keyStop:null,
       keyDateInt:pick.keyDate||null,
@@ -27283,13 +27380,13 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     var s=seriesMap[pos.symbol];
     if(!s) return pos.lastPrice;
     while(pos.ptr+1<s.dates.length&&s.dates[pos.ptr+1]<=dateInt){
-      pos.ptr++; pos.lastPrice=s.c[pos.ptr];
+      pos.ptr++; pos.prevClose=pos.lastPrice; pos.lastPrice=s.c[pos.ptr];
       pos.lastOpen=(s.o&&s.o[pos.ptr]>0)?s.o[pos.ptr]:s.c[pos.ptr];
       pos.lastLow=(s.l&&s.l[pos.ptr]>0)?s.l[pos.ptr]:s.c[pos.ptr];
     }
     return pos.lastPrice;
   }
-  function sellShares(pos,shares,price,dateStr,reason){
+  function sellShares(pos,shares,price,dateStr,reason,exitDetail){
     if(shares<=0||price<=0) return;
     shares=Math.min(shares,pos.shares);
     var proceeds=shares*price*(1-sellCost);
@@ -27308,7 +27405,16 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       entryQty:pos.entryShares!=null?Math.round(pos.entryShares*10000)/10000:null,
       buyPrice:Math.round(pos.entryPrice*10000)/10000,
       cashBefore:Math.round(sellCashBefore*100)/100,
-      cashAfter:Math.round(cash*100)/100});
+      cashAfter:Math.round(cash*100)/100,
+      stopTrigger:exitDetail&&exitDetail.stopTrigger!=null?
+        Math.round(exitDetail.stopTrigger*10000)/10000:null,
+      exitOpen:exitDetail&&exitDetail.exitOpen!=null?
+        Math.round(exitDetail.exitOpen*10000)/10000:null,
+      exitLow:exitDetail&&exitDetail.exitLow!=null?
+        Math.round(exitDetail.exitLow*10000)/10000:null,
+      exitPrevClose:exitDetail&&exitDetail.exitPrevClose!=null?
+        Math.round(exitDetail.exitPrevClose*10000)/10000:null,
+      gapDown:exitDetail?(exitDetail.gapDown===true):null});
     pos.shares-=shares; pos.costBasis-=costPart;
     if(pos.shares<1e-9){
       if(pos.entryDateInt!=null)
@@ -27408,7 +27514,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       if(!pos||pos.entryDateInt>=dateInt) return;
       var price=priceAt(pos,dateInt);
       if(price>pos.peak) pos.peak=price;
-      var reason=null, exitPrice=price;
+      var reason=null, exitPrice=price, exitDetail=null;
       /* 單檔停損（King 2026-12-21 更正）：以前只看收盤價、
          收盤才出場，週換股下抱著跌一整週、單筆賠到 -37%
          才在換股日賣掉，看起來像交代的「單筆最多賠 8%」
@@ -27429,15 +27535,26 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
           ?pos.lastLow:price;
         var dayOpen=(pos.lastOpen!=null&&pos.lastOpen>0)
           ?pos.lastOpen:price;
-        if(stopTrigger>0&&dayLow<=stopTrigger){
-          reason=cfg.stopLossNetCap>0
-            ?"停損（單筆淨賠上限 "+cfg.stopLossNetCap+"%）":"停損";
-          exitPrice=Math.min(dayOpen,stopTrigger);
+        /* 資料防線：最低價欄位若高於開盤／收盤（資料不一致），
+           以三者最低判斷是否觸發，不讓欄位錯誤繞過停損 */
+        var effLow=Math.min(dayLow,dayOpen,price);
+        if(stopTrigger>0&&effLow<=stopTrigger){
+          var gapDown=dayOpen<stopTrigger-1e-9;
+          reason=gapDown
+            ?(cfg.stopLossNetCap>0
+              ?"停損跳空出場（開盤已跌破單筆淨賠上限觸發價）"
+              :"停損跳空出場（開盤已跌破停損價）")
+            :(cfg.stopLossNetCap>0
+              ?"停損（單筆淨賠上限 "+cfg.stopLossNetCap+"%）":"停損");
+          exitPrice=gapDown?dayOpen:stopTrigger;
+          exitDetail={stopTrigger:stopTrigger,exitOpen:dayOpen,
+            exitLow:dayLow,exitPrevClose:pos.prevClose,
+            gapDown:gapDown};
         }
       }
       /* 關鍵K出場：收盤跌破關鍵K低點下方停損價，或收盤跌破
          沿用的短均線（停利），以當日收盤出場 */
-      if(pos.keyStop!=null&&price<pos.keyStop)
+      if(!reason&&pos.keyStop!=null&&price<pos.keyStop)
         reason="跌破關鍵K低點下"+(cfg.keyStopBelowPct||0)+"%停損出場";
       if(!reason&&cfg.ids&&cfg.ids.indexOf("keyCandle")>=0&&
          cfg.keyExitMaDays>0){
@@ -27470,7 +27587,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       }
       if(reason){ exitedToday[sym]=true;
         if(reason==="時損"||reason==="最長持有到期") timeStopBan[sym]=true;
-        sellShares(pos,pos.shares,exitPrice,dateStr,reason); }
+        sellShares(pos,pos.shares,exitPrice,dateStr,reason,exitDetail); }
     });
     if(dailyMode) doDailyEntry(dayIdx,exitedToday);
     else if(rebSet[dayIdx]) doRebalance(dayIdx);
