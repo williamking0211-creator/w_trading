@@ -3311,11 +3311,13 @@ function dateStr(d){
   return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 }
 /* 持有中天數統一口徑（King 2026-12-21 更正）：還沒賣出的部位
-   天數算到「今天」，不是只算到最新股價日。股價資料只到
-   12/18（週五）、今天 12/21（週一）看，12/18 買進就是持有
-   3 天，不再顯示 0 天；現價仍是最新收盤價，現價日另行標明，
-   天數與現價日分開、不混為一談。算法與已平倉相同：結束日
-   減買入日的日曆天數（週末假日照算），買入當天看是 0 天。
+   天數算到「今天」，不是只算到最新股價日。買進當天就算持有
+   第 1 天（King 指定），不再顯示 0 天：12/21 當天買進是
+   持股 1 天；股價資料只到 12/18（週五）、今天 12/21（週一）
+   看，12/18 買進是持有 4 天（18 日第 1 天、21 日第 4 天）。
+   現價仍是最新收盤價，現價日另行標明，天數與現價日分開、
+   不混為一談。算法與已平倉相同：結束日減買入日的日曆天數
+   （週末假日照算）再加 1，買賣同一天也是 1 天。
    例外：回測結束日被明確設在過去（研究目標「回測結束」
    填了過去日期）時，持股是那個日期的歷史快照，天數只算到
    現價日／回測期末日，不一路算到今天灌水。持股明細、交易
@@ -3338,7 +3340,7 @@ function openHoldDays(st,buyDate,priceDate){
   var dBuy=parseDate(buyDate), dAsOf=asOf?parseDate(asOf):null;
   if(!dBuy||!dAsOf) return null;
   var days=Math.round((dAsOf-dBuy)/86400000);
-  return days>=0?days:null;
+  return days>=0?days+1:null;
 }
 /* 全站日期規則（King 定版）：當年度只顯示 m/d，非當年度顯示 yyyy/m/d，
    每個日期各自判斷（買入今年、賣出往年就只有賣出標年份，反之亦然）。
@@ -4736,7 +4738,7 @@ function displayPairs(st){
           x.sellTax=un.sellTax; x.sellSlip=un.sellSlip; }
       }
       /* 沒有持股明細列可對照的持有中（只有匯入交易）一樣
-         算到今天，天數不留空、也不停在買入日顯示 0 天 */
+         算到今天，天數不留空，買進當天算第 1 天、不顯示 0 天 */
       if(x.days==null){
         x.days=openHoldDays(st,x.buyDate,x.priceDate||holdEndDate(st));
         x.daysAsOf=holdDaysAsOf(st,x.priceDate||holdEndDate(st));
@@ -5197,7 +5199,7 @@ function pairTrades(trades,params,truth,opts){
         if(est2&&est2.date){ buyDate=est2.date; estDate=true;
           note=(note?note+"，":"")+"買入日以股價資料庫接近買價的收盤日估計"; }
       }
-      var days=buyDate?Math.round((parseDate(t.date)-parseDate(buyDate))/86400000):null;
+      var days=buyDate?Math.round((parseDate(t.date)-parseDate(buyDate))/86400000)+1:null;
       /* 淨損益：毛損益扣買進／賣出成本（手續費折扣後＋
          證交稅＋滑價）；買賣價齊全就照公式算 */
       var pnl=t.pnl, pnlEst=false, calc0=null;
@@ -5294,7 +5296,7 @@ function pairTrades(trades,params,truth,opts){
         if(calcR){ pnl=calcR.net; ret=calcR.ret; }
       }
       pairs.push({symbol:sym,name:b.name,buyDate:b.buyDate,sellDate:sellDate,
-        days:b.buyDate?Math.round((parseDate(sellDate)-parseDate(b.buyDate))/86400000):null,
+        days:b.buyDate?Math.round((parseDate(sellDate)-parseDate(b.buyDate))/86400000)+1:null,
         ret:ret,pnl:pnl,buyPrice:b.buyPrice,sellPrice:sellPrice,
         qty:b.qty,signalQty:(b.entryQty!=null?b.entryQty:b.origQty),
         signalDate:b.signalDate||b.buyDate,signalPrice:b.buyPrice,
@@ -5649,7 +5651,7 @@ function tradesHTML(st){
            (x.daysAsOf===dateStr(new Date())?"，算到今天":"")+
            (x.priceDate&&x.priceDate!==x.daysAsOf
              ?"；現價為 "+x.priceDate+" 收盤":""))+
-        "，日曆天數，週末假日照算）":"")+
+        "，日曆天數，週末假日照算，買進當天算第 1 天）":"")+
       (x.qty>0?"・買進 "+fmtQty(x.qty)+" 股":"")+
       (x.buyAmount!=null?"・買入金額 "+
         fmtNum(Math.round(x.buyAmount))+" 元":"")+
@@ -7884,7 +7886,9 @@ function spFitChartWindow(price,pair){
   if(!price||!price.dates||!pair||!pair.buyDate) return;
   var dates=price.dates,n=dates.length;
   var buyIdx=spLowerBound(dates,ymdIntFromStr(pair.buyDate));
-  if(buyIdx>=n) return;
+  /* 買進日晚於股價資料最新日（當天建倉、K 線未匯入）：
+     標記夾在最新一根，顯示最近區間就看得到，不放棄對準 */
+  if(buyIdx>=n){ stockPanelState.range=126; return; }
   var sellIdx=pair.sellDate
     ?Math.min(n-1,spLowerBound(dates,ymdIntFromStr(pair.sellDate)))
     :n-1;
@@ -8151,7 +8155,15 @@ function spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,chartStats){
   }
   var html="";
   if(chartStats){
-    html+='<p class="sp-note">圖上藍色陰影是本筆持有區間，'+
+    html+='<p class="sp-note">'+
+      (chartStats.pending>0
+        ?'<b>有 '+fmtNum(chartStats.pending)+' 筆買／賣日期晚於'+
+          '股價資料最新日'+(lastDateStr?" "+esc(fmtShortDate(lastDateStr)):"")+
+          '，當天 K 線還沒匯入，箭頭先標在最新一根 K 線上並註明'+
+          '「待更新K線」；匯入新股價資料後，標記會移到買／賣'+
+          '當天那根 K 線。</b>'
+        :"")+
+      '圖上藍色陰影是本筆持有區間，'+
       '箭頭標幾月幾號買進、幾月幾號賣出，買進價到賣出價之間加虛線連起來，'+
       '紅色是賺錢、綠色是賠錢，持有中的虛線連到現價；'+
       '其他筆是小箭頭加淡虛線，點下方清單切換本筆。'+
@@ -8363,14 +8375,25 @@ function spPriceSectionHTML(price){
      藍色陰影與虛線就裁切延伸到畫面邊緣繼續顯示（King 更正：
      一放大買賣訊號、藍底、虛線全消失），不在畫面內的端點
      不畫箭頭、改在邊緣標買賣日期；整筆都在畫面外才算 outside */
-  var marks=[], outside=0, incomplete=0;
+  var marks=[], outside=0, incomplete=0, pending=0;
   tinfo.pairs.forEach(function(x){
     if(!x.buyDate){ incomplete++; return; }
-    var buyAgg=aggIdxFor(x.buyDate);
-    var sellAgg=x.sellDate?aggIdxFor(x.sellDate):total-1;
+    /* 買進／賣出日晚於股價資料最新日（例如今天 12/21 建倉、
+       股價庫只到 12/18，當天 K 線還沒匯入）：原本索引跑到
+       total 被當畫面外整筆丟掉，圖上完全沒有買進標示
+       （King 2026-12-21 回報）。改把標記夾在最新一根 K 線上
+       顯示，標籤註明「待更新K線」並在下方說明，匯入新股價
+       後標記自動移到買／賣當天那根；不編造當天 K 線。 */
+    var buyAggRaw=aggIdxFor(x.buyDate);
+    var sellAggRaw=x.sellDate?aggIdxFor(x.sellDate):total-1;
+    var buyAfterLast=buyAggRaw>=total;
+    var sellAfterLast=!!x.sellDate&&sellAggRaw>=total;
+    var buyAgg=buyAfterLast?total-1:buyAggRaw;
+    var sellAgg=sellAfterLast?total-1:sellAggRaw;
     if(buyAgg>=endExcl||sellAgg<start||sellAgg<buyAgg){
       outside++; return;
     }
+    if(buyAfterLast||sellAfterLast) pending++;
     var buyIn=buyAgg>=start&&buyAgg<endExcl;
     var sellIn=sellAgg>=start&&sellAgg<endExcl;
     var bi=Math.max(0,Math.min(bars.length-1,
@@ -8394,7 +8417,8 @@ function spPriceSectionHTML(price){
     var pnl=spPairPnl(x,lastC);
     var sign=pnl!=null?pnl:(r!=null?r:(bp>0&&sp>0?sp-bp:null));
     marks.push({pair:x,focus:x===focus,bi:bi,si:si,bx:bx,sx:sx,
-      buyIn:buyIn,sellIn:sellIn,bp:bp,sp:sp,p1:p1,p2:p2,ret:r,
+      buyIn:buyIn,sellIn:sellIn,buyAfterLast:buyAfterLast,
+      sellAfterLast:sellAfterLast,bp:bp,sp:sp,p1:p1,p2:p2,ret:r,
       color:(sign==null||sign===0)?"#8a8f8a"
         :(sign>0?"#E5484D":"#0E9F6E")});
   });
@@ -8440,8 +8464,14 @@ function spPriceSectionHTML(price){
     var half=step/(2*chunk);
     var sx1=Math.max(plotL,X(m.bx)-half);
     var sx2=Math.min(plotR,X(m.sx)+half);
+    /* 持有區間只有一根寬（當天買進、或買進夾在最新一根）時
+       陰影最少 6px 寬，靠邊時往圖內延伸，不然細到看不見 */
+    if(sx2-sx1<6){
+      sx1=Math.max(plotL,Math.min(sx1,plotR-6));
+      sx2=sx1+6;
+    }
     svg+='<rect x="'+sx1.toFixed(1)+'" y="4" width="'+
-      Math.max(2,sx2-sx1).toFixed(1)+'" height="'+(volB-4)+
+      (sx2-sx1).toFixed(1)+'" height="'+(volB-4)+
       '" fill="#bcd6f7" opacity="0.45"/>';
   });
   bars.forEach(function(b,idx){
@@ -8557,7 +8587,8 @@ function spPriceSectionHTML(price){
       if(m.buyIn){
         var buyTipY=Math.min(plotB-20,Y(bars[m.bi].l)+7);
         svg+=arrowLabel(x1,Math.min(volT-3,buyTipY+30),
-          fmtShortDate(m.pair.buyDate)+" 買進");
+          fmtShortDate(m.pair.buyDate)+" 買進"+
+          (m.buyAfterLast?"（待更新K線）":""));
       }else{
         /* 買進在畫面左邊外：左邊緣標日期，虛線與藍底仍在 */
         svg+='<text x="'+(plotL+2)+'" y="'+
@@ -8569,7 +8600,8 @@ function spPriceSectionHTML(price){
       if(m.pair.sellDate&&m.sellIn){
         var sellTipY=Math.max(plotT+12,Y(bars[m.si].h)-7);
         svg+=arrowLabel(x2,Math.max(12,sellTipY-21),
-          fmtShortDate(m.pair.sellDate)+" 賣出");
+          fmtShortDate(m.pair.sellDate)+" 賣出"+
+          (m.sellAfterLast?"（待更新K線）":""));
       }else if(m.pair.sellDate){
         svg+='<text x="'+(plotR-2)+'" y="'+
           Math.max(14,Math.min(plotB-6,Y(m.p2)-8)).toFixed(1)+
@@ -8681,7 +8713,8 @@ function spPriceSectionHTML(price){
       chunk+' 根'+SP_TF_LABEL[tf]+'），放大後自動變細；EMA 與 VEGAS 以'+
       unit+'收盤計算，查詢顯示合併區間的開高低收與總量；買賣標記位置依買賣日期對應到合併後的 K 線。</p>':"")+
     spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,
-      {inside:marks.length,outside:outside,incomplete:incomplete});
+      {inside:marks.length,outside:outside,incomplete:incomplete,
+      pending:pending});
 }
 function spKV(k,v){
   return '<div class="sp-kv"><span class="k">'+k+'</span>'+
@@ -9097,9 +9130,10 @@ var cumPct=un?un.ret:null;
 var periodPct=(continued&&price!=null&&lastRebPrice)
 ?price/lastRebPrice-1:null;
 var pnl=un?un.pnl:null;
-/* 持股天數：進場日至今天的日曆天數（King 2026-12-21 更正，
-   見 openHoldDays；股價只到 12/18、今天 12/21 看，12/18 進場
-   是 3 天不是 0 天）。回測結束日明確設在過去時只算到現價日／
+/* 持股天數：進場日至今天的日曆天數，買進當天算第 1 天
+   （King 2026-12-21 更正，見 openHoldDays；12/21 當天進場
+   是持股 1 天，股價只到 12/18、今天 12/21 看，12/18 進場
+   是 4 天）。回測結束日明確設在過去時只算到現價日／
    回測期末日。與交易紀錄持有天數同一支函式，兩處一致；
    無進場日不編天數，holdDays 為 null */
 var holdAsOf=holdDaysAsOf(st,priceDate||holdEndDate(st));
@@ -10537,7 +10571,7 @@ if(r.dayChg!=null) title2+="・當日漲跌 "+fmtPct(r.dayChg,2)+
 if(r.derived) title2+="・進場資訊由交易紀錄推算";
 if(r.holdDays!=null) title2+="・持股 "+r.holdDays+" 天（進場日至"+
 (r.holdAsOf||"現價日")+(r.holdAsOf===dateStr(new Date())?"，算到今天":"")+
-"，日曆天數，週末假日照算，買入當天 0 天）";
+"，日曆天數，週末假日照算，買進當天算第 1 天）";
 if(r.qty!=null&&r.qty>0){
 title2+="・買進 "+fmtQty(r.qty)+" 股";
 if(r.costBasis!=null) title2+="・買進總成本 "+
@@ -25430,7 +25464,7 @@ function btConfig(st,overrides){
     entryShares:entrySharesOf(p), capital:p.capital>0?p.capital:1000000,
     stopLoss:p.stopLoss||0, takeProfit:p.takeProfit||0,
     trailingStop:p.trailingStop||0, trailingArm:p.trailingArm||0,
-    /* 時損：0＝不設；天數為日曆天（與交易紀錄持有天數同口徑） */
+    /* 時損：0＝不設；天數為日曆天，買進當天算第 1 天（與交易紀錄持有天數同口徑） */
     timeStopDays:(p.timeStopDays>0?Math.min(3650,Math.round(p.timeStopDays)):0),
     timeStopReturn:(p.timeStopReturn!=null&&isFinite(+p.timeStopReturn))
       ?Math.min(500,Math.max(-90,+p.timeStopReturn)):0,
@@ -25616,9 +25650,9 @@ function btDefinitions(cfg){
   if(cfg.rebalance==="daily") defs.push("換股方式：不定期（逐日訊號）——每個交易日收盤檢查條件，符合且持股未滿 "+cfg.holdingsCount+" 檔（有空位）才依排序遞補進場，不等換股日；已持有者不因條件不符合自動賣出，也不加碼／減碼再平衡，出場只靠停損／停利／移動停利／時損"+(cfg.exitBelowQuarter?"／跌破均線":"")+"；當日出場的股票當天不買回，隔日訊號仍符合才再進場（時損／最長持有出場者須等訊號曾不符合才可再進場）");
   defs.push("交易成本（跟參數一致）："+costText(cfg.params)+"，買賣各計一次、不重複算滑價；持股明細與交易紀錄同一口徑");
   defs.push("部位大小與股數：買賣單位是"+unitLabelOf(cfg.params)+"，每一次買進就是 "+fmtNum(cfg.entryShares)+" 股，買入金額＝"+fmtNum(cfg.entryShares)+" 股×買價，賣出淨損益＝（賣出價－買入價）×"+fmtNum(cfg.entryShares)+" 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢；用起始本金 "+fmtNum(cfg.capital)+" 元現金池買股，賣出款回到現金池，之後不加碼、不減碼，賣出也是 "+fmtNum(cfg.entryShares)+" 股。每次買進先檢查當時剩餘現金，買進金額（含成本）不可超過買進前剩餘現金；現金不足買滿 "+fmtNum(cfg.entryShares)+" 股的訊號跳過、不借錢，跳過次數會在回測假設列出。買進金額可以超過起始本金，前提是先前賣出獲利已回到現金池、當時剩餘現金真的夠；買賣最低單位 1 股，股數一律整股");
-  if(cfg.timeStopDays) defs.push("時損：持有達 "+cfg.timeStopDays+" 天（日曆天，自進場日起算）且報酬（現價÷加權進場價－1，未扣成本）低於 "+cfg.timeStopReturn+"% 即以收盤價出場；出場後該股須等曾不在選股名單（訊號重置）才可再進場，避免賣掉又立刻買回");
-  if(cfg.maxHoldDays) defs.push("最長持有上限：持有達 "+cfg.maxHoldDays+" 天不論報酬一律以收盤價出場；出場後同樣須等訊號重置才可再進場");
-  if(cfg.slowDays) defs.push("慢牛收緊停利：持有達 "+cfg.slowDays+" 天且報酬不超過 "+cfg.slowGainMax+"%（慢牛佔位）時，改以自持有期高點回落 "+cfg.slowTrailingStop+"% 出場（比一般移動停利緊）；賺超過門檻者不收緊，讓趨勢跑");
+  if(cfg.timeStopDays) defs.push("時損：持有達 "+cfg.timeStopDays+" 天（日曆天，買進當天算第 1 天）且報酬（現價÷加權進場價－1，未扣成本）低於 "+cfg.timeStopReturn+"% 即以收盤價出場；出場後該股須等曾不在選股名單（訊號重置）才可再進場，避免賣掉又立刻買回");
+  if(cfg.maxHoldDays) defs.push("最長持有上限：持有達 "+cfg.maxHoldDays+" 天（買進當天算第 1 天）不論報酬一律以收盤價出場；出場後同樣須等訊號重置才可再進場");
+  if(cfg.slowDays) defs.push("慢牛收緊停利：持有達 "+cfg.slowDays+" 天（買進當天算第 1 天）且報酬不超過 "+cfg.slowGainMax+"%（慢牛佔位）時，改以自持有期高點回落 "+cfg.slowTrailingStop+"% 出場（比一般移動停利緊）；賺超過門檻者不收緊，讓趨勢跑");
   if(cfg.exitBelowQuarter) defs.push("出場：持有期間收盤跌破 "+cfg.exitMaDays+" 日均線即以收盤價出場，"+(cfg.rebalance==="daily"?"賣出後隔日檢查訊號遞補":"賣出後現金等下次換股"));
   var rankDesc=cfg.rankByRevYoy3m?"近 "+cfg.sortRevMonths+" 月平均營收年增率由高到低"
     :cfg.rankByRevYoy?"營收年增率由高到低"
@@ -26234,7 +26268,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     pos.shares-=shares; pos.costBasis-=costPart;
     if(pos.shares<1e-9){
       if(pos.entryDateInt!=null)
-        holdDaysList.push(diffDaysInt(ymdIntFromStr(dateStr),pos.entryDateInt));
+        holdDaysList.push(diffDaysInt(ymdIntFromStr(dateStr),pos.entryDateInt)+1);
       delete positions[pos.symbol];
     }
   }
@@ -26352,7 +26386,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         if(armed&&price<=pos.peak*(1-cfg.trailingStop/100)) reason="移動停利";
       }
       if(!reason&&(cfg.slowDays>0||cfg.timeStopDays>0||cfg.maxHoldDays>0)){
-        var holdDays=diffDaysInt(dateInt,pos.entryDateInt);
+        var holdDays=diffDaysInt(dateInt,pos.entryDateInt)+1;
         var retPct=pos.entryPrice>0?(price/pos.entryPrice-1)*100:0;
         if(cfg.slowDays>0&&holdDays>=cfg.slowDays&&
            retPct<=cfg.slowGainMax&&
