@@ -1125,6 +1125,23 @@ details.faq[open] summary::after,details.doc[open] summary::after{content:"－"}
 .rules-bar details{margin-top:10px}
 .rules-bar summary{cursor:pointer;font-weight:700;color:var(--red-dark)}
 .rules-bar ul{margin:10px 0 2px;padding-left:20px;color:#3c423c;line-height:1.8;font-size:14px}
+/* 從指定日期開始投資（King 指定）：報告頁最上方，日期＋資金規模
+   一按就空手重跑；持股頁地圖下方同一區塊 */
+.start-invest{border:1px solid var(--line);border-radius:16px;padding:16px 20px;background:#fff;margin-bottom:18px}
+.si-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.si-head h2{font-size:19px;font-weight:800;margin:0}
+.si-head .si-sub{color:var(--muted);font-size:13.5px;line-height:1.6}
+.si-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;align-items:end;margin-top:14px}
+.si-grid .field input{font-size:16px;padding:11px 12px}
+.si-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.si-chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 14px;font-size:13.5px;font-weight:600;min-height:36px;cursor:pointer}
+.si-chip:hover{border-color:#b9beb9;background:#f7f9f7}
+.si-apply{width:100%;min-height:48px;font-size:16px;font-weight:800}
+.si-now{margin-top:12px;font-size:14px;line-height:1.75;color:#3c423c}
+.si-warn{margin-top:8px;background:#fdf6e9;color:#7a5a12;border-radius:10px;padding:9px 12px;font-size:13.5px;line-height:1.65;font-weight:600}
+.si-msg{margin-top:12px;border-top:1px solid var(--line-soft);padding-top:12px;font-size:14.5px;line-height:1.75}
+.si-msg p{margin:0 0 8px}
+.si-help{margin-top:10px;color:var(--muted);font-size:13px;line-height:1.7}
 .year-block{cursor:pointer;background:none;padding:0}
 .year-block.sel .yr{color:var(--ink);font-weight:800}
 .year-block.sel .bar{outline:2px solid var(--ink);outline-offset:1px}
@@ -2858,7 +2875,7 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   capitalImport:{busy:false,text:"",pct:null,msg:""}, capitalClearArmed:false,
   director:{status:"loading",count:0,parsedCount:0,generated:"",importedAt:null,summaries:{}},
   directorImport:{busy:false,text:"",pct:null,msg:""}, directorClearArmed:false,
-  btRunning:false, btText:"", btPct:0, manualTrials:{},
+  btRunning:false, btText:"", btPct:0, manualTrials:{}, startInvestMsg:null, startInvestBusy:false,
   aiOpt:{running:false,direction:"",progress:"",results:null,note:"",fieldCheck:null,stopRequested:false,autoGoal:null}, baseOptInline:null, applyStatus:null,
   autoOptLoop:{running:false,stopRequested:false,rounds:10,progress:"",note:"",session:null,confirmApply:false,instruction:"",model:"gemini",branchTop:3},
   fixedSignal:{running:false,progress:"",note:"",error:""},
@@ -5259,6 +5276,132 @@ function rulesBarHTML(st){
     full.map(function(x){return '<li>'+esc(x)+'</li>';}).join("")+
     '</ul></details></div>';
 }
+
+/* ---------- 從指定日期開始投資（King 指定） ----------
+   資金規模和模擬不同、要從指定日期開始用這個策略時，在這裡
+   填開始投資日期＋資金規模，按下就空手重跑：開始日（非交易日
+   用下一個交易日）先依條件建倉，現金＝資金規模，每訊號買
+   設定股數（含成本），現金不足跳過、不借錢，賣出款回現金池；
+   之後照原策略換股／出場。指標可用開始日以前資料算（暖身），
+   但開始日之前不買股、不偷看未來。設定同步寫回策略參數與
+   研究目標（AI 優化進階參數／研究目標同一組數字）。 */
+function startInvestHTML(st){
+  var p=st.params, meta=st.backtestMeta;
+  var latest=(ui.priceDb&&ui.priceDb.last)?String(ui.priceDb.last):"";
+  var first=(ui.priceDb&&ui.priceDb.first)?String(ui.priceDb.first):"";
+  var dateVal=p.start||latest||"";
+  var capital=(p.capital>0)?Math.round(p.capital):1000000;
+  var busy=ui.startInvestBusy||ui.btRunning||
+    (ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.autoOptLoop.running||
+    ui.fixedSignal.running;
+  var nowLine="目前設定：開始投資日期 <b>"+
+    (p.start?esc(fmtFullDate(p.start)):"未指定（用資料第一天）")+
+    "</b>・資金規模 <b>"+fmtNum(capital)+" 元</b>（約 "+
+    fmtMoney(capital)+" 元）";
+  if(meta&&meta.periodStart)
+    nowLine+="；目前報告結果："+esc(fmtFullDate(meta.periodStart))+
+      " 至 "+esc(fmtFullDate(meta.periodEnd))+"・持股 "+
+      fmtNum((st.holdings||[]).length)+" 檔"+
+      (meta.finalCash!=null?"・現金 "+fmtNum(Math.round(meta.finalCash))+" 元":"");
+  var mismatch=meta&&((meta.start!=null&&String(meta.start||"")!==String(p.start||""))||
+    (meta.capital>0&&Math.round(meta.capital)!==capital));
+  var msg=(ui.startInvestMsg&&ui.startInvestMsg.id===st.id)
+    ?'<div class="si-msg">'+ui.startInvestMsg.html+"</div>":"";
+  return '<section class="start-invest" data-si-panel aria-label="從指定日期開始投資">'+
+    '<div class="si-head"><h2>從指定日期開始投資</h2>'+
+    '<span class="si-sub">資金規模和模擬不同時，填你的開始日期與資金，按下就用這個策略空手重跑，持股、交易紀錄、每月損益全部照新資金重算。</span></div>'+
+    '<div class="si-grid">'+
+    '<div class="field"><label>開始投資日期</label>'+
+    '<input type="date" data-si-date value="'+esc(dateVal)+'"'+
+    (first?' min="'+esc(first)+'"':"")+(latest?' max="'+esc(latest)+'"':"")+
+    (busy?" disabled":"")+'>'+
+    '<div class="help">'+(latest?"股價資料最新到 "+esc(fmtFullDate(latest))+
+      "；填最新資料日＝現在開始，填過去日期＝從那天開始模擬到現在。":"尚未匯入股價資料庫，先匯入才能重跑。")+'</div>'+
+    (latest?'<div class="si-chips"><button type="button" class="si-chip" data-si-latest="'+esc(latest)+'"'+(busy?" disabled":"")+'>用最新資料日（現在開始）</button></div>':"")+
+    '</div>'+
+    '<div class="field"><label>資金規模（元）</label>'+
+    '<input type="number" data-si-capital min="1000" step="10000" value="'+capital+'"'+
+    (busy?" disabled":"")+'>'+
+    '<div class="help">約 <span data-si-capital-wan>'+fmtMoney(capital)+'</span> 元；這就是開始時的現金，買股先檢查剩餘現金（含成本），現金不足的訊號跳過、不借錢。</div>'+
+    '<div class="si-chips">'+
+    [300000,500000,1000000,3000000,5000000].map(function(v){
+      return '<button type="button" class="si-chip" data-si-capital-chip="'+v+'"'+
+        (busy?" disabled":"")+'>'+fmtMoney(v)+' 元</button>'; }).join("")+
+    '</div></div>'+
+    '<div class="field"><label aria-hidden="true">&nbsp;</label>'+
+    '<button type="button" class="btn primary si-apply" data-si-apply'+
+    (busy||st.oos?" disabled":"")+'>'+
+    (busy?"計算中…":"用這個日期與資金開始")+'</button>'+
+    '<div class="help">'+(st.oos?"樣本外驗證策略參數已鎖定，先複製成一般策略再改開始日期與資金。":
+      unitPhraseOf(p)+"（"+(unitModeOf(p)==="odd"?"零股":"整張")+"），資金太小買不起整張的高價股會跳過。")+'</div>'+
+    '</div></div>'+
+    '<div class="si-now">'+nowLine+'</div>'+
+    (mismatch?'<div class="si-warn">目前報告還是先前開始日期／資金的結果，和上方設定不同；按「用這個日期與資金開始」重跑後才會更新。</div>':"")+
+    (busy?'<div class="si-now"><span class="apply-status-msg">'+
+      esc(ui.btText||"準備計算…")+'</span> <span class="apply-status-pct">'+
+      Math.round((ui.btPct||0)*100)+'%</span></div>':"")+
+    msg+
+    '<div class="si-help">算法：開始日之前不買股（指標用開始日以前的資料暖身，不偷看未來）；開始日當天（非交易日用下一個交易日）先依條件與原本選股順序建倉，之後照原策略'+
+    (p.rebalance==="daily"?"逐日檢查訊號遞補":"換股與出場")+
+    '；賣出款回到現金池，之後買進一樣先檢查當時剩餘現金。重跑會覆蓋這支策略目前的報告、持股與交易紀錄（條件與其他參數不變）。</div>'+
+    '</section>';
+}
+function applyStartInvest(panel){
+  var st=active();
+  if(st.oos){ toast("樣本外驗證策略參數已鎖定，先複製成一般策略再改"); return; }
+  if(ui.startInvestBusy||ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
+      ui.autoOptLoop.running||ui.fixedSignal.running){
+    toast("回測或 AI 自動優化正在計算中，等它完成後再開始"); return;
+  }
+  var dateInp=panel.querySelector("[data-si-date]");
+  var capInp=panel.querySelector("[data-si-capital]");
+  var date=dateInp?String(dateInp.value||"").trim():"";
+  var capital=capInp?Math.round(parseFloat(capInp.value)):NaN;
+  function fail(text){
+    ui.startInvestMsg={id:st.id,html:"<p><b>沒有開始：</b>"+esc(text)+"</p>"};
+    renderContent(); toast(text);
+  }
+  if(!date||!parseDate(date)) return fail("先填開始投資日期。");
+  if(!isFinite(capital)||capital<1000)
+    return fail("資金規模要填至少 1,000 元的數字。");
+  var latest=(ui.priceDb&&ui.priceDb.last)?String(ui.priceDb.last):"";
+  if(latest&&date>latest)
+    return fail("開始日期 "+fmtFullDate(date)+" 晚於股價資料最新日 "+
+      fmtFullDate(latest)+"，還沒有那天以後的行情可算；要現在開始就填 "+
+      fmtFullDate(latest)+"。");
+  if(st.params.end&&date>st.params.end)
+    return fail("開始日期晚於目前回測結束日期 "+fmtFullDate(st.params.end)+
+      "，先到 AI 優化進階參數把結束日期放寬或留空。");
+  st.params.start=date;
+  st.params.capital=capital;
+  var goal=goalOf(st); goal.start=date; goal.capital=capital;
+  st.code=generatedCode(st);
+  var conds=researchOf(st).conditions;
+  if(!conds.length){
+    ui.startInvestMsg={id:st.id,html:"<p><b>已設定開始投資日期 "+
+      esc(fmtFullDate(date))+"、資金規模 "+fmtNum(capital)+" 元。</b></p>"+
+      "<p>這支策略還沒有選股條件，無法依指定日期空手建倉重跑；報告期間已照開始日期篩選，持股與交易紀錄維持原紀錄、沒有重算。先到「AI 研究」選條件跑出策略，再回來用指定日期與資金開始。</p>"};
+    touch(); renderAll();
+    toast("已設定開始日期與資金；這支策略沒有選股條件，未重跑");
+    return;
+  }
+  ui.startInvestBusy=true;
+  ui.startInvestMsg={id:st.id,html:"<p>正在從 <b>"+esc(fmtFullDate(date))+
+    "</b>、資金 <b>"+fmtNum(capital)+" 元</b>空手重跑…</p>"};
+  touch(); renderAll();
+  runBacktestFlow(st,{startInvest:true}).then(function(html){
+    ui.startInvestBusy=false;
+    ui.startInvestMsg={id:st.id,html:html};
+    pushChat(st,"bot",null,html);
+    touch(); renderAll();
+    var meta=st.backtestMeta;
+    if(meta&&String(meta.start||"")===date&&Math.round(meta.capital||0)===capital)
+      toast("已從 "+fmtFullDate(date)+"、資金 "+fmtNum(capital)+" 元開始，報告與持股已更新");
+    else
+      toast("這次沒有跑成，原因寫在上方區塊與 AI 研究對話");
+  });
+}
+
 /* ---------- 報告頁籤 ---------- */
 function reportHTML(st){
   var eqRows=filteredEquity(st);
@@ -5285,7 +5428,7 @@ function reportHTML(st){
   }else{
     hero='<section class="block">'+heroHTML(st,m)+'</section>';
   }
-  return rulesBarHTML(st)+hero+splitReportHTML(st)+fixedSignalReportHTML(st)+checkupHTML(st,m)+monteCarloHTML(m)+monthlyHTML(st,m)+tradesHTML(st)+
+  return startInvestHTML(st)+rulesBarHTML(st)+hero+splitReportHTML(st)+fixedSignalReportHTML(st)+checkupHTML(st,m)+monteCarloHTML(m)+monthlyHTML(st,m)+tradesHTML(st)+
     (ui.reportPro?oosExplainHTML(st,m)+backtestMetaHTML(st):"")+
     '<div class="pro-toggle"><button type="button" class="btn" id="proToggle">'+
     (ui.reportPro?"換回簡易版":"換成專業版")+'</button></div>'+
@@ -7342,9 +7485,24 @@ detail+'</div>'+order+'</section>';
 }
 function holdingsHTML(st){
 if(!st.holdings.length){
-return '<section class="block"><div class="block-head"><h2>持股明細</h2><span class="note">富邦 API 尚未連線</span></div>'+
+var siMeta=st.backtestMeta;
+if(siMeta&&siMeta.periodStart){
+return startInvestHTML(st)+
+'<section class="block"><div class="block-head"><h2>持股明細</h2><span class="note">目前空手</span></div>'+
+'<div class="card empty"><h3>目前沒有持股，現金 '+
+fmtNum(Math.round(siMeta.finalCash!=null?siMeta.finalCash:(siMeta.capital||0)))+' 元</h3>'+
+'<p>已從 '+(siMeta.start?esc(fmtFullDate(siMeta.start))+"（":"")+
+'資金 '+fmtNum(Math.round(siMeta.capital||0))+' 元'+(siMeta.start?"）":"")+
+'開始，算到 '+esc(fmtFullDate(siMeta.periodEnd))+' 尚無買進'+
+(siMeta.skippedCashBuys?'：符合條件的股票現金不足買滿設定股數，跳過 '+
+fmtNum(siMeta.skippedCashBuys)+' 次（提高資金規模或改零股小股數再開始）':
+'：這段期間沒有股票同時符合全部條件，或符合的股票現金不足')+
+'。現金全保留、沒有借錢買股；改上方開始日期或資金規模可重新開始。</p></div></section>';
+}
+return startInvestHTML(st)+
+'<section class="block"><div class="block-head"><h2>持股明細</h2><span class="note">富邦 API 尚未連線</span></div>'+
 '<div class="card empty"><h3>尚無持股資料</h3>'+
-'<p>跑一次股價資料庫回測，這裡會顯示回測期末持股明細；或從富邦資料庫匯出持股（代號、名稱、股數、成本價、現價）後匯入。公開頁面不連線即時帳戶，持股只保存在此瀏覽器。</p>'+
+'<p>在上方填開始投資日期與資金規模，按「用這個日期與資金開始」就會依策略建倉並顯示持股；或從富邦資料庫匯出持股（代號、名稱、股數、成本價、現價）後匯入。公開頁面不連線即時帳戶，持股只保存在此瀏覽器。</p>'+
 '<div class="row"><button type="button" class="btn primary" data-open-import="holdings">匯入持股資料</button></div></div></section>';
 }
 var data=buildHoldRows(st), rows=data.rows;
@@ -7539,7 +7697,7 @@ var detailSection='<section class="block"><div class="block-head hold-head"><h2>
 (st.oos?'<p class="small muted" style="margin-top:12px">目前持有 '+st.oos.currentSymbol+'（'+(OOS_NAMES[st.oos.currentSymbol]||"")+'），自 '+fmtShortDate(st.oos.currentSince)+' 起，依回測最後一筆持倉切換。進場價未提供，盈虧不顯示假數字；股數照策略買進訊號一張 1,000 股。這是回測持倉，不是即時帳戶持股。</p>':"")+
 (!st.backtestMeta&&!st.oos?'<p class="small muted" style="margin-top:12px">資料來源：'+esc(st.source||"富邦 API 資料庫匯出")+'。匯入持股沒有進場日／訊號日欄位時明說未提供，盈虧以成本價為基準。</p>':"")+
 '</section>';
-return mapSection+nextRebHTML(st,data)+detailSection;
+return mapSection+startInvestHTML(st)+nextRebHTML(st,data)+detailSection;
 }
 function nextRebalanceDate(st){
   var last=st.equity&&st.equity.length?st.equity[st.equity.length-1].date:null;
@@ -7637,7 +7795,7 @@ function aiHTML(st){
     (st.oos?'<div class="lock-note" style="margin:0 20px 14px"><b>這支策略的參數已鎖定：</b>126 日動量、200 日均線只用 2015–2020 訓練期從 72 組中依夏普選出，2021–2026 驗證期未參與選參。下方欄位只影響報告期間篩選與成本敏感度試算，不會重跑策略、也不會用驗證期重新調參數——調了就不再是樣本外驗證。</div>':"")+
     '<div class="card" style="border:none;box-shadow:none"><div class="param-grid">'+
       unitSettingHTML("unitSettingOpt",false,st)+
-      field("start","回測開始日期","date","","留空表示用資料第一天")+
+      field("start","開始投資日期","date","","指定日期空手開始；留空表示用資料第一天。報告頁上方「從指定日期開始投資」同一設定")+
       field("end","回測結束日期","date","","留空表示用資料最後一天")+
       field("holdingsCount","持股檔數","number","1")+
       '<div class="field"><label for="param-rebalance">換股方式（獨立條件・'+(rebalanceLockedOf(p)?"已鎖定":"未鎖定")+'）</label><select id="param-rebalance" data-param="rebalance">'+
@@ -7649,7 +7807,7 @@ function aiHTML(st){
       field("taxRate","證交稅率（%）","number","0.01","賣出時課徵，標準 0.3%")+
       field("stopLoss","單檔停損（%）","number","0.5","0 表示不設停損")+
       field("takeProfit","單檔停利（%）","number","0.5","0 表示不設停利")+
-      field("capital","起始本金（現金池，元）","number","10000",unitPhraseOf(p)+"（"+(unitModeOf(p)==="odd"?"零股":"整張")+"），賣出款回到現金池")+
+      field("capital","資金規模（起始本金，元）","number","10000",unitPhraseOf(p)+"（"+(unitModeOf(p)==="odd"?"零股":"整張")+"），賣出款回到現金池")+
       field("momentumMonths","動量期間（月）","number","1")+
       field("revenueYoyMin","月營收年增下限（%）","number","0.5","選股條件，排除合併一次性跳升")+
       field("revenueMomMin","月營收月增下限（%）","number","0.5","月與月之間的營收差條件")+
@@ -17726,7 +17884,7 @@ function goalPanelHTML(st){
     '<div class="field"><label for="goal-question">研究問題</label>'+
     '<input id="goal-question" data-goal="question" type="text" value="'+esc(g.question)+
     '" placeholder="例如：成長股抱 20 檔、每月換股穩不穩？"></div>'+
-    '<div class="field"><label for="goal-start">回測開始</label>'+
+    '<div class="field"><label for="goal-start">開始投資日期（回測開始）</label>'+
     '<input id="goal-start" data-goal="start" type="date" value="'+esc(g.start)+'"></div>'+
     '<div class="field"><label for="goal-end">回測結束（留空＝迄今）</label>'+
     '<input id="goal-end" data-goal="end" type="date" value="'+esc(g.end)+'"></div>'+
@@ -17744,7 +17902,7 @@ function goalPanelHTML(st){
     sel("benchmark","比較基準",[["大盤","大盤"],["0050","0050 元大台灣50"]])+
     sel("benchPrice","基準股價",[["收盤","收盤"],["還原收盤","還原收盤"]])+
     unitSettingHTML("unitSettingResearch",false,st)+
-    num("capital","起始本金（現金池，元）","10000","預設 100 萬，"+unitPhraseOf(st.params)+"（"+(unitModeOf(st.params)==="odd"?"零股":"整張")+"）")+
+    num("capital","資金規模（起始本金，元）","10000","預設 100 萬，"+unitPhraseOf(st.params)+"（"+(unitModeOf(st.params)==="odd"?"零股":"整張")+"）")+
     num("feeRate","交易成本・手續費率（%）","0.0001","台股標準 0.1425%")+
     num("feeDiscount","手續費折扣（折）","0.1","例如 6 表示六折，引擎與持股／交易紀錄同口徑")+
     num("taxRate","證交稅率（%）","0.01","賣出時課徵，標準 0.3%")+
@@ -18332,7 +18490,8 @@ function generatedCode(st){
     '    "換股方式（獨立條件）": "'+freqSwap(p.rebalance)+
       (rebalanceLockedOf(p)?'（已鎖定，AI 優化不可改變）':'（未鎖定，AI 優化可比較其他方式）')+'",',
     '    "持股檔數": '+p.holdingsCount+',',
-    '    "起始本金": '+(p.capital||1000000)+',  # 現金池起點，賣出款回到現金池',
+    '    "開始投資日期": "'+(p.start||"資料第一天")+'",  # 指定日期空手開始，開始日先建倉',
+    '    "資金規模": '+(p.capital||1000000)+',  # 起始本金現金池，賣出款回到現金池，現金不足跳過',
     '    "買賣單位": "'+(unitModeOf(p)==="odd"?"零股":"整張")+'", "每訊號買進股數": '+entrySharesOf(p)+',  # 用起始本金現金池買，總資產變大不放大股數，現金不足跳過',
     '    "停損": '+(p.stopLoss?p.stopLoss/100:0)+',',
     '    "移動停利": '+(p.trailingStop?p.trailingStop/100:0)+
@@ -22216,8 +22375,14 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
   }
   if(firstReb>0){
     if(lite) equity.push(cfg.capital);
-    else equity.push({date:intToDateStr(cal.dates[firstReb-1]),value:cfg.capital,
-      bench:cal.bench?cal.bench[firstReb-1]:null});
+    else{
+      /* 期初現金列日期不早於指定開始日，報告期間篩選才不會把
+         本金基準列切掉、年化與累計報酬少算第一天 */
+      var baseDateStr=intToDateStr(cal.dates[firstReb-1]);
+      if(cfg.start&&baseDateStr<cfg.start) baseDateStr=cfg.start;
+      equity.push({date:baseDateStr,value:cfg.capital,
+        bench:cal.bench?cal.bench[firstReb-1]:null});
+    }
   }
   for(var dayIdx=firstReb;dayIdx<=endIdx;dayIdx++){
     var dateInt=cal.dates[dayIdx], dateStr=intToDateStr(dateInt);
@@ -22318,6 +22483,11 @@ function runBacktestCore(opts){
     return Promise.reject(new Error("回測期間太短或資料不足：需要至少約 "+cfg.lookback+
       " 個交易日暖身（算指標）再加一段持有期，請確認股價資料庫日期範圍與回測起訖參數"));
   var rebIdxList=rebalanceIndices(calDates,cfg.rebalance,minRebIdx,endIdx);
+  /* 指定日期開始投資：開始日（或暖身後第一個可算日）先建倉，
+     不等下一個定期換股日；之後照原換股方式 */
+  if(cfg.initialAtStart&&minRebIdx<=endIdx&&
+      rebIdxList.indexOf(minRebIdx)<0)
+    rebIdxList.unshift(minRebIdx);
   if(rebIdxList.length<(opts.minRebalances||2))
     return Promise.reject(new Error(cfg.rebalance==="daily"
       ?"訊號日不足，請放寬回測期間"
@@ -22401,7 +22571,7 @@ function runBacktestCore(opts){
           avgHoldDays:sim.avgHoldDays, slippage:cfg.slippage, finalCash:sim.finalCash,
           avgEligible:avgEligible, everHeldCount:symbols.length,
           tradesTotal:sim.trades.length,
-          capital:cfg.capital, stopLoss:cfg.stopLoss, takeProfit:cfg.takeProfit,
+          capital:cfg.capital, start:cfg.start||"", initialAtStart:!!cfg.initialAtStart, stopLoss:cfg.stopLoss, takeProfit:cfg.takeProfit,
           trailingStop:cfg.trailingStop, trailingArm:cfg.trailingArm,
           timeStopDays:cfg.timeStopDays, timeStopReturn:cfg.timeStopReturn,
           maxHoldDays:cfg.maxHoldDays, slowDays:cfg.slowDays,
@@ -23151,6 +23321,10 @@ function runBacktestFlow(st,opts){
      滿意才按套用。一鍵套用預設版（manual 非 trialOnly）
      維持原本較好直接套用的行為。 */
   var trialOnly=!!opts.trialOnly;
+  /* 指定日期開始投資：開始日先建倉、期間再短也照跑（現在開始
+     可能只有一天資料），0 買進也是正式結果（空手、現金保留），
+     直接寫入報告／持股，不當試跑擋下 */
+  var startInvest=!!opts.startInvest;
   var baseline=manual?manualBaseline(st):null;
   var r=researchOf(st), split=splitConditions(r.conditions);
   if(!r.conditions.length)
@@ -23225,9 +23399,13 @@ function runBacktestFlow(st,opts){
         });
         return chain;
       }
-      function runOnce(runCfg,label){
+      function runOnce(runCfg,label,extra){
+        if(extra&&extra.initialAtStart)
+          runCfg=Object.assign({},runCfg,{initialAtStart:true});
         return runBacktestCore({
         cfg:runCfg, calendarStock:calStock,
+        minSpanDays:extra?extra.minSpanDays:undefined,
+        minRebalances:extra?extra.minRebalances:undefined,
         onProgress:function(text,pct){
           setBtProgress(label+"："+text,pct); },
         forEachStock:function(cb){
@@ -23282,16 +23460,21 @@ function runBacktestFlow(st,opts){
       /* 全期間連續持有跑完後，驗證期另外切分日空手重算真跑
          一次（不帶訓練期末持股延續），與固定訊號同一口徑；
          空手重算失敗不拖垮全期間結果，驗證期顯示 — 並明說。 */
-      return runOnce(cfg,"全期間").then(function(result){
+      return runOnce(cfg,startInvest?"指定日期開始":"全期間",
+        startInvest?{initialAtStart:true,minSpanDays:0,minRebalances:1}:null
+      ).then(function(result){
         /* 0 成交不是 0% 成績（King 回報）：不跑驗證期重算，
            改逐條件檢查哪個條件卡住，結果不覆蓋先前報告 */
-        if(!(result.meta.tradesTotal>0)){
+        if(!(result.meta.tradesTotal>0)&&!startInvest){
           setBtProgress("這次回測沒有成交，正在逐條件檢查哪個條件卡住…",0.9);
           return funnelRates().then(function(rates){
             return {result:result,splitData:null,noTrade:true,rates:rates};
           });
         }
         var splitCfg0=splitCfgOf(goalOf(st));
+        /* 開始日晚於切分日時訓練期沒有資料，不跑切分空手重算 */
+        if(startInvest&&splitCfg0&&cfg.start&&splitCfg0.date<=cfg.start)
+          splitCfg0=null;
         var splitData=splitCfg0
           ?splitMetricsOf(result.equity,splitCfg0.date):null;
         if(!splitData) return {result:result,splitData:null};
@@ -23554,6 +23737,54 @@ function runBacktestFlow(st,opts){
       (manual?'<button type="button" class="btn" disabled>已一鍵套用</button>':"")+
       '<button type="button" class="btn" data-base-opt-current="1">以這組為固定基礎，直接做 AI 優化</button>'+
       '<button type="button" class="btn primary" data-goto-report="1">看完整報告</button></div>';
+    if(startInvest){
+      var buys=result.trades.filter(function(t){ return t.side==="buy"; });
+      var firstBuyDate=buys.length?buys.reduce(function(a,t){
+        return t.date<a?t.date:a; },buys[0].date):null;
+      var firstBuys=firstBuyDate?buys.filter(function(t){
+        return t.date===firstBuyDate; }):[];
+      var endValue=result.equity.length?
+        result.equity[result.equity.length-1].value:cfg.capital;
+      var periodDays=(result.meta.periodStart&&result.meta.periodEnd)?
+        Math.round((parseDate(result.meta.periodEnd)-
+          parseDate(result.meta.periodStart))/86400000):0;
+      html="<p><b>已從 "+esc(fmtFullDate(cfg.start))+"、資金 "+
+        fmtNum(cfg.capital)+" 元開始投資</b>（空手建倉，現金不足跳過、不借錢），"+
+        "算到 "+esc(fmtFullDate(result.meta.periodEnd))+"。</p>";
+      if(firstBuys.length)
+        html+="<p>第一筆買進："+esc(fmtFullDate(firstBuyDate))+" 買 "+
+          fmtNum(firstBuys.length)+" 檔（"+
+          esc(firstBuys.slice(0,8).map(function(t){
+            return (t.name||t.symbol)+" "+t.symbol; }).join("、"))+
+          (firstBuys.length>8?" 等":"")+"），每檔 "+
+          fmtNum(result.meta.entryShares||1000)+" 股，買進前都檢查過剩餘現金（含成本）。</p>";
+      else
+        html+="<p><b>尚無買進，現金全保留 "+
+          fmtNum(Math.round(result.meta.finalCash))+" 元。</b>"+
+          (result.meta.skippedCashBuys?
+            "符合條件的股票現金不足買滿 "+fmtNum(result.meta.entryShares||1000)+
+            " 股，跳過 "+fmtNum(result.meta.skippedCashBuys)+
+            " 次；提高資金規模或改零股小股數再開始。":
+            "這段期間沒有股票同時符合全部條件（平均每次符合 "+
+            (result.meta.avgEligible!=null?result.meta.avgEligible.toFixed(1):"—")+
+            " 檔）；等訊號出現再開始，或放寬條件。")+"</p>";
+      html+="<p>目前：總資產 <b>"+fmtNum(Math.round(endValue))+" 元</b>"+
+        "（現金 "+fmtNum(Math.round(result.meta.finalCash))+" 元）・持股 "+
+        fmtNum(result.holdings.length)+" 檔・買賣紀錄 "+
+        fmtNum(result.meta.tradesTotal)+" 筆"+
+        (result.meta.skippedCashBuys&&firstBuys.length?
+          "・現金不足跳過 "+fmtNum(result.meta.skippedCashBuys)+" 次":"")+
+        (m&&periodDays>=60?
+          "・累計報酬 <b class=\""+cls(m.total)+"\">"+fmtPct(m.total)+
+          "</b>・年化 <b class=\""+cls(m.cagr)+"\">"+fmtPct(m.cagr)+"</b>":
+          (m?"・累計報酬 <b class=\""+cls(m.total)+"\">"+fmtPct(m.total)+
+            "</b>（期間太短，不列年化）":""))+
+        "。報告、持股、交易紀錄與每月損益已照這個開始日期與資金更新。</p>"+
+        skippedNoteHTML(split.skipped,st.params)+
+        '<div class="msg-actions">'+
+        '<button type="button" class="btn primary" data-si-goto-holdings="1">看持股明細</button>'+
+        '<button type="button" class="btn" data-goto-report="1">看完整報告</button></div>';
+    }
     if(manualBetter) showManualApplyModal(st,{metrics:cmpOldM},cmpNewM,
       newScore,{useTrain:useTrain,cmpLabel:cmpLabel,splitData:splitData},
       diffOldSnap?diffListHTML:null);
@@ -27008,6 +27239,40 @@ function bindContent(st){
   if(isWatchTab(ui.tab)) bindWatch();
   if(isPhase2Tab(ui.tab)) bindPhase2();
   if(isPhase3Tab(ui.tab)) bindPhase3();
+  document.querySelectorAll("[data-si-apply]").forEach(function(b){
+    b.addEventListener("click",function(){
+      var panel=b.closest("[data-si-panel]");
+      if(panel) applyStartInvest(panel);
+    });
+  });
+  document.querySelectorAll("[data-si-latest]").forEach(function(b){
+    b.addEventListener("click",function(){
+      var panel=b.closest("[data-si-panel]");
+      var inp=panel?panel.querySelector("[data-si-date]"):null;
+      if(inp){ inp.value=b.getAttribute("data-si-latest"); inp.focus(); }
+    });
+  });
+  document.querySelectorAll("[data-si-capital-chip]").forEach(function(b){
+    b.addEventListener("click",function(){
+      var panel=b.closest("[data-si-panel]");
+      var inp=panel?panel.querySelector("[data-si-capital]"):null;
+      if(inp){ inp.value=b.getAttribute("data-si-capital-chip");
+        inp.dispatchEvent(new Event("input")); inp.focus(); }
+    });
+  });
+  document.querySelectorAll("[data-si-capital]").forEach(function(inp){
+    inp.addEventListener("input",function(){
+      var panel=inp.closest("[data-si-panel]");
+      var wan=panel?panel.querySelector("[data-si-capital-wan]"):null;
+      var v=parseFloat(inp.value);
+      if(wan) wan.textContent=isFinite(v)&&v>0?fmtMoney(v):"—";
+    });
+  });
+  document.querySelectorAll("[data-si-goto-holdings]").forEach(function(b){
+    b.addEventListener("click",function(){
+      ui.tab="holdings"; renderTabs(); renderContent(); window.scrollTo(0,0);
+    });
+  });
   document.querySelectorAll("[data-open-import]").forEach(function(b){
     b.addEventListener("click",function(){ openImport(b.getAttribute("data-open-import")); });
   });
