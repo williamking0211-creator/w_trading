@@ -2935,6 +2935,24 @@ function loadState(){
           }
           /* 滾動式前向回測已移除（King 指定）：舊存檔的滾動結果與套用紀錄清掉，不再顯示也不再跑 */
           delete x.walkForward; delete x.wfApplied;
+          /* 實際策略舊檔修復（King 2026-12-21 回報）：複製成
+             「實際＋原名稱」後若當天建倉沒跑成，舊版會把原模擬
+             策略的報告／持股／每月損益整份留下來，看起來像
+             實際策略還停在舊日期。開頁時檢查：實際策略的報告
+             不是從開始日空手跑出來的（meta 沒有 initialAtStart
+             且期間早於開始日），就切成開始日當天空手待建倉，
+             原模擬策略不動；按「用這個日期與資金開始」即建倉。 */
+          if(x.isActual&&x.params&&x.params.start){
+            var am=x.backtestMeta;
+            var staleActual=!am||(!am.initialAtStart&&
+              ((am.periodStart&&am.periodStart<x.params.start)||
+               (x.equity&&x.equity.length&&
+                x.equity[0].date<x.params.start)));
+            if(staleActual)
+              resetActualToStart(x,x.params.start,
+                Math.round(x.params.capital)||1000000,
+                "舊模擬報告已清除，待當天建倉");
+          }
           if(x.fixedSignal&&x.fixedSignal.params&&
               x.fixedSignal.params.sortBy)
             delete x.fixedSignal;
@@ -3139,6 +3157,11 @@ function filteredEquity(st){
   var p=st.params, rows=st.equity.slice();
   if(p.start) rows=rows.filter(function(r){ return r.date>=p.start; });
   if(p.end) rows=rows.filter(function(r){ return r.date<=p.end; });
+  /* 實際策略開始日是今天、資料只到前一交易日先建倉時，
+     淨值日期是最新交易日，照開始日篩會整段不見；顯示
+     最新交易日的當天資訊並在訊息明說資料日，不留空白。 */
+  if(!rows.length&&st.isActual&&st.equity.length)
+    return st.equity.slice();
   return rows;
 }
 function computeMetrics(rows){
@@ -3153,11 +3176,26 @@ function computeMetrics(rows){
      每年交易損益複利同一口徑；波動率與夏普仍用 252 日年化。 */
   var years=calYears;
   var total=last.value/first.value-1;
-  var cagr=Math.pow(last.value/first.value,1/years)-1;
+  /* 當天剛建倉（起訖同一天）：累計報酬就是當天損益（多半是買進
+     成本），不可把一天成本複利換算成年化 -38% 之類的假年化；
+     cagr 先等於累計，畫面標「當天累計、年化尚無」。 */
+  var sameDay=Math.round((d1-d0)/86400000)===0;
+  var cagr=sameDay?total:Math.pow(last.value/first.value,1/years)-1;
   var benchCagr=null, benchTotal=null;
-  if(first.bench!=null && last.bench!=null && first.bench>0){
-    benchTotal=last.bench/first.bench-1;
-    benchCagr=Math.pow(last.bench/first.bench,1/years)-1;
+  /* 大盤基準照日期對齊：0050 資料比其他股票晚一天時，期末列
+     bench 可能是空值，改用序列裡第一筆／最後一筆有基準的列
+     與它們自己的日期算，不因最後一天缺基準就整段沒有大盤。 */
+  var benchFirst=null, benchLast=null;
+  rows.forEach(function(r){
+    if(r.bench!=null&&isFinite(r.bench)&&r.bench>0){
+      if(!benchFirst) benchFirst=r; benchLast=r; } });
+  if(benchFirst&&benchLast&&benchFirst!==benchLast){
+    benchTotal=benchLast.bench/benchFirst.bench-1;
+    var benchYears=Math.max((parseDate(benchLast.date)-
+      parseDate(benchFirst.date))/86400000/365.25,1/365.25);
+    benchCagr=Math.pow(benchLast.bench/benchFirst.bench,1/benchYears)-1;
+  }else if(benchFirst&&benchLast&&sameDay){
+    benchTotal=0; benchCagr=0;
   }
   var peak=-Infinity, maxDD=0, ddSeries=[], peakIdx=0, troughIdx=0, curPeakIdx=0;
   var daily=[];
@@ -3199,7 +3237,8 @@ function computeMetrics(rows){
       }
     }
   }
-  return { rows:rows, years:years, days:Math.round((d1-d0)/86400000),
+  return { rows:rows, years:years, sameDay:sameDay,
+    days:Math.round((d1-d0)/86400000),
     total:total, cagr:cagr, benchCagr:benchCagr, benchTotal:benchTotal,
     maxDD:maxDD, ddSeries:ddSeries, peakIdx:peakIdx, troughIdx:troughIdx, recoverDays:recoverDays,
     vol:vol, sharpe:sharpe, daily:daily, byYear:byYear, byMonth:byMonth,
@@ -3216,10 +3255,12 @@ function metricsDays(m){
 function metricsShort(m){ return !!(m&&m.years<1); }
 function metricsPeriodText(m){
   if(!m) return "";
+  if(m.sameDay) return "當天（0 天）";
   return metricsShort(m)?fmtNum(metricsDays(m))+" 天"
     :"約 "+m.years.toFixed(1)+" 年";
 }
 function metricsAnnLabel(m){
+  if(m&&m.sameDay) return "當天累計";
   return metricsShort(m)?"換算年化":"年化報酬";
 }
 /* 交易筆數全站統一口徑：以「配對交易」計（一買一賣配成一筆，
@@ -3599,7 +3640,9 @@ function renderSidebar(){
   document.getElementById("strategyList").innerHTML=list.map(function(st){
     var mAnn=computeMetrics(filteredEquity(st));
     var ann=mAnn?mAnn.cagr:null;
-    var annTip=mAnn?(metricsShort(mAnn)
+    var annTip=mAnn?(mAnn.sameDay
+      ?"當天開始建倉，累計報酬 "+fmtPct(mAnn.total)+"，年化尚無（期間 0 天不換算年化）"
+      :metricsShort(mAnn)
       ?"期間 "+metricsPeriodText(mAnn)+"，累計報酬 "+fmtPct(mAnn.total)+"，換算年化 "+fmtPct(ann)
       :"期間"+metricsPeriodText(mAnn)+"，累計報酬 "+fmtPct(mAnn.total)+"，年化報酬 "+fmtPct(ann)):"";
     return '<button type="button" class="strategy-item'+(st.id===state.activeId?" on":"")+'" data-strategy="'+st.id+'"'+
@@ -3608,7 +3651,7 @@ function renderSidebar(){
       (st.equity.length?"・"+fmtNum(st.equity.length)+" 個交易日淨值":"・尚無資料")+'</span></span>'+
       sparkline(st)+
       '<span class="sann"><b class="'+cls(ann)+' num">'+(ann==null?"—":fmtPct(ann))+'</b><span>'+
-      (mAnn&&metricsShort(mAnn)?"換算年化":"年化")+'</span></span>'+
+      (mAnn&&mAnn.sameDay?"當天累計":(mAnn&&metricsShort(mAnn)?"換算年化":"年化"))+'</span></span>'+
     '</button>';
   }).join("");
   document.getElementById("mobileStrategies").innerHTML=state.strategies.map(function(st){
@@ -3620,7 +3663,7 @@ function renderSidebar(){
     el.addEventListener("click",function(){
       state.activeId=el.getAttribute("data-strategy"); ui.monthFilter=null; ui.tradePage=1; ui.hoverIdx=null;
       if(!isStrategyTab(ui.tab)) ui.tab="report";
-      save(); renderAll();
+      save(); renderAll(); maybeAutoUpdateActual("切換策略檢查");
     });
   });
   var mn=document.getElementById("mobileNew");
@@ -4134,25 +4177,31 @@ function heroHTML(st,m){
   var cagr1y=rows1y.length>20&&years1y>=0.85?
     Math.pow(rows1y[rows1y.length-1].value/rows1y[0].value,
       1/years1y)-1:null;
-  var short=metricsShort(m), days=metricsDays(m);
+  var short=metricsShort(m), days=metricsDays(m), sameDay=!!m.sameDay;
   var yearNote=(ui.yearSel&&m.byYear[ui.yearSel]!=null)?
     ' '+ui.yearSel+' 年報酬 <b class="'+cls(m.byYear[ui.yearSel])+'">'+
     fmtPct(m.byYear[ui.yearSel])+'</b>。':"";
   var rangeLabel=fmtShortDate(m.startDate)+" – "+fmtShortDate(m.endDate);
   return '<div class="hero'+(neg?" neg":"")+'">'+
-    '<div class="label">'+(short?"換算年化（期間不到一年）":"年化報酬")+'</div>'+
+    '<div class="label">'+(sameDay?"當天累計報酬（剛建倉，年化尚無）":(short?"換算年化（期間不到一年）":"年化報酬"))+'</div>'+
     '<div class="range num">'+esc(rangeLabel)+'</div>'+
     '<div class="big '+(neg?"down":"up")+' num">'+fmtPct(m.cagr).replace("%",'<span class="pct">%</span>')+
-      (m.benchCagr!=null?'<span class="bench">- - - '+esc(st.benchName||"大盤")+' '+(short?"換算年化 ":"")+fmtPct(m.benchCagr)+'</span>':"")+'</div>'+
-    (short?'<p class="sentence">這段期間 <b>'+fmtNum(days)+' 天</b>，累計報酬 <b class="'+
+      (m.benchCagr!=null?'<span class="bench">- - - '+esc(st.benchName||"大盤")+' '+(sameDay?"當天累計 ":(short?"換算年化 ":""))+fmtPct(m.benchCagr)+'</span>':"")+'</div>'+
+    (sameDay?'<p class="sentence">這是<b>當天（'+esc(fmtFullDate(m.endDate))+'）開始</b>的資訊：總資產 <b>'+
+      fmtNum(Math.round(m.rows[m.rows.length-1].value))+' 元</b>，累計報酬 <b class="'+cls(m.total)+'">'+
+      fmtPct(m.total)+'</b>（主要是當天買進成本），持股 <b>'+fmtNum((st.holdings||[]).length)+
+      ' 檔</b>'+(st.backtestMeta&&st.backtestMeta.finalCash!=null?'、現金 <b>'+
+      fmtNum(Math.round(st.backtestMeta.finalCash))+' 元</b>':"")+
+      '。期間 0 天不換算年化；之後每個交易日更新，報告與持股就從今天往後累計，不沿用原模擬策略的舊報告。</p>':
+    short?'<p class="sentence">這段期間 <b>'+fmtNum(days)+' 天</b>，累計報酬 <b class="'+
       cls(m.total)+'">'+fmtPct(m.total)+'</b>，換算年化 <b class="'+cls(m.cagr)+'">'+
       fmtPct(m.cagr)+'</b>（把這 '+fmtNum(days)+' 天的報酬按複利換算成一年；期間短，換算後數字會放大，僅供換算參考）'+
       (m.benchTotal!=null?'。同期'+esc(st.benchName||"大盤")+'累計 <b class="'+cls(m.benchTotal)+'">'+
         fmtPct(m.benchTotal)+'</b>，換算年化 <b class="'+cls(m.benchCagr)+'">'+fmtPct(m.benchCagr)+'</b>':"")+'。</p>':"")+
-    '<p class="sentence">'+m.yearsList.length+' 個曆年中有 '+m.upYears+' 年上漲。從高點最深跌過 '+
+    (sameDay?"":'<p class="sentence">'+m.yearsList.length+' 個曆年中有 '+m.upYears+' 年上漲。從高點最深跌過 '+
       fmtPct(Math.abs(m.maxDD)).replace("+","")+'。'+
       (cagr1y!=null?'近一年年化 <b class="'+cls(cagr1y)+'">'+fmtPct(cagr1y)+'</b>。':"")+
-      yearNote+'</p>'+
+      yearNote+'</p>')+
     '<div class="chart-wrap">'+heroChart(m)+
       '<div class="readout num">'+readout+'</div>'+
       '<div class="mult-badge num">'+m.multiple.toFixed(1)+'×</div>'+
@@ -4173,7 +4222,8 @@ function heroHTML(st,m){
     '</div></div>'+
     '<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700;color:var(--red-dark)">怎麼算的</summary>'+
     '<p class="small muted" style="line-height:1.8">年化報酬＝（期末淨值／期初淨值）^(1／年數)−1，年數以實際天數÷365.25 計；'+
-    (short?'這段只有 '+fmtNum(days)+' 天，換算年化＝（1＋累計報酬 '+fmtPct(m.total)+'）^(365.25÷'+fmtNum(days)+')−1＝'+fmtPct(m.cagr)+'，大盤基準同樣換算。期間越短，換算後放大越多，不代表一年真的會賺這麼多。':"")+
+    (sameDay?'當天剛建倉，期間 0 天，只列累計報酬、不換算年化；把一天的買進成本複利換算成年化會變成誇張的假數字。':
+    short?'這段只有 '+fmtNum(days)+' 天，換算年化＝（1＋累計報酬 '+fmtPct(m.total)+'）^(365.25÷'+fmtNum(days)+')−1＝'+fmtPct(m.cagr)+'，大盤基準同樣換算。期間越短，換算後放大越多，不代表一年真的會賺這麼多。':"")+
     (neg?'綠線':'紅線')+'是策略、灰色虛線是大盤基準，兩者都歸一到期初＝1。下方綠色區塊是回撤（離前高多遠）。近一年年化用最近約一年淨值以日曆年換算，整段不到一年時不另列。點年度色塊看該年報酬，拖曳曲線看任一天的累計報酬與回撤。</p></details>'+
   '</div>';
 }
@@ -4630,7 +4680,9 @@ function monthlyHTML(st,m){
      跟上方淨值年化對起來。期末資產＝起始本金＋交易損益總計，
      投資年數＝淨值起訖的日曆年數，與 computeMetrics 同一口徑。 */
   var tradeAnn=null, equityEndScaled=null, reconDiff=null;
-  if(m&&m.years>0&&t.gain!=null&&amts.capital>0&&
+  if(m&&m.sameDay&&t.gain!=null&&amts.capital>0)
+    tradeAnn=t.gain/amts.capital;
+  else if(m&&m.years>0&&t.gain!=null&&amts.capital>0&&
      amts.capital+t.gain>0)
     tradeAnn=Math.pow((amts.capital+t.gain)/amts.capital,
       1/m.years)-1;
@@ -4649,7 +4701,7 @@ function monthlyHTML(st,m){
       '<div class="sub">已平倉 '+fmtNum(t.closed)+' 筆・持有中 '+fmtNum(t.open)+' 筆</div></div>'+
     '<div class="md-item"><div class="k">'+(m?metricsAnnLabel(m):"年化報酬")+'</div><div class="v num '+cls(tradeAnn)+'">'+
       (tradeAnn==null?"無法計算":fmtPct(tradeAnn))+'</div>'+
-      '<div class="sub">'+(m?(metricsShort(m)?(metricsPeriodText(m)+"累計換算"):("約 "+m.years.toFixed(2)+" 年")):"")+'</div></div>'+
+      '<div class="sub">'+(m?(m.sameDay?"當天剛建倉，年化尚無":metricsShort(m)?(metricsPeriodText(m)+"累計換算"):("約 "+m.years.toFixed(2)+" 年")):"")+'</div></div>'+
     '<div class="md-item"><div class="k">起始本金</div><div class="v num">'+fmtNum(Math.round(amts.capital))+' 元</div></div>'+
   '</div>';
   var rLines=[];
@@ -5563,12 +5615,58 @@ function rulesBarHTML(st){
    但開始日之前不買股、不偷看未來。設定同步寫回策略參數與
    研究目標（AI 優化進階參數／研究目標同一組數字）。 */
 function isActualStrategy(st){ return !!(st&&st.isActual); }
+/* 實際策略切成開始日當天資訊（King 指定）：報告、持股、交易
+   紀錄、每月損益、固定參數回測全部從開始日重新累計，絕不
+   沿用原模擬策略的舊數字。按下開始後先切成當天空手（現金＝
+   資金規模），建倉跑完再換成當天持股；建倉沒跑成也只顯示
+   當天空手＋原因，不會跳回舊報告。 */
+function resetActualToStart(st,date,capital,note){
+  capital=Math.round(capital)||1000000;
+  st.equity=[{date:date,value:capital,bench:null}];
+  st.trades=[]; st.holdings=[];
+  delete st.fixedSignal; delete st.appliedSnapshot;
+  delete st.pendingManualTrial; st.pendingManualTrials=[];
+  delete st.oos;
+  st.backtestMeta={ ranAt:new Date().toISOString(), universeCount:0,
+    calendarSymbol:null, periodStart:date, periodEnd:date,
+    rebalance:(st.params&&st.params.rebalance)||"monthly",
+    rebalanceCount:0,
+    holdingsCount:Math.max(1,Math.round(
+      (st.params&&st.params.holdingsCount)||10)),
+    entryShares:entrySharesOf(st.params||{}),
+    unitMode:unitModeOf(st.params||{}),
+    oddShares:oddSharesOf(st.params||{}),
+    fixedShares:true, skippedCashBuys:0, cashCheck:null,
+    avgHoldings:0, avgCashRatio:1, avgHoldDays:null,
+    slippage:(st.params&&st.params.slippage)||0,
+    finalCash:capital, avgEligible:0, everHeldCount:0,
+    tradesTotal:0, tradesStored:0, capital:capital, start:date,
+    effectiveStart:date, initialAtStart:true, actualStartOnly:true,
+    actualNote:note||"",
+    stopLoss:(st.params&&st.params.stopLoss)||0,
+    takeProfit:(st.params&&st.params.takeProfit)||0,
+    trailingStop:(st.params&&st.params.trailingStop)||0,
+    trailingArm:(st.params&&st.params.trailingArm)||0,
+    used:[], skipped:[], definitions:[] };
+  st.source="實際跟單（"+fmtFullDate(date)+" 開始，資金 "+
+    fmtNum(capital)+" 元）";
+  st.benchName="0050 元大台灣50";
+  st.updatedAt=Date.now();
+  return st;
+}
 function actualCopyOf(st){
   var copy=JSON.parse(JSON.stringify(st));
   copy.id=uid();
   copy.name=uniqueStrategyName("實際"+st.name);
   copy.updatedAt=Date.now();
   delete copy.seedId; delete copy.exampleId;
+  /* 複製當下就清掉原模擬策略的報告／持股／交易／固定參數
+     結果，只帶條件與參數過去；開始日與資金由 applyStartInvest
+     填入後再切成當天空手，任何一步沒跑成都不會顯示舊數字。 */
+  copy.equity=[]; copy.trades=[]; copy.holdings=[];
+  delete copy.backtestMeta; delete copy.fixedSignal;
+  delete copy.appliedSnapshot; delete copy.pendingManualTrial;
+  copy.pendingManualTrials=[];
   if(copy.oos){ delete copy.oos;
     copy.params=Object.assign({},defaultParams(),copy.params,
       {feeRate:0.1425,feeDiscount:6,taxRate:0.3,slippage:0.05});
@@ -5582,7 +5680,8 @@ function startInvestHTML(st){
   var p=st.params, meta=st.backtestMeta;
   var latest=(ui.priceDb&&ui.priceDb.last)?intToDateStr(ui.priceDb.last):"";
   var first=(ui.priceDb&&ui.priceDb.first)?intToDateStr(ui.priceDb.first):"";
-  var dateVal=p.start||latest||"";
+  var today=dateStr(new Date());
+  var dateVal=p.start||today||latest||"";
   var capital=(p.capital>0)?Math.round(p.capital):1000000;
   var busy=ui.startInvestBusy||ui.btRunning||
     (ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.autoOptLoop.running||
@@ -5598,7 +5697,8 @@ function startInvestHTML(st){
     nowLine+="；目前報告結果："+esc(fmtFullDate(meta.periodStart))+
       " 至 "+esc(fmtFullDate(meta.periodEnd))+"・持股 "+
       fmtNum((st.holdings||[]).length)+" 檔"+
-      (meta.finalCash!=null?"・現金 "+fmtNum(Math.round(meta.finalCash))+" 元":"");
+      (meta.finalCash!=null?"・現金 "+fmtNum(Math.round(meta.finalCash))+" 元":"")+
+      (meta.actualStartOnly?"（當天空手待建倉，舊模擬報告不沿用）":"");
   var mismatch=meta&&((meta.start!=null&&String(meta.start||"")!==String(p.start||""))||
     (meta.capital>0&&Math.round(meta.capital)!==capital));
   var msg=(ui.startInvestMsg&&ui.startInvestMsg.id===st.id)
@@ -5621,11 +5721,15 @@ function startInvestHTML(st){
     '<div class="si-grid">'+
     '<div class="field"><label>開始投資日期</label>'+
     '<input type="date" data-si-date value="'+esc(dateVal)+'"'+
-    (first?' min="'+esc(first)+'"':"")+(latest?' max="'+esc(latest)+'"':"")+
+    (first?' min="'+esc(first)+'"':"")+' max="'+esc(today)+'"'+
     (busy?" disabled":"")+'>'+
     '<div class="help">'+(latest?"股價資料最新到 "+esc(fmtFullDate(latest))+
-      "；填最新資料日＝現在開始，填過去日期＝從那天開始模擬到現在。":"尚未匯入股價資料庫，先匯入才能重跑。")+'</div>'+
-    (latest?'<div class="si-chips"><button type="button" class="si-chip" data-si-latest="'+esc(latest)+'"'+(busy?" disabled":"")+'>用最新資料日（現在開始）</button></div>':"")+
+      "；填今天（"+esc(fmtFullDate(today))+"）＝現在開始，報告與持股都變成當天資訊"+
+      (latest<today?"（今天行情若還沒匯入，先以最新交易日 "+esc(fmtFullDate(latest))+
+        " 收盤建倉並明說，連富邦即時行情或匯入新資料後自動更新到今天）":"")+
+      "；填過去日期＝從那天開始模擬到現在。":"尚未匯入股價資料庫，先匯入才能重跑。")+'</div>'+
+    '<div class="si-chips"><button type="button" class="si-chip" data-si-latest="'+esc(today)+'"'+(busy?" disabled":"")+'>用今天（現在開始）</button>'+
+    (latest&&latest!==today?'<button type="button" class="si-chip" data-si-latest="'+esc(latest)+'"'+(busy?" disabled":"")+'>用最新資料日 '+esc(fmtShortDate(latest))+'</button>':"")+'</div>'+
     '</div>'+
     '<div class="field"><label>資金規模（元）</label>'+
     '<input type="number" data-si-capital min="1000" step="10000" value="'+capital+'"'+
@@ -5677,10 +5781,14 @@ function applyStartInvest(panel){
   if(!isFinite(capital)||capital<1000)
     return fail("資金規模要填至少 1,000 元的數字。");
   var latest=(ui.priceDb&&ui.priceDb.last)?intToDateStr(ui.priceDb.last):"";
-  if(latest&&date>latest)
-    return fail("開始日期 "+fmtFullDate(date)+" 晚於股價資料最新日 "+
-      fmtFullDate(latest)+"，還沒有那天以後的行情可算；要現在開始就填 "+
-      fmtFullDate(latest)+"。");
+  var todayStr=dateStr(new Date());
+  if(date>todayStr)
+    return fail("開始日期 "+fmtFullDate(date)+" 是未來日期，還沒有行情可算；"+
+      "要現在開始就填今天 "+fmtFullDate(todayStr)+"。");
+  /* 開始日是今天、股價資料只到前一交易日也照樣開始（King
+     指定當天資訊）：先以最新交易日收盤建倉，報告／持股日期
+     明說資料日，連富邦即時行情後現價更新到今天，匯入新
+     股價後自動延伸重跑到今天，不擋下、不留舊報告。 */
   if(st.params.end&&date>st.params.end)
     return fail("開始日期晚於目前回測結束日期 "+fmtFullDate(st.params.end)+
       "，先到 AI 優化進階參數把結束日期放寬或留空。");
@@ -5704,6 +5812,11 @@ function applyStartInvest(panel){
   st.params.start=date;
   st.params.capital=capital;
   var goal=goalOf(st); goal.start=date; goal.capital=capital;
+  /* 先切成開始日當天空手：報告、持股、交易、每月損益立刻
+     變成當天資訊，建倉跑完換成當天持股；沒跑成也只留當天
+     空手＋原因，絕不沿用原模擬策略舊數字（King 指定）。 */
+  resetActualToStart(st,date,capital,"當天空手待建倉");
+  ui.monthFilter=null; ui.tradePage=1; ui.hoverIdx=null; ui.yearSel=null;
   /* 先解析研究方向寫的條件（King 圖二有說明條件），解析出就
      填入條件格再重跑，不可直接說沒有選股條件 */
   var goalRes=applyGoalDirection(st);
@@ -5714,7 +5827,9 @@ function applyStartInvest(panel){
     ui.startInvestMsg={id:st.id,html:copyNote+"<p><b>已設定開始投資日期 "+
       esc(fmtFullDate(date))+"、資金規模 "+fmtNum(capital)+" 元。</b></p>"+
       (goalRes?goalDirectionMsgHTML(st,goalRes)
-        :"<p>這支策略還沒有選股條件，無法依指定日期空手建倉重跑；報告期間已照開始日期篩選，持股與交易紀錄維持原紀錄、沒有重算。先到「AI 研究」研究方向寫下條件按儲存，或挑條件跑出策略，再回來用指定日期與資金開始。</p>")};
+        :"<p>這支策略還沒有選股條件，無法依指定日期空手建倉重跑；<b>報告與持股已切換成 "+
+          esc(fmtFullDate(date))+" 當天空手（現金 "+fmtNum(capital)+
+          " 元），舊模擬報告不沿用。</b>先到「AI 研究」研究方向寫下條件按儲存，或挑條件跑出策略，再回來按「用這個日期與資金開始」建倉。</p>")};
     touch(); renderAll();
     toast(goalRes&&goalRes.unparsed
       ?"研究方向解析不出條件，未重跑，原因寫在上方區塊"
@@ -5741,8 +5856,380 @@ function applyStartInvest(panel){
         :"已從 "+fmtFullDate(date)+"、資金 "+fmtNum(capital)+" 元開始，報告與持股已更新");
     else
       toast("這次沒有跑成，原因寫在上方區塊與 AI 研究對話");
+    queuePrivateSyncUpload();
   });
 }
+
+/* 實際策略自動更新到最新資料日（King 指定富邦日期更新）：
+   股價資料匯入／自動匯入到新日期，或開頁時資料已比實際
+   策略報告新，就用同一開始日與資金自動重跑延伸，報告、
+   持股、交易與每月損益日期一起更新，不用手動再按一次。
+   同一資料版本只自動跑一次；跑不成保留當天空手／先前實際
+   結果並在上方區塊明說，不沿用原模擬舊報告。 */
+function maybeAutoUpdateActual(reason){
+  if(ui.startInvestBusy||ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
+      ui.autoOptLoop.running||ui.fixedSignal.running) return;
+  if(!ui.priceDb||ui.priceDb.status!=="ready"||!ui.priceDb.count||
+      !ui.priceDb.last) return;
+  var latest=intToDateStr(ui.priceDb.last);
+  var targets=state.strategies.filter(function(st){
+    if(!isActualStrategy(st)||!st.params||!st.params.start) return false;
+    if(st.params.end&&st.params.end<latest) return false;
+    var meta=st.backtestMeta;
+    if(!meta) return false;
+    if(!(meta.actualStartOnly||
+        (meta.initialAtStart&&meta.periodEnd&&meta.periodEnd<latest)))
+      return false;
+    return researchOf(st).conditions.length>0;
+  });
+  if(!targets.length) return;
+  var target=targets.filter(function(st){
+    return st.id===state.activeId; })[0]||targets[0];
+  if(!ui.actualAutoTried) ui.actualAutoTried={};
+  var key=target.id+"|"+latest+"|"+(ui.priceDb.updatedAt||"");
+  if(ui.actualAutoTried[key]) return;
+  ui.actualAutoTried[key]=true;
+  ui.startInvestBusy=true; ui.siOpen=true;
+  ui.startInvestMsg={id:target.id,html:"<p>股價資料已更新到 <b>"+
+    esc(fmtFullDate(latest))+"</b>，正在把實際策略「"+esc(target.name)+
+    "」自動更新到最新日（開始日 "+esc(fmtFullDate(target.params.start))+
+    "、資金 "+fmtNum(Math.round(target.params.capital||0))+
+    " 元不變）…</p>"};
+  renderAll();
+  runBacktestFlow(target,{startInvest:true}).then(function(html){
+    ui.startInvestBusy=false;
+    ui.startInvestMsg={id:target.id,html:"<p><b>已自動更新到最新資料日 "+
+      esc(fmtFullDate(latest))+"</b>（"+esc(reason||"資料更新")+
+      "），報告與持股日期一起更新。</p>"+html};
+    target.updatedAt=Date.now(); save(); renderAll();
+    var meta=target.backtestMeta;
+    if(meta&&meta.periodEnd&&meta.periodEnd>=latest)
+      toast("實際策略已更新到 "+fmtFullDate(meta.periodEnd));
+    queuePrivateSyncUpload();
+    maybeAutoUpdateActual(reason);
+  });
+}
+
+
+/* ---------- 私有同步（King 指定：手機看同一份實際持股） ----------
+   策略與實際持股原本只存在這台電腦的瀏覽器，手機開網址
+   看不到。私有同步把策略／實際報告／持股／交易紀錄同步到
+   King 自己的 GitHub 私有倉庫（wpro-sync.json），電腦上傳、
+   手機下載，兩邊看同一份當天資訊。
+   安全規則：
+   - 倉庫必須是私人（Private），公開倉庫直接擋下不上傳；
+   - 權杖只存這台裝置瀏覽器本機，不進同步檔、不進 GitHub、
+     不顯示明文；建議用只限該私有倉庫的細粒度權杖；
+   - 不同步股價資料庫（太大）、富邦金鑰／憑證（不在網頁）、
+     Gemini 金鑰、富邦配對碼；
+   - 不要把同步檔或權杖貼到聊天或公開倉庫。 */
+var SYNC_CFG_KEY="wpro_private_sync_cfg_v1";
+var SYNC_TOKEN_KEY="wpro_private_sync_token_v1";
+var SYNC_LAST_KEY="wpro_private_sync_last_v1";
+var SYNC_FILE="wpro-sync.json";
+function syncCfg(){
+  try{
+    var raw=localStorage.getItem(SYNC_CFG_KEY);
+    var cfg=raw?JSON.parse(raw):{};
+    return {owner:String(cfg.owner||"").trim(),
+      repo:String(cfg.repo||"").trim()};
+  }catch(e){ return {owner:"",repo:""}; }
+}
+function syncToken(){
+  try{ return (localStorage.getItem(SYNC_TOKEN_KEY)||"").trim(); }
+  catch(e){ return ""; }
+}
+function syncConfigured(){
+  var c=syncCfg();
+  return !!(c.owner&&c.repo&&syncToken());
+}
+function syncLastAt(){
+  try{ return localStorage.getItem(SYNC_LAST_KEY)||""; }
+  catch(e){ return ""; }
+}
+function setSyncLastAt(v){
+  try{
+    if(v) localStorage.setItem(SYNC_LAST_KEY,v);
+    else localStorage.removeItem(SYNC_LAST_KEY);
+  }catch(e){}
+}
+function syncPayload(){
+  return { version:1, syncAt:new Date().toISOString(),
+    state:{ strategies:state.strategies, activeId:state.activeId,
+      sort:state.sort, dismissedSeeds:state.dismissedSeeds||{} },
+    apiQuotes:ui.apiQuotes||{}, apiQuotesAt:ui.apiQuotesAt||null };
+}
+function syncB64Encode(text){
+  var bytes=new TextEncoder().encode(text), bin="";
+  for(var i=0;i<bytes.length;i+=8192)
+    bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+8192));
+  return btoa(bin);
+}
+function syncB64Decode(b64){
+  var bin=atob(String(b64||"").replace(/\s/g,""));
+  var bytes=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+function ghSyncFetch(path,opts){
+  opts=opts||{};
+  return fetch("https://api.github.com"+path,{
+    method:opts.method||"GET",
+    headers:{ "Accept":"application/vnd.github+json",
+      "Authorization":"Bearer "+syncToken(),
+      "X-GitHub-Api-Version":"2022-11-28",
+      "Content-Type":"application/json" },
+    body:opts.body?JSON.stringify(opts.body):undefined
+  }).then(function(res){
+    return res.json().catch(function(){ return null; })
+      .then(function(json){
+        if(!res.ok){
+          var err=new Error((json&&json.message)||
+            ("GitHub 連線失敗（狀態 "+res.status+"）"));
+          err.status=res.status; throw err;
+        }
+        return json;
+      });
+  });
+}
+function syncRepoPath(){
+  var c=syncCfg();
+  return "/repos/"+encodeURIComponent(c.owner)+"/"+
+    encodeURIComponent(c.repo);
+}
+function verifyPrivateRepo(){
+  return ghSyncFetch(syncRepoPath()).then(function(repo){
+    if(!repo||repo.private!==true)
+      throw new Error("這個倉庫不是私人倉庫，已擋下同步。"+
+        "實際持股不能放公開倉庫，請改用 Private 私有倉庫。");
+    return repo;
+  });
+}
+function fetchRemoteSync(){
+  return ghSyncFetch(syncRepoPath()+"/contents/"+SYNC_FILE)
+    .then(function(file){
+      var payload=JSON.parse(syncB64Decode(file.content||""));
+      return {sha:file.sha,payload:payload};
+    }).catch(function(e){
+      if(e&&e.status===404) return {sha:null,payload:null};
+      throw e;
+    });
+}
+function applySyncPayload(payload){
+  if(!payload||payload.version!==1||!payload.state||
+      !Array.isArray(payload.state.strategies)||
+      !payload.state.strategies.length)
+    throw new Error("同步檔格式不對，沒有套用。");
+  state={ strategies:payload.state.strategies,
+    activeId:payload.state.activeId,
+    sort:payload.state.sort||"annual",
+    dismissedSeeds:payload.state.dismissedSeeds||{} };
+  if(!state.strategies.some(function(x){
+      return x.id===state.activeId; }))
+    state.activeId=state.strategies[0].id;
+  state.strategies.forEach(function(x){
+    x.params=Object.assign(defaultParams(),x.params||{});
+  });
+  if(payload.apiQuotes&&typeof payload.apiQuotes==="object"){
+    ui.apiQuotes=payload.apiQuotes;
+    ui.apiQuotesAt=payload.apiQuotesAt||null;
+    ui.holdHistKey=""; saveApiQuotes();
+  }
+  setSyncLastAt(payload.syncAt||"");
+  ui.monthFilter=null; ui.tradePage=1; ui.hoverIdx=null;
+  save(); renderAll();
+}
+function uploadPrivateSync(opts){
+  opts=opts||{};
+  if(ui.syncBusy) return Promise.resolve(false);
+  if(!syncConfigured()){
+    if(!opts.quiet) toast("先填私有倉庫與權杖再同步");
+    return Promise.resolve(false);
+  }
+  ui.syncBusy=true;
+  if(!opts.quiet){ ui.syncMsg="正在上傳到私有倉庫…";
+    ui.syncMsgErr=false; renderContent(); }
+  return verifyPrivateRepo().then(fetchRemoteSync)
+  .then(function(remote){
+    var last=syncLastAt();
+    if(!opts.force&&remote.payload&&remote.payload.syncAt&&
+        last&&remote.payload.syncAt>last)
+      throw new Error("私有倉庫裡有更新的同步（"+
+        remote.payload.syncAt+"），這台還沒下載。"+
+        "先按「從私有倉庫下載」，或確定要覆蓋再按一次上傳。");
+    var payload=syncPayload();
+    var body={ message:"W Pro 私有同步 "+payload.syncAt,
+      content:syncB64Encode(JSON.stringify(payload)) };
+    if(remote.sha) body.sha=remote.sha;
+    return ghSyncFetch(syncRepoPath()+"/contents/"+SYNC_FILE,
+      {method:"PUT",body:body}).then(function(){
+        setSyncLastAt(payload.syncAt);
+        ui.syncMsg="已上傳到私有倉庫（"+payload.syncAt+
+          "）。手機開 W Pro 填同一倉庫與權杖，按下載就看同一份實際持股。";
+        ui.syncMsgErr=false;
+        if(!opts.quiet) toast("已私有同步上傳");
+        return true;
+      });
+  }).catch(function(e){
+    ui.syncMsg="上傳失敗："+((e&&e.message)||"未知錯誤")+
+      "。確認倉庫是私人、權杖只限該倉庫且有 Contents 讀寫權限。";
+    ui.syncMsgErr=true;
+    if(!opts.quiet) toast("私有同步上傳失敗，原因在同步區塊");
+    return false;
+  }).then(function(ok){
+    ui.syncBusy=false; renderContent(); return ok;
+  });
+}
+function downloadPrivateSync(opts){
+  opts=opts||{};
+  if(ui.syncBusy) return Promise.resolve(false);
+  if(!syncConfigured()){
+    if(!opts.quiet) toast("先填私有倉庫與權杖再同步");
+    return Promise.resolve(false);
+  }
+  ui.syncBusy=true;
+  if(!opts.quiet){ ui.syncMsg="正在從私有倉庫下載…";
+    ui.syncMsgErr=false; renderContent(); }
+  return verifyPrivateRepo().then(fetchRemoteSync)
+  .then(function(remote){
+    if(!remote.payload)
+      throw new Error("私有倉庫裡還沒有同步檔。"+
+        "先在電腦按「上傳到私有倉庫」，手機再下載。");
+    applySyncPayload(remote.payload);
+    ui.syncMsg="已下載私有同步（"+(remote.payload.syncAt||"")+
+      "），報告與持股已更新成同一份。";
+    ui.syncMsgErr=false;
+    toast("已私有同步下載，持股更新");
+    return true;
+  }).catch(function(e){
+    ui.syncMsg="下載失敗："+((e&&e.message)||"未知錯誤")+
+      "。確認倉庫是私人、權杖正確且有 Contents 讀取權限。";
+    ui.syncMsgErr=true;
+    if(!opts.quiet) toast("私有同步下載失敗，原因在同步區塊");
+    return false;
+  }).then(function(ok){
+    ui.syncBusy=false; renderContent(); return ok;
+  });
+}
+var syncUploadTimer=null;
+function queuePrivateSyncUpload(){
+  if(!syncConfigured()) return;
+  if(syncUploadTimer) clearTimeout(syncUploadTimer);
+  syncUploadTimer=setTimeout(function(){
+    uploadPrivateSync({quiet:true});
+  },4000);
+}
+function pollPrivateSync(){
+  if(!syncConfigured()||ui.syncBusy||ui.btRunning||
+      ui.startInvestBusy) return;
+  if(typeof document!=="undefined"&&document.hidden) return;
+  verifyPrivateRepo().then(fetchRemoteSync).then(function(remote){
+    if(!remote.payload||!remote.payload.syncAt) return;
+    if(remote.payload.syncAt>(syncLastAt()||""))
+      downloadPrivateSync({quiet:true});
+  }).catch(function(){});
+}
+function privateSyncHTML(){
+  var c=syncCfg(), hasToken=!!syncToken(), last=syncLastAt();
+  var open=ui.syncOpen!=null?ui.syncOpen:false;
+  var status=syncConfigured()
+    ?"已設定 "+esc(c.owner)+"/"+esc(c.repo)+"（私人倉庫）"+
+      (last?"・上次同步 "+esc(last):"")
+    :"尚未設定：電腦上傳、手機下載，兩邊看同一份實際持股";
+  return '<section class="start-invest" data-sync-panel aria-label="私有同步">'+
+    '<button type="button" class="si-toggle" id="syncToggleBtn" aria-expanded="'+
+    (!!open)+'"><h2>私有同步（手機看同一份）</h2>'+
+    '<span class="si-now-short">'+status+'</span>'+
+    '<span class="si-chev">'+(open?"收摺 ▴":"展開 ▾")+'</span></button>'+
+    (open?
+    '<div class="si-help" style="margin-top:6px">'+
+    '策略與實際持股只存在這台裝置的瀏覽器，手機開網址看不到。'+
+    '設定私有同步後，電腦把策略／實際報告／持股／交易紀錄上傳到你的 '+
+    'GitHub <b>私人</b>倉庫，手機下載同一份；之後實際策略更新會自動上傳，'+
+    '手機每分鐘自動檢查下載。公開倉庫會直接擋下，不會上傳。'+
+    '不同步股價資料庫、富邦金鑰／憑證、Gemini 金鑰與配對碼。</div>'+
+    '<ol class="si-help" style="padding-left:20px">'+
+    '<li>GitHub 右上「＋」→ New repository，名稱例如 <code>wpro-private-sync</code>，選 <b>Private</b>，按 Create repository。</li>'+
+    '<li>GitHub 頭像 → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token；Repository access 只選剛建的私有倉庫，Permissions 的 Contents 選 Read and write。</li>'+
+    '<li>把倉庫帳號、倉庫名稱與權杖填到下方。權杖只存這台裝置瀏覽器本機、不進同步檔；不要貼到聊天或公開倉庫。</li>'+
+    '<li>電腦按「儲存設定並上傳」；手機開 W Pro 到同一區塊填同樣資料，按「從私有倉庫下載」。</li></ol>'+
+    '<div class="si-grid">'+
+    '<div class="field"><label>GitHub 帳號</label>'+
+    '<input type="text" id="syncOwner" autocomplete="off" placeholder="例如 williamking0211-creator" value="'+esc(c.owner)+'"></div>'+
+    '<div class="field"><label>私有倉庫名稱</label>'+
+    '<input type="text" id="syncRepo" autocomplete="off" placeholder="例如 wpro-private-sync" value="'+esc(c.repo)+'"></div>'+
+    '<div class="field"><label>權杖（只存本機）</label>'+
+    '<input type="password" id="syncToken" autocomplete="off" placeholder="'+
+    (hasToken?"已保存權杖，留空不更換":"貼上細粒度權杖")+'"></div>'+
+    '</div>'+
+    '<div class="api-row">'+
+    '<button type="button" class="btn primary" id="syncUploadBtn"'+
+    (ui.syncBusy?" disabled":"")+'>儲存設定並上傳</button>'+
+    '<button type="button" class="btn" id="syncDownloadBtn"'+
+    (ui.syncBusy?" disabled":"")+'>從私有倉庫下載</button>'+
+    (hasToken?'<button type="button" class="btn" id="syncClearBtn">清除權杖與設定</button>':"")+
+    '</div>'+
+    (ui.syncMsg?'<p class="api-status '+(ui.syncMsgErr?"err":"ok")+'">'+
+      esc(ui.syncMsg)+'</p>':"")+
+    '<div class="si-help">同步檔名 '+SYNC_FILE+
+    '，只放在你的私有倉庫。換手機或清瀏覽器資料後，重新填倉庫與權杖下載即可。'+
+    '若兩邊同時改策略，先下載再上傳，避免覆蓋較新的那份。</div>'
+    :"")+
+    '</section>';
+}
+function saveSyncSettingsFromPanel(){
+  var ownerEl=document.getElementById("syncOwner");
+  var repoEl=document.getElementById("syncRepo");
+  var tokenEl=document.getElementById("syncToken");
+  var owner=ownerEl?ownerEl.value.trim():"";
+  var repo=repoEl?repoEl.value.trim():"";
+  var token=tokenEl?tokenEl.value.trim():"";
+  if(!owner||!repo){
+    ui.syncMsg="先填 GitHub 帳號與私有倉庫名稱。";
+    ui.syncMsgErr=true; renderContent(); return false;
+  }
+  try{
+    localStorage.setItem(SYNC_CFG_KEY,
+      JSON.stringify({owner:owner,repo:repo}));
+    if(token) localStorage.setItem(SYNC_TOKEN_KEY,token);
+  }catch(e){}
+  if(!syncToken()){
+    ui.syncMsg="先貼上權杖（只限該私有倉庫、Contents 讀寫）。";
+    ui.syncMsgErr=true; renderContent(); return false;
+  }
+  return true;
+}
+document.addEventListener("click",function(e){
+  var t=e.target;
+  if(!t||!t.closest) return;
+  if(t.closest("#syncToggleBtn")){
+    ui.syncOpen=!(ui.syncOpen!=null?ui.syncOpen:false);
+    renderContent(); return;
+  }
+  if(t.closest("#syncUploadBtn")){
+    if(saveSyncSettingsFromPanel()){
+      var force=!!ui.syncForceUpload; ui.syncForceUpload=false;
+      uploadPrivateSync({force:force}).then(function(ok){
+        if(!ok&&ui.syncMsg&&ui.syncMsg.indexOf("先按")>=0)
+          ui.syncForceUpload=true;
+      });
+    }
+    return;
+  }
+  if(t.closest("#syncDownloadBtn")){
+    if(saveSyncSettingsFromPanel()) downloadPrivateSync({});
+    return;
+  }
+  if(t.closest("#syncClearBtn")){
+    try{
+      localStorage.removeItem(SYNC_CFG_KEY);
+      localStorage.removeItem(SYNC_TOKEN_KEY);
+      localStorage.removeItem(SYNC_LAST_KEY);
+    }catch(err){}
+    ui.syncMsg="已清除這台裝置的私有同步權杖與設定。";
+    ui.syncMsgErr=false; renderContent(); return;
+  }
+});
 
 /* ---------- 報告頁籤 ---------- */
 function reportHTML(st){
@@ -5755,7 +6242,20 @@ function reportHTML(st){
   }
   var m=computeMetrics(eqRows);
   var hero;
-  if(!m){
+  if(!m&&isActualStrategy(st)&&st.backtestMeta&&
+      st.backtestMeta.actualStartOnly){
+    var am=st.backtestMeta;
+    hero='<section class="block"><div class="hero"><div class="label">當天累計報酬（剛開始，年化尚無）</div>'+
+      '<div class="range num">'+esc(fmtFullDate(am.periodStart))+' 開始</div>'+
+      '<div class="big num" style="color:#b9beb9">—</div>'+
+      '<p class="sentence">這支實際策略已切換成 <b>'+esc(fmtFullDate(am.periodStart))+
+      ' 當天資訊</b>：資金 <b>'+fmtNum(Math.round(am.capital||0))+' 元</b>、現金 <b>'+
+      fmtNum(Math.round(am.finalCash!=null?am.finalCash:(am.capital||0)))+
+      ' 元</b>、持股 <b>0 檔（空手待建倉）</b>。原模擬策略的舊報告、舊持股與每月損益不沿用；'+
+      '按下下方「用這個日期與資金開始」就依條件以當天（或最新交易日）收盤建倉，'+
+      '報告、持股、交易紀錄與每月損益全部從今天往後累計。</p>'+
+      '</div></section>';
+  }else if(!m){
     hero='<section class="block"><div class="hero"><div class="label">年化報酬</div>'+
       '<div class="big" style="color:#b9beb9">—</div>'+
       '<p class="sentence">尚未匯入資料。把富邦 API 資料庫匯出的淨值序列貼上來，這張卡就會算出年化報酬、大盤比較、回撤與年度表現。</p>'+
@@ -5770,7 +6270,7 @@ function reportHTML(st){
   }else{
     hero='<section class="block">'+heroHTML(st,m)+'</section>';
   }
-  return hero+startInvestHTML(st)+rulesBarHTML(st)+splitReportHTML(st)+fixedSignalReportHTML(st)+checkupHTML(st,m)+monteCarloHTML(m)+monthlyHTML(st,m)+tradesHTML(st)+
+  return hero+startInvestHTML(st)+privateSyncHTML()+rulesBarHTML(st)+splitReportHTML(st)+fixedSignalReportHTML(st)+checkupHTML(st,m)+monteCarloHTML(m)+monthlyHTML(st,m)+tradesHTML(st)+
     (ui.reportPro?oosExplainHTML(st,m)+backtestMetaHTML(st):"")+
     '<div class="pro-toggle"><button type="button" class="btn" id="proToggle">'+
     (ui.reportPro?"換回簡易版":"換成專業版")+'</button></div>'+
@@ -5781,8 +6281,11 @@ function reportHTML(st){
 }
 
 /* 持股頁新版函式在 deriveEntryFromTrades 之後（holdingsHTML） */
-/* 股名前徽章：先顯示股名首字（無股名用代號首字，底色依代號固定挑色），
-   再依代號向公開圖庫載入公司 logo（上市 .TW、上櫃 .TWO），抓不到就保留首字。
+/* 股名前徽章：先顯示股名首字（無股名用代號首字，底色依代號固定挑色）。
+   公司標誌要向外部圖庫載入、會把顯示中的股號送出去，
+   所以預設不載入；King 在持股頁按「載入公司標誌」明確
+   同意後才依代號載入（上市 .TW、上櫃 .TWO），抓不到保留首字。
+   同意狀態只存此瀏覽器，可隨時關閉。
    底色規則（King 指定）：logo 本身有非白色底色，就把該底色套用到圓圈底色
    並填滿；logo 是白色底（或透明底），圓圈改成很淡的淡藍色、接近白色，
    白底轉透明避免出現白色方框。 */
@@ -5800,6 +6303,17 @@ function holdAvatarHTML(name,symbol){
     ' style="background:'+pal[0]+';color:'+pal[1]+'">'+esc(initial)+'</div>';
 }
 var stockLogoCache={};
+var LOGO_OPTIN_KEY="wpro_logo_optin_v1";
+function stockLogoOptedIn(){
+  try{ return localStorage.getItem(LOGO_OPTIN_KEY)==="1"; }
+  catch(e){ return false; }
+}
+function setStockLogoOptIn(on){
+  try{
+    if(on) localStorage.setItem(LOGO_OPTIN_KEY,"1");
+    else localStorage.removeItem(LOGO_OPTIN_KEY);
+  }catch(e){}
+}
 function stockLogoMedian(arr){
   var s=arr.slice().sort(function(a,b){return a-b;});
   return s[Math.floor(s.length/2)];
@@ -5869,6 +6383,7 @@ function loadStockLogo(code,done){
   attempt();
 }
 function hydrateStockLogos(root){
+  if(!stockLogoOptedIn()) return;
   if(!root||!root.querySelectorAll) return;
   root.querySelectorAll(".pair-avatar[data-logo-sym]:not([data-logo-done])")
     .forEach(function(el){
@@ -7987,8 +8502,8 @@ return '<div class="api-panel" id="apiPanel" aria-label="連 API 更新資料教
 '<h4>方法一：富邦即時行情（盤中即時更新持股，推薦）</h4>'+
 '<p>公開網頁不能直接登入你的富邦帳戶，所以即時行情這樣接：<b>你的電腦跑一支小程式（橋接）登入富邦</b>，這一頁再連你的電腦拿即時價。金鑰與憑證只在你電腦輸入，不進網頁、不進 GitHub，只查行情、不下單。</p>'+
 '<ol>'+
-'<li>按下面藍色大按鈕下載橋接程式 <b>v3</b>（v3 多傳參考價／昨收，現價漲跌與漲跌停判定更準；舊版 v2 也能連、漲跌改用昨收計算），把檔案移到 <code>C:\\Wpro</code>。</li>'+
-'<li>在 <code>C:\\Wpro</code> 開啟 PowerShell，貼上 <code>node WPro_富邦即時橋接_v3.js</code> 按 Enter，照畫面輸入登入 ID、API 金鑰、憑證檔路徑、憑證密碼（輸入不會顯示）。</li>'+
+'<li>按下面藍色大按鈕下載橋接程式 <b>v4</b>（v4 多傳報價日期，持股日期照富邦報價日更新、不會停在舊收盤日；舊版 v3 也能連，但不帶日期、頁面以今天計，建議換 v4），把檔案移到 <code>C:\\Wpro</code>。</li>'+
+'<li>在 <code>C:\\Wpro</code> 開啟 PowerShell，貼上 <code>node WPro_富邦即時橋接_v4.js</code> 按 Enter，照畫面輸入登入 ID、API 金鑰、憑證檔路徑、憑證密碼（輸入不會顯示）。</li>'+
 '<li>登入成功後，黑色視窗會顯示<b>8 碼配對碼</b>。回到這一頁，把配對碼填到下方欄位，按「連富邦即時行情」。</li>'+
 '<li>連上後目前持股 '+nHold+' 檔＋0050 的即時價每 3 秒更新一次，地圖色塊、總市值、未實現損益一起動。盤中不要關閉黑色視窗；收盤後在黑色視窗按 Ctrl+C 結束即可。</li>'+
 '</ol>'+
@@ -8123,19 +8638,19 @@ renderContent(); updateSourceUI();
 }
 /* ---------- 富邦即時行情（本機橋接） ----------
    公開靜態頁不能登入富邦帳戶：King 電腦跑橋接程式
-   （WPro_富邦即時橋接_v3.js）登入富邦訂閱即時成交，
+   （WPro_富邦即時橋接_v4.js）登入富邦訂閱即時成交，
    這一頁連 127.0.0.1:8765 拿即時價，配對碼防其他網站亂連。
-   即時價只放頁面記憶體不存檔，重整回到收盤價；
-   地圖／市值／未實現損益走同一套 buildHoldRows 與 holdHist。 */
+   即時價與報價日期保存到本機，重整／切換策略不退回舊
+   收盤日；地圖／市值／未實現損益走同一套 buildHoldRows。 */
 function rtBridgeScript(){
 return [
-"// W Pro 交易系統 — 富邦即時行情橋接程式 v3（Node.js 版）",
+"// W Pro 交易系統 — 富邦即時行情橋接程式 v4（Node.js 版）",
 "// 在你自己的電腦執行：登入富邦 API 訂閱即時成交價，",
 "// 再把即時價提供給同一台電腦開啟的 W Pro 網頁。",
 "// 只查詢行情、不下單。金鑰與憑證密碼執行時輸入（不顯示、不寫入任何檔案）。",
 "//",
 "// 用法（在 C:\\Wpro 資料夾開啟 PowerShell）：",
-"//   node WPro_富邦即時橋接_v3.js",
+"//   node WPro_富邦即時橋接_v4.js",
 "// 登入成功後畫面會顯示 8 碼配對碼，回到 W Pro 持股頁",
 "// 「連 API 更新」輸入配對碼，按「連富邦即時行情」。",
 "// 盤中不要關閉這個視窗；收盤後按 Ctrl+C 結束。",
@@ -8199,17 +8714,23 @@ return [
 "  }",
 "  return null;",
 "}",
-"// v3：同時帶參考價／昨收／漲跌幅，網頁現價紅漲綠跌與漲跌停判定用",
+"// v4：同時帶報價日期／參考價／昨收／漲跌幅，網頁持股日期照富邦報價日更新",
 "function extractQuote(resp) {",
 "  const q = (resp && resp.data) || resp || {};",
 "  const num = (v) => { const n = Number(v); return n > 0 ? n : null; };",
 "  const cp = Number(q.changePercent);",
+"  const date = /^\\d{4}-\\d{2}-\\d{2}$/.test(String(q.date || \"\")) ? String(q.date) : null;",
 "  return {",
-"    price: extractPrice(resp),",
+"    price: extractPrice(resp), date,",
 "    referencePrice: num(q.referencePrice),",
 "    previousClose: num(q.previousClose),",
 "    changePercent: isFinite(cp) && q.changePercent != null ? cp : null,",
 "  };",
+"}",
+"function localToday() {",
+"  const d = new Date();",
+"  const p = (n) => String(n).padStart(2, \"0\");",
+"  return d.getFullYear() + \"-\" + p(d.getMonth() + 1) + \"-\" + p(d.getDate());",
 "}",
 "",
 "if (process.argv.includes(\"--selftest\")) {",
@@ -8223,6 +8744,7 @@ return [
 "    [extractPrice(null), null],",
 "    [extractQuote({ data: { lastPrice: 4695, referencePrice: 4585, previousClose: 4585, changePercent: 2.4 } }).referencePrice, 4585],",
 "    [extractQuote({ data: { lastPrice: 4695, changePercent: 2.4 } }).changePercent, 2.4],",
+"    [extractQuote({ data: { date: \"2026-12-21\", lastPrice: 4695 } }).date, \"2026-12-21\"],",
 "    [extractQuote(null).price, null],",
 "    // v1 錯誤回歸測試：正確名稱 webSocketClient 必須取得 stock",
 "    [(() => { const md = { webSocketClient: { stock: \"OK\" } };",
@@ -8286,6 +8808,7 @@ return [
 "      const eq = extractQuote(resp);",
 "      if (eq.price || eq.referencePrice || eq.previousClose) {",
 "        const cur = quotes[symbol] || { price: null, bid: null, ask: null, volume: null, time: Date.now() };",
+"        if (eq.date) cur.date = eq.date;",
 "        if (!cur.price && eq.price) cur.price = eq.price;",
 "        if (eq.referencePrice) cur.referencePrice = eq.referencePrice;",
 "        if (eq.previousClose) cur.previousClose = eq.previousClose;",
@@ -8326,6 +8849,7 @@ return [
 "    if (d.symbol && p > 0) {",
 "      quotes[d.symbol] = Object.assign({}, quotes[d.symbol], {",
 "        price: p,",
+"        date: /^\\d{4}-\\d{2}-\\d{2}$/.test(String(d.date || \"\")) ? String(d.date) : localToday(),",
 "        bid: Number(d.bid) > 0 ? Number(d.bid) : null,",
 "        ask: Number(d.ask) > 0 ? Number(d.ask) : null,",
 "        volume: Number(d.size || d.volume) > 0 ? Number(d.size || d.volume) : null,",
@@ -8382,7 +8906,7 @@ return [
 "    }",
 "    failCount = 0;",
 "    if (req.method === \"GET\" && req.url === \"/ping\") {",
-"      send(200, { ok: true, version: \"v3\", connected: wsConnected, mock: MOCK });",
+"      send(200, { ok: true, version: \"v4\", connected: wsConnected, mock: MOCK });",
 "      return;",
 "    }",
 "    if (req.method === \"GET\" && req.url === \"/quotes\") {",
@@ -8415,7 +8939,7 @@ return [
 "  server.listen(PORT, \"127.0.0.1\", () => {",
 "    console.log(\"\");",
 "    console.log(\"========================================\");",
-"    console.log(\"  W Pro 富邦即時橋接已啟動（v3）\");",
+"    console.log(\"  W Pro 富邦即時橋接已啟動（v4）\");",
 "    console.log(\"  配對碼：\" + CODE.slice(0, 4) + \"-\" + CODE.slice(4));",
 "    console.log(\"  回到 W Pro 持股頁「連 API 更新」，\");",
 "    console.log(\"  輸入配對碼後按「連富邦即時行情」。\");",
@@ -8426,7 +8950,7 @@ return [
 "}",
 "",
 "(async () => {",
-"  console.log(\"WPro_富邦即時橋接_v3（只查詢行情、不下單）\");",
+"  console.log(\"WPro_富邦即時橋接_v4（只查詢行情、不下單）\");",
 "  if (MOCK) {",
 "    console.log(\"模擬模式：不登入富邦，即時價是假的，只供測試網頁連線。\");",
 "    wsConnected = true;",
@@ -8501,10 +9025,10 @@ var blob=new Blob(["\ufeff"+rtBridgeScript()],
 {type:"text/plain;charset=utf-8"});
 var a=document.createElement("a");
 a.href=URL.createObjectURL(blob);
-a.download="WPro_富邦即時橋接_v3.js";
+a.download="WPro_富邦即時橋接_v4.js";
 document.body.appendChild(a); a.click(); a.remove();
 setTimeout(function(){ URL.revokeObjectURL(a.href); },2000);
-ui.rtMsg="橋接程式 v3 已下載。把它移到 C:\\Wpro，在 PowerShell 貼上 node WPro_富邦即時橋接_v3.js 執行，登入後把黑色視窗的配對碼填回來。";
+ui.rtMsg="橋接程式 v4 已下載。把它移到 C:\\Wpro，在 PowerShell 貼上 node WPro_富邦即時橋接_v4.js 執行，登入後把黑色視窗的配對碼填回來。";
 ui.rtMsgErr=false;
 toast("富邦即時橋接程式已下載");
 renderContent();
@@ -8535,39 +9059,51 @@ function p(n){ return (n<10?"0":"")+n; }
 return p(d.getHours())+":"+p(d.getMinutes())+":"+p(d.getSeconds());
 }
 function applyRtQuotes(quotes){
-var today=dateStr(new Date()), todayInt=ymdIntFromStr(today);
-var changed=false, count=0;
+var today=dateStr(new Date());
+var changed=false, count=0, latestDate=null;
 Object.keys(quotes||{}).forEach(function(sym){
 var q=quotes[sym], price=q?+q.price:0;
 if(!(price>0)) return;
 count++;
+/* 報價日期照富邦回傳（橋接 v4）；舊版橋接不帶日期才以今天計。
+   日期比今天晚或格式不對不採用，避免把舊價標成今天。 */
+var qDate=(q.date&&/^\d{4}-\d{2}-\d{2}$/.test(q.date)&&q.date<=today)
+?q.date:today;
+var qInt=ymdIntFromStr(qDate);
+if(!latestDate||qDate>latestDate) latestDate=qDate;
 var prev=ui.apiQuotes[sym];
+if(prev&&prev.date&&prev.date>qDate) return;
 var refP=(q.referencePrice>0)?+q.referencePrice:null;
 var prevP=(q.previousClose>0)?+q.previousClose:null;
 var chgP=(q.changePercent!=null&&isFinite(+q.changePercent))
 ?+q.changePercent:null;
-if(prev&&prev.realtime&&prev.date===today&&prev.close===price
+if(prev&&prev.realtime&&prev.date===qDate&&prev.close===price
 &&(prev.referencePrice||null)===refP
 &&(prev.prevClose||null)===prevP) return;
-var rows=(prev&&prev.rows)?prev.rows.filter(function(r){ return r.d!==todayInt; }):[];
-rows.push({d:todayInt,c:price});
+var rows=(prev&&prev.rows)?prev.rows.filter(function(r){ return r.d!==qInt; }):[];
+rows.push({d:qInt,c:price});
 rows.sort(function(a,b){ return a.d-b.d; });
-ui.apiQuotes[sym]={date:today,close:price,rows:rows.slice(-40),
+ui.apiQuotes[sym]={date:qDate,close:price,rows:rows.slice(-40),
 source:"富邦即時行情",realtime:true,
-referencePrice:refP||(prev&&prev.date===today?prev.referencePrice:null),
-prevClose:prevP||(prev&&prev.date===today?prev.prevClose:null),
+referencePrice:refP||(prev&&prev.date===qDate?prev.referencePrice:null),
+prevClose:prevP||(prev&&prev.date===qDate?prev.prevClose:null),
 changePercent:chgP};
 var hist=ui.holdHist&&ui.holdHist[sym];
 if(hist&&hist.dates&&hist.dates.length){
-if(hist.dates[hist.dates.length-1]===todayInt)
+if(hist.dates[hist.dates.length-1]===qInt)
 hist.c[hist.c.length-1]=price;
-else if(hist.dates[hist.dates.length-1]<todayInt){
-hist.dates.push(todayInt); hist.c.push(price);
+else if(hist.dates[hist.dates.length-1]<qInt){
+hist.dates.push(qInt); hist.c.push(price);
 }
 }
 changed=true;
 });
-ui.rtCount=count;
+ui.rtCount=count; ui.rtQuoteDate=latestDate;
+if(changed){
+/* 即時價保存到本機：重整頁面、切換策略後持股日期與現價
+   不會退回舊收盤日；下次連上再即時更新（King 指定） */
+ui.apiQuotesAt=Date.now(); saveApiQuotes();
+}
 return changed;
 }
 function rtTyping(){
@@ -8575,12 +9111,29 @@ var ae=document.activeElement;
 return !!(ae&&(ae.id==="rtCode"||ae.id==="finmindToken"));
 }
 function pollRtQuotes(){
-return rtFetch("/quotes").then(function(json){
+/* 實際策略當天建倉後持股換了新股票：自動補訂閱，不用重連，
+   新持股現價與日期才會即時更新 */
+var needSyms=[];
+try{
+(active().holdings||[]).forEach(function(h){
+if(h.symbol&&!(ui.rtSymbols&&ui.rtSymbols[h.symbol])&&
+needSyms.indexOf(h.symbol)<0) needSyms.push(h.symbol);
+});
+}catch(e){}
+var pre=needSyms.length
+?rtFetch("/subscribe",{method:"POST",body:{symbols:needSyms}})
+.then(function(){
+if(!ui.rtSymbols) ui.rtSymbols={};
+needSyms.forEach(function(sym){ ui.rtSymbols[sym]=true; });
+})
+:Promise.resolve();
+return pre.then(function(){ return rtFetch("/quotes"); }).then(function(json){
 var changed=applyRtQuotes(json.quotes||{});
 ui.rtLastAt=Date.now();
 ui.rtMsgErr=false;
-ui.rtMsg="富邦即時連線中：已收到 "+ui.rtCount+" 檔即時價，最後更新 "+
-rtClock(ui.rtLastAt)+"（每 3 秒自動更新）。";
+ui.rtMsg="富邦即時連線中：已收到 "+ui.rtCount+" 檔即時價"+
+(ui.rtQuoteDate?"（報價日期 "+fmtFullDate(ui.rtQuoteDate)+"）":"")+
+"，最後更新 "+rtClock(ui.rtLastAt)+"（每 3 秒自動更新，持股日期與現價同步更新）。";
 var el=document.getElementById("rtStatus");
 if(el){ el.textContent=ui.rtMsg; el.className="api-status ok"; }
 if(changed&&!rtTyping()&&(ui.tab==="holdings"||ui.tab==="report"))
@@ -8613,6 +9166,8 @@ renderContent();
 rtFetch("/subscribe",{method:"POST",body:{symbols:symbols}})
 .then(function(){
 ui.rtBusy=false; ui.rtConnected=true;
+ui.rtSymbols={};
+symbols.forEach(function(sym){ ui.rtSymbols[sym]=true; });
 if(ui.rtTimer) clearInterval(ui.rtTimer);
 ui.rtTimer=setInterval(pollRtQuotes,3000);
 return pollRtQuotes();
@@ -8633,7 +9188,7 @@ function disconnectFubonRealtime(silent){
 if(ui.rtTimer){ clearInterval(ui.rtTimer); ui.rtTimer=null; }
 ui.rtConnected=false;
 if(!silent){
-ui.rtMsg="已停止即時更新。畫面保留最後即時價；重整頁面會回到收盤價。";
+ui.rtMsg="已停止即時更新。畫面保留最後即時價與報價日期（已保存，重整不會退回舊收盤日）；盤中要再更新就重新連線。";
 ui.rtMsgErr=false;
 renderContent();
 }
@@ -8642,13 +9197,15 @@ function holdingsHTML(st){
 if(!st.holdings.length){
 var siMeta=st.backtestMeta;
 if(siMeta&&siMeta.periodStart){
-return startInvestHTML(st)+
+return startInvestHTML(st)+privateSyncHTML()+
 '<section class="block"><div class="block-head"><h2>持股明細</h2><span class="note">目前空手</span></div>'+
 '<div class="card empty"><h3>目前沒有持股，現金 '+
 fmtNum(Math.round(siMeta.finalCash!=null?siMeta.finalCash:(siMeta.capital||0)))+' 元</h3>'+
 '<p>已從 '+(siMeta.start?esc(fmtFullDate(siMeta.start))+"（":"")+
 '資金 '+fmtNum(Math.round(siMeta.capital||0))+' 元'+(siMeta.start?"）":"")+
-'開始，算到 '+esc(fmtFullDate(siMeta.periodEnd))+' 尚無買進'+
+'開始，算到 '+esc(fmtFullDate(siMeta.periodEnd))+
+(siMeta.actualStartOnly?' 當天空手待建倉，舊持股不沿用；按上方「用這個日期與資金開始」就依條件建倉，當天持股會顯示在這裡。尚無買進':
+' 尚無買進')+
 (siMeta.skippedCashBuys?'：符合條件的股票現金不足買滿設定股數，跳過 '+
 fmtNum(siMeta.skippedCashBuys)+' 次（提高資金規模或改零股小股數再開始）':
 '：這段期間沒有股票同時符合全部條件，或符合的股票現金不足')+
@@ -8689,7 +9246,9 @@ return r.mapRet>a.mapRet?r:a;}):null;
 var periodLabel=(HOLD_PERIODS.filter(function(x){
 return x[0]===period;})[0]||["",""])[1];
 var bigLabel=period==="d1"
-?"加權漲跌・最新一日（資料到 "+(priceEnd?fmtShortDate(priceEnd):"—")+" 收盤）"
+?(ui.rtConnected&&priceEnd===dateStr(new Date())
+  ?"加權漲跌・富邦即時價（"+fmtShortDate(priceEnd)+"，每 3 秒更新）"
+  :"加權漲跌・最新一日（資料到 "+(priceEnd?fmtShortDate(priceEnd):"—")+" 收盤）")
 :(period==="cum"?"進場以來加權報酬":"期間加權報酬（"+periodLabel+"）");
 var histLoading=ui.holdHistLoading&&
 Object.keys(ui.holdHistLoading).length>0;
@@ -8760,6 +9319,10 @@ var mapSection='<section class="block">'+assetSummary+
 ?'<span class="hm-tag">最新價已更新・回測期末 '+fmtShortDate(data.endDate)+'</span>':"")+
 (ui.rtConnected?'<span class="hm-tag">富邦即時連線中・每 3 秒更新</span>':"")+
 '<span style="margin-left:auto;display:inline-flex;gap:8px;flex-wrap:wrap">'+
+'<button type="button" class="hm-share" id="logoOptBtn" aria-pressed="'+
+(stockLogoOptedIn()?"true":"false")+
+'" title="公司標誌由外部圖庫載入，會把顯示中的股票代號送到該圖庫；未同意時只顯示股名首字徽章，不送出任何代號">'+
+(stockLogoOptedIn()?"關閉公司標誌":"載入公司標誌")+'</button>'+
 '<button type="button" class="hm-share" id="apiToggleBtn" aria-expanded="'+
 (!!ui.apiPanelOpen)+'">連 API 更新</button>'+
 '<button type="button" class="hm-share" id="holdShareBtn">'+
@@ -8776,6 +9339,7 @@ var mapSection='<section class="block">'+assetSummary+
 '<div class="hm-mode-note">盤中＝最新一日漲跌分色，累積＝進場以來</div></div>'+
 '<div class="hm-sentence">'+sentence+'</div></div>'+
 (ui.apiPanelOpen?apiPanelHTML(st,data):"")+
+privateSyncHTML()+
 holdMapHTML(st,data)+'</section>';
 /* ----- 持股明細 ----- */
 /* 每檔收益金額＝（現價－買價）×股數，與交易紀錄持有中同一數字 */
@@ -9395,7 +9959,7 @@ function runLockedValidation(st,uni,split,versions,onProgress){
   var out={},cache={},chain=Promise.resolve();
   function runOne(cfg){
     return runBacktestCore({
-      cfg:cfg,calendarStock:uni.calendarStock,
+      cfg:cfg,calendarStock:uni.calendarStock,benchStock:uni.bySymbol["0050"]||null,
       onProgress:function(){},
       forEachStock:function(cb){
         var inner=Promise.resolve(),idx=0;
@@ -9559,6 +10123,9 @@ function fixedParamReportHTML(st){
 }
 /* 報告頁訓練／驗證對照（動量輪動樣本外策略已有專屬表，不重複） */
 function splitReportHTML(st){
+  /* 實際策略只顯示開始日之後的當天／實際期間資訊，不顯示
+     原模擬策略的訓練期／驗證期舊報告（King 指定） */
+  if(isActualStrategy(st)) return "";
   if(st.oos||!st.equity||st.equity.length<2) return "";
   var goal=goalOf(st),split=splitCfgOf(goal);
   if(!split) return fixedParamReportHTML(st);
@@ -9820,6 +10387,12 @@ function fixedSignalHTML(st){
 function fixedSignalReportHTML(st){
   if(!st.fixedSignal||(!st.fixedSignal.valid&&!st.fixedSignal.full))
     return "";
+  /* 實際策略複製時已清掉原策略固定參數結果；這裡再擋一層：
+     固定參數期間早於實際開始日的舊結果不顯示 */
+  if(isActualStrategy(st)&&st.params&&st.params.start&&
+      st.fixedSignal.params&&st.fixedSignal.params.start&&
+      st.fixedSignal.params.start<st.params.start)
+    return "";
   return '<section class="block"><div class="block-head">'+
     '<h2>固定參數回測</h2><span class="note">參數先定・全期間連續跑・'+
     '不看未來・不回改訊號</span></div>'+
@@ -9891,7 +10464,7 @@ function runFixedSignalBacktest(st){
       fs.progress="固定參數回測："+label;
       renderContent();
       return runBacktestCore({
-        cfg:cfg,calendarStock:uni.calendarStock,
+        cfg:cfg,calendarStock:uni.calendarStock,benchStock:uni.bySymbol["0050"]||null,
         onProgress:function(text){
           fs.progress="固定參數回測："+label+text; renderContent();
         },
@@ -11724,8 +12297,13 @@ function loadUniverseForOptFresh(need,onProgress){
       });
     });
     return chain.then(function(){
-      var calSymbol=bySymbol["0050"]?"0050":stocks.slice().sort(function(a,b){
-        return b.dates.length-a.dates.length; })[0].symbol;
+      var calPick=pickCalendarEntry(stocks.map(function(x){
+        return {symbol:x.symbol,
+          first:x.dates&&x.dates.length?x.dates[0]:null,
+          last:x.dates&&x.dates.length?x.dates[x.dates.length-1]:null,
+          count:x.dates?x.dates.length:0}; }));
+      var calSymbol=calPick?calPick.symbol:
+        (stocks[0]&&stocks[0].symbol);
       return {stocks:stocks,bySymbol:bySymbol,
         calendarStock:bySymbol[calSymbol]};
     });
@@ -12186,7 +12764,7 @@ function runAiOptimizationOnce(st,direction,opts){
       renderContent(); return Promise.resolve(row);
     }
     return runBacktestCore({
-      cfg:cfg, calendarStock:optUni.calendarStock,
+      cfg:cfg, calendarStock:optUni.calendarStock, benchStock:optUni.bySymbol["0050"]||null,
       onProgress:function(){},
       forEachStock:function(cb){
         var inner=Promise.resolve(), idx=0;
@@ -13477,7 +14055,7 @@ function runVariantOnUniverse(st,uni,conditions,params,cache){
   var key=cfgSignature(cfg);
   if(cache&&cache[key]) return Promise.resolve(cache[key]);
   return runBacktestCore({
-    cfg:cfg,calendarStock:uni.calendarStock,
+    cfg:cfg,calendarStock:uni.calendarStock,benchStock:uni.bySymbol["0050"]||null,
     onProgress:function(){},
     forEachStock:function(cb){
       var inner=Promise.resolve(),idx=0;
@@ -21531,6 +22109,7 @@ function importPriceFiles(fileList){
     renderPriceSummary(); renderAll();
     if(isWatchTab(ui.tab)) ensureMarketData(true);
     toast("股價資料庫匯入完成，共 "+fmtNum(db.count)+" 檔");
+    maybeAutoUpdateActual("股價資料匯入");
   }).catch(function(e){
     ui.priceImport.busy=false;
     ui.priceImport.msg="匯入失敗："+((e&&e.message)||"未知錯誤")+
@@ -24095,7 +24674,9 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       /* 期初現金列日期不早於指定開始日，報告期間篩選才不會把
          本金基準列切掉、年化與累計報酬少算第一天 */
       var baseDateStr=intToDateStr(cal.dates[firstReb-1]);
-      if(cfg.start&&baseDateStr<cfg.start) baseDateStr=cfg.start;
+      var firstRebDateStr=intToDateStr(cal.dates[firstReb]);
+      if(cfg.start&&baseDateStr<cfg.start)
+        baseDateStr=cfg.start<=firstRebDateStr?cfg.start:firstRebDateStr;
       equity.push({date:baseDateStr,value:cfg.capital,
         bench:cal.bench?cal.bench[firstReb-1]:null});
     }
@@ -24194,20 +24775,75 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       skippedCashBuys:skippedCashBuys,
       finalCash:Math.round(cash*100)/100} };
 }
+/* 交易日曆挑選（King 2026-12-21 回報修復）：以前固定用 0050
+   當日曆，0050 資料只到 12/18、其他股票已到 12/21 時，
+   開始日填 12/21 就被判「期間太短」跑不成，實際策略留著
+   舊報告。改挑「資料最新、歷史夠長」的股票當日曆：0050
+   跟得上最新日時仍用 0050（基準對齊不變）；0050 落後時
+   用最新且最長的股票，0050 基準另外照日期對齊帶入。 */
+function pickCalendarEntry(entries){
+  entries=(entries||[]).filter(function(e){
+    return e&&e.symbol&&e.last&&e.count>0; });
+  if(!entries.length) return null;
+  var maxCount=Math.max.apply(null,entries.map(function(e){
+    return e.count; }));
+  var pool=entries.filter(function(e){
+    return e.count>=Math.max(250,Math.floor(maxCount/2)); });
+  if(!pool.length) pool=entries;
+  var maxLast=Math.max.apply(null,pool.map(function(e){ return e.last; }));
+  var fresh=pool.filter(function(e){ return e.last===maxLast; });
+  var etf=fresh.filter(function(e){ return e.symbol==="0050"; })[0];
+  if(etf) return etf;
+  fresh.sort(function(a,b){
+    return (b.count-a.count)||((a.first||0)-(b.first||0)); });
+  return fresh[0];
+}
+function pickCalendarSymbol(summaries){
+  var entries=Object.keys(summaries||{}).map(function(sym){
+    var x=summaries[sym]||{};
+    return {symbol:sym,first:x.first,last:x.last,count:x.count||0}; });
+  var pick=pickCalendarEntry(entries);
+  return pick?pick.symbol:null;
+}
 function runBacktestCore(opts){
   var cfg=opts.cfg, calStock=opts.calendarStock;
   var calDates=Array.prototype.slice.call(calStock.dates);
-  var bench=calStock.symbol==="0050"?Array.prototype.slice.call(calStock.c):null;
+  /* 大盤基準：日曆不是 0050 時，用另外帶入的 0050 照日期
+     對齊；0050 缺的那幾天基準留空，指標照有基準的日期算 */
+  var benchStock=opts.benchStock||
+    (calStock.symbol==="0050"?calStock:null);
+  var bench=null;
+  if(benchStock&&benchStock.dates&&benchStock.c){
+    if(benchStock===calStock)
+      bench=Array.prototype.slice.call(calStock.c);
+    else{
+      var benchByDate={};
+      for(var bi=0;bi<benchStock.dates.length;bi++)
+        benchByDate[benchStock.dates[bi]]=benchStock.c[bi];
+      bench=calDates.map(function(d){
+        return benchByDate[d]!=null?benchByDate[d]:null; });
+    }
+  }
   var startInt=cfg.start?ymdIntFromStr(cfg.start):null;
   var endInt=cfg.end?ymdIntFromStr(cfg.end):null;
   var startIdx=0, endIdx=calDates.length-1;
   while(startIdx<calDates.length&&startInt&&calDates[startIdx]<startInt) startIdx++;
   while(endIdx>=0&&endInt&&calDates[endIdx]>endInt) endIdx--;
+  /* 指定日期開始投資：開始日是今天、資料只到前一交易日時，
+     以最新交易日收盤建倉（effectiveStart 明說），不判期間
+     太短、不留舊報告；匯入新資料後自動延伸到今天。 */
+  var clampedToLatest=false;
+  if(cfg.initialAtStart&&startIdx>endIdx&&endIdx>=0){
+    startIdx=endIdx; clampedToLatest=true;
+  }
   var minRebIdx=Math.max(startIdx,cfg.lookback);
   var minSpan=(opts.minSpanDays!=null?opts.minSpanDays:20);
-  if(endIdx-minRebIdx<minSpan)
-    return Promise.reject(new Error("回測期間太短或資料不足：需要至少約 "+cfg.lookback+
-      " 個交易日暖身（算指標）再加一段持有期，請確認股價資料庫日期範圍與回測起訖參數"));
+  if(endIdx<0||minRebIdx>endIdx||endIdx-minRebIdx<minSpan)
+    return Promise.reject(new Error(cfg.initialAtStart
+      ?"股價資料不足以在開始日建倉：指標需要至少約 "+cfg.lookback+
+        " 個交易日暖身，資料庫歷史太短或開始日太早，請確認股價資料庫已完整匯入"
+      :"回測期間太短或資料不足：需要至少約 "+cfg.lookback+
+        " 個交易日暖身（算指標）再加一段持有期，請確認股價資料庫日期範圍與回測起訖參數"));
   var rebIdxList=rebalanceIndices(calDates,cfg.rebalance,minRebIdx,endIdx);
   /* 指定日期開始投資：開始日（或暖身後第一個可算日）先建倉，
      不等下一個定期換股日；之後照原換股方式 */
@@ -24298,7 +24934,12 @@ function runBacktestCore(opts){
           avgHoldDays:sim.avgHoldDays, slippage:cfg.slippage, finalCash:sim.finalCash,
           avgEligible:avgEligible, everHeldCount:symbols.length,
           tradesTotal:sim.trades.length,
-          capital:cfg.capital, start:cfg.start||"", initialAtStart:!!cfg.initialAtStart, stopLoss:cfg.stopLoss, takeProfit:cfg.takeProfit,
+          capital:cfg.capital, start:cfg.start||"", initialAtStart:!!cfg.initialAtStart,
+          effectiveStart:rebIdxList.length?intToDateStr(calDates[rebIdxList[0]]):(cfg.start||""),
+          calendarLast:calDates.length?intToDateStr(calDates[calDates.length-1]):null,
+          clampedToLatest:clampedToLatest,
+          benchSymbol:benchStock?benchStock.symbol:null,
+          stopLoss:cfg.stopLoss, takeProfit:cfg.takeProfit,
           trailingStop:cfg.trailingStop, trailingArm:cfg.trailingArm,
           timeStopDays:cfg.timeStopDays, timeStopReturn:cfg.timeStopReturn,
           maxHoldDays:cfg.maxHoldDays, slowDays:cfg.slowDays,
@@ -25136,9 +25777,13 @@ function runBacktestFlow(st,opts){
   var cfg=btConfig(st);
   ui.btRunning=true; setBtProgress("準備回測：讀取交易日曆…",0.02);
   var summaries=ui.priceDb.summaries||{};
-  var calSymbol=ui.priceDb.has0050?"0050":Object.keys(summaries).sort(function(a,b){
-    return (summaries[b].count||0)-(summaries[a].count||0); })[0];
-  return priceDbGet(calSymbol).then(function(calStock){
+  var calSymbol=pickCalendarSymbol(summaries)||"0050";
+  var benchSymbol=summaries["0050"]?"0050":null;
+  return Promise.all([priceDbGet(calSymbol),
+    (benchSymbol&&benchSymbol!==calSymbol)?priceDbGet(benchSymbol)
+      :Promise.resolve(null)]).then(function(calPair){
+    var calStock=calPair[0], benchStock=calPair[1]||
+      (calSymbol==="0050"?calStock:null);
     if(!calStock) throw new Error("讀不到交易日曆股票（"+calSymbol+"），請重新匯入股價資料庫");
     if(!calStock.name&&summaries[calSymbol]) calStock.name=summaries[calSymbol].name||"";
     return priceDbKeys().then(function(keys){
@@ -25190,7 +25835,7 @@ function runBacktestFlow(st,opts){
         if(extra&&extra.initialAtStart)
           runCfg=Object.assign({},runCfg,{initialAtStart:true});
         return runBacktestCore({
-        cfg:runCfg, calendarStock:calStock,
+        cfg:runCfg, calendarStock:calStock, benchStock:benchStock,
         minSpanDays:extra?extra.minSpanDays:undefined,
         minRebalances:extra?extra.minRebalances:undefined,
         onProgress:function(text,pct){
@@ -25401,7 +26046,7 @@ function runBacktestFlow(st,opts){
         conditions:trialConds,params:trialParams,
         result:{equity:result.equity,trades:result.trades,
           holdings:result.holdings,meta:result.meta},
-        benchName:calSymbol==="0050"?"0050 元大台灣50":null,
+        benchName:benchSymbol?"0050 元大台灣50":null,
         metrics:newM,cmpMetrics:cmpNewM,cmpLabel:cmpLabel};
       st.pendingManualTrial={id:trialId,conditions:trialConds,
         params:trialParams,createdAt:new Date().toISOString()};
@@ -25480,7 +26125,7 @@ function runBacktestFlow(st,opts){
     st.holdings=result.holdings;
     st.backtestMeta=result.meta;
     st.source="股價資料庫回測（全市場 "+fmtNum(result.meta.universeCount)+" 檔）";
-    st.benchName=calSymbol==="0050"?"0050 元大台灣50":null;
+    st.benchName=benchSymbol?"0050 元大台灣50":null;
     delete st.oos;
     delete st.pendingManualTrial;
     st.code=generatedCode(st);
@@ -25537,7 +26182,11 @@ function runBacktestFlow(st,opts){
           parseDate(result.meta.periodStart))/86400000):0;
       html="<p><b>已從 "+esc(fmtFullDate(cfg.start))+"、資金 "+
         fmtNum(cfg.capital)+" 元開始投資</b>（空手建倉，現金不足跳過、不借錢），"+
-        "算到 "+esc(fmtFullDate(result.meta.periodEnd))+"。</p>";
+        "算到 "+esc(fmtFullDate(result.meta.periodEnd))+"。</p>"+
+        (result.meta.effectiveStart&&result.meta.effectiveStart!==cfg.start
+          ?"<p>股價資料最新交易日是 "+esc(fmtFullDate(result.meta.effectiveStart))+
+            "，先以這天收盤建倉；連富邦即時行情後持股現價更新到今天，"+
+            "匯入新股價後實際策略會自動延伸重跑到最新日，報告與持股日期一起更新。</p>":"");
       if(firstBuys.length)
         html+="<p>第一筆買進："+esc(fmtFullDate(firstBuyDate))+" 買 "+
           fmtNum(firstBuys.length)+" 檔（"+
@@ -25562,10 +26211,13 @@ function runBacktestFlow(st,opts){
         (result.meta.skippedCashBuys&&firstBuys.length?
           "・現金不足跳過 "+fmtNum(result.meta.skippedCashBuys)+" 次":"")+
         /* 期間再短也換算成年化（King 指定），同時列累計與天數對帳 */
-        (m?"・累計報酬 <b class=\""+cls(m.total)+"\">"+fmtPct(m.total)+
-          "</b>・"+metricsAnnLabel(m)+" <b class=\""+cls(m.cagr)+"\">"+
-          fmtPct(m.cagr)+"</b>（"+metricsPeriodText(m)+
-          (metricsShort(m)?"累計換算，期間短、換算後數字放大，僅供參考":"")+"）":"")+
+        (m?(m.sameDay
+          ?"・當天累計報酬 <b class=\""+cls(m.total)+"\">"+fmtPct(m.total)+
+            "</b>（當天剛建倉，年化尚無，不把一天成本換算成年化）"
+          :"・累計報酬 <b class=\""+cls(m.total)+"\">"+fmtPct(m.total)+
+            "</b>・"+metricsAnnLabel(m)+" <b class=\""+cls(m.cagr)+"\">"+
+            fmtPct(m.cagr)+"</b>（"+metricsPeriodText(m)+
+            (metricsShort(m)?"累計換算，期間短、換算後數字放大，僅供參考":"")+"）"):"")+
         "。報告、持股、交易紀錄與每月損益已照這個開始日期與資金更新。</p>"+
         skippedNoteHTML(split.skipped,st.params)+
         '<div class="msg-actions">'+
@@ -25579,7 +26231,11 @@ function runBacktestFlow(st,opts){
   }).catch(function(e){
     ui.btRunning=false; setBtProgress("",0);
     return '<p>回測沒有跑成：'+esc((e&&e.message)||"未知錯誤")+'</p>'+
-      '<p class="small muted">既有策略資料沒有被改動。確認股價資料庫已完整匯入、回測期間參數合理後再試。</p>';
+      (startInvest
+        ?'<p class="small muted">這支實際策略已切換成開始日當天空手，'+
+          '舊模擬報告與舊持股不沿用；確認股價資料庫已完整匯入後，'+
+          '再按「用這個日期與資金開始」建倉。原模擬策略沒有被改動。</p>'
+        :'<p class="small muted">既有策略資料沒有被改動。確認股價資料庫已完整匯入、回測期間參數合理後再試。</p>');
   });
 }
 var pendingBacktest=null;
@@ -25621,7 +26277,7 @@ function maybeRunPendingBacktest(after){
 }
 function backtestMetaHTML(st){
   var meta=st.backtestMeta;
-  if(!meta) return "";
+  if(!meta||meta.actualStartOnly) return "";
   return '<section class="block"><div class="block-head"><h2>回測假設與限制</h2>'+
     '<span class="note">股價資料庫真跑・'+fmtShortDate(String(meta.ranAt||"").slice(0,10))+'</span></div>'+
     '<div class="card oos-card">'+
@@ -29232,6 +29888,14 @@ function bindContent(st){
       ui.holdBin=null; renderContent();
     });
   });
+  var logoOptBtn=document.getElementById("logoOptBtn");
+  if(logoOptBtn) logoOptBtn.addEventListener("click",function(){
+    var on=!stockLogoOptedIn();
+    setStockLogoOptIn(on);
+    toast(on?"已同意載入公司標誌：顯示中的股票代號會送到外部圖庫抓標誌"
+      :"已關閉公司標誌：不再送出股票代號，只顯示股名首字徽章");
+    renderContent();
+  });
   var apiToggleBtn=document.getElementById("apiToggleBtn");
   if(apiToggleBtn) apiToggleBtn.addEventListener("click",function(){
     ui.apiPanelOpen=!ui.apiPanelOpen; renderContent();
@@ -29791,22 +30455,29 @@ state.strategies.forEach(ensureAppliedSnapshot);
 save();
 renderAll();
 loadFundDb().then(function(){ renderAll(); renderFundSummary(); });
-loadChipDbMeta().then(function(){ renderAll(); renderChipSummary(); });
-loadHistDbMeta().then(function(){ renderAll(); renderHistSummary(); });
-loadExtraDbMeta().then(function(){ renderAll(); renderExtraSummary(); renderDbStatusOverview(); });
-loadCapitalDbMeta().then(function(){ renderAll(); renderCapitalSummary(); renderDbStatusOverview(); });
-loadDirectorDbMeta().then(function(){ renderAll(); renderDirectorSummary(); renderDbStatusOverview(); });
+var auxDbReady=Promise.all([
+  loadChipDbMeta().then(function(){ renderAll(); renderChipSummary(); }),
+  loadHistDbMeta().then(function(){ renderAll(); renderHistSummary(); }),
+  loadExtraDbMeta().then(function(){ renderAll(); renderExtraSummary(); renderDbStatusOverview(); }),
+  loadCapitalDbMeta().then(function(){ renderAll(); renderCapitalSummary(); renderDbStatusOverview(); }),
+  loadDirectorDbMeta().then(function(){ renderAll(); renderDirectorSummary(); renderDbStatusOverview(); })
+]);
 loadApiQuotes().then(function(){ renderAll(); });
 loadPriceDbMeta().then(function(){ renderAll(); renderPriceSummary();
   if(isWatchTab(ui.tab)||ui.tab==="reports"||ui.tab==="manager") ensureMarketData();
   ensurePaperPrices(paperNeededSymbols());
   checkSchedulesDue(true);
+  /* 等籌碼／基本面等資料庫都載入完才自動更新實際策略，
+     避免條件因資料未載入被跳過、寫入少條件的結果 */
+  auxDbReady.then(function(){ maybeAutoUpdateActual("開頁檢查"); });
   return loadAutoUpdateFolder();
 }).then(function(permission){
   if(permission==="granted") checkAutoUpdateFolder(false);
 });
 /* 頁面開著時每分鐘檢查排程到期並提示；關閉時不執行、不假裝背景有在跑 */
 setInterval(function(){ checkSchedulesDue(true); },60000);
+/* 私有同步：手機開著時每分鐘檢查私有倉庫，有新同步自動下載 */
+setInterval(function(){ pollPrivateSync(); },60000);
 /* 富邦排程抓完後，若 W Pro 一直開著，每 5 分鐘檢查 data 資料夾並自動匯入 */
 setInterval(function(){
   if(ui.autoUpdate.handle&&ui.autoUpdate.permission==="granted")
