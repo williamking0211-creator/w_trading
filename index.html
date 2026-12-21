@@ -5699,10 +5699,12 @@ function spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,chartStats){
       '箭頭標幾月幾號買進、幾月幾號賣出，買進價到賣出價之間加虛線連起來，'+
       '紅色是賺錢、綠色是賠錢，持有中的虛線連到現價；'+
       '其他筆是小箭頭加淡虛線，點下方清單切換本筆。'+
+      '放大或平移後買／賣不在畫面內時，藍色陰影與虛線會延伸到'+
+      '畫面邊緣，邊緣標示買賣日期，不會整筆消失。'+
       '這檔共 '+fmtNum(pairs.length)+' 筆配對交易，圖內顯示 '+
       fmtNum(chartStats.inside)+' 筆'+
       (chartStats.outside>0?'，另有 '+fmtNum(chartStats.outside)+
-        ' 筆在目前區間外，放大區間或點下方清單任一筆查看':"")+
+        ' 筆不在目前顯示區間內，縮小看更長區間或點下方清單任一筆查看':"")+
       (chartStats.incomplete>0?'，'+fmtNum(chartStats.incomplete)+
         ' 筆缺買入日無法標記':"")+'。</p>';
   }else if(stockPanelState.chartMode==="tv"){
@@ -5876,34 +5878,57 @@ function spPriceSectionHTML(price){
     SP_ALL_EMA_DEFS.forEach(function(d){ bar["ema"+d[0]]=emas[d[0]][j]; });
     bars.push(bar);
   }
-  function barIdxFor(dateStr){
+  /* 日期對到全資料（聚合後）的根索引，不受目前縮放畫面限制：
+     在第一根之前回 -1、在最後一根之後回 total，讓放大後
+     買／賣端點跑出畫面時仍能判斷持有區間有沒有跟畫面重疊 */
+  var aggDates=agg.map(function(b){ return b.d; });
+  function aggIdxFor(dateStr){
     var di=ymdIntFromStr(dateStr);
-    if(di==null||!bars.length) return -1;
-    if(di<bars[0].d0||di>bars[bars.length-1].d) return -1;
-    var lo=0,hi=bars.length-1;
-    while(lo<hi){
-      var mid=(lo+hi)>>1;
-      if(bars[mid].d<di) lo=mid+1; else hi=mid;
-    }
-    return lo;
+    if(di==null||!total) return -1;
+    if(di<agg[0].d0) return -1;
+    var idx=spLowerBound(aggDates,di);
+    return idx>=total?total:idx;
   }
   /* 買賣標記：本筆持有區間藍色陰影＋買賣箭頭只標日期，
      其他筆只留小箭頭；買進價到賣出價（持有中到現價）加一條
      虛線連起來，賺錢紅色、賠錢綠色（King 指定），不在圖上塞價格。
-     顏色先看淨損益金額、沒有再看報酬率，都沒有看買賣價差 */
+     顏色先看淨損益金額、沒有再看報酬率，都沒有看買賣價差。
+     放大／平移後買或賣跑出畫面，只要持有區間還跟畫面重疊，
+     藍色陰影與虛線就裁切延伸到畫面邊緣繼續顯示（King 更正：
+     一放大買賣訊號、藍底、虛線全消失），不在畫面內的端點
+     不畫箭頭、改在邊緣標買賣日期；整筆都在畫面外才算 outside */
   var marks=[], outside=0, incomplete=0;
   tinfo.pairs.forEach(function(x){
     if(!x.buyDate){ incomplete++; return; }
-    var bi=barIdxFor(x.buyDate);
-    var si=x.sellDate?barIdxFor(x.sellDate)
-      :(endExcl===total?bars.length-1:-1);
-    if(bi<0||si<0||si<bi){ outside++; return; }
+    var buyAgg=aggIdxFor(x.buyDate);
+    var sellAgg=x.sellDate?aggIdxFor(x.sellDate):total-1;
+    if(buyAgg>=endExcl||sellAgg<start||sellAgg<buyAgg){
+      outside++; return;
+    }
+    var buyIn=buyAgg>=start&&buyAgg<endExcl;
+    var sellIn=sellAgg>=start&&sellAgg<endExcl;
+    var bi=Math.max(0,Math.min(bars.length-1,
+      Math.floor((buyAgg-start)/chunk)));
+    var si=Math.max(0,Math.min(bars.length-1,
+      Math.floor((sellAgg-start)/chunk)));
+    /* 端點在顯示根座標的位置（可為負或超過根數，畫的時候裁切） */
+    var bx=(buyAgg-start+0.5)/chunk-0.5;
+    var sx=(sellAgg-start+0.5)/chunk-0.5;
     var bp=x.buyPrice!=null?x.buyPrice:bars[bi].c;
     var sp=x.sellPrice!=null?x.sellPrice:lastC;
+    /* 虛線裁切到畫面邊緣時的價位（線性內插），縱軸只納入
+       畫面內看得到的那段，不被畫面外的買賣價拉歪 */
+    var p1=bp,p2=sp;
+    if(sx>bx&&isFinite(bp)&&isFinite(sp)){
+      var t1=Math.max(0,Math.min(1,(-0.5-bx)/(sx-bx)));
+      var t2=Math.max(0,Math.min(1,(bars.length-0.5-bx)/(sx-bx)));
+      p1=bp+(sp-bp)*t1; p2=bp+(sp-bp)*t2;
+    }
     var r=spPairRet(x,lastC);
     var pnl=spPairPnl(x,lastC);
     var sign=pnl!=null?pnl:(r!=null?r:(bp>0&&sp>0?sp-bp:null));
-    marks.push({pair:x,focus:x===focus,bi:bi,si:si,bp:bp,sp:sp,ret:r,
+    marks.push({pair:x,focus:x===focus,bi:bi,si:si,bx:bx,sx:sx,
+      buyIn:buyIn,sellIn:sellIn,bp:bp,sp:sp,p1:p1,p2:p2,ret:r,
       color:(sign==null||sign===0)?"#8a8f8a"
         :(sign>0?"#E5484D":"#0E9F6E")});
   });
@@ -5918,10 +5943,11 @@ function spPriceSectionHTML(price){
     });
     if(b.v>maxV) maxV=b.v;
   });
-  /* 買賣虛線的起訖價也要在圖內，買賣價超出 K 線範圍時一併納入縱軸 */
+  /* 買賣虛線在畫面內那段的價位也要在圖內，超出 K 線範圍時
+     一併納入縱軸；端點在畫面外時只納入裁切到邊緣的價位 */
   marks.forEach(function(m){
-    if(isFinite(m.bp)&&m.bp>0){ min=Math.min(min,m.bp); max=Math.max(max,m.bp); }
-    if(isFinite(m.sp)&&m.sp>0){ min=Math.min(min,m.sp); max=Math.max(max,m.sp); }
+    if(isFinite(m.p1)&&m.p1>0){ min=Math.min(min,m.p1); max=Math.max(max,m.p1); }
+    if(isFinite(m.p2)&&m.p2>0){ min=Math.min(min,m.p2); max=Math.max(max,m.p2); }
   });
   var pad=(max-min)*0.04||max*0.02||1; min-=pad; max+=pad;
   var W=364,H=242,plotL=4,plotR=308,plotT=26,plotB=158,volT=176,volB=210;
@@ -5941,11 +5967,13 @@ function spPriceSectionHTML(price){
       '<text x="'+(plotR+6)+'" y="'+(gy+4).toFixed(1)+
       '" font-size="11" fill="#9aa09a">'+fmtNum(gv,dec(gv))+'</text>';
   }
-  /* 本筆持有區間陰影（買進日到賣出日，持有中到最新一根） */
+  /* 本筆持有區間陰影（買進日到賣出日，持有中到最新一根）：
+     放大後端點在畫面外時陰影延伸到畫面邊緣，不整片消失 */
   marks.forEach(function(m){
     if(!m.focus) return;
-    var sx1=Math.max(plotL,X(m.bi)-step/2);
-    var sx2=Math.min(plotR,X(m.si)+step/2);
+    var half=step/(2*chunk);
+    var sx1=Math.max(plotL,X(m.bx)-half);
+    var sx2=Math.min(plotR,X(m.sx)+half);
     svg+='<rect x="'+sx1.toFixed(1)+'" y="4" width="'+
       Math.max(2,sx2-sx1).toFixed(1)+'" height="'+(volB-4)+
       '" fill="#bcd6f7" opacity="0.45"/>';
@@ -6026,7 +6054,9 @@ function spPriceSectionHTML(price){
       '" fill="#1a1d1a"/>';
   }
   marks.forEach(function(m){
-    var x1=X(m.bi),x2=X(m.si);
+    var x1=X(m.bx),x2=X(m.sx);
+    var cx1=Math.max(plotL,Math.min(plotR,x1));
+    var cx2=Math.max(plotL,Math.min(plotR,x2));
     var title=(m.pair.estDate?"約買進 ":"買進 ")+
       fmtFullDate(m.pair.buyDate)+" "+fmtNum(m.bp,2)+" 元 → "+
       (m.pair.sellDate?"賣出 "+fmtFullDate(m.pair.sellDate)+" "+
@@ -6034,36 +6064,59 @@ function spPriceSectionHTML(price){
       (m.ret!=null?"，報酬 "+fmtPct(m.ret,1):"")+
       (spPnlText(m.pair,lastC)?"，"+spPnlText(m.pair,lastC):"");
     /* 買進價→賣出價虛線（持有中連到現價）：紅賺綠賠，
-       本筆粗而實、其他筆細而淡；兩端小圓點標買賣價位置 */
-    if(isFinite(m.bp)&&m.bp>0&&isFinite(m.sp)&&m.sp>0){
-      var ly1=Y(m.bp),ly2=Y(m.sp);
-      svg+='<line x1="'+x1.toFixed(1)+'" y1="'+ly1.toFixed(1)+
-        '" x2="'+x2.toFixed(1)+'" y2="'+ly2.toFixed(1)+
+       本筆粗而實、其他筆細而淡；放大後端點在畫面外時虛線
+       裁切延伸到邊緣，小圓點只標畫面內的買賣價位置 */
+    if(isFinite(m.p1)&&m.p1>0&&isFinite(m.p2)&&m.p2>0){
+      svg+='<line x1="'+cx1.toFixed(1)+'" y1="'+Y(m.p1).toFixed(1)+
+        '" x2="'+cx2.toFixed(1)+'" y2="'+Y(m.p2).toFixed(1)+
         '" stroke="'+m.color+'" stroke-width="'+(m.focus?"2.4":"1.5")+
         '" stroke-dasharray="6 4" stroke-linecap="round" opacity="'+
-        (m.focus?"0.95":"0.55")+'"><title>'+esc(title)+'</title></line>'+
-        '<circle cx="'+x1.toFixed(1)+'" cy="'+ly1.toFixed(1)+'" r="'+
-        (m.focus?"3.2":"2.2")+'" fill="'+m.color+
-        '" stroke="#fff" stroke-width="1.2" opacity="'+
-        (m.focus?"1":"0.6")+'"/>'+
-        '<circle cx="'+x2.toFixed(1)+'" cy="'+ly2.toFixed(1)+'" r="'+
-        (m.focus?"3.2":"2.2")+'" fill="'+m.color+
-        '" stroke="#fff" stroke-width="1.2" opacity="'+
-        (m.focus?"1":"0.6")+'"/>';
+        (m.focus?"0.95":"0.55")+'"><title>'+esc(title)+'</title></line>';
+      if(m.buyIn&&isFinite(m.bp)&&m.bp>0)
+        svg+='<circle cx="'+x1.toFixed(1)+'" cy="'+Y(m.bp).toFixed(1)+
+          '" r="'+(m.focus?"3.2":"2.2")+'" fill="'+m.color+
+          '" stroke="#fff" stroke-width="1.2" opacity="'+
+          (m.focus?"1":"0.6")+'"/>';
+      if(m.sellIn&&isFinite(m.sp)&&m.sp>0)
+        svg+='<circle cx="'+x2.toFixed(1)+'" cy="'+Y(m.sp).toFixed(1)+
+          '" r="'+(m.focus?"3.2":"2.2")+'" fill="'+m.color+
+          '" stroke="#fff" stroke-width="1.2" opacity="'+
+          (m.focus?"1":"0.6")+'"/>';
     }
-    svg+='<g opacity="'+(m.focus?1:0.4)+'"><title>'+esc(title)+'</title>'+
-      buyArrow(x1,bars[m.bi],m.focus?1:0.65);
-    if(m.pair.sellDate) svg+=sellArrow(x2,bars[m.si],m.focus?1:0.65);
+    svg+='<g opacity="'+(m.focus?1:0.4)+'"><title>'+esc(title)+'</title>';
+    if(m.buyIn) svg+=buyArrow(x1,bars[m.bi],m.focus?1:0.65);
+    if(m.pair.sellDate&&m.sellIn)
+      svg+=sellArrow(x2,bars[m.si],m.focus?1:0.65);
     if(m.focus){
-      var buyTipY=Math.min(plotB-20,Y(bars[m.bi].l)+7);
-      svg+=arrowLabel(x1,Math.min(volT-3,buyTipY+30),
-        fmtShortDate(m.pair.buyDate)+" 買進");
-      if(m.pair.sellDate){
+      if(m.buyIn){
+        var buyTipY=Math.min(plotB-20,Y(bars[m.bi].l)+7);
+        svg+=arrowLabel(x1,Math.min(volT-3,buyTipY+30),
+          fmtShortDate(m.pair.buyDate)+" 買進");
+      }else{
+        /* 買進在畫面左邊外：左邊緣標日期，虛線與藍底仍在 */
+        svg+='<text x="'+(plotL+2)+'" y="'+
+          Math.max(14,Math.min(plotB-6,Y(m.p1)-8)).toFixed(1)+
+          '" font-size="11.5" font-weight="700" fill="#1a1d1a" '+
+          'text-anchor="start">← '+esc(fmtShortDate(m.pair.buyDate))+
+          ' 買進</text>';
+      }
+      if(m.pair.sellDate&&m.sellIn){
         var sellTipY=Math.max(plotT+12,Y(bars[m.si].h)-7);
         svg+=arrowLabel(x2,Math.max(12,sellTipY-21),
           fmtShortDate(m.pair.sellDate)+" 賣出");
-      }else{
+      }else if(m.pair.sellDate){
+        svg+='<text x="'+(plotR-2)+'" y="'+
+          Math.max(14,Math.min(plotB-6,Y(m.p2)-8)).toFixed(1)+
+          '" font-size="11.5" font-weight="700" fill="#1a1d1a" '+
+          'text-anchor="end">'+esc(fmtShortDate(m.pair.sellDate))+
+          ' 賣出 →</text>';
+      }else if(m.sellIn){
         svg+=arrowLabel(x2,14,"持有中");
+      }else{
+        svg+='<text x="'+(plotR-2)+'" y="'+
+          Math.max(14,Math.min(plotB-6,Y(m.p2)-8)).toFixed(1)+
+          '" font-size="11.5" font-weight="700" fill="#1a1d1a" '+
+          'text-anchor="end">持有中 →</text>';
       }
     }
     svg+='</g>';
