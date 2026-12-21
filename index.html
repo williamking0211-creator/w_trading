@@ -444,6 +444,8 @@ textarea.code{
 .modal .ok{color:var(--green-dark);font-size:13.5px;font-weight:600}
 /* 手動改條件回測較好：已套用視窗與新舊比較表（聊天結果共用） */
 .manual-compare{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px}
+.diff-add{color:#1d4ed8;font-weight:700}
+.diff-remove{color:var(--red-dark);font-weight:700}
 .manual-compare th,.manual-compare td{padding:8px 10px;border-bottom:1px solid var(--line-soft);text-align:right;white-space:nowrap}
 .manual-compare th:first-child,.manual-compare td:first-child{text-align:left;white-space:normal}
 .manual-compare thead th{color:var(--muted);font-size:13px}
@@ -753,6 +755,10 @@ textarea.new-code-area{min-height:220px}
 .chip-row{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
 .chip-row button{border:1px solid var(--line);border-radius:999px;padding:8px 14px;background:#fff;font-size:13.5px;text-align:left}
 .chip-row button:hover{border-color:var(--red);color:var(--red-dark)}
+.chip-row button:disabled{opacity:.55}
+.quick-gen-head{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.quick-gen-head b{font-size:13.5px}
+.quick-gen-head .btn{padding:5px 12px;min-height:32px}
 .composer{
   position:sticky;bottom:calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));z-index:15;
   background:#fff;border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);
@@ -2556,7 +2562,7 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   fixedSignal:{running:false,progress:"",note:"",error:""},
   optSub:"overview", optRulesOpen:false, optBranchOpen:false, optAdvOpen:false, optFailedOpen:true,
   optAsk:{msgs:[],busy:false,draft:""}, optChat:[], optTry:{holdings:null,rebalance:null,liquidity:"keep",sort:"keep",running:false,progress:"",error:"",result:null}, optBottomDraft:"", optBottomImageName:"", optLuckCache:null, optQueue:[], optQueueActive:null, optQueueLog:[], optQueueNotice:"", optQueueTimer:null, optQueuePaused:"", optDirFail:{}, optDirHistory:{}, optGlobalBest:null, optDirShowAll:true, optDirDetail:null, optDiag:{results:{},busy:{},open:{}}, optCapacity:null, optTreeQuestions:[], optTreeQKey:"", optTreeQSource:"", optTreeQBusy:false,
-  genMode:"ai", researchFolds:{}, reportPro:false, tradeSort:"recent", tradeSortDir:1, tradeSortMode:"amount", tradePage:1, holdSort:"pnl", holdShowAll:false, holdPeriod:"cum", holdColor:"ret",
+  genMode:"ai", researchFolds:{}, quickGen:{items:[],source:"",busy:false,key:"",attemptKey:"",seed:0}, reportPro:false, tradeSort:"recent", tradeSortDir:1, tradeSortMode:"amount", tradePage:1, holdSort:"pnl", holdShowAll:false, holdPeriod:"cum", holdColor:"ret",
   holdHover:true, holdHideName:false, holdZoom:null, holdBin:null, holdRemind:true,
   holdDetailOpen:false, holdOrderOpen:false, holdHist:{}, holdHistLoading:{}, holdHistKey:"", yearSel:null, rangeYears:null, monthAmtYear:null,
   tradeEst:{}, tradeEstTried:{}, priceCheckCache:{}, priceCheckTried:{},
@@ -14528,6 +14534,344 @@ function bindAiTab(st){
     }});
   bindAutoOptControls(st);
 }
+
+/* ---------- AI 自動生成快捷選項（含波段與趨勢） ----------
+   快捷選項不再寫死固定幾項：依目前策略的條件、參數、研究目標、
+   回測指標與已匯入資料自動生成，每組一定含波段與趨勢。
+   有 Gemini 金鑰時由 Gemini 依目前策略生成；無金鑰、額度用完或
+   生成失敗時退回本機依目前策略生成，並明說來源，不假裝。
+   生成的每一項都是本機指令解析器認得的可執行指令（生成後逐項
+   用 parseCommand 驗證，解析不出、條件尚無資料來源、或跟目前
+   設定一模一樣的直接剔除）；點選直接照指令填入條件與參數，
+   研究對話附回測按鈕，不再交 Gemini 改寫，避免按了看不出改哪裡。 */
+function quickGenState(){
+  if(!ui.quickGen) ui.quickGen={items:[],source:"",busy:false,key:"",attemptKey:"",seed:0};
+  return ui.quickGen;
+}
+function quickSignature(st){
+  var r=researchOf(st), p=st.params, g=goalOf(st);
+  return [st.id,
+    r.conditions.map(function(c){return c.id+":"+(c.value==null?"":c.value);}).join(","),
+    p.holdingsCount,p.rebalance,p.stopLoss,p.trailingStop,p.trailingArm,
+    p.exitBelowQuarter?1:0,p.breakoutDays,p.maDays,p.revenueYoyMin,p.revenueMomMin,
+    p.capital,p.timeStopDays||0,
+    (ui.hist&&ui.hist.count)?1:0,(ui.chip&&ui.chip.count)?1:0,
+    (ui.extra&&ui.extra.count)?1:0,(ui.capital&&ui.capital.count)?1:0,
+    g.direction||"",g.question||""].join("|");
+}
+function quickCommandValid(st,cmd){
+  var t=String(cmd||"").trim();
+  if(t.length<2||t.length>70) return false;
+  if(/AIza[0-9A-Za-z_\-]{20,}/.test(t)) return false;
+  if(t.indexOf("往下延伸")===0) return true;
+  /* 全部繁體中文：只容許既有條件名 RSI／ROE 的英文 */
+  if(/[A-Za-z]{2,}/.test(t.replace(/RSI|ROE/gi,""))) return false;
+  var parsed=parseCommand(t);
+  if(parsed.action==="growthPreset"||parsed.action==="candidatePreset"||
+     parsed.action==="clear"||parsed.action==="create") return false;
+  var hasWork=parsed.conds.length||Object.keys(parsed.params).length;
+  if(!hasWork&&["backtest","help","explainCurrent"].indexOf(parsed.action)<0)
+    return false;
+  /* 條件尚無資料來源／未匯入對應資料庫的不生成，免得按了回測未納入 */
+  for(var i=0;i<parsed.conds.length;i++)
+    if(!condSupport(parsed.conds[i].id).ok) return false;
+  /* 只有一個已選條件、又沒改參數＝按了沒改變，不生成 */
+  var ids=researchOf(st).conditions.map(function(c){return c.id;});
+  if(parsed.conds.length===1&&!Object.keys(parsed.params).length&&
+     ids.indexOf(parsed.conds[0].id)>=0) return false;
+  return true;
+}
+function localQuickOptions(st,seed){
+  var r=researchOf(st), p=st.params;
+  var ids=r.conditions.map(function(c){return c.id;});
+  function has(){ for(var i=0;i<arguments.length;i++)
+    if(ids.indexOf(arguments[i])>=0) return true; return false; }
+  function ok(id){ return condSupport(id).ok; }
+  var m=null;
+  try{ if(st.equity&&st.equity.length>1) m=computeMetrics(filteredEquity(st)); }catch(e){}
+  var deepDD=!!(m&&m.maxDD<-0.35), lowSharpe=!!(m&&m.sharpe!=null&&m.sharpe<0.8);
+  var pool=[], seen={};
+  function add(kind,cmd,why,score){
+    if(seen[cmd]||!quickCommandValid(st,cmd)) return;
+    seen[cmd]=1;
+    pool.push({kind:kind,command:cmd,why:why,score:score||50});
+  }
+  /* 波段：突破進場＋停損／移動停利出場，參數依目前設定避開已用值 */
+  var swingDays=[30,10,60].filter(function(d){return d!==(p.breakoutDays||20);});
+  if(!has("breakout")){
+    if(ok("revYoy")&&ok("revMom"))
+      add("波段","波段：突破高點 營收年增>20% 月增>0 停損12% 移動停利20%",
+        "突破進場配營收成長確認，停損與移動停利先定好出場",92);
+    add("波段","波段：突破高點 量比0.8到2 停損12% 移動停利20%",
+      "突破進場但避開爆量追高，停損與移動停利先定好出場",90);
+  }
+  add("波段","波段改突破"+swingDays[0]+"日高點 停損"+(p.stopLoss===10?8:10)+
+    "% 移動停利"+(p.trailingStop===15?20:15)+"%",
+    "換一個突破天數做波段，跟目前天數真回測比較",86);
+  if(!p.exitBelowQuarter)
+    add("波段","波段出場：加跌破均線出場 移動停利"+(p.trailingStop===15?20:15)+"%",
+      "波段漲完跌破均線就出場，移動停利保護獲利",84);
+  else
+    add("波段","波段抱久一點：取消跌破均線出場 移動停利"+(p.trailingStop===25?20:25)+"%",
+      "拿掉均線出場、只靠移動停利，看波段能不能抱更久",80);
+  /* 趨勢：站上均線／雙均線／多頭排列／接近高點，避開已選組合 */
+  if(!has("aboveQuarter","dualMA","maBull"))
+    add("趨勢","趨勢跟隨：站上均線 均線多頭排列 股價強勢",
+      "只做中期趨勢偏多的股票，震盪盤少被來回洗",92);
+  if(!has("dualMA"))
+    add("趨勢","趨勢加強：雙均線趨勢 站上"+((p.maDays||60)===20?60:20)+"日線",
+      "短長均線同向才進場，趨勢確認再加一層",88);
+  if(!has("near52"))
+    add("趨勢","趨勢：接近52週高點 成交量放大",
+      "貼近一年高點又放量，上方套牢賣壓少",84);
+  /* 趨勢保證有候選：就算趨勢條件全選了，也能改均線天數、
+     改雙均線參數、或加趨勢出場紀律，不會整組缺趨勢 */
+  add("趨勢","趨勢改站上"+((p.maDays||60)===60?20:60)+"日線",
+    (p.maDays||60)===60?"均線天數改短，趨勢反應更快、也更容易被洗"
+      :"均線天數改長，趨勢更穩、反應較慢",83);
+  var dualAlt=((p.dualMaShort||20)===10&&(p.dualMaLong||60)===30)
+    ?"20加60日":"10加30日";
+  add("趨勢","趨勢改雙均線"+dualAlt,"換一組雙均線天數，跟目前趨勢參數真回測比較",81);
+  add("趨勢","趨勢出場紀律：跌破"+((p.exitMaDays||60)===20?60:20)+"日均線出場",
+    "趨勢轉弱跌破均線就出場，不跟趨勢對作",79);
+  if(!has("momentum"))
+    add("趨勢","趨勢：股價強勢 均線多頭排列","強者恆強配多頭排列，跟著趨勢走",80);
+  /* 成長／價值／獲利／籌碼：只生成目前資料庫真的能回測的 */
+  if(ok("revYoy")&&(p.revenueYoyMin||0)<=20)
+    add("成長","成長加速：營收年增>30% 月增>20%",
+      "營收門檻拉高，剔除一次性跳升、只留真成長",78);
+  if(ok("revNewHigh")&&!has("revNewHigh"))
+    add("成長","成長：營收創新高 營收連續成長","營收創高又連續成長，不是單月曇花一現",74);
+  if(ok("netGrowth")&&!has("netGrowth"))
+    add("成長","成長：稅後淨利成長 營收年增>20%","營收與最終獲利一起成長才算數",72);
+  if(ok("opGrowth")&&!has("opGrowth"))
+    add("成長","成長：營業利益成長 毛利率提升","本業獲利成長、毛利率又提升",72);
+  if(ok("lowPE")&&!has("lowPE"))
+    add("價值","價值：低本益比 高殖利率 低股價淨值比",
+      "便宜又領息，但要防獲利下滑的價值陷阱",70);
+  if(ok("roe")&&!has("roe"))
+    add("獲利","獲利品質：ROE高 獲利成長","用股東的錢賺錢效率高，獲利又在成長",70);
+  if(ok("grossMargin")&&!has("grossMargin"))
+    add("獲利","獲利：毛利率高 負債比低 自由現金流為正",
+      "有定價能力、借錢少、真的有賺到現金",68);
+  if(ok("foreignBuy")&&!has("foreignBuy"))
+    add("籌碼","籌碼：外資買超 投信買超","法人連續買超，籌碼往有研究資源的手裡集中",70);
+  if(ok("marginDown")&&!has("marginDown"))
+    add("籌碼","籌碼：融資減少 大戶持股增加","散戶槓桿退場、籌碼變乾淨",64);
+  if(ok("largeCap")&&!has("largeCap","smallCap"))
+    add("組合","大型股 低波動","龍頭股配低波動，流動性好、回撤通常較淺",62);
+  if(ok("smallCap")&&!has("smallCap","largeCap"))
+    add("組合","小型股 股價強勢","小型股彈性大，配強勢動量抓波段",60);
+  /* 風險／出場：回撤深或夏普低時優先 */
+  var stopAlt=[8,10,12,15].filter(function(v){return v!==p.stopLoss;})[0];
+  add("風險","風險：停損"+stopAlt+"%",
+    deepDD?"目前回撤偏深，先試停損收緊能不能淺一點":"換一個停損幅度跟目前真回測比較",
+    deepDD?90:66);
+  if(!p.trailingStop)
+    add("出場","出場：移動停利20% 漲到+18%後啟動","漲夠了才啟動移動停利，保護獲利不提早被洗",76);
+  else if(p.trailingStop!==25)
+    add("出場","出場：移動停利25%","移動停利放寬，看能不能抱住大波段",64);
+  if(p.exitBelowQuarter)
+    add("出場","取消跌破均線出場","拿掉均線出場，跟目前版本比年化與回撤",62);
+  else
+    add("出場","加跌破均線出場","跌破均線就出場，趨勢轉弱先走",74);
+  if(!p.timeStopDays)
+    add("出場","時損365天報酬低於10%","抱太久又沒賺夠就出場，資金周轉去新訊號",60);
+  if(!has("lowVol"))
+    add("風險","風險：低波動 成交量足夠",
+      lowSharpe?"目前夏普偏低，先試低波動讓走勢平穩一點":"起伏小又好進出，回撤通常較淺",
+      lowSharpe?84:64);
+  if(!has("volRatio"))
+    add("量能","量能：量比0.8到2","避開爆量追高與量縮沒人氣",68);
+  if(!has("rsiStrong"))
+    add("量能","量能：RSI強勢 成交量放大","漲勢強又放量，資金真的進場",62);
+  if(!has("liquidityTop50","liquidityTop70"))
+    add("流動性","流動性前50%","只做成交值前半的股票，進出不卡、滑價小",66);
+  else if(has("liquidityTop70"))
+    add("流動性","流動性前50%","流動性門檻收緊，看容量與年化怎麼取捨",64);
+  if(ok("sortRevYoy3m")&&!has("sortRevYoy3m"))
+    add("排序","依平均營收年增排序","用近幾月平均年增排序取股，不易被單月跳升騙",68);
+  else if(ok("sortRevYoy")&&!has("sortRevYoy"))
+    add("排序","依營收年增排序","符合條件者依營收年增由高到低取股",64);
+  /* 組合：持股檔數與換股頻率換成跟目前不同的 */
+  var holdAlt=[15,20,10,5,30].filter(function(n){
+    return n!==(p.holdingsCount||10)&&n<=(goalOf(st).holdingsCap||30); })[0];
+  if(holdAlt) add("組合","持股改 "+holdAlt+" 檔",
+    (p.holdingsCount||10)>=20?"集中一點，看眼光集中會不會比較好":"多分散一點，看回撤會不會平穩一點",70);
+  var freqAlt=[["quarterly","每季"],["monthly","每月"],["weekly","每週"],["daily","不定期逐日訊號"]]
+    .filter(function(f){return f[0]!==p.rebalance;})[0];
+  if(freqAlt) add("組合","換股改"+freqAlt[1],"換一個換股頻率，跟目前真回測比較成本與年化",66);
+  if(r.conditions.length)
+    add("回測","往下延伸：再比較一輪變體","依序比較下一輪變體，四指標選最穩版本",72);
+  if(r.conditions.length)
+    add("回測","跑回測","用目前這組條件真跑回測引擎",58);
+  add("說明","說明現版策略","先看現版候選策略的進出場與紀律",40);
+  add("說明","指令說明","看所有能解析的指令範例",36);
+  /* 挑選：波段與趨勢一定各至少一項（依 seed 輪替變體，
+     按重新生成就換一組），其餘依分數與類別多樣性補滿 8 項 */
+  function jitter(cmd){
+    var h=seed*2654435761;
+    for(var i=0;i<cmd.length;i++) h=(h*33+cmd.charCodeAt(i))>>>0;
+    return (h%100)/4; /* 0–25 分的輪替擾動 */
+  }
+  pool.forEach(function(x){ x.rank=x.score+jitter(x.command); });
+  var picked=[], pickedCmd={}, pickedKind={};
+  function pick(x){
+    if(!x||pickedCmd[x.command]||picked.length>=8) return;
+    pickedCmd[x.command]=1; pickedKind[x.kind]=1; picked.push(x);
+  }
+  ["波段","趨勢"].forEach(function(kind){
+    var cands=pool.filter(function(x){return x.kind===kind;})
+      .sort(function(a,b){return b.score-a.score;});
+    if(cands.length) pick(cands[Math.abs(seed)%Math.min(3,cands.length)]);
+  });
+  var pickedCondIds={};
+  function notePickedConds(){
+    pickedCondIds={};
+    picked.forEach(function(x){
+      parseCommand(x.command).conds.forEach(function(c){
+        pickedCondIds[c.id]=1; }); });
+  }
+  notePickedConds();
+  pool.slice().sort(function(a,b){return b.rank-a.rank;}).forEach(function(x){
+    if(pickedKind[x.kind]) return;
+    /* 已挑選項含的條件不再重複挑（例如波段已含量比，
+       量能選項就換別的），讓一組選項彼此不重疊 */
+    var overlap=parseCommand(x.command).conds.some(function(c){
+      return pickedCondIds[c.id]; });
+    if(overlap) return;
+    pick(x); notePickedConds();
+  });
+  pool.slice().sort(function(a,b){return b.rank-a.rank;}).forEach(pick);
+  return picked.map(function(x){
+    return {kind:x.kind,command:x.command,why:x.why}; });
+}
+function ensureQuickOptions(st){
+  var q=quickGenState(), sig=quickSignature(st);
+  if(q.key!==sig){
+    q.key=sig;
+    q.items=localQuickOptions(st,q.seed);
+    q.source=getGeminiKey()
+      ?"Gemini 依目前策略生成中…（先顯示本機依目前策略生成）"
+      :"本機依目前策略自動生成（尚未填 Gemini 金鑰）";
+  }
+  if(getGeminiKey()&&!q.busy&&q.attemptKey!==sig+"#"+q.seed){
+    q.attemptKey=sig+"#"+q.seed;
+    setTimeout(function(){
+      if(quickSignature(st)===sig) generateQuickOptions(st,false);
+    },0);
+  }
+  return q.items;
+}
+function generateQuickOptions(st,manual){
+  var q=quickGenState();
+  if(q.busy) return Promise.resolve(q.items);
+  var sig=quickSignature(st);
+  q.key=sig;
+  if(!getGeminiKey()){
+    if(manual) q.seed++;
+    q.items=localQuickOptions(st,q.seed);
+    q.source="本機依目前策略自動生成（尚未填 Gemini 金鑰）";
+    if(manual){ renderContent(); toast("已重新生成快捷選項（含波段與趨勢）"); }
+    return Promise.resolve(q.items);
+  }
+  if(manual) q.seed++;
+  q.attemptKey=sig+"#"+q.seed;
+  var prev=q.items.map(function(x){return x.command;});
+  q.busy=true;
+  q.source="Gemini 依目前策略生成中…（先顯示本機依目前策略生成）";
+  if(manual) renderContent();
+  var r=researchOf(st), p=st.params, g=goalOf(st);
+  var m=null;
+  try{ if(st.equity&&st.equity.length>1) m=computeMetrics(filteredEquity(st)); }catch(e){}
+  var supported=CONDITIONS.filter(function(c){return condSupport(c.id).ok;})
+    .map(function(c){return c.name;}).join("、");
+  var sys="你是台股量化策略研究助理，一律繁體中文（只容許 RSI、ROE 兩個英文縮寫）。"+
+    "依目前策略生成快捷選項指令，只能回傳 JSON 陣列，不要其他文字，不要編造績效。";
+  var user="策略「"+st.name+"」，目前條件："+
+    (r.conditions.length?r.conditions.map(function(c){return condLabel(c,p);}).join("、"):"（尚未選條件）")+
+    "。目前參數：持股 "+p.holdingsCount+" 檔、"+freqSwap(p.rebalance)+
+    "、停損 "+p.stopLoss+"%、移動停利 "+(p.trailingStop||0)+"%"+
+    (p.exitBelowQuarter?"、跌破"+(p.exitMaDays||60)+"日均線出場":"、無跌破均線出場")+
+    "。研究方向："+(g.direction||"（未填）")+"。研究問題："+(g.question||"（未填）")+
+    (m?"。目前回測指標：年化 "+fmtPct(m.cagr)+"、夏普 "+
+      (m.sharpe==null?"—":m.sharpe.toFixed(2))+"、最大回撤 "+fmtPct(m.maxDD)+"。":"。尚無回測指標。")+
+    "\n請生成 8 個快捷選項，讓使用者一按就套用並回測。硬性要求："+
+    "至少 2 個 kind 是「波段」（突破進場配停損／移動停利／均線出場的波段做法）、"+
+    "至少 2 個 kind 是「趨勢」（站上均線／雙均線／均線多頭排列／接近高點／股價強勢的趨勢跟隨做法）；"+
+    "其餘依目前策略弱點挑成長、價值、獲利、籌碼、風險、出場、組合、量能、流動性、排序、回測。"+
+    "不要生成跟目前設定一模一樣的選項（例如目前已是該持股檔數就不要再寫同一檔數）。"+
+    (prev.length?"不要重複上一組："+prev.join("；")+"。":"")+
+    "\ncommand 必須是下列指令寫法組成的可執行指令（可組合，數字可依目前策略調整）："+
+    "突破高點／突破30日高點、營收年增>20%、月增>0、月增>20%、量比0.8到2、停損12%、"+
+    "移動停利20%、漲到+18%後啟動、加跌破均線出場、取消跌破均線出場、站上均線、站上20日線、"+
+    "雙均線趨勢、均線多頭排列、股價強勢、接近52週高點、成交量放大、RSI強勢、低波動、"+
+    "成交量足夠、流動性前50%、流動性前70%、持股改 15 檔、換股改每季、換股改每月、"+
+    "換股改每週、換股改不定期逐日訊號、時損365天報酬低於10%、跑回測、往下延伸：再比較一輪變體，"+
+    "以及這些目前資料庫可回測的條件名："+supported+"。"+
+    "只能用上面列出的條件，不要用沒列出的條件，不要寫成長股波段正式版或未命名1最佳候選。"+
+    "\n回傳格式：[{\"kind\":\"波段\",\"command\":\"波段：突破高點 停損12% 移動停利20%\",\"why\":\"為什麼值得試，一句話\"}]";
+  return callGeminiText(sys,user,900).then(function(text){
+    var mm=String(text).match(/\[[\s\S]*\]/);
+    var arr=mm?JSON.parse(mm[0]):null;
+    if(!Array.isArray(arr)) throw new Error("Gemini 回覆不是快捷選項清單");
+    var kinds=["波段","趨勢","成長","價值","獲利","籌碼","風險","出場","組合","量能","流動性","排序","回測","說明"];
+    var seen={}, out=[];
+    arr.forEach(function(x){
+      if(!x||kinds.indexOf(x.kind)<0) return;
+      var cmd=String(x.command||"").trim();
+      if(seen[cmd]||!quickCommandValid(st,cmd)) return;
+      seen[cmd]=1;
+      out.push({kind:x.kind,command:cmd,why:String(x.why||"").slice(0,80)});
+    });
+    /* 波段／趨勢缺一不可、總數不足就用本機生成補齊並明說 */
+    var local=localQuickOptions(st,q.seed), supplemented=false;
+    ["波段","趨勢"].forEach(function(kind){
+      if(out.some(function(x){return x.kind===kind;})) return;
+      var fill=local.filter(function(x){
+        return x.kind===kind&&!seen[x.command]; })[0];
+      if(fill){ seen[fill.command]=1; out.unshift(fill); supplemented=true; }
+    });
+    local.forEach(function(x){
+      if(out.length<8&&!seen[x.command]){
+        seen[x.command]=1; out.push(x); supplemented=true; }
+    });
+    if(out.length<4) throw new Error("Gemini 生成的有效快捷選項太少");
+    q.items=out.slice(0,8);
+    q.source="Gemini 依目前策略自動生成"+(supplemented?"（不足處由本機補齊）":"");
+    q.busy=false;
+    renderContent();
+    if(manual) toast("已重新生成快捷選項（含波段與趨勢）");
+    return q.items;
+  }).catch(function(e){
+    q.items=localQuickOptions(st,q.seed);
+    q.source="本機依目前策略自動生成（Gemini 生成失敗："+
+      ((e&&e.message)||"未知錯誤")+"）";
+    q.busy=false;
+    renderContent();
+    if(manual) toast("Gemini 生成失敗，已退回本機生成快捷選項");
+    return q.items;
+  });
+}
+function quickGenHTML(st,attr){
+  var items=ensureQuickOptions(st), q=quickGenState();
+  var busy=!!(q.busy||ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running);
+  return '<div class="quick-gen-head"><b>AI 快捷選項</b>'+
+    '<span class="small muted">'+esc(q.source||"依目前策略自動生成")+
+    '・每組含波段與趨勢，點選直接填入條件與參數，研究對話附回測按鈕</span>'+
+    '<button type="button" class="btn" data-quick-regen="1"'+
+    (q.busy?" disabled":"")+'>'+
+    (q.busy?"AI 生成中…":"✦ AI 重新生成快捷選項")+'</button></div>'+
+    '<div class="chip-row" style="margin-top:8px">'+
+    items.map(function(x){
+      var label=x.command.indexOf(x.kind)===0?x.command:(x.kind+"｜"+x.command);
+      return '<button type="button" '+attr+'="'+esc(x.command)+'"'+
+        (x.why?' title="'+esc(x.why)+'"':"")+
+        (busy&&x.command.indexOf("往下延伸")===0?" disabled":"")+
+        '>'+esc(label)+'</button>';
+    }).join("")+'</div>';
+}
+
 function aiOptPanelHTML(st){
   var ao=ui.aiOpt||{};
   var fieldHTML="";
@@ -14632,11 +14976,8 @@ function aiOptPanelHTML(st){
     '<button type="button" class="btn" id="applyCandidatePreset"'+
     (ao.running||ui.btRunning||ui.autoOptLoop.running?" disabled":"")+
     ' aria-label="一鍵套用未命名1最佳候選並跑回測">未命名1最佳候選（一鍵套用）</button>'+
-    '<span class="small muted">一鍵套用會把條件與參數填入上方條件欄，已匯入股價資料庫就直接跑回測（比先前好直接套用，較差留一鍵套用按鈕）；營業利益成長需補充資料庫、稅後淨利成長需歷史基本面，未匯入會明說未納入。定稿後可再用下方對話調整，或按「往下延伸」繼續比較下一輪變體。</span></div>'+
-    '<div class="chip-row" style="margin-top:10px">'+
-    ["往下延伸：再比較一輪變體","持股改 15 檔","換股改每季","加跌破均線出場"].map(function(t){
-      return '<button type="button" data-followup="'+esc(t)+'">'+esc(t)+'</button>';
-    }).join("")+'</div>'+
+    '<span class="small muted">一鍵套用會把條件與參數填入上方條件欄，已匯入股價資料庫就直接跑回測（比先前好直接套用，較差留一鍵套用按鈕）；營業利益成長需補充資料庫、稅後淨利成長需歷史基本面，未匯入會明說未納入。下方快捷選項由 AI 依目前策略自動生成（含波段與趨勢），不是固定幾項；按「AI 重新生成快捷選項」換一組。</span></div>'+
+    quickGenHTML(st,"data-followup")+
     (ao.progress?'<p class="small" style="margin:10px 0 0">'+esc(ao.progress)+'</p>':"")+
     (ao.note?'<p class="small" style="margin:10px 0 0">'+esc(ao.note)+'</p>':"")+
     fieldHTML+tableHTML+'</section>';
@@ -14956,10 +15297,9 @@ function researchHTML(st){
       '<button type="button" class="btn danger" id="clearGeminiKey"'+(hasKey?"":" disabled")+'>清除金鑰</button>'+
       '<span class="small muted">清除後立刻回到本機指令解析器。</span>'+
     '</div></section>';
-  var chips=["突破高點 營收年增>20% 月增>0 停損12% 移動停利20%",
-    "成長股波段","毛利率高 負債比低 大型股",
-    "月增>20% 量比0.8到2","20檔 每月換股 資金300萬","跑回測","說明現版策略","指令說明"]
-    .map(function(t){return '<button type="button" data-chip="'+esc(t)+'">'+esc(t)+'</button>';}).join("");
+  /* 研究對話快捷選項與上方 AI 優化流程共用同一組 AI 生成結果
+     （含波段與趨勢），不再寫死固定幾項 */
+  var chips=quickGenHTML(st,"data-chip");
   /* 配置照 FinLab chat：左黑卡星圖、右條件欄；
      W Pro 多出的功能（參數規則、資料支援、其他操作、AI 優化等）
      折在星圖下方，要用到再打開，不擠星圖頁版面。
@@ -15003,7 +15343,7 @@ function researchHTML(st){
     '<section class="chat-wrap"><div class="chat-head"><h3>研究對話</h3>'+
     '<span class="small muted">'+(hasKey?"Gemini 自然語言對話・失敗自動退回本機解析":"本機指令解析・填入金鑰後啟用 Gemini")+'</span></div>'+
     '<div class="chat-log" id="chatLog">'+chat+'</div>'+
-    '<div class="chip-row">'+chips+'</div>'+
+    chips+
     '<form class="composer" id="chatForm">'+
       '<textarea id="chatInput" rows="2" placeholder="輸入研究問題或策略需求，例如：突破高點 營收年增&gt;20% 月增&gt;0 停損12%" aria-label="研究問題或策略需求">'+esc(ui.chatDraft||"")+'</textarea>'+
       '<div class="composer-foot"><span class="hint">Enter 送出・Shift+Enter 換行'+(hasKey?"・由 Gemini 回覆":"")+'</span>'+
@@ -15226,6 +15566,7 @@ function helpHTML(){
     '<li>營業利益成長／稅後淨利成長／雙均線趨勢／流動性門檻（可寫流動性前50%）／依營收年增排序／依平均營收年增排序（可寫近6月）／跌破均線出場（可寫跌破20日均線出場）</li>'+
     '<li>成長股波段（正式版：流動性門檻前70%、收盤 &gt;10 元、營收年增 &gt;20%、稅後淨利成長、站上均線60日、依平均營收年增排序近3月取前 20 檔、每月換股、無停損）／未命名1最佳候選（四碼普通股、流動性門檻前50%、營業利益成長、雙均線、依營收年增排序、跌破均線出場）</li>'+
     '<li>跑回測、看報告、說明現版策略、建立新策略、清除條件</li></ul>'+
+    '<p>上方「AI 快捷選項」由 AI 依目前策略自動生成（每組含波段與趨勢），不是固定幾項：有 Gemini 金鑰時由 Gemini 生成，無金鑰或生成失敗時退回本機依目前策略生成並明說來源；按「AI 重新生成快捷選項」換一組，點任一項直接填入條件與參數，研究對話附回測按鈕。</p>'+
     '<p><b>參數規則：</b>只寫條件名、沒寫數字（例如「突破高點 營收年增」）＝參數空白，交給 AI 自動優化找最適值；寫了數字（例如「突破30日高點 營收年增&gt;20%」）＝輸入固定因子，AI 尋優不可改變。</p>'+
     '<p class="small muted">「跑回測」用已匯入的資料庫真跑：股價庫可算突破高點（天數參數，預設 20 日）、股價強勢、創區間新高、接近高點、站上均線、均線多頭排列、成交量放大、RSI 強勢、量比區間、低波動、成交量足夠（天數／期間都是參數，可改或由 AI 自動優化選）；歷史基本面（FinMind）匯入後可算營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高，依公布日防偷看未來（月營收次月 11 日後可用、財報公布日季底＋45 天／年報＋90 天估計）；籌碼庫匯入後可算外資／投信／法人買超（累計天數與連買天數是參數）；補充資料庫匯入後可算毛利率高／毛利率提升（比前一季高）／營業利益率高／負債比低／自由現金流為正（門檻是參數），財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日），以及融資減少／大戶持股增加（比較天數是參數，大戶以外資持股比例近似、非集保大戶分級）；股本資料庫匯入後可算大型股／小型股（市值門檻是參數，股本快照近似、增資期間有誤差）；董監持股匯入且解析得到股數、並匯入股本換算比例才可算董監持股高（門檻是參數，快照無歷史日期、有前視限制），解析不到會明說未納入。品質分數高、現金股利調高尚無資料來源，選了會明說未納入。解析出的條件會填入上方空位（最多 '+MAX_CONDITIONS+' 個）與參數；看不懂的句子我會直接說，不假裝理解。</p>';
 }
@@ -15375,20 +15716,11 @@ function startChatBacktest(st){
   }
   var r=researchOf(st), p=st.params;
   st.code=generatedCode(st);
-  var exitNotes=[];
-  if(p.exitBelowQuarter)
-    exitNotes.push("跌破"+(p.exitMaDays||60)+"日均線出場");
-  if(p.stopLoss) exitNotes.push("停損 "+p.stopLoss+"%");
-  if(p.trailingStop)
-    exitNotes.push("移動停利 "+p.trailingStop+"%"+
-      (p.trailingArm?"（漲到 +"+p.trailingArm+"% 後啟動）":""));
-  pushChat(st,"bot",null,'<p>這次要跑的條件：<b>'+
-    (r.conditions.length
-      ?r.conditions.map(function(c){
-          return esc(condLabel(c,p)); }).join("、")
-      :"（尚未選條件）")+
-    '</b>，'+freqSwap(p.rebalance)+
-    (exitNotes.length?'，出場：'+esc(exitNotes.join("、")):"")+
+  var oldSnap=st.appliedSnapshot||null;
+  pushChat(st,"bot",null,'<p>這次要跑的項目：<b>'+
+    condDiffListHTML(oldSnap?oldSnap.conditions:[],oldSnap?oldSnap.params:{},
+      r.conditions,p)+
+    '</b>'+condDiffLegendHTML(!!oldSnap)+
     '。準備用回測引擎跑回測：比先前好就直接套用到「'+
     esc(st.name)+'」並跳視窗通知；較差不自動覆蓋、報告維持先前結果，'+
     '但結果會留「一鍵套用這次條件」按鈕，想用按一下就套用。'+
@@ -15456,7 +15788,11 @@ function localReplyHTML(st,text){
     var res1=hasWork?applyParsed(st,parsed):null;
     st.code=generatedCode(st);
     queueBacktest(st,st,{manual:true});
-    return (res1&&res1.applied.length?'<p>這次要試的條件：<b>'+res1.applied.map(esc).join("、")+'</b>。</p>':"")+
+    var snap0=st.appliedSnapshot||null;
+    return (res1&&res1.applied.length?'<p>這次要試的項目：<b>'+
+      condDiffListHTML(snap0?snap0.conditions:[],snap0?snap0.params:{},
+        researchOf(st).conditions,st.params)+
+      '</b>'+condDiffLegendHTML(!!snap0)+'。</p>':"")+
       (parsed.params.exitBelowQuarter!=null?'<p>參數更新：<b>'+
         (parsed.params.exitBelowQuarter
           ?"加跌破"+(st.params.exitMaDays||60)+"日均線出場"
@@ -16008,13 +16344,23 @@ function bindResearch(st){
     touch(); renderContent();
     toast("研究目標已儲存，自動優化邊界已更新");
   });
+  /* AI 生成的快捷選項點選後直接照指令填入（本機解析），
+     研究對話留訊息並附回測按鈕，看得出改了哪裡；
+     不再交 Gemini 改寫，避免按了沒反應或改成別的組合 */
+  function runQuickOption(t){
+    if(t.indexOf("往下延伸")===0){
+      var inp2=document.getElementById("aiOptDirection");
+      runAiOptimization(st,(inp2&&inp2.value)||goalOf(st).direction||"成長股波段");
+    }else handleCommand(st,t,afterCommand);
+  }
   document.querySelectorAll("[data-followup]").forEach(function(b){
     b.addEventListener("click",function(){
-      var t=b.getAttribute("data-followup");
-      if(t.indexOf("往下延伸")===0){
-        var inp2=document.getElementById("aiOptDirection");
-        runAiOptimization(st,(inp2&&inp2.value)||goalOf(st).direction||"成長股波段");
-      }else submitChat(st,t,afterCommand);
+      runQuickOption(b.getAttribute("data-followup"));
+    });
+  });
+  document.querySelectorAll("[data-quick-regen]").forEach(function(b){
+    b.addEventListener("click",function(){
+      generateQuickOptions(st,true);
     });
   });
   var aiOptBtn=document.getElementById("runAiOpt");
@@ -16047,7 +16393,7 @@ function bindResearch(st){
   });
   document.querySelectorAll("[data-chip]").forEach(function(b){
     b.addEventListener("click",function(){
-      submitChat(st,b.getAttribute("data-chip"),afterCommand);
+      runQuickOption(b.getAttribute("data-chip"));
     });
   });
   var saveKeyBtn=document.getElementById("saveGeminiKey");
@@ -19347,6 +19693,113 @@ function manualBaseline(st){
   return {metrics:oldM,avgHoldDays:avgHold,
     score:aiOptScore(oldM,avgHold,goalOf(st)),snapshot:snap};
 }
+
+/* 回測差異標示（King 指定）：換股方式永遠是第一個項目
+   （每月／每週／每季／不定期逐日訊號寫清楚）；跟原本套用
+   組合不同的地方標色——加進來／增加用藍字，移除／減少
+   用紅字，沒標色＝跟原本一樣。條件、持股檔數、停損、
+   移動停利、跌破均線出場都列，參數改了寫出原本的值。 */
+function condDiffListHTML(oldConds,oldParams,newConds,newParams){
+  oldConds=oldConds||[]; oldParams=oldParams||{};
+  newConds=newConds||[]; newParams=newParams||{};
+  var hasOld=!!(oldConds.length||oldParams.rebalance);
+  var items=[];
+  function addItem(text,cls){
+    items.push(cls?'<span class="'+cls+'">'+esc(text)+'</span>':esc(text));
+  }
+  /* 第一項：換股方式 */
+  var newFreq=freqSwap(newParams.rebalance);
+  var oldFreq=oldParams.rebalance?freqSwap(oldParams.rebalance):null;
+  if(oldFreq&&oldFreq!==newFreq)
+    addItem("換股方式："+newFreq+"（原本："+oldFreq+"，已變更）","diff-add");
+  else addItem("換股方式："+newFreq,null);
+  var oldById={}, newIds={};
+  oldConds.forEach(function(c){ oldById[c.id]=c; });
+  newConds.forEach(function(c){ newIds[c.id]=1; });
+  newConds.forEach(function(c){
+    var label=condLabel(c,newParams), old=oldById[c.id];
+    if(!old){
+      if(hasOld) addItem(label+"（新增）","diff-add");
+      else addItem(label,null);
+      return;
+    }
+    var oldLabel=condLabel(old,oldParams);
+    if(oldLabel===label){ addItem(label,null); return; }
+    var cls="diff-add", word="已變更";
+    var on=oldLabel.match(/-?\d+(?:\.\d+)?/g)||[];
+    var nn=label.match(/-?\d+(?:\.\d+)?/g)||[];
+    for(var i=0;i<Math.max(on.length,nn.length);i++){
+      if(on[i]===nn[i]) continue;
+      if(nn[i]!=null&&on[i]!=null&&+nn[i]<+on[i]){
+        cls="diff-remove"; word="減少";
+      }else if(nn[i]!=null&&on[i]!=null){ word="增加"; }
+      break;
+    }
+    addItem(label+"（原本："+oldLabel+"，"+word+"）",cls);
+  });
+  oldConds.forEach(function(c){
+    if(!newIds[c.id])
+      addItem(condLabel(c,oldParams)+"（已移除）","diff-remove");
+  });
+  function numItem(label,key,fmt,always){
+    var ov=oldParams[key]==null?0:+oldParams[key]||0;
+    var nv=newParams[key]==null?0:+newParams[key]||0;
+    if(!hasOld||ov===nv){
+      if(always) addItem(label+"："+(nv?fmt(nv):"未設"),null);
+      return;
+    }
+    if(nv===0)
+      addItem(label+"：未設（原本："+fmt(ov)+"，已移除）","diff-remove");
+    else if(ov===0)
+      addItem(label+"："+fmt(nv)+"（新增）","diff-add");
+    else
+      addItem(label+"："+fmt(nv)+"（原本："+fmt(ov)+"，"+
+        (nv>ov?"增加":"減少")+"）",nv>ov?"diff-add":"diff-remove");
+  }
+  numItem("持股檔數","holdingsCount",function(v){return v+" 檔";},true);
+  numItem("停損","stopLoss",function(v){return v+"%";},true);
+  numItem("移動停利","trailingStop",function(v){return v+"%";},true);
+  if(newParams.trailingStop||oldParams.trailingStop)
+    numItem("移動停利啟動門檻","trailingArm",
+      function(v){return "漲到 +"+v+"%";},false);
+  numItem("停利","takeProfit",function(v){return v+"%";},false);
+  var oe=!!oldParams.exitBelowQuarter, ne=!!newParams.exitBelowQuarter;
+  if(hasOld&&ne&&!oe)
+    addItem("跌破"+(newParams.exitMaDays||60)+"日均線出場（新增）","diff-add");
+  else if(hasOld&&!ne&&oe)
+    addItem("跌破"+(oldParams.exitMaDays||60)+"日均線出場（已移除）","diff-remove");
+  else if(hasOld&&ne&&oe&&
+      (oldParams.exitMaDays||60)!==(newParams.exitMaDays||60)){
+    var od=oldParams.exitMaDays||60, nd=newParams.exitMaDays||60;
+    addItem("跌破均線出場天數："+nd+" 日（原本："+od+" 日，"+
+      (nd>od?"增加":"減少")+"）",nd>od?"diff-add":"diff-remove");
+  }else
+    addItem("跌破均線出場："+(ne?(newParams.exitMaDays||60)+" 日":"未設"),null);
+  if(hasOld){
+    var ot=timeStopText(oldParams), nt=timeStopText(newParams);
+    if(nt&&!ot) addItem(nt+"（新增）","diff-add");
+    else if(!nt&&ot) addItem(ot+"（已移除）","diff-remove");
+    else if(nt&&ot&&nt!==ot)
+      addItem(nt+"（原本："+ot+"，已變更）","diff-add");
+    numItem("起始本金","capital",function(v){return fmtMoney(v)+" 元";},false);
+    if(unitLabelOf(oldParams)!==unitLabelOf(newParams))
+      addItem("買賣單位："+unitLabelOf(newParams)+"（原本："+
+        unitLabelOf(oldParams)+"，已變更）","diff-add");
+    if(!!oldParams.fourDigitOnly!==!!newParams.fourDigitOnly)
+      addItem(newParams.fourDigitOnly
+        ?"四碼普通股（排除 00／91 開頭）（新增）"
+        :"四碼普通股（排除 00／91 開頭）（已移除）",
+        newParams.fourDigitOnly?"diff-add":"diff-remove");
+    numItem("最低收盤價","minClose",function(v){return v+" 元";},false);
+  }
+  return items.join("、");
+}
+function condDiffLegendHTML(hasOld){
+  return hasOld
+    ?' <span class="small muted">（藍字＝新增／增加，紅字＝移除／減少；沒標色＝跟原本一樣）</span>'
+    :' <span class="small muted">（沒有先前套用組合可比對，這次不標差異顏色）</span>';
+}
+
 function manualCompareHTML(oldM,newM,oldScore,newScore,periodLabel){
   function row(label,oldV,newV,fmt){
     var diff=(oldV==null||newV==null)?null:newV-oldV;
@@ -19371,12 +19824,12 @@ function closeManualApplyModal(){
   var m=document.getElementById("manualApplyModal");
   if(m) m.classList.remove("open");
 }
-function showManualApplyModal(st,baseline,newM,newScore,splitInfo){
+function showManualApplyModal(st,baseline,newM,newScore,splitInfo,diffHTML){
   var modal=document.getElementById("manualApplyModal");
   var body=document.getElementById("manualApplyBody");
   if(!modal||!body) return;
-  var conds=researchOf(st).conditions.map(function(c){
-    return esc(condLabel(c,st.params)); }).join("、");
+  var conds=diffHTML||condDiffListHTML([],{},
+    researchOf(st).conditions,st.params);
   body.innerHTML='<h2 id="manualApplyTitle">已套用目前較高收益的條件</h2>'+
     '<p class="desc">手動改的條件回測綜合評分高於先前，已直接套用到「'+
     esc(st.name)+'」，報告、持股與交易紀錄已更新為這次結果。</p>'+
@@ -19392,7 +19845,8 @@ function showManualApplyModal(st,baseline,newM,newScore,splitInfo){
           :splitInfo.splitData.valid.sharpe.toFixed(2))+
         '、最大回撤 '+fmtPct(splitInfo.splitData.valid.maxDD)+
         '，只顯示對照、未參與判定。報告頁有訓練／驗證完整對照表。</p>':"")+
-    '<p class="small muted" style="margin:0">已套用條件：<b>'+conds+'</b>。'+
+    '<p class="small muted" style="margin:0">已套用項目：<b>'+conds+'</b>'+
+    condDiffLegendHTML(!!diffHTML)+'。'+
     '綜合評分與 AI 自動優化同一口徑（年化／夏普／最大回撤），'+
     (splitInfo&&splitInfo.useTrain
       ?'選版只看訓練期；反覆看著驗證期改版會污染驗證期，建議紙上前向驗證。'
@@ -19653,6 +20107,14 @@ function runBacktestFlow(st,opts){
       ?aiOptScore(cmpNewM,useTrain?null:result.meta.avgHoldDays,goal):null;
     var manualBetter=!!(manual&&baseline&&cmpNewM&&newScore>cmpOldScore);
     var cmpLabel=useTrain?"訓練期":"全期間";
+    /* 差異標示要在快照被這次結果覆寫前先算：換股方式第一項，
+       新增／增加藍字、移除／減少紅字（King 指定） */
+    var diffOldSnap=st.appliedSnapshot||null;
+    var diffListHTML=condDiffListHTML(
+      diffOldSnap?diffOldSnap.conditions:[],
+      diffOldSnap?diffOldSnap.params:{},
+      researchOf(st).conditions,st.params);
+    var diffLegendHTML=condDiffLegendHTML(!!diffOldSnap);
     function splitLine(data,label){
       if(!data||!data.train) return "";
       if(!data.valid)
@@ -19721,7 +20183,7 @@ function runBacktestFlow(st,opts){
         '<div class="metric-cell"><div class="k">波動率（這次・'+cmpLabel+'）</div><div class="v num">'+fmtPct(cmpNewM.vol).replace("+","")+'</div></div></div>'+
         manualCompareHTML(cmpOldM,cmpNewM,cmpOldScore,newScore,cmpLabel)+
         splitLine(splitData,"這次")+
-        '<p>這次試的條件：<b>'+result.meta.used.map(esc).join("、")+'</b>，'+
+        '<p>這次試的項目：<b>'+diffListHTML+'</b>'+diffLegendHTML+'，'+
         '全市場 '+fmtNum(result.meta.universeCount)+' 檔、'+
         fmtShortDate(result.meta.periodStart)+' 至 '+fmtShortDate(result.meta.periodEnd)+
         '，成本跟參數一致（'+esc(costText(trialParams))+'）已計入。</p>'+
@@ -19774,7 +20236,7 @@ function runBacktestFlow(st,opts){
       '條件與參數照跑之前定好的版本，從回測開始連續跑到最後一天，'+
       '不分訓練／驗證；每個訊號只用當天以前資料，有訊號就買賣、'+
       '不回改訊號。看過結果再改參數重跑挑最好一版，就不算先定參數。</p>';
-    html+='<p>實際納入的條件：<b>'+result.meta.used.map(esc).join("、")+'</b>。'+
+    html+='<p>這次回測項目：<b>'+diffListHTML+'</b>'+diffLegendHTML+'。'+
       (cfg.needsChip?'籌碼條件用籌碼資料庫歷史真跑（近 5 日累計買超且連買至少 2 日）。':"")+
       (cfg.needsHist?'歷史基本面條件用 FinMind 歷史真跑，依公布日防偷看未來（月營收次月 11 日後可用、估值用訊號日當日或之前最近一筆、財報公布日季底＋45 天／年報＋90 天估計）。':"")+
       (cfg.needsExtra?'補充資料條件真跑：財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日）防偷看未來，融資減少／大戶持股增加與 20 個交易日前比較（大戶以外資持股比例近似，非集保大戶分級）。':"")+
@@ -19787,7 +20249,8 @@ function runBacktestFlow(st,opts){
       (manual?'<button type="button" class="btn" disabled>已一鍵套用</button>':"")+
       '<button type="button" class="btn primary" data-goto-report="1">看完整報告</button></div>';
     if(manualBetter) showManualApplyModal(st,{metrics:cmpOldM},cmpNewM,
-      newScore,{useTrain:useTrain,cmpLabel:cmpLabel,splitData:splitData});
+      newScore,{useTrain:useTrain,cmpLabel:cmpLabel,splitData:splitData},
+      diffOldSnap?diffListHTML:null);
     return html;
   }).catch(function(e){
     ui.btRunning=false; setBtProgress("",0);
