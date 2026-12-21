@@ -752,7 +752,12 @@ textarea.new-code-area{min-height:220px}
 .best-cagr-card .bc-sub{font-size:13.5px;color:#454b45;line-height:1.7;margin-top:4px}
 .best-cagr-card .bc-apply{border-radius:999px;background:var(--ink);color:#fff;font-weight:800;padding:13px 24px;min-height:50px;white-space:nowrap}
 .best-cagr-card .bc-apply:hover{background:#333}
-@media(max-width:680px){.best-cagr-card .bc-apply{width:100%}.best-cagr-card .bc-num{font-size:38px}.fold-panel>summary{padding:14px 16px}}
+.best-cagr-card .bc-continue-row{flex:1 1 100%;display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-top:1px solid #f3caca;padding-top:14px}
+.best-cagr-card .bc-continue{border-radius:999px;background:var(--red-dark);color:#fff;font-weight:800;font-size:15px;padding:13px 26px;min-height:50px;white-space:nowrap}
+.best-cagr-card .bc-continue:hover{background:#a82f34}
+.best-cagr-card .bc-continue:disabled{opacity:.55;cursor:not-allowed}
+.best-cagr-card .bc-continue-note{flex:1;min-width:220px;font-size:13.5px;color:#454b45;line-height:1.7}
+@media(max-width:680px){.best-cagr-card .bc-apply{width:100%}.best-cagr-card .bc-continue{width:100%}.best-cagr-card .bc-continue-note{min-width:0}.best-cagr-card .bc-num{font-size:38px}.fold-panel>summary{padding:14px 16px}}
 .chat-wrap{margin-top:40px}
 .chat-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 .chat-head h3{margin:0;font-size:19px}
@@ -11760,10 +11765,11 @@ function runAiOptimization(st,direction,opts){
           " 兩者較高的一個），高出 "+
           ((best-goal.goalCagr)*100).toFixed(1)+
           " 個百分點（這次自動跑了 "+goal.roundsDone+" 輪，"+
-          triedTxt+"）。還想找更高，再按一次「開始條件組合"+
-          "優化」：門檻改以目前最佳 "+fmtPct(best)+
-          " 為準，接續試沒試過的組合，不重複；滿意就按下方"+
-          "最高年化字卡的套用，不套用也不會改動目前策略。");
+          triedTxt+"）。還想找更高，按下方最高年化字卡的"+
+          "「繼續優化（找更高年化）」：不用先套用，門檻改以"+
+          "目前最佳 "+fmtPct(best)+
+          " 為準，接續試沒試過的組合，不重複；滿意就按同一張"+
+          "字卡的套用，不套用也不會改動目前策略。");
         return;
       }
       if(res.exhausted){
@@ -11841,20 +11847,32 @@ function runAiOptimizationOnce(st,direction,opts){
      不用先套用、不看研究方向關鍵字換預設版；留在 AI 研究
      原地跑條件組合優化，不跳「AI 優化」頁籤。 */
   var baseFixedFlow=!!opts.baseConditions;
-  if(!baseFixedFlow){ ui.aiOpt.direction=direction; ui.baseOptInline=null; }
+  /* 繼續優化（最高年化字卡按鈕）：沿用上次那次的原基礎條件
+     與參數原樣接續（不重新標固定基礎、不看目前條件格改成
+     什麼），優化記憶分格不變，試過的組合與歷史最佳都接得上；
+     方向只引導挑組合，不換基準。 */
+  var continueBase=!baseFixedFlow&&
+    !!(opts.continueConditions&&opts.continueConditions.length);
+  if(!baseFixedFlow&&!continueBase){
+    ui.aiOpt.direction=direction; ui.baseOptInline=null; }
+  if(continueBase) ui.aiOpt.direction=direction;
   var goal=goalOf(st);
   if(direction&&!baseFixedFlow) goal.direction=direction;
   /* 給方向不用先套用、也不換基準（King 定版）：方向只引導
      挑哪一類組合；只有明寫預設版全名才換成該預設版基準，
      寫「波段／成長」等方向詞不會把目前最佳的基礎換掉。 */
-  var useCandidate=!baseFixedFlow&&/未命名1最佳候選/.test(direction);
+  var useCandidate=!baseFixedFlow&&!continueBase&&
+    /未命名1最佳候選/.test(direction);
   var usePreset=useCandidate||
-    (!baseFixedFlow&&/成長股波段正式版/.test(direction));
+    (!baseFixedFlow&&!continueBase&&/成長股波段正式版/.test(direction));
   var dirBias=aiOptDirectionBias(direction);
   var baseConds, baseParams;
   if(baseFixedFlow){
     baseConds=cloneCondList(opts.baseConditions);
     baseParams=Object.assign({},opts.baseParams||st.params);
+  }else if(continueBase){
+    baseConds=cloneCondList(opts.continueConditions);
+    baseParams=Object.assign({},opts.continueParams||st.params);
   }else if(useCandidate){
     baseConds=candidatePresetConditions();
     baseParams=Object.assign({},st.params,candidatePresetParams());
@@ -11870,7 +11888,7 @@ function runAiOptimizationOnce(st,direction,opts){
   /* 預設版的每月換股不可蓋掉已鎖定的換股方式（獨立條件）；
      固定基礎流程用那組自己的換股方式（已鎖定），不被目前
      策略的換股方式蓋掉。 */
-  if(!baseFixedFlow&&rebalanceLockedOf(st.params)){
+  if(!baseFixedFlow&&!continueBase&&rebalanceLockedOf(st.params)){
     baseParams.rebalance=st.params.rebalance;
     baseParams.rebalanceLocked=true;
   }
@@ -11959,8 +11977,10 @@ function runAiOptimizationOnce(st,direction,opts){
       ?"固定基礎條件組合優化（研究對話選完那組，不用先套用）"
       :(direction||"（用目前條件）"),
     baseFixedFlow:baseFixedFlow,
-    baseConds:baseFixedFlow?cloneCondList(baseConds):null,
-    baseParams:baseFixedFlow?Object.assign({},baseParams):null,
+    /* 原基礎一律存著：最高年化字卡按「繼續優化」時沿用這組
+       原樣接續，就算條件格後來改了也不偷換基礎。 */
+    baseConds:cloneCondList(baseConds),
+    baseParams:Object.assign({},baseParams),
     preset:usePreset,candidate:useCandidate,goal:Object.assign({},goal),
     split:split,validation:null,dupSkipped:[],
     fieldCheck:fieldCheck,
@@ -18768,7 +18788,33 @@ function aiOptResultsHTML(st,res,running){
         '</div></div>'+
         aiApplyBtnHTML(st,res,topIdx,"套用最高年化版並回測","bc-apply")+
         '<button type="button" class="btn" data-ai-tobuilder="'+topIdx+'"'+
-        (ui.btRunning?" disabled":"")+'>帶回條件格再調整（不套用）</button></div>';
+        (ui.btRunning?" disabled":"")+'>帶回條件格再調整（不套用）</button>'+
+        /* 繼續優化（King 指定）：不用先套用、不用捲回去按開始，
+           就在這張字卡接續找更高；沿用這次的固定原條件與優化
+           記憶，門檻改以目前最佳年化為準，試過的組合不重跑。 */
+        (function(){
+          var busy=ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
+            ui.autoOptLoop.running||ui.fixedSignal.running;
+          var exhausted=!!res.exhausted;
+          return '<div class="bc-continue-row">'+
+            '<button type="button" class="bc-continue" '+
+            'data-ai-continue-opt="1" '+
+            'aria-label="繼續優化：不用先套用，以目前最佳年化為門檻'+
+            '接續找更高，試過的組合不重跑"'+
+            ((busy||exhausted)?" disabled":"")+'>'+
+            '繼續優化（找更高年化）</button>'+
+            '<span class="bc-continue-note">'+
+            (exhausted
+              ?'可排列組合的新條件子集已接近試完（目前固定條件與'+
+               '資料支援範圍內），先改原本固定條件或匯入更多資料庫，'+
+               '再繼續優化；試過的組合都記住了，不會重跑。'
+              :'不用先套用：以目前最佳年化'+(res.split?"（訓練期）":"")+
+               ' <b class="'+cls(tm.cagr)+'">'+fmtPct(tm.cagr)+
+               '</b> 為門檻接續找更高，沿用這次的固定原條件、'+
+               '試過的組合不重跑，報告、持股與交易紀錄不被改動；'+
+               '進行中可按停止優化，停下後再按接續。')+
+            '</span></div>';
+        })()+'</div>';
     }
     var stylePick="";
     if(!running){
@@ -18796,7 +18842,7 @@ function aiOptResultsHTML(st,res,running){
       '<p class="small muted">紅漲綠跌。'+
       (res.split?'組合只跑訓練期（至 '+fmtFullDate(res.split.trainEnd)+
         '），鎖定後才跑下方驗證期對照。':"")+
-      '不用先套用：方向欄寫波段／趨勢／籌碼等，再按「開始條件組合優化」就以目前最佳為基礎接續找更高，報告不會被改動；滿意才按套用。</p>'+
+      '不用先套用：按上方最高年化字卡的「繼續優化（找更高年化）」就以目前最佳為門檻接續找更高（方向欄寫波段／趨勢／籌碼等可引導挑組合），試過的組合不重跑，報告不會被改動；滿意才按套用。</p>'+
       (res.split?splitValidationHTML(res.split,
         res.goal?res.goal.start:"",res.goal?res.goal.end:"",
         res.validation
@@ -24796,11 +24842,63 @@ function startBaseOptFromTrial(trialId,anchorOpts){
   anchorOpts.trialId=trialId;
   startBaseOptFlow(st,src.conditions,src.params,anchorOpts);
 }
+/* 繼續優化（King 指定，最高年化字卡上的按鈕）：不用先套用，
+   沿用這次優化的原基礎與優化記憶接續找更高——門檻改以目前
+   最佳年化與同期 0050 較高者為準，試過的組合不重跑，報告、
+   持股與交易紀錄不被改動。從字卡下方展開區按的，進度與結果
+   一樣出現在那張字卡下面；從上方條件組合優化面板按的，沿用
+   原基礎原樣接續（條件格後來改了也不偷換基礎）。 */
+function continueAiOptimization(st,res){
+  if(ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
+      ui.autoOptLoop.running||ui.fixedSignal.running){
+    toast("回測或 AI 優化進行中，先等它完成，或按停止優化");
+    return;
+  }
+  res=res||ui.aiOpt.results;
+  if(!res||!res.rows||!res.rows.length){
+    toast("還沒有優化結果可以繼續，先按「開始條件組合優化」跑一次");
+    return;
+  }
+  if(res.exhausted){
+    toast("可排列組合的新條件子集已接近試完，改原本固定條件或"+
+      "匯入更多資料庫後再繼續優化");
+    return;
+  }
+  var dirInp=document.getElementById("aiOptDirection");
+  var direction=dirInp?dirInp.value:(ui.aiOpt.direction||"");
+  if(res.baseFixedFlow&&res.baseConds&&res.baseConds.length){
+    var a=ui.baseOptInline;
+    var anchorOpts=(a&&a.strategyId===st.id&&a.resultsRef===res)
+      ?{source:a.source,trialId:a.trialId,msgTs:a.msgTs}
+      :{source:"current"};
+    startBaseOptFlow(st,res.baseConds,res.baseParams,anchorOpts);
+    return;
+  }
+  if(res.baseConds&&res.baseConds.length){
+    runAiOptimization(st,direction,{
+      continueConditions:res.baseConds,
+      continueParams:res.baseParams});
+    return;
+  }
+  /* 舊結果沒有存原基礎（改版前跑的）：照原本的接續方式，
+     以目前條件為基礎、門檻以目前最佳為準接著找更高。 */
+  runAiOptimization(st,direction);
+}
 document.addEventListener("click",function(e){
   if(!e.target.closest) return;
   var sum=e.target.closest(".base-opt-inline>summary");
   if(sum&&ui.baseOptInline)
     ui.baseOptInline.open=!ui.baseOptInline.open;
+  var cont=e.target.closest("[data-ai-continue-opt]");
+  if(cont&&!cont.disabled){
+    e.stopPropagation();
+    var contRes=ui.aiOpt.results;
+    if(cont.closest(".base-opt-inline")&&ui.baseOptInline&&
+        ui.baseOptInline.resultsRef)
+      contRes=ui.baseOptInline.resultsRef;
+    continueAiOptimization(active(),contRes);
+    return;
+  }
   var b=e.target.closest("[data-manual-base-opt]");
   if(b&&!b.disabled){
     e.stopPropagation();
