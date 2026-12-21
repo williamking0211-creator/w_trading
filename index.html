@@ -2158,11 +2158,11 @@ tr.applied-row td{background:#e9f7ef}
         </div>
         <p class="auto-update-status" id="autoUpdateStatus" role="status"></p>
         <ol>
-          <li>按上方藍色大按鈕「下載自動更新設定檔」，把下載的 <code>WPro_設定自動更新.ps1</code> 移到 <code>C:\Wpro</code>，和 <code>fetch_all_v7.js</code> 放在同一個資料夾。</li>
+          <li>按上方藍色大按鈕「下載自動更新設定檔」，把下載的 <code>WPro_設定自動更新_v2.ps1</code> 移到 <code>C:\Wpro</code>，和 <code>fetch_all_v7.js</code> 放在同一個資料夾。舊版 <code>WPro_設定自動更新.ps1</code> 有登入資料讀取問題，不要再執行。</li>
           <li>在 Windows 搜尋「PowerShell」並開啟，貼上這一行後按 Enter：
-            <code class="command">powershell -ExecutionPolicy Bypass -File "C:\Wpro\WPro_設定自動更新.ps1"</code>
+            <code class="command">powershell -ExecutionPolicy Bypass -File "C:\Wpro\WPro_設定自動更新_v2.ps1"</code>
           </li>
-          <li>照畫面依序輸入富邦登入 ID、API 金鑰、憑證檔完整路徑、憑證密碼。金鑰與密碼輸入時不會顯示，會用 Windows 加密後只存在你的電腦，不會上傳、不會進 GitHub，也不要截圖登入畫面。</li>
+          <li>照畫面依序輸入富邦登入 ID、API 金鑰、憑證檔完整路徑、憑證密碼。金鑰與密碼輸入時不會顯示，會用 Windows 加密後只存在你的電腦，不會上傳、不會進 GitHub，也不要截圖登入畫面。存好後設定檔會立刻讀回驗證，畫面出現「登入資料已加密保存並讀回驗證通過」才算存成功。</li>
           <li>設定檔最後問「現在立即試跑一次嗎？」時輸入 <code>Y</code> 再按 Enter，先確認真的能登入並抓到資料。完成後，Windows 工作排程器會多一個「WPro_富邦自動抓股價」。</li>
           <li>回到這一頁，按「選擇自動匯入資料夾」，選 <code>C:\Wpro\data</code> 並允許讀取。之後開啟 W Pro 就會自動檢查；頁面一直開著時，每 5 分鐘也會檢查一次。</li>
         </ol>
@@ -20877,10 +20877,11 @@ function priceDbStatusText(){
    設定檔在 King 電腦用 Windows 加密保存登入資料，工作排程器週一至週五
    15:30 跑既有 fetch_all_v7.js。網頁只記住 C:\Wpro\data 資料夾讀取權限，
    開頁或每 5 分鐘檢查 wpro_股價資料庫_XX.json 是否更新，更新才自動匯入。 */
-var AUTO_UPDATE_COMMAND='powershell -ExecutionPolicy Bypass -File "C:\\Wpro\\WPro_設定自動更新.ps1"';
+var AUTO_UPDATE_COMMAND='powershell -ExecutionPolicy Bypass -File "C:\\Wpro\\WPro_設定自動更新_v2.ps1"';
 function autoUpdateSetupScript(){
   return [
-'# W Pro 交易系統：連富邦 API 自動抓股價設定檔',
+'# W Pro 交易系統：連富邦 API 自動抓股價設定檔 v2',
+'# 設定檔版本：v2（2026-12-21，修復登入資料讀取；舊版不要再執行）',
 '# 只在你的電腦執行：建立週一至週五下午 3:30 的 Windows 工作排程，',
 '# 自動執行 C:\\Wpro\\fetch_all_v7.js。只查詢行情，不下單。',
 '$ErrorActionPreference = "Stop"',
@@ -20898,21 +20899,39 @@ function autoUpdateSetupScript(){
 '  $NodePath = $NodeCommand.Source',
 '  New-Item -ItemType Directory -Path $DataDir -Force | Out-Null',
 '  Write-Host ""',
-'  Write-Host "W Pro 連富邦 API 自動抓股價設定" -ForegroundColor Cyan',
+'  Write-Host "W Pro 連富邦 API 自動抓股價設定（v2，2026-12-21 修復版）" -ForegroundColor Cyan',
 '  Write-Host "金鑰與憑證密碼輸入時不會顯示；輸入後會用 Windows 加密，只存在這台電腦。"',
 '  Write-Host "不要截圖登入畫面，也不要把 C:\\Wpro 資料夾上傳或傳給別人。"',
 '  Write-Host ""',
 '  $PersonalId = (Read-Host "請輸入富邦登入 ID").Trim()',
-'  if (-not $PersonalId) { throw "登入 ID 不能空白。" }',
+'  if (-not $PersonalId) { throw "登入 ID 不能空白，請重新執行 v2 設定檔。" }',
 '  $ApiKey = Read-Host "請輸入富邦 API 金鑰（輸入不會顯示）" -AsSecureString',
+'  if ($ApiKey.Length -eq 0) { throw "API 金鑰不能空白（剛才沒有輸入到），請重新執行 v2 設定檔。" }',
 '  $CertPath = (Read-Host "請輸入憑證檔完整路徑（例如 C:\\Wpro\\憑證.pfx）").Trim().Trim(\'"\')',
+'  $CertPath = [System.Environment]::ExpandEnvironmentVariables($CertPath)',
 '  if (-not (Test-Path -LiteralPath $CertPath)) { throw "找不到憑證檔：$CertPath" }',
 '  $CertPass = Read-Host "請輸入憑證密碼（輸入不會顯示）" -AsSecureString',
-'  $LoginData = @(',
-'    [pscredential]::new($PersonalId, $ApiKey),',
-'    [pscredential]::new($CertPath, $CertPass)',
-'  )',
-'  Export-Clixml -InputObject $LoginData -LiteralPath $SecretPath',
+'  if ($CertPass.Length -eq 0) { throw "憑證密碼不能空白（剛才沒有輸入到），請重新執行 v2 設定檔。" }',
+'  # v2 改逐欄加密保存，不再把兩組登入資料包成陣列（舊版讀回數量判定會失敗）',
+'  $LoginData = [pscustomobject]@{',
+'    Version = 2',
+'    PersonalId = $PersonalId',
+'    ApiKeyEncrypted = ConvertFrom-SecureString -SecureString $ApiKey',
+'    CertPath = $CertPath',
+'    CertPassEncrypted = ConvertFrom-SecureString -SecureString $CertPass',
+'  }',
+'  Export-Clixml -InputObject $LoginData -LiteralPath $SecretPath -Depth 3',
+'  # 存完立刻讀回驗證：只檢查欄位有沒有值、能不能解密，不顯示內容',
+'  $Check = Import-Clixml -LiteralPath $SecretPath',
+'  $Missing = @()',
+'  if (-not $Check.PersonalId) { $Missing += "登入 ID" }',
+'  if (-not $Check.ApiKeyEncrypted) { $Missing += "API 金鑰" }',
+'  if (-not $Check.CertPath) { $Missing += "憑證檔路徑" }',
+'  if (-not $Check.CertPassEncrypted) { $Missing += "憑證密碼" }',
+'  if ($Missing.Count -gt 0) { throw ("登入資料寫入後讀回缺少：" + ($Missing -join "、") + "，請重新執行 v2 設定檔。") }',
+'  if ((ConvertTo-SecureString -String $Check.ApiKeyEncrypted).Length -eq 0) { throw "API 金鑰解密驗證失敗，請重新執行 v2 設定檔。" }',
+'  if ((ConvertTo-SecureString -String $Check.CertPassEncrypted).Length -eq 0) { throw "憑證密碼解密驗證失敗，請重新執行 v2 設定檔。" }',
+'  Write-Host "登入資料已加密保存並讀回驗證通過（ID、金鑰、憑證路徑、憑證密碼都有值）。" -ForegroundColor Green',
 '  $Runner = @\'',
 '$ErrorActionPreference = "Stop"',
 '$WproDir = "C:\\Wpro"',
@@ -20932,12 +20951,30 @@ function autoUpdateSetupScript(){
 'try {',
 '  New-Item -ItemType Directory -Path $DataDir -Force | Out-Null',
 '  Write-UpdateLog "開始連富邦 API 抓全市場最新股價"',
-'  $LoginData = @(Import-Clixml -LiteralPath $SecretPath)',
-'  if ($LoginData.Count -lt 2) { throw "登入資料不完整，請重新執行 WPro_設定自動更新.ps1。" }',
-'  $env:FUBON_PERSONAL_ID = $LoginData[0].UserName',
-'  $env:FUBON_API_KEY = $LoginData[0].GetNetworkCredential().Password',
-'  $env:FUBON_CERT_PATH = $LoginData[1].UserName',
-'  $env:FUBON_CERT_PASS = $LoginData[1].GetNetworkCredential().Password',
+'  if (-not (Test-Path -LiteralPath $SecretPath)) { throw "找不到登入資料檔，請先執行 WPro_設定自動更新_v2.ps1。" }',
+'  $LoginData = Import-Clixml -LiteralPath $SecretPath',
+'  if ($LoginData.PersonalId) {',
+'    $Missing = @()',
+'    if (-not $LoginData.ApiKeyEncrypted) { $Missing += "API 金鑰" }',
+'    if (-not $LoginData.CertPath) { $Missing += "憑證檔路徑" }',
+'    if (-not $LoginData.CertPassEncrypted) { $Missing += "憑證密碼" }',
+'    if ($Missing.Count -gt 0) { throw ("登入資料不完整，缺少：" + ($Missing -join "、") + "。請重新執行 WPro_設定自動更新_v2.ps1。") }',
+'    $env:FUBON_PERSONAL_ID = $LoginData.PersonalId',
+'    $env:FUBON_API_KEY = ([pscredential]::new("wpro", (ConvertTo-SecureString -String $LoginData.ApiKeyEncrypted))).GetNetworkCredential().Password',
+'    $env:FUBON_CERT_PATH = $LoginData.CertPath',
+'    $env:FUBON_CERT_PASS = ([pscredential]::new("wpro", (ConvertTo-SecureString -String $LoginData.CertPassEncrypted))).GetNetworkCredential().Password',
+'  } elseif (@($LoginData).Count -ge 2) {',
+'    $OldData = @($LoginData)',
+'    $env:FUBON_PERSONAL_ID = $OldData[0].UserName',
+'    $env:FUBON_API_KEY = $OldData[0].GetNetworkCredential().Password',
+'    $env:FUBON_CERT_PATH = $OldData[1].UserName',
+'    $env:FUBON_CERT_PASS = $OldData[1].GetNetworkCredential().Password',
+'  } else {',
+'    throw "登入資料不完整（讀不到登入 ID，是舊版存的格式）。請重新執行 WPro_設定自動更新_v2.ps1。"',
+'  }',
+'  if (-not $env:FUBON_API_KEY -or -not $env:FUBON_CERT_PASS) { throw "登入資料解密後是空的，請重新執行 WPro_設定自動更新_v2.ps1。" }',
+'  if (-not (Test-Path -LiteralPath $env:FUBON_CERT_PATH)) { throw ("找不到憑證檔：" + $env:FUBON_CERT_PATH + "，請確認憑證檔還在原位置，或重新執行 v2 設定檔改路徑。") }',
+'  Write-UpdateLog "登入資料讀取通過，開始抓取（只查詢行情，不下單）"',
 '  Set-Location -LiteralPath $WproDir',
 '  $ErrorActionPreference = "Continue"',
 '  & $NodePath $FetchPath 2>&1 | ForEach-Object {',
@@ -20994,7 +21031,7 @@ function downloadAutoUpdateSetup(){
     {type:"text/plain;charset=utf-8"});
   var a=document.createElement("a");
   a.href=URL.createObjectURL(blob);
-  a.download="WPro_設定自動更新.ps1";
+  a.download="WPro_設定自動更新_v2.ps1";
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(function(){ URL.revokeObjectURL(a.href); },2000);
   setAutoUpdateStatus("設定檔已下載。下一步把它移到 C:\\Wpro，再開啟 PowerShell 貼上指令。",false);
