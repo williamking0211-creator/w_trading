@@ -2090,6 +2090,12 @@ tr.applied-row td{background:#e9f7ef}
   .module-grid button b{display:block;font-size:15.5px;margin-bottom:3px}
   .module-grid button span{font-size:12.5px;color:var(--muted);line-height:1.5;display:block}
   .module-grid button.on{border-color:var(--ink);background:var(--side)}
+  /* 手機和電腦一樣操作：按鈕觸控高度足夠、輸入框字級 16px
+     避免 iOS 點輸入框自動放大，條件與參數都好點好填 */
+  .btn{min-height:44px}
+  .chip-btn{min-height:40px}
+  input,select,textarea{font-size:16px}
+  .api-row .btn{flex:1 1 auto}
 }
 </style>
 </head>
@@ -2985,6 +2991,65 @@ function buildOosStrategy(){
     params:p, code:oosCode(), updatedAt:Date.now() };
 }
 
+/* 範例策略日期跟上最新日（King 2026-12-21 回報日期沒改）：
+   已存檔／私有同步下載的範例淨值若停在舊日（例如 12/18），
+   用內建種子序列補到最新日（2026-12-21 證交所收盤：台積電
+   2,195、0050 93.15），含 12/21 當天股價，報告日期、年化、
+   持股現價一起更新。本機存檔、私有同步下載、同步上傳前
+   三處都跑同一支，舊同步檔覆蓋回來也不會再停在舊日期。
+   seedId 遺失的舊存檔用名稱＋起始日認回範例策略再補；
+   改過名或複製版（名稱不同）不動。 */
+function seedIdOfStrategy(x){
+  if(!x) return null;
+  if(x.seedId==="tsmc-buy-hold"||x.seedId==="momentum-rotation-oos")
+    return x.seedId;
+  if(x.isActual||x.backtestMeta||!x.equity||!x.equity.length)
+    return null;
+  if(x.equity[0].date!=="2015-01-05") return null;
+  if(x.name==="台積電買進持有") return "tsmc-buy-hold";
+  if(x.name==="動量輪動（樣本外驗證）") return "momentum-rotation-oos";
+  return null;
+}
+function extendSeedEquity(x){
+  var sid=seedIdOfStrategy(x);
+  if(!sid||!x.equity||!x.equity.length) return false;
+  if(!x.seedId) x.seedId=sid;
+  var seedEnd=SEED_DATES[SEED_DATES.length-1];
+  var last=x.equity[x.equity.length-1];
+  var changed=false;
+  if(last.date<seedEnd){
+    var baseBench=(last.bench!=null&&last.bench>0)?last.bench:null;
+    var baseVal=last.value;
+    for(var si=0;si<SEED_DATES.length;si++){
+      if(SEED_DATES[si]<=last.date) continue;
+      x.equity.push({date:SEED_DATES[si],
+        value:sid==="tsmc-buy-hold"?SEED_2330[si]
+          :(baseBench?baseVal*SEED_0050[si]/baseBench:baseVal),
+        bench:SEED_0050[si]});
+      changed=true;
+    }
+  }else if(last.date===seedEnd){
+    if(sid==="tsmc-buy-hold"&&
+        last.value!==SEED_2330[SEED_2330.length-1]){
+      last.value=SEED_2330[SEED_2330.length-1]; changed=true;
+    }
+    if(last.bench!==SEED_0050[SEED_0050.length-1]){
+      last.bench=SEED_0050[SEED_0050.length-1]; changed=true;
+    }
+  }
+  var endNow=x.equity[x.equity.length-1].date;
+  if(endNow>=seedEnd&&x.holdings&&x.holdings[0]){
+    var hp=sid==="tsmc-buy-hold"
+      ?SEED_2330[SEED_2330.length-1]
+      :SEED_0050[SEED_0050.length-1];
+    var sym=sid==="tsmc-buy-hold"?"2330":"0050";
+    if(x.holdings[0].symbol===sym&&x.holdings[0].price!==hp){
+      x.holdings[0].price=hp; changed=true;
+    }
+  }
+  if(changed) x.updatedAt=Date.now();
+  return changed;
+}
 function loadState(){
   try{
     var raw = localStorage.getItem(LS_KEY);
@@ -3038,34 +3103,7 @@ function loadState(){
                 Math.round(x.params.capital)||1000000,
                 "舊模擬報告已清除，待當天建倉");
           }
-          /* 範例策略日期跟上：已存檔的範例淨值若停在舊日，
-             用內建種子序列補到最新日（2026-12-21 證交所收盤：
-             台積電 2,195、0050 93.15），報告日期不再停在 12/18 */
-          if((x.seedId==="tsmc-buy-hold"||
-              x.seedId==="momentum-rotation-oos")&&
-              x.equity&&x.equity.length){
-            var seedEnd=SEED_DATES[SEED_DATES.length-1];
-            var eqEnd=x.equity[x.equity.length-1].date;
-            if(eqEnd<seedEnd){
-              var startIdx=SEED_DATES.indexOf(eqEnd);
-              if(startIdx>=0){
-                var baseBench=SEED_0050[startIdx];
-                var baseVal=x.equity[x.equity.length-1].value;
-                for(var si=startIdx+1;si<SEED_DATES.length;si++){
-                  x.equity.push({date:SEED_DATES[si],
-                    value:x.seedId==="tsmc-buy-hold"
-                      ?SEED_2330[si]
-                      :baseVal*SEED_0050[si]/baseBench,
-                    bench:SEED_0050[si]});
-                }
-                if(x.holdings&&x.holdings[0])
-                  x.holdings[0].price=x.seedId==="tsmc-buy-hold"
-                    ?SEED_2330[SEED_2330.length-1]
-                    :SEED_0050[SEED_0050.length-1];
-                x.updatedAt=Date.now();
-              }
-            }
-          }
+          extendSeedEquity(x);
           if(x.fixedSignal&&x.fixedSignal.params&&
               x.fixedSignal.params.sortBy)
             delete x.fixedSignal;
@@ -3805,7 +3843,7 @@ function renderSidebar(){
     el.addEventListener("click",function(){
       state.activeId=el.getAttribute("data-strategy"); ui.monthFilter=null; ui.tradePage=1; ui.hoverIdx=null;
       if(!isStrategyTab(ui.tab)) ui.tab="report";
-      save(); renderAll(); maybeAutoUpdateActual("切換策略檢查");
+      save(); renderAll(); autoUpdateReportsToLatest("切換策略檢查");
     });
   });
   var mn=document.getElementById("mobileNew");
@@ -6126,9 +6164,9 @@ function extendSeedStrategiesToDb(){
 }
 function maybeAutoUpdateActual(reason){
   if(ui.startInvestBusy||ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
-      ui.autoOptLoop.running||ui.fixedSignal.running) return;
+      ui.autoOptLoop.running||ui.fixedSignal.running) return false;
   if(!ui.priceDb||ui.priceDb.status!=="ready"||!ui.priceDb.count||
-      !ui.priceDb.last) return;
+      !ui.priceDb.last) return false;
   var latest=intToDateStr(ui.priceDb.last);
   var targets=state.strategies.filter(function(st){
     if(!isActualStrategy(st)||!st.params||!st.params.start) return false;
@@ -6140,12 +6178,12 @@ function maybeAutoUpdateActual(reason){
       return false;
     return researchOf(st).conditions.length>0;
   });
-  if(!targets.length) return;
+  if(!targets.length) return false;
   var target=targets.filter(function(st){
     return st.id===state.activeId; })[0]||targets[0];
   if(!ui.actualAutoTried) ui.actualAutoTried={};
   var key=target.id+"|"+latest+"|"+(ui.priceDb.updatedAt||"");
-  if(ui.actualAutoTried[key]) return;
+  if(ui.actualAutoTried[key]) return false;
   ui.actualAutoTried[key]=true;
   ui.startInvestBusy=true; ui.siOpen=true;
   ui.startInvestMsg={id:target.id,html:"<p>股價資料已更新到 <b>"+
@@ -6164,8 +6202,54 @@ function maybeAutoUpdateActual(reason){
     if(meta&&meta.periodEnd&&meta.periodEnd>=latest)
       toast("實際策略已更新到 "+fmtFullDate(meta.periodEnd));
     queuePrivateSyncUpload();
-    maybeAutoUpdateActual(reason);
+    if(!maybeAutoUpdateActual(reason))
+      maybeAutoUpdateStaleReport(reason);
   });
+  return true;
+}
+/* 一般策略報告日期自動跟上（King 2026-12-21：日期要改、
+   回測要含 12/21 當天資料）：目前打開的策略若已用股價庫
+   跑過、報告期末早於股價庫最新日，且沒有把回測結束日
+   明確設在過去，就用同一組條件與參數自動重跑到最新日，
+   報告／持股／交易／每月損益日期一起更新，不用手動再跑。
+   同一資料版本只自動跑一次；實際策略由上面那支先處理，
+   範例策略用種子延伸，不進這裡。 */
+function maybeAutoUpdateStaleReport(reason){
+  if(ui.startInvestBusy||ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
+      ui.autoOptLoop.running||ui.fixedSignal.running) return false;
+  if(!ui.priceDb||ui.priceDb.status!=="ready"||!ui.priceDb.count||
+      !ui.priceDb.last) return false;
+  var latest=intToDateStr(ui.priceDb.last);
+  var st=active();
+  if(!st||st.isActual||st.seedId||st.oos) return false;
+  var meta=st.backtestMeta;
+  if(!meta||!meta.periodEnd||meta.periodEnd>=latest) return false;
+  if(st.params&&st.params.end&&st.params.end<latest) return false;
+  if(!researchOf(st).conditions.length) return false;
+  if(!ui.staleAutoTried) ui.staleAutoTried={};
+  var key=st.id+"|"+latest+"|"+(ui.priceDb.updatedAt||"");
+  if(ui.staleAutoTried[key]) return false;
+  ui.staleAutoTried[key]=true;
+  toast("股價資料已到 "+fmtFullDate(latest)+"，正在把「"+st.name+
+    "」回測更新到最新日（含當天資料）…");
+  runBacktestFlow(st).then(function(html){
+    st.updatedAt=Date.now(); save(); renderAll();
+    var m2=st.backtestMeta;
+    if(m2&&m2.periodEnd&&m2.periodEnd>=latest)
+      toast("「"+st.name+"」報告已更新到 "+fmtFullDate(m2.periodEnd));
+    else
+      toast("「"+st.name+"」自動更新沒有跑成，原因在 AI 研究對話");
+    if(html) pushChat(st,"bot",null,
+      "<p><b>股價資料更新到 "+esc(fmtFullDate(latest))+
+      "，已自動重跑回測（含當天資料）。</b></p>"+html);
+    save(); renderAll();
+    queuePrivateSyncUpload();
+  }).catch(function(){});
+  return true;
+}
+function autoUpdateReportsToLatest(reason){
+  if(!maybeAutoUpdateActual(reason))
+    maybeAutoUpdateStaleReport(reason);
 }
 
 
@@ -6309,8 +6393,8 @@ function syncWatchHTML(title){
     '<li>成交金額前 300 檔漲幅前五：'+stockList(w.gainers)+'</li>'+
     '<li>成交金額前 300 檔跌幅前五：'+stockList(w.losers)+'</li>'+
     '</ul>'+
-    '<p class="small muted">手機不存全市場股價資料庫，這是電腦算好後經私有同步送來的摘要；'+
-    '電腦更新股價並上傳同步後，手機每分鐘自動下載新摘要。完整熱力圖與逐檔排行在電腦看。</p></div>';
+    '<p class="small muted">這是電腦算好後經私有同步送來的摘要；手機下載同一組資料庫後（報告頁「私有同步」按「從私有倉庫下載資料庫到這台」），看盤與回測就和電腦一樣用本機資料算。'+
+    '電腦更新股價並上傳同步後，手機每分鐘自動下載新摘要。</p></div>';
 }
 function syncSizeText(bytes){
   var n=Number(bytes)||0;
@@ -6325,6 +6409,7 @@ function syncErrorText(e){
   return msg;
 }
 function syncPayload(){
+  state.strategies.forEach(function(x){ extendSeedEquity(x); });
   return { version:1, syncAt:new Date().toISOString(),
     state:{ strategies:state.strategies, activeId:state.activeId,
       sort:state.sort, dismissedSeeds:state.dismissedSeeds||{} },
@@ -6373,6 +6458,11 @@ function ghSyncFetch(path,opts){
       "Content-Type":"application/json" },
     body:opts.body?JSON.stringify(opts.body):undefined
   }).then(function(res){
+    if(opts.rawBytes)
+      return res.arrayBuffer().then(function(buf){
+        if(!res.ok) throw ghSyncHttpError(res.status);
+        return new Uint8Array(buf);
+      });
     if(opts.rawText)
       return res.text().then(function(text){
         if(!res.ok) throw ghSyncHttpError(res.status);
@@ -6500,6 +6590,9 @@ function applySyncPayload(payload,sha){
     state.activeId=state.strategies[0].id;
   state.strategies.forEach(function(x){
     x.params=Object.assign(defaultParams(),x.params||{});
+    /* 下載的同步檔可能是舊的（報告停在 12/18）：範例策略
+       日期先補到最新日含當天股價，再顯示與存檔 */
+    extendSeedEquity(x);
   });
   if(payload.watch&&typeof payload.watch==="object")
     saveSyncWatch(payload.watch);
@@ -6538,6 +6631,13 @@ function applySyncPayload(payload,sha){
   if(sha) setSyncLastSha(sha);
   ui.monthFilter=null; ui.tradePage=1; ui.hoverIdx=null;
   save(); renderAll();
+  /* 下載後日期也要跟上：範例延伸到股價庫最新日，
+     實際／一般策略報告早於最新日就自動重跑含當天資料 */
+  setTimeout(function(){
+    if(typeof extendSeedStrategiesToDb==="function")
+      extendSeedStrategiesToDb();
+    autoUpdateReportsToLatest("私有同步下載");
+  },80);
 }
 function uploadPrivateSync(opts){
   opts=opts||{};
@@ -6661,6 +6761,377 @@ function pollPrivateSync(){
     renderContent();
   }).catch(function(){});
 }
+
+/* ---------- 資料庫同步（King 指定：手機用電腦匯入的同一組） ----------
+   電腦把已匯入的全部資料庫（股價／籌碼／歷史基本面／補充／
+   股本／董監／基本面快照）分份壓縮上傳到同一個 GitHub 私人
+   倉庫，手機下載同一組寫進手機瀏覽器資料庫，之後手機選
+   條件、跑回測、AI 優化和電腦用同一份資料。清單檔最後上傳，
+   手機只會看到完整的一組；下載全部成功才覆蓋本機資料庫，
+   中途失敗不動原本資料。富邦金鑰／憑證、Gemini 金鑰不在
+   資料庫裡，不會跟著同步。 */
+var DB_SYNC_MANIFEST="wpro-db-manifest.json";
+function dbSyncList(){
+  return [
+    {key:"price",label:"股價資料庫",name:"wpro_price_db_v1"},
+    {key:"chip",label:"籌碼資料庫",name:"wpro_chip_db_v1"},
+    {key:"hist",label:"歷史基本面資料庫",name:"wpro_histfund_db_v1"},
+    {key:"extra",label:"補充資料庫",name:"wpro_extra_db_v1"},
+    {key:"capital",label:"股本資料庫",name:"wpro_capital_db_v1"},
+    {key:"director",label:"董監持股資料庫",name:"wpro_director_db_v1"},
+    {key:"fund",label:"基本面快照資料庫",name:"wpro_fund_db_v1"}
+  ];
+}
+function dbSyncSerialize(v){
+  if(v==null||typeof v!=="object") return v;
+  if(ArrayBuffer.isView(v)){
+    var tag=v instanceof Int32Array?"i32":
+      (v instanceof Float32Array?"f32":
+      (v instanceof Float64Array?"f64":"arr"));
+    return {__ta:tag,data:Array.prototype.slice.call(v)};
+  }
+  if(Array.isArray(v)) return v.map(dbSyncSerialize);
+  var out={};
+  Object.keys(v).forEach(function(k){ out[k]=dbSyncSerialize(v[k]); });
+  return out;
+}
+function dbSyncDeserialize(v){
+  if(v==null||typeof v!=="object") return v;
+  if(v.__ta&&Array.isArray(v.data)){
+    if(v.__ta==="i32") return new Int32Array(v.data);
+    if(v.__ta==="f32") return new Float32Array(v.data);
+    if(v.__ta==="f64") return new Float64Array(v.data);
+    return v.data;
+  }
+  if(Array.isArray(v)) return v.map(dbSyncDeserialize);
+  var out={};
+  Object.keys(v).forEach(function(k){ out[k]=dbSyncDeserialize(v[k]); });
+  return out;
+}
+function dbSyncOpen(name,stores){
+  return new Promise(function(resolve,reject){
+    var req=indexedDB.open(name);
+    req.onsuccess=function(){
+      var db=req.result;
+      var missing=(stores||[]).filter(function(st){
+        return !db.objectStoreNames.contains(st); });
+      if(!missing.length){ resolve(db); return; }
+      db.close();
+      reject(new Error("這台的資料庫尚未建立完成，請重新整理頁面後再下載一次。"));
+    };
+    req.onerror=function(){
+      reject(req.error||new Error("開啟資料庫失敗")); };
+  });
+}
+function dbSyncDump(name){
+  return dbSyncOpen(name,[]).then(function(db){
+    var stores=Array.prototype.slice.call(db.objectStoreNames);
+    var out={stores:stores,data:{},count:0};
+    var chain=Promise.resolve();
+    stores.forEach(function(st){
+      chain=chain.then(function(){
+        return new Promise(function(resolve,reject){
+          var tx=db.transaction(st,"readonly");
+          var rq=tx.objectStore(st).getAll();
+          rq.onsuccess=function(){
+            out.data[st]=rq.result||[];
+            out.count+=out.data[st].length;
+            resolve();
+          };
+          rq.onerror=function(){
+            reject(rq.error||new Error("讀取資料庫失敗")); };
+        });
+      });
+    });
+    return chain.then(function(){ db.close(); return out; });
+  });
+}
+function dbSyncApply(name,stores,data){
+  return dbSyncOpen(name,stores).then(function(db){
+    var chain=Promise.resolve();
+    stores.forEach(function(st){
+      chain=chain.then(function(){
+        return new Promise(function(resolve,reject){
+          var tx=db.transaction(st,"readwrite");
+          var os=tx.objectStore(st);
+          os.clear();
+          (data[st]||[]).forEach(function(rec){ os.put(rec); });
+          tx.oncomplete=function(){ resolve(); };
+          tx.onerror=function(){
+            reject(tx.error||new Error("寫入資料庫失敗")); };
+          tx.onabort=function(){
+            reject(tx.error||new Error("寫入資料庫中斷")); };
+        });
+      });
+    });
+    return chain.then(function(){ db.close(); });
+  });
+}
+function dbSyncGzip(text){
+  if(typeof CompressionStream==="undefined")
+    return Promise.resolve({bytes:new TextEncoder().encode(text),
+      gzip:false});
+  var stream=new Blob([text]).stream()
+    .pipeThrough(new CompressionStream("gzip"));
+  return new Response(stream).arrayBuffer().then(function(buf){
+    return {bytes:new Uint8Array(buf),gzip:true};
+  });
+}
+function dbSyncGunzip(bytes,gzip){
+  if(!gzip) return Promise.resolve(new TextDecoder().decode(bytes));
+  if(typeof DecompressionStream==="undefined")
+    return Promise.reject(new Error(
+      "這個瀏覽器不支援解壓縮，請更新瀏覽器後再下載資料庫。"));
+  var stream=new Blob([bytes]).stream()
+    .pipeThrough(new DecompressionStream("gzip"));
+  return new Response(stream).text();
+}
+function dbSyncBytesToB64(bytes){
+  var bin="";
+  for(var i=0;i<bytes.length;i+=8192)
+    bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+8192));
+  return btoa(bin);
+}
+function ghPutRepoFile(file,bytes,message){
+  var path=syncRepoPath()+"/contents/"+encodeURIComponent(file);
+  return ghSyncFetch(path).catch(function(e){
+    if(e&&e.status===404) return null;
+    throw e;
+  }).then(function(existing){
+    var body={message:message,content:dbSyncBytesToB64(bytes)};
+    if(existing&&existing.sha) body.sha=existing.sha;
+    return ghSyncFetch(path,{method:"PUT",body:body});
+  });
+}
+function ghGetRepoFileBytes(file){
+  return ghSyncFetch(syncRepoPath()+"/contents/"+
+    encodeURIComponent(file),
+    {accept:"application/vnd.github.raw+json",rawBytes:true});
+}
+function dbSyncSetMsg(msg,err){
+  ui.dbSyncMsg=msg; ui.dbSyncMsgErr=!!err;
+  if(ui.syncOpen) renderContent();
+}
+function uploadDatabasesToPrivate(){
+  if(ui.dbSyncBusy) return Promise.resolve(false);
+  if(!syncConfigured()){
+    dbSyncSetMsg("先填私有倉庫與權杖再上傳資料庫。",true);
+    return Promise.resolve(false);
+  }
+  ui.dbSyncBusy=true;
+  dbSyncSetMsg("正在讀取這台已匯入的資料庫…");
+  return verifyPrivateRepo().then(function(){
+    /* 分份檔名帶本次版本：上傳中途失敗時舊清單仍指向舊分份，
+       不會新舊混合；全部上傳完才換清單，一次切換 */
+    var dbVersion=Date.now().toString(36);
+    var manifest={version:1,dbVersion:dbVersion,
+      uploadedAt:new Date().toISOString(),
+      databases:[],totalParts:0,totalRecords:0};
+    var chain=Promise.resolve();
+    var uiCounts={price:ui.priceDb&&ui.priceDb.count,
+      chip:ui.chip&&ui.chip.count,hist:ui.hist&&ui.hist.count,
+      extra:ui.extra&&ui.extra.count,
+      capital:ui.capital&&ui.capital.count,
+      director:ui.director&&ui.director.count,
+      fund:ui.fund&&ui.fund.count};
+    dbSyncList().forEach(function(info){
+      chain=chain.then(function(){
+        if(!uiCounts[info.key]) return null;
+        return dbSyncDump(info.name).then(function(dump){
+          if(!dump.count) return null;
+          var entry={key:info.key,label:info.label,name:info.name,
+            stores:dump.stores,parts:[],recordCount:dump.count};
+          var partChain=Promise.resolve();
+          dump.stores.forEach(function(st){
+            var records=dump.data[st]||[];
+            var chunks=[],cur=[],curSize=0;
+            records.forEach(function(rec){
+              var ser=dbSyncSerialize(rec);
+              var size=JSON.stringify(ser).length;
+              if(cur.length&&curSize+size>5000000){
+                chunks.push(cur); cur=[]; curSize=0;
+              }
+              cur.push(ser); curSize+=size;
+            });
+            if(cur.length||!chunks.length) chunks.push(cur);
+            chunks.forEach(function(chunk){
+              partChain=partChain.then(function(){
+                var file="wpro-db-"+info.key+"-"+dbVersion+"-"+
+                  String(entry.parts.length+1).padStart(2,"0")+".gz";
+                var text=JSON.stringify({db:info.key,store:st,
+                  records:chunk});
+                return dbSyncGzip(text).then(function(packed){
+                  dbSyncSetMsg("正在上傳"+info.label+"分份 "+
+                    (entry.parts.length+1)+"（共 "+
+                    fmtNum(dump.count)+" 筆）…");
+                  return ghPutRepoFile(file,packed.bytes,
+                    "W Pro 資料庫同步 "+info.label+" "+file)
+                  .then(function(){
+                    entry.parts.push({file:file,store:st,
+                      count:chunk.length,gzip:packed.gzip,
+                      bytes:packed.bytes.length});
+                  });
+                });
+              });
+            });
+          });
+          return partChain.then(function(){
+            manifest.databases.push(entry);
+            manifest.totalParts+=entry.parts.length;
+            manifest.totalRecords+=entry.recordCount;
+          });
+        });
+      });
+    });
+    return chain.then(function(){
+      if(!manifest.databases.length)
+        throw new Error("這台還沒有匯入任何資料庫，" +
+          "先在電腦匯入股價資料庫等資料，再上傳給手機。");
+      dbSyncSetMsg("正在上傳資料庫清單（共 "+
+        manifest.totalParts+" 份）…");
+      return ghPutRepoFile(DB_SYNC_MANIFEST,
+        new TextEncoder().encode(JSON.stringify(manifest)),
+        "W Pro 資料庫同步清單 "+manifest.uploadedAt)
+      .then(function(){ return manifest; });
+    });
+  }).then(function(manifest){
+    var names=manifest.databases.map(function(d){
+      return d.label+" "+fmtNum(d.recordCount)+" 筆"; }).join("、");
+    dbSyncSetMsg("資料庫已上傳到私有倉庫（"+names+"，共 "+
+      manifest.totalParts+" 份）。手機開 W Pro 到同一區塊，" +
+      "按「從私有倉庫下載資料庫到這台」就會用同一組資料操作與回測。");
+    toast("資料庫已上傳，手機可下載同一組");
+    return true;
+  }).catch(function(e){
+    dbSyncSetMsg("資料庫上傳失敗："+syncErrorText(e),true);
+    return false;
+  }).then(function(ok){
+    ui.dbSyncBusy=false; renderContent(); return ok;
+  });
+}
+function downloadDatabasesFromPrivate(){
+  if(ui.dbSyncBusy) return Promise.resolve(false);
+  if(!syncConfigured()){
+    dbSyncSetMsg("先填私有倉庫與權杖再下載資料庫。",true);
+    return Promise.resolve(false);
+  }
+  ui.dbSyncBusy=true;
+  var applyStarted=false;
+  dbSyncSetMsg("正在讀取私有倉庫的資料庫清單…");
+  return verifyPrivateRepo().then(function(){
+    return ghGetRepoFileBytes(DB_SYNC_MANIFEST)
+    .catch(function(e){
+      if(e&&e.status===404)
+        throw new Error("私有倉庫裡還沒有資料庫。" +
+          "先在電腦按「把這台的資料庫上傳到私有倉庫」，手機再下載。");
+      throw e;
+    })
+    .then(function(bytes){
+      var manifest=JSON.parse(new TextDecoder().decode(bytes));
+      if(!manifest||manifest.version!==1||
+          !Array.isArray(manifest.databases)||
+          !manifest.databases.length)
+        throw new Error("資料庫清單格式不對，沒有下載。" +
+          "請在電腦重新上傳資料庫。");
+      var collected={};
+      var done=0;
+      var chain=Promise.resolve();
+      manifest.databases.forEach(function(entry){
+        collected[entry.key]={entry:entry,data:{}};
+        entry.stores.forEach(function(st){
+          collected[entry.key].data[st]=[];
+        });
+        entry.parts.forEach(function(part){
+          chain=chain.then(function(){
+            done++;
+            dbSyncSetMsg("正在下載"+entry.label+"分份 "+done+
+              "／"+manifest.totalParts+"…");
+            return ghGetRepoFileBytes(part.file)
+            .then(function(partBytes){
+              return dbSyncGunzip(partBytes,part.gzip);
+            })
+            .then(function(text){
+              var payload=JSON.parse(text);
+              var recs=(payload.records||[])
+                .map(dbSyncDeserialize);
+              collected[entry.key].data[part.store]=
+                collected[entry.key].data[part.store].concat(recs);
+            });
+          });
+        });
+      });
+      return chain.then(function(){
+        dbSyncSetMsg("下載完成，正在寫入這台的資料庫…");
+        var prep=[];
+        if(typeof loadPriceDbMeta==="function") prep.push(loadPriceDbMeta());
+        if(typeof loadChipDbMeta==="function") prep.push(loadChipDbMeta());
+        if(typeof loadHistDbMeta==="function") prep.push(loadHistDbMeta());
+        if(typeof loadExtraDbMeta==="function") prep.push(loadExtraDbMeta());
+        if(typeof loadCapitalDbMeta==="function") prep.push(loadCapitalDbMeta());
+        if(typeof loadDirectorDbMeta==="function") prep.push(loadDirectorDbMeta());
+        if(typeof loadFundDb==="function") prep.push(loadFundDb());
+        return Promise.all(prep).catch(function(){}).then(function(){
+        var applyChain0=Promise.resolve();
+        return applyChain0;
+        }).then(function(){
+        applyStarted=true;
+        var applyChain=Promise.resolve();
+        manifest.databases.forEach(function(entry){
+          applyChain=applyChain.then(function(){
+            return dbSyncApply(entry.name,entry.stores,
+              collected[entry.key].data);
+          });
+        });
+        return applyChain.then(function(){ return manifest; });
+        });
+      });
+    });
+  }).then(function(manifest){
+    var reloads=[];
+    if(typeof loadPriceDbMeta==="function")
+      reloads.push(loadPriceDbMeta());
+    if(typeof loadChipDbMeta==="function")
+      reloads.push(loadChipDbMeta());
+    if(typeof loadHistDbMeta==="function")
+      reloads.push(loadHistDbMeta());
+    if(typeof loadExtraDbMeta==="function")
+      reloads.push(loadExtraDbMeta());
+    if(typeof loadCapitalDbMeta==="function")
+      reloads.push(loadCapitalDbMeta());
+    if(typeof loadDirectorDbMeta==="function")
+      reloads.push(loadDirectorDbMeta());
+    if(typeof loadFundDb==="function")
+      reloads.push(loadFundDb());
+    return Promise.all(reloads).then(function(){
+      ui.market={status:"waiting"}; ui.briefAi=null;
+      renderAll();
+      if(typeof renderPriceSummary==="function") renderPriceSummary();
+      if(typeof extendSeedStrategiesToDb==="function")
+        extendSeedStrategiesToDb();
+      autoUpdateReportsToLatest("資料庫下載");
+      var names=manifest.databases.map(function(d){
+        return d.label+" "+fmtNum(d.recordCount)+" 筆";
+      }).join("、");
+      var dbLast=(ui.priceDb&&ui.priceDb.last)
+        ?"，股價資料至 "+fmtFullDate(intToDateStr(ui.priceDb.last))
+        :"";
+      dbSyncSetMsg("資料庫已下載到這台（"+names+dbLast+
+        "），和電腦同一組。這台現在可以選條件、跑回測、" +
+        "AI 優化，和電腦一樣操作。");
+      toast("資料庫下載完成，和電腦同一組");
+      return true;
+    });
+  }).catch(function(e){
+    dbSyncSetMsg("資料庫下載失敗："+syncErrorText(e)+
+      (applyStarted
+        ?"（已開始寫入，可能部分資料庫已更新；再按一次「從私有倉庫下載資料庫到這台」下載同一組即可補齊）"
+        :"（尚未開始寫入，本機原有資料庫沒有被覆蓋）"),true);
+    return false;
+  }).then(function(ok){
+    ui.dbSyncBusy=false; renderContent(); return ok;
+  });
+}
+
 function privateSyncHTML(){
   var c=syncCfg(), hasToken=!!syncToken(), last=syncLastAt();
   var open=ui.syncOpen!=null?ui.syncOpen:false;
@@ -6679,7 +7150,7 @@ function privateSyncHTML(){
     '設定私有同步後，電腦把策略／實際報告／持股／交易紀錄上傳到你的 '+
     'GitHub <b>私人</b>倉庫，手機下載同一份；之後實際策略更新會自動上傳，'+
     '手機每分鐘自動檢查下載。公開倉庫會直接擋下，不會上傳。'+
-    '不同步股價資料庫、富邦金鑰／憑證、Gemini 金鑰與配對碼。</div>'+
+    '資料庫（股價／籌碼／歷史基本面等）用下方按鈕把電腦匯入的同一組上傳到私有倉庫，手機再下載同一組，就能和電腦一樣操作與回測；富邦金鑰／憑證、Gemini 金鑰與配對碼不同步。</div>'+
     '<ol class="si-help" style="padding-left:20px">'+
     '<li>GitHub 右上「＋」→ New repository，名稱例如 <code>wpro-private-sync</code>，選 <b>Private</b>，按 Create repository。</li>'+
     '<li>GitHub 頭像 → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token；Repository access 只選剛建的私有倉庫，Permissions 的 Contents 選 Read and write。</li>'+
@@ -6703,6 +7174,18 @@ function privateSyncHTML(){
     '</div>'+
     (ui.syncMsg?'<p class="api-status '+(ui.syncMsgErr?"err":"ok")+'">'+
       esc(ui.syncMsg)+'</p>':"")+
+    '<div class="si-help" style="margin-top:14px"><b>資料庫同步（手機和電腦同一組）</b>：'+
+    '電腦先按「把這台的資料庫上傳到私有倉庫」，手機再按「從私有倉庫下載資料庫到這台」，'+
+    '股價／籌碼／歷史基本面等全部資料庫分份壓縮傳送，手機下載後選條件、跑回測、AI 優化都和電腦用同一份資料。'+
+    '資料量大，第一次上傳與下載請用 Wi-Fi 並保持頁面開著。</div>'+
+    '<div class="api-row">'+
+    '<button type="button" class="btn" id="dbSyncUploadBtn"'+
+    ((ui.dbSyncBusy||ui.syncBusy)?" disabled":"")+'>把這台的資料庫上傳到私有倉庫</button>'+
+    '<button type="button" class="btn primary" id="dbSyncDownloadBtn"'+
+    ((ui.dbSyncBusy||ui.syncBusy)?" disabled":"")+'>從私有倉庫下載資料庫到這台</button>'+
+    '</div>'+
+    (ui.dbSyncMsg?'<p class="api-status '+(ui.dbSyncMsgErr?"err":"ok")+'">'+
+      esc(ui.dbSyncMsg)+'</p>':"")+
     '<div class="si-help">同步檔名 '+SYNC_FILE+
     '，只放在你的私有倉庫。換手機或清瀏覽器資料後，重新填倉庫與權杖下載即可。'+
     '若兩邊同時改策略，先下載再上傳，避免覆蓋較新的那份。</div>'
@@ -6761,6 +7244,14 @@ document.addEventListener("click",function(e){
   }
   if(t.closest("#syncDownloadBtn")){
     if(saveSyncSettingsFromPanel()) downloadPrivateSync({});
+    return;
+  }
+  if(t.closest("#dbSyncUploadBtn")){
+    if(saveSyncSettingsFromPanel()) uploadDatabasesToPrivate();
+    return;
+  }
+  if(t.closest("#dbSyncDownloadBtn")){
+    if(saveSyncSettingsFromPanel()) downloadDatabasesFromPrivate();
     return;
   }
   if(t.closest("#syncClearBtn")){
@@ -22954,7 +23445,7 @@ function importPriceFiles(fileList){
     renderPriceSummary(); renderAll();
     if(isWatchTab(ui.tab)) ensureMarketData(true);
     toast("股價資料庫匯入完成，共 "+fmtNum(db.count)+" 檔");
-    maybeAutoUpdateActual("股價資料匯入");
+    autoUpdateReportsToLatest("股價資料匯入");
   }).catch(function(e){
     ui.priceImport.busy=false;
     ui.priceImport.msg="匯入失敗："+((e&&e.message)||"未知錯誤")+
@@ -27493,11 +27984,11 @@ function watchStateHTML(title,note){
     body=syncWatchHTML(title);
   }else{
     body='<div class="card empty"><h3>這一頁還沒有資訊</h3>'+
-      '<p>手機不存全市場股價資料庫。先在電腦匯入股價資料庫、開一次「今日盤勢」算好，'+
-      '再到報告頁下方「私有同步」按「儲存設定並上傳」；手機下載同步後，'+
-      '這一頁就會顯示電腦送來的盤勢摘要。電腦本機則是匯入股價資料庫後直接計算。</p>'+
+      '<p>這台還沒有股價資料庫。電腦先在報告頁「私有同步」按「把這台的資料庫上傳到私有倉庫」，'+
+      '手機再按「從私有倉庫下載資料庫到這台」，就用電腦匯入的同一組資料看盤與回測；'+
+      '也可以先下載私有同步看電腦送來的盤勢摘要。</p>'+
       '<div class="row"><button type="button" class="btn primary" data-goto-sync>去私有同步下載</button>'+
-      '<button type="button" class="btn" data-open-import="prices">匯入股價資料庫（電腦）</button></div></div>';
+      '<button type="button" class="btn" data-open-import="prices">匯入股價資料庫</button></div></div>';
   }
   return watchHeadHTML(title,note)+body;
 }
@@ -31374,7 +31865,7 @@ loadPriceDbMeta().then(function(){ renderAll(); renderPriceSummary();
   checkSchedulesDue(true);
   /* 等籌碼／基本面等資料庫都載入完才自動更新實際策略，
      避免條件因資料未載入被跳過、寫入少條件的結果 */
-  auxDbReady.then(function(){ maybeAutoUpdateActual("開頁檢查"); });
+  auxDbReady.then(function(){ autoUpdateReportsToLatest("開頁檢查"); });
   return loadAutoUpdateFolder();
 }).then(function(permission){
   if(permission==="granted") checkAutoUpdateFolder(false);
