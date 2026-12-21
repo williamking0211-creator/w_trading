@@ -2996,6 +2996,36 @@ function parseDate(s){
 function dateStr(d){
   return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 }
+/* 持有中天數統一口徑（King 2026-12-21 更正）：還沒賣出的部位
+   天數算到「今天」，不是只算到最新股價日。股價資料只到
+   12/18（週五）、今天 12/21（週一）看，12/18 買進就是持有
+   3 天，不再顯示 0 天；現價仍是最新收盤價，現價日另行標明，
+   天數與現價日分開、不混為一談。算法與已平倉相同：結束日
+   減買入日的日曆天數（週末假日照算），買入當天看是 0 天。
+   例外：回測結束日被明確設在過去（研究目標「回測結束」
+   填了過去日期）時，持股是那個日期的歷史快照，天數只算到
+   現價日／回測期末日，不一路算到今天灌水。持股明細、交易
+   紀錄、股票資訊面板共用這支，三處天數一致。 */
+function holdDaysAsOf(st,priceDate){
+  var today=dateStr(new Date());
+  var explicitEnd=(st&&st.params&&st.params.end)
+    ?String(st.params.end).slice(0,10):"";
+  if(explicitEnd&&explicitEnd<today)
+    return priceDate||(st?holdEndDate(st):null)||explicitEnd;
+  var asOf=today;
+  if(priceDate&&priceDate>asOf) asOf=priceDate;
+  var end=(st&&typeof holdEndDate==="function")?holdEndDate(st):null;
+  if(end&&end>asOf) asOf=end;
+  return asOf;
+}
+function openHoldDays(st,buyDate,priceDate){
+  if(!buyDate) return null;
+  var asOf=holdDaysAsOf(st,priceDate);
+  var dBuy=parseDate(buyDate), dAsOf=asOf?parseDate(asOf):null;
+  if(!dBuy||!dAsOf) return null;
+  var days=Math.round((dAsOf-dBuy)/86400000);
+  return days>=0?days:null;
+}
 /* 全站日期規則（King 定版）：當年度只顯示 m/d，非當年度顯示 yyyy/m/d，
    每個日期各自判斷（買入今年、賣出往年就只有賣出標年份，反之亦然）。
    非日期字串（如「資料起點」）原樣回傳；完整日期另放 title 供懸停查看 */
@@ -4302,8 +4332,10 @@ function displayPairs(st){
         x.sellCostAmt=r.sellCostAmt; x.costAmt=r.costAmt;
         x.buyFee=r.buyFee; x.buySlip=r.buySlip; x.sellFee=r.sellFee;
         x.sellTax=r.sellTax; x.sellSlip=r.sellSlip;
-        if(x.buyDate&&x.priceDate)
-          x.days=Math.round((parseDate(x.priceDate)-parseDate(x.buyDate))/86400000);
+        /* 持有中天數算到今天（見 openHoldDays），不只算到
+           現價日；現價日保留給每月損益歸月與現價標示 */
+        x.days=openHoldDays(st,x.buyDate,x.priceDate);
+        x.daysAsOf=holdDaysAsOf(st,x.priceDate);
       }else if(x.buyPrice!=null&&x.sellPrice!=null){
         var un=unrealizedNet(st,x.qty,x.buyPrice,x.sellPrice);
         if(un){ x.ret=un.ret; x.pnl=un.pnl; x.grossPnl=un.gross;
@@ -4311,6 +4343,12 @@ function displayPairs(st){
           x.costAmt=un.costAmt; x.buyFee=un.buyFee;
           x.buySlip=un.buySlip; x.sellFee=un.sellFee;
           x.sellTax=un.sellTax; x.sellSlip=un.sellSlip; }
+      }
+      /* 沒有持股明細列可對照的持有中（只有匯入交易）一樣
+         算到今天，天數不留空、也不停在買入日顯示 0 天 */
+      if(x.days==null){
+        x.days=openHoldDays(st,x.buyDate,x.priceDate||holdEndDate(st));
+        x.daysAsOf=holdDaysAsOf(st,x.priceDate||holdEndDate(st));
       }
       x.buyAmount=(x.qty>0&&x.buyPrice!=null)?x.qty*x.buyPrice:null;
     }
@@ -5166,6 +5204,13 @@ function tradesHTML(st){
        " 元"+(x.buyCashAfter!=null?"・買進後剩餘 "+
        fmtNum(Math.round(x.buyCashAfter))+" 元":""):"";
     var fullTitle=(x.buyDate||"買入日不詳")+" → "+(x.sellDate||"持有中")+
+      (x.days!=null?"・持有 "+fmtNum(x.days)+" 天（"+
+        (x.sellDate?"買入日至賣出日"
+          :"買入日至"+(x.daysAsOf||"今天")+
+           (x.daysAsOf===dateStr(new Date())?"，算到今天":"")+
+           (x.priceDate&&x.priceDate!==x.daysAsOf
+             ?"；現價為 "+x.priceDate+" 收盤":""))+
+        "，日曆天數，週末假日照算）":"")+
       (x.qty>0?"・買進 "+fmtQty(x.qty)+" 股":"")+
       (x.buyAmount!=null?"・買入金額 "+
         fmtNum(Math.round(x.buyAmount))+" 元":"")+
@@ -6312,8 +6357,11 @@ function spTradeHeadHTML(focus,lastC,lastDateStr){
   var fpnl=spPnlText(focus,lastC);
   var pnlVal=spPairPnl(focus,lastC);
   var fdays=focus.days;
-  if(fdays==null&&lastDateStr)
-    fdays=Math.round((parseDate(lastDateStr)-parseDate(focus.buyDate))/86400000);
+  /* 持有中天數算到今天（見 openHoldDays），與交易紀錄／
+     持股明細同一口徑，不停在圖表最新股價日 */
+  if(fdays==null&&!focus.sellDate)
+    fdays=openHoldDays((typeof active==="function")?active():null,
+      focus.buyDate,lastDateStr);
   return '<div class="sp-trade-head num">'+
     (focus.estDate?"約":"")+fmtShortDate(focus.buyDate)+" 買進"+
     ((focus.signalQty!=null&&focus.signalQty>0)
@@ -6369,6 +6417,12 @@ function spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,chartStats){
     recent.map(function(x){
       var r=spPairRet(x,lastC);
       var on=focus&&x===focus;
+      /* 持有中天數算到今天（見 openHoldDays），與交易紀錄一致；
+         原本配對的持有中 days 為空，這裡補上不再缺天數 */
+      var xDays=x.days!=null?x.days
+        :(!x.sellDate?openHoldDays(
+            (typeof active==="function")?active():null,
+            x.buyDate,lastDateStr):null);
       return '<button type="button" data-sp-trade="'+
         esc((x.buyDate||"")+"|"+(x.sellDate||""))+'"'+
         (on?' class="on" aria-current="true"':"")+
@@ -6376,7 +6430,7 @@ function spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,chartStats){
         '<span class="t-dates num">'+(x.estDate?"約":"")+
         (x.buyDate?fmtShortDate(x.buyDate):"買入日不詳")+' 買 → '+
         (x.sellDate?fmtShortDate(x.sellDate)+" 賣":"持有中")+
-        (x.days!=null?"・"+fmtNum(x.days)+"天":"")+
+        (xDays!=null?"・"+fmtNum(xDays)+"天":"")+
         ((x.signalQty!=null&&x.signalQty>0)
           ?"・買進 "+fmtQty(x.signalQty)+" 股"
           :(x.qty>0?"・"+fmtQty(x.qty)+" 股":""))+
@@ -7247,18 +7301,13 @@ var cumPct=un?un.ret:null;
 var periodPct=(continued&&price!=null&&lastRebPrice)
 ?price/lastRebPrice-1:null;
 var pnl=un?un.pnl:null;
-/* 持股天數：進場日至現價日的日曆天數（現價日未載入時以回測期末日計；
-   與交易紀錄持有天數同一算法，兩日相減，同日進場為 0 天；
-   無進場日不編天數，holdDays 為 null） */
-var holdAsOf=priceDate||holdEndDate(st);
-var holdDays=null;
-if(entryDate&&holdAsOf){
-var dEntry=parseDate(entryDate), dAsOf=parseDate(holdAsOf);
-if(dEntry&&dAsOf){
-var hd=Math.round((dAsOf-dEntry)/86400000);
-if(hd>=0) holdDays=hd;
-}
-}
+/* 持股天數：進場日至今天的日曆天數（King 2026-12-21 更正，
+   見 openHoldDays；股價只到 12/18、今天 12/21 看，12/18 進場
+   是 3 天不是 0 天）。回測結束日明確設在過去時只算到現價日／
+   回測期末日。與交易紀錄持有天數同一支函式，兩處一致；
+   無進場日不編天數，holdDays 為 null */
+var holdAsOf=holdDaysAsOf(st,priceDate||holdEndDate(st));
+var holdDays=openHoldDays(st,entryDate,priceDate||holdEndDate(st));
 return {h:h,qty:effQty,mv:mv,pnl:pnl,cumPct:cumPct,periodPct:periodPct,
 entryQty:recordSharesOf(st),
 holdDays:holdDays,holdAsOf:holdAsOf,
@@ -8083,7 +8132,8 @@ title2="匯入持股沒有進場日／訊號日，盈虧以成本價為基準";
 if(r.priceDate) title2+="・現價為 "+r.priceDate+" 收盤";
 if(r.derived) title2+="・進場資訊由交易紀錄推算";
 if(r.holdDays!=null) title2+="・持股 "+r.holdDays+" 天（進場日至"+
-(r.holdAsOf||"現價日")+"，日曆天數，同日進場 0 天）";
+(r.holdAsOf||"現價日")+(r.holdAsOf===dateStr(new Date())?"，算到今天":"")+
+"，日曆天數，週末假日照算，買入當天 0 天）";
 if(r.qty!=null&&r.qty>0){
 title2+="・買進 "+fmtQty(r.qty)+" 股";
 if(r.costBasis!=null) title2+="・買進總成本 "+
