@@ -2256,6 +2256,7 @@ tr.applied-row td{background:#e9f7ef}
       <button type="button" data-type="extra">補充資料庫（毛利率／負債比／自由現金流／融資券／外資持股）</button>
       <button type="button" data-type="capital">股本資料庫（市值近似）</button>
       <button type="button" data-type="director">董監持股資料庫</button>
+      <button type="button" data-type="dividend">現金股利資料庫</button>
       <button type="button" data-type="equity" class="on">淨值序列</button>
       <button type="button" data-type="trades">交易紀錄</button>
       <button type="button" data-type="holdings">持股資料</button>
@@ -2389,6 +2390,21 @@ tr.applied-row td{background:#e9f7ef}
       </div>
       <p class="small muted" style="margin:10px 0">跑 node fetch_director_v2.js，選 wpro_董監持股_XX.json（可多選）。</p>
       <div id="directorSummary"></div>
+    </div>
+    <div id="dividendImportSection" style="display:none">
+      <div class="actions" style="margin-top:0">
+        <label class="file-label">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M4 19h16"/></svg>
+          選擇現金股利檔案<input type="file" id="dividendFiles" accept=".json" multiple hidden>
+        </label>
+        <button type="button" class="btn danger" id="clearDividendDb">清除現金股利資料庫</button>
+      </div>
+      <div id="dividendImportProgress" style="display:none">
+        <div class="progress-track"><div class="progress-fill" id="dividendImportBarFill" style="width:0%"></div></div>
+        <p class="small muted" id="dividendImportText" style="margin:6px 0 0"></p>
+      </div>
+      <p class="small muted" style="margin:10px 0">選下載完成的 wpro_現金股利.json（在 C:\Wpro\data 裡）。</p>
+      <div id="dividendSummary"></div>
     </div>
     <textarea id="importText" placeholder="在此貼上資料…" aria-label="貼上匯入資料"></textarea>
     <div class="actions" id="importActions">
@@ -2672,7 +2688,7 @@ function cashCheckText(st,pairs){
       "（起始本金 "+cap+" 元複利累積），沒有另外借錢；"+
       "它不是現金池逐筆買進，紀錄未提供逐筆股數，"+
       "無法逐筆重算現金帳；下方買賣價為切換日還原收盤，"+
-      "00631L 價格由股價資料庫補齊後顯示。"};
+      "三檔價格都已內建，手機與電腦顯示同一組數字。"};
   if(r.source==="seed"){
     var sc=r.check;
     return {ok:r.ok,text:r.ok
@@ -2904,12 +2920,25 @@ var OOS_EQUITY=[1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,
 var OOS_SWITCHES=[["2015-02-02", "0050"], ["2015-12-01", "2330"], ["2016-08-01", "00631L"], ["2018-01-02", "2330"], ["2018-05-02", "0050"], ["2018-06-01", "00631L"], ["2018-10-01", "2330"], ["2018-11-01", "0050"], ["2019-03-04", "2330"], ["2019-05-02", "00631L"], ["2019-09-02", "2330"], ["2020-04-01", "0050"], ["2020-05-04", "2330"], ["2020-06-01", "0050"], ["2020-07-01", "00631L"], ["2020-08-03", "2330"], ["2020-10-05", "00631L"], ["2022-05-03", "0050"], ["2023-02-01", "00631L"], ["2023-11-01", "0050"], ["2023-12-01", "00631L"], ["2024-02-01", "2330"], ["2024-03-01", "00631L"], ["2024-09-02", "2330"], ["2025-04-01", "0050"], ["2025-07-01", "2330"], ["2025-10-01", "00631L"], ["2026-12-01", "2330"], ["2026-12-18", "0050"]];
 var OOS_NAMES={"0050":"元大台灣50","2330":"台積電","00631L":"元大台灣50正2"};
 /* 種子交易價格：0050／2330 直接用內建富邦還原收盤序列在
-   切換日的收盤價，不靠股價資料庫，手機沒下載資料庫也看得到
-   買價→賣價與損益（King 2026-12-21 手機截圖整排 —）。
-   00631L 沒有內建序列，不編價格：電腦／手機有股價資料庫時
-   由 ensureTradePricesFromDb 補當日收盤並存檔同步。 */
+   切換日的收盤價，00631L 用下表切換日還原收盤（與樣本外
+   回測同一價格來源），不靠股價資料庫：手機還沒下載共用
+   資料庫、電腦已匯入，兩邊每月損益與交易紀錄數字都一樣
+   （King 2026-12-21：手機和電腦所看到的數字不一樣——
+   手機缺 00631L 價格有 8 個月無法計算，電腦用資料庫補齊）。 */
+var SEED_00631L_CLOSE={
+  "2016-08-01":1.0627,"2018-01-02":1.6077,"2018-06-01":1.6632,
+  "2018-10-01":1.8686,"2019-05-02":1.8427,"2019-09-02":1.8291,
+  "2020-07-01":2.3409,"2020-08-03":2.8227,"2020-10-05":2.8955,
+  "2022-05-03":5.4136,"2023-02-01":5.0250,"2023-11-01":5.5864,
+  "2023-12-01":6.5364,"2024-02-01":6.9386,"2024-03-01":7.7204,
+  "2024-09-02":10.3636,"2025-04-01":9.0477,"2025-07-01":9.8886,
+  "2025-10-01":13.5546,"2026-12-01":28.3400};
 var SEED_DATE_IDX=null;
 function seedCloseOn(symbol,date){
+  if(symbol==="00631L"){
+    var v6=SEED_00631L_CLOSE[date];
+    return (v6>0)?v6:null;
+  }
   if(symbol!=="0050"&&symbol!=="2330") return null;
   if(!SEED_DATE_IDX){
     SEED_DATE_IDX={};
@@ -2924,10 +2953,12 @@ function repairSeedTradePrices(x){
   if(!x||!Array.isArray(x.trades)) return false;
   var changed=false;
   x.trades.forEach(function(t){
-    if(t&&t.price==null){
-      var p=seedCloseOn(String(t.symbol||""),t.date);
-      if(p!=null){ t.price=p; changed=true; }
-    }
+    if(!t) return;
+    /* 範例策略交易價一律以內建種子收盤為準：電腦先前用
+       股價資料庫補過的價格也換回同一個值，手機／電腦
+       每月損益與交易紀錄才會完全一致，不各算各的。 */
+    var p=seedCloseOn(String(t.symbol||""),t.date);
+    if(p!=null&&t.price!==p){ t.price=p; changed=true; }
   });
   return changed;
 }
@@ -3021,11 +3052,10 @@ function buildOosStrategy(){
 }
 
 /* 範例策略日期跟上最新日（King 2026-12-21 回報日期沒改）：
-   已存檔／私有同步下載的範例淨值若停在舊日（例如 12/18），
+   已存檔的範例淨值若停在舊日（例如 12/18），
    用內建種子序列補到最新日（2026-12-21 證交所收盤：台積電
    2,195、0050 93.15），含 12/21 當天股價，報告日期、年化、
-   持股現價一起更新。本機存檔、私有同步下載、同步上傳前
-   三處都跑同一支，舊同步檔覆蓋回來也不會再停在舊日期。
+   持股現價一起更新。策略只存這台裝置，不跨裝置同步。
    seedId 遺失的舊存檔用名稱＋起始日認回範例策略再補；
    改過名或複製版（名稱不同）不動。 */
 function seedIdOfStrategy(x){
@@ -3043,7 +3073,7 @@ function extendSeedEquity(x){
   var sid=seedIdOfStrategy(x);
   if(!sid||!x.equity||!x.equity.length) return false;
   if(!x.seedId) x.seedId=sid;
-  /* 舊存檔／舊同步檔的種子交易價格是空的，一併補回 */
+  /* 舊存檔的種子交易價格是空的，一併補回 */
   var priceFixed=repairSeedTradePrices(x);
   var seedEnd=SEED_DATES[SEED_DATES.length-1];
   var last=x.equity[x.equity.length-1];
@@ -3198,6 +3228,8 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   capitalImport:{busy:false,text:"",pct:null,msg:""}, capitalClearArmed:false,
   director:{status:"loading",count:0,parsedCount:0,generated:"",importedAt:null,summaries:{}},
   directorImport:{busy:false,text:"",pct:null,msg:""}, directorClearArmed:false,
+  dividend:{status:"loading",count:0,rows:0,parsedCount:0,latestAvail:null,generated:"",importedAt:null,summaries:{}},
+  dividendImport:{busy:false,text:"",pct:null,msg:""}, dividendClearArmed:false,
   btRunning:false, btText:"", btPct:0, siOpen:null, manualTrials:{}, startInvestMsg:null, startInvestBusy:false,
   aiOpt:{running:false,direction:"",progress:"",results:null,note:"",fieldCheck:null,stopRequested:false,autoGoal:null}, baseOptInline:null, applyStatus:null,
   autoOptLoop:{running:false,stopRequested:false,rounds:10,progress:"",note:"",session:null,confirmApply:false,instruction:"",model:"gemini",branchTop:3},
@@ -3846,8 +3878,8 @@ function renderSidebar(){
     if(x==null&&y==null) return 0; if(x==null) return 1; if(y==null) return -1; return y-x;
   });
   var syncLine=(typeof syncConfigured==="function"&&syncConfigured())
-    ?"私有同步已設定"+(syncLastAt()?"・上次同步 "+fmtSyncTime(syncLastAt()):"")
-    :"手機資訊靠私有同步：電腦上傳、手機自動下載同一份";
+    ?"共用資料庫已設定・這台的策略獨立操作"
+    :"尚未設定共用資料庫・這台的策略獨立操作";
   document.getElementById("mobileStrategies").innerHTML=
     '<div class="mstrat-head"><b>我的策略（共 '+state.strategies.length+' 支）</b>'+
     '<span>點一支看持股與報告・'+esc(syncLine)+'</span></div>'+
@@ -5367,10 +5399,9 @@ function ensureTradeBuyEstimates(pairs){
     });
   });
 }
-/* 交易紀錄缺價格時，用股價資料庫當日（或之前最近交易日）
-   還原收盤補上並存檔，之後私有同步帶到手機，手機不用
-   資料庫也看得到買價→賣價與損益（King 2026-12-21：
-   手機交易紀錄整排 —，看不到富邦／匯入資料）。
+/* 交易紀錄缺價格時，用共用股價資料庫當日（或之前最近交易日）
+   還原收盤補上並存檔在這台裝置，買價→賣價與損益才看得到
+   （King 2026-12-21：手機交易紀錄整排 —）。
    只補空價格，不覆蓋既有成交價；資料庫查不到就留空明說，
    不編價格。 */
 function ensureTradePricesFromDb(st){
@@ -5407,8 +5438,6 @@ function ensureTradePricesFromDb(st){
     }).catch(function(){}).then(function(){
       if(--pending===0&&filled){
         save(); renderContent();
-        if(typeof queuePrivateSyncUpload==="function")
-          queuePrivateSyncUpload();
       }
     });
   });
@@ -6133,7 +6162,6 @@ function applyStartInvest(panel){
         :"已從 "+fmtFullDate(date)+"、資金 "+fmtNum(capital)+" 元開始，報告與持股已更新");
     else
       toast("這次沒有跑成，原因寫在上方區塊與 AI 研究對話");
-    queuePrivateSyncUpload();
   });
 }
 
@@ -6149,8 +6177,8 @@ function applyStartInvest(panel){
    策略用庫裡 2330／0050 收盤往後延伸到庫的最新日：
    台積電買進持有直接用 2330 還原收盤（淨值即股價）、基準 0050；
    動量輪動以目前持有標的（0050）市值延伸，不跨月（跨月要重判
-   換倉，不假裝）。延伸後存檔、重繪並排私有同步上傳，手機日期
-   跟著更新。 */
+   換倉，不假裝）。延伸後只存檔在這台裝置並重繪；手機用共用
+   資料庫在自己那台同樣延伸，兩邊操作互不影響。 */
 function taipeiTodayStr(){
   try{
     var parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Taipei",
@@ -6238,8 +6266,6 @@ function extendSeedStrategiesToDb(){
     if(changedTo){
       save(); renderAll();
       toast("報告日期已自動更新到 "+fmtFullDate(changedTo));
-      if(typeof queuePrivateSyncUpload==="function")
-        queuePrivateSyncUpload();
     }
   }).catch(function(){ seedExtendBusy=false; });
 }
@@ -6282,7 +6308,6 @@ function maybeAutoUpdateActual(reason){
     var meta=target.backtestMeta;
     if(meta&&meta.periodEnd&&meta.periodEnd>=latest)
       toast("實際策略已更新到 "+fmtFullDate(meta.periodEnd));
-    queuePrivateSyncUpload();
     if(!maybeAutoUpdateActual(reason))
       maybeAutoUpdateStaleReport(reason);
   });
@@ -6324,7 +6349,6 @@ function maybeAutoUpdateStaleReport(reason){
       "<p><b>股價資料更新到 "+esc(fmtFullDate(latest))+
       "，已自動重跑回測（含當天資料）。</b></p>"+html);
     save(); renderAll();
-    queuePrivateSyncUpload();
   }).catch(function(){});
   return true;
 }
@@ -6334,24 +6358,31 @@ function autoUpdateReportsToLatest(reason){
 }
 
 
-/* ---------- 私有同步（King 指定：手機看同一份實際持股） ----------
-   策略與實際持股原本只存在這台電腦的瀏覽器，手機開網址
-   看不到。私有同步把策略／實際報告／持股／交易紀錄同步到
-   King 自己的 GitHub 私有倉庫（wpro-sync.json），電腦上傳、
-   手機下載，兩邊看同一份當天資訊。
+/* ---------- 共用資料（King 2026-12-21 定版：只共用資料，操作獨立） ----------
+   電腦與手機只共用資料庫：股價／籌碼／歷史基本面／補充／股本／
+   董監／現金股利／基本面快照，經 King 自己的 GitHub 私人倉庫自動同步
+   同一組（見下方資料庫同步），兩邊都能用同一份資料選條件、
+   跑回測、AI 優化。
+   操作完全獨立分開：策略新增／刪除／改名、條件與參數、套用、
+   回測結果、報告／持股／交易紀錄、實際跟單、AI 研究對話都只
+   存在各自裝置的瀏覽器，電腦改策略不會改到手機，手機改也不
+   會改到電腦，不上傳、也不下載覆蓋。舊版策略同步檔
+   （wpro-sync.json）不再讀寫；已下載到各裝置的策略就留在
+   各自裝置，從此各自操作、互不影響。
    安全規則：
    - 倉庫必須是私人（Private），公開倉庫直接擋下不上傳；
    - 權杖只存這台裝置瀏覽器本機，不進同步檔、不進 GitHub、
      不顯示明文；建議用只限該私有倉庫的細粒度權杖；
-   - 資料庫（股價／籌碼／歷史基本面等）走下方資料庫同步
-     自動上傳／下載同一組；富邦金鑰／憑證（不在網頁）、
-     Gemini 金鑰、富邦配對碼不同步；
-   - 不要把同步檔或權杖貼到聊天或公開倉庫。 */
+   - 富邦金鑰／憑證（不在網頁）、Gemini 金鑰、富邦配對碼不同步；
+   - 不要把權杖貼到聊天或公開倉庫。 */
 var SYNC_CFG_KEY="wpro_private_sync_cfg_v1";
 var SYNC_TOKEN_KEY="wpro_private_sync_token_v1";
-var SYNC_LAST_KEY="wpro_private_sync_last_v1";
-var SYNC_SHA_KEY="wpro_private_sync_sha_v1";
-var SYNC_FILE="wpro-sync.json";
+/* 舊版策略同步的本機紀錄鍵：清掉，避免舊看盤摘要或舊同步
+   時間還被誤認成現在的狀態；策略本身不動。 */
+var SYNC_LEGACY_KEYS=["wpro_private_sync_last_v1",
+  "wpro_private_sync_sha_v1","wpro_private_sync_watch_v1"];
+try{ SYNC_LEGACY_KEYS.forEach(function(k){
+  localStorage.removeItem(k); }); }catch(e){}
 function syncCfg(){
   try{
     var raw=localStorage.getItem(SYNC_CFG_KEY);
@@ -6368,26 +6399,6 @@ function syncConfigured(){
   var c=syncCfg();
   return !!(c.owner&&c.repo&&syncToken());
 }
-function syncLastAt(){
-  try{ return localStorage.getItem(SYNC_LAST_KEY)||""; }
-  catch(e){ return ""; }
-}
-function setSyncLastAt(v){
-  try{
-    if(v) localStorage.setItem(SYNC_LAST_KEY,v);
-    else localStorage.removeItem(SYNC_LAST_KEY);
-  }catch(e){}
-}
-function syncLastSha(){
-  try{ return localStorage.getItem(SYNC_SHA_KEY)||""; }
-  catch(e){ return ""; }
-}
-function setSyncLastSha(v){
-  try{
-    if(v) localStorage.setItem(SYNC_SHA_KEY,v);
-    else localStorage.removeItem(SYNC_SHA_KEY);
-  }catch(e){}
-}
 /* 同步時間一律顯示台北時間白話格式，不丟 ISO 字串給 King 猜 */
 function fmtSyncTime(iso){
   if(!iso) return "";
@@ -6399,116 +6410,11 @@ function fmtSyncTime(iso){
       hour:"2-digit",minute:"2-digit",hour12:false}).format(d);
   }catch(e){ return d.toLocaleString("zh-TW"); }
 }
-var SYNC_WATCH_KEY="wpro_private_sync_watch_v1";
-function loadSyncWatch(){
-  try{
-    var raw=localStorage.getItem(SYNC_WATCH_KEY);
-    return raw?JSON.parse(raw):null;
-  }catch(e){ return null; }
-}
-function saveSyncWatch(w){
-  try{
-    if(w) localStorage.setItem(SYNC_WATCH_KEY,JSON.stringify(w));
-    else localStorage.removeItem(SYNC_WATCH_KEY);
-  }catch(e){}
-}
-/* 看盤摘要：手機資料庫還沒下載完成前，電腦把今日盤勢／
-   產業／大盤的重點數字算好放進同步檔，手機看盤三頁先顯示
-   這份摘要並標明同步時間，不再永遠空白。只放彙總數字，
-   不放逐檔日K；資料庫自動下載完成後改用本機資料算。 */
-function buildSyncWatchSummary(){
-  var m=ui.market;
-  if(!m||m.status!=="ready"||!m.latest) return loadSyncWatch();
-  var L=m.latest, etf=m.etf;
-  var inds=(typeof industriesForPeriod==="function"
-    ?industriesForPeriod(1):[]).filter(function(g){ return g.count>=3; });
-  var byRet=inds.slice().sort(function(a,b){ return b.ret-a.ret; });
-  var liquid=(m.stocks||[]).filter(function(x){
-    return x.industry!=="ETF"&&!x.stale&&x.ret1!=null;
-  }).sort(function(a,b){ return b.amount-a.amount; }).slice(0,300);
-  function pickStock(x){ return {symbol:x.symbol,name:x.name,ret1:x.ret1}; }
-  function pickInd(g){ return {name:g.name,ret:g.ret,up:g.up,down:g.down}; }
-  return {
-    latestDate:m.latestDate, stockCount:m.stockCount,
-    up:L.up, down:L.down, flat:L.flat, nh:L.nh, nl:L.nl,
-    score:L.score, amtRatio:L.amtRatio,
-    etf:etf?{close:etf.close,ret1:etf.ret1,ret5:etf.ret5,ret20:etf.ret20}:null,
-    strong:byRet.slice(0,3).map(pickInd),
-    weak:byRet.slice(-3).reverse().map(pickInd),
-    gainers:liquid.slice().sort(function(a,b){ return b.ret1-a.ret1; }).slice(0,5).map(pickStock),
-    losers:liquid.slice().sort(function(a,b){ return a.ret1-b.ret1; }).slice(0,5).map(pickStock)
-  };
-}
-function syncWatchHTML(title){
-  var w=loadSyncWatch();
-  if(!w) return null;
-  var dateLabel=w.latestDate
-    ?fmtShortDate(intToDateStr(w.latestDate))+"（"+weekdayLabel(w.latestDate)+"）":"";
-  function indList(list){
-    return (list||[]).map(function(g){
-      return esc(g.name)+' <span class="'+cls(g.ret)+'">'+fmtPct(g.ret,2)+
-        '</span>（漲 '+g.up+'／跌 '+g.down+'）';
-    }).join("、")||"—";
-  }
-  function stockList(list){
-    return (list||[]).map(function(x){
-      return esc(x.symbol)+" "+esc(x.name)+' <span class="'+cls(x.ret1)+'">'+
-        fmtPct(x.ret1,2)+'</span>';
-    }).join("、")||"—";
-  }
-  return '<div class="card"><h3>'+esc(title)+'（電腦同步摘要）</h3>'+
-    '<p>資料日 <b>'+esc(dateLabel)+'</b>・涵蓋 '+fmtNum(w.stockCount||0)+' 檔'+
-    (syncLastAt()?'・私有同步 '+esc(fmtSyncTime(syncLastAt())):"")+'</p>'+
-    '<ul class="sync-watch-list">'+
-    (w.etf?'<li>0050 元大台灣50 收盤 '+fmtNum(w.etf.close,2)+
-      '，單日 <span class="'+cls(w.etf.ret1)+'">'+fmtPct(w.etf.ret1,2)+
-      '</span>・近 5 日 <span class="'+cls(w.etf.ret5)+'">'+fmtPct(w.etf.ret5,2)+
-      '</span>・近 20 日 <span class="'+cls(w.etf.ret20)+'">'+fmtPct(w.etf.ret20,2)+'</span></li>':"")+
-    '<li>全市場上漲 '+fmtNum(w.up||0)+' 家、下跌 '+fmtNum(w.down||0)+
-      ' 家、平盤 '+fmtNum(w.flat||0)+' 家；創新高 '+fmtNum(w.nh||0)+
-      ' 家、創新低 '+fmtNum(w.nl||0)+' 家</li>'+
-    '<li>大盤多空綜合分數 <b>'+(w.score==null?"—":Number(w.score).toFixed(0))+
-      ' 分</b>（'+esc(scoreLabel(w.score))+'）'+
-      (w.amtRatio==null?"":'・成交金額為前 20 日平均 '+Number(w.amtRatio).toFixed(2)+' 倍')+'</li>'+
-    '<li>強勢產業：'+indList(w.strong)+'</li>'+
-    '<li>弱勢產業：'+indList(w.weak)+'</li>'+
-    '<li>成交金額前 300 檔漲幅前五：'+stockList(w.gainers)+'</li>'+
-    '<li>成交金額前 300 檔跌幅前五：'+stockList(w.losers)+'</li>'+
-    '</ul>'+
-    '<p class="small muted">這是電腦算好後經私有同步送來的摘要；手機會自動下載同一組資料庫，下載完成後看盤與回測就和電腦一樣用本機資料算，進度顯示在畫面下方。'+
-    '電腦更新股價並上傳同步後，手機每分鐘自動檢查下載。</p></div>';
-}
-function syncSizeText(bytes){
-  var n=Number(bytes)||0;
-  if(n>=1048576) return (n/1048576).toFixed(1)+" MB";
-  if(n>=1024) return Math.round(n/1024)+" KB";
-  return n+" 位元組";
-}
 function syncErrorText(e){
   var msg=String((e&&e.message)||"未知錯誤");
   if(/failed to fetch|network|load failed/i.test(msg))
     return "網路連線失敗，確認這台裝置的網路後再試一次。";
   return msg;
-}
-function syncPayload(){
-  state.strategies.forEach(function(x){ extendSeedEquity(x); });
-  return { version:1, syncAt:new Date().toISOString(),
-    state:{ strategies:state.strategies, activeId:state.activeId,
-      sort:state.sort, dismissedSeeds:state.dismissedSeeds||{} },
-    apiQuotes:ui.apiQuotes||{}, apiQuotesAt:ui.apiQuotesAt||null,
-    watch:buildSyncWatchSummary() };
-}
-function syncB64Encode(text){
-  var bytes=new TextEncoder().encode(text), bin="";
-  for(var i=0;i<bytes.length;i+=8192)
-    bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+8192));
-  return btoa(bin);
-}
-function syncB64Decode(b64){
-  var bin=atob(String(b64||"").replace(/\s/g,""));
-  var bytes=new Uint8Array(bin.length);
-  for(var i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
-  return new TextDecoder().decode(bytes);
 }
 function ghSyncHttpError(status){
   var msg;
@@ -6518,10 +6424,10 @@ function ghSyncHttpError(status){
     msg="權杖權限不足，或 GitHub 暫時限制連線；"+
       "確認權杖有存取這個私有倉庫且 Contents 權限正確，稍後再試。";
   else if(status===404)
-    msg="找不到倉庫或同步檔；確認帳號、倉庫名稱正確，"+
+    msg="找不到倉庫或資料檔；確認帳號、倉庫名稱正確，"+
       "且權杖有存取這個私有倉庫。";
   else if(status===409)
-    msg="同步檔剛被另一台裝置更新（版本衝突），先下載再上傳。";
+    msg="資料庫剛被另一台裝置更新（版本衝突），稍後重新檢查再同步。";
   else if(status===422)
     msg="GitHub 拒絕這次同步（狀態 422），確認倉庫可寫入後再試。";
   else if(status>=500)
@@ -6566,287 +6472,14 @@ function verifyPrivateRepo(){
   return ghSyncFetch(syncRepoPath()).then(function(repo){
     if(!repo||repo.private!==true)
       throw new Error("這個倉庫不是私人倉庫，已擋下同步。"+
-        "實際持股不能放公開倉庫，請改用 Private 私有倉庫。");
+        "共用資料庫不能放公開倉庫，請改用 Private 私有倉庫。");
     return repo;
   });
-}
-function parseSyncPayloadText(text,file){
-  var size=file&&file.size!=null?"（同步檔大小 "+
-    syncSizeText(file.size)+"）":"";
-  if(!String(text||"").trim())
-    throw new Error("私有倉庫裡的同步檔是空的"+size+
-      "，沒有套用。請在電腦重新按「儲存設定並上傳」，手機再下載。");
-  var payload;
-  try{ payload=JSON.parse(text); }
-  catch(e){
-    throw new Error("同步檔內容不完整或格式損壞"+size+
-      "，沒有套用。請在電腦重新按「儲存設定並上傳」，手機再下載。");
-  }
-  if(!payload||typeof payload!=="object"||Array.isArray(payload))
-    throw new Error("同步檔格式不對"+size+
-      "，沒有套用。請在電腦重新按「儲存設定並上傳」，手機再下載。");
-  return payload;
-}
-/* 同步檔超過 1 MB 時，GitHub 內容介面回傳的 content 是空字串、
-   encoding 是 none（官方文件：1–100 MB 只能用 raw 格式取內容）。
-   策略含報告／持股／交易紀錄，很容易超過 1 MB；舊版直接解析
-   空內容，手機就報「下載失敗」且看不出原因。改用 raw 格式取
-   整份檔案，失敗再依序用 Git 資料介面（blob）與下載網址備援。 */
-function fetchRemoteSyncLarge(file){
-  var contentsPath=syncRepoPath()+"/contents/"+SYNC_FILE;
-  return ghSyncFetch(contentsPath,
-    {accept:"application/vnd.github.raw+json",rawText:true})
-  .then(function(text){ return parseSyncPayloadText(text,file); })
-  .catch(function(rawErr){
-    if(rawErr&&rawErr.status===401) throw rawErr;
-    var viaBlob=file&&file.sha
-      ?ghSyncFetch(syncRepoPath()+"/git/blobs/"+
-          encodeURIComponent(file.sha))
-        .then(function(blob){
-          if(!blob||!blob.content)
-            throw new Error("私有倉庫裡的同步檔取不到內容（同步檔大小 "+
-              syncSizeText(file.size)+"），沒有套用。"+
-              "請在電腦重新按「儲存設定並上傳」，手機再下載。");
-          return parseSyncPayloadText(
-            syncB64Decode(blob.content),file);
-        })
-      :Promise.reject(rawErr);
-    return viaBlob.catch(function(blobErr){
-      if(blobErr&&blobErr.status===401) throw blobErr;
-      if(file&&file.download_url)
-        return fetch(file.download_url).then(function(res){
-          if(!res.ok) throw ghSyncHttpError(res.status);
-          return res.text();
-        }).then(function(text){
-          return parseSyncPayloadText(text,file);
-        });
-      throw blobErr;
-    });
-  });
-}
-function fetchRemoteSync(opts){
-  opts=opts||{};
-  return ghSyncFetch(syncRepoPath()+"/contents/"+SYNC_FILE)
-    .catch(function(e){
-      /* 只有查不到檔案本身才是「還沒有同步檔」；
-         大檔完整下載的錯誤要照實回報，不能假裝沒檔案。 */
-      if(e&&e.status===404) return null;
-      throw e;
-    })
-    .then(function(file){
-      if(!file) return {sha:null,payload:null};
-      if(!file||typeof file!=="object"||Array.isArray(file))
-        throw new Error("私有倉庫裡的同步檔格式不對，沒有套用。"+
-          "請在電腦重新按「儲存設定並上傳」，手機再下載。");
-      /* 版本沒變就不重抓整份大檔：每分鐘自動檢查與上傳前檢查
-         只比對版本編號，避免手機反覆下載同一份同步檔。 */
-      if(opts.skipIfSha&&file.sha&&file.sha===opts.skipIfSha)
-        return {sha:file.sha,payload:null,unchanged:true};
-      var encoded=String(file.content||"").replace(/\s/g,"");
-      if(encoded&&file.encoding!=="none"){
-        try{
-          return {sha:file.sha,
-            payload:parseSyncPayloadText(
-              syncB64Decode(encoded),file)};
-        }catch(e){
-          if(file.size!=null&&file.size<=1048576) throw e;
-          /* 大檔的內嵌內容不可靠，改走 raw 完整下載 */
-        }
-      }
-      return fetchRemoteSyncLarge(file).then(function(payload){
-        return {sha:file.sha,payload:payload};
-      });
-    });
-}
-function applySyncPayload(payload,sha){
-  if(!payload||payload.version!==1||!payload.state||
-      !Array.isArray(payload.state.strategies)||
-      !payload.state.strategies.length)
-    throw new Error("同步檔格式不對，沒有套用。");
-  state={ strategies:payload.state.strategies,
-    activeId:payload.state.activeId,
-    sort:payload.state.sort||"annual",
-    dismissedSeeds:payload.state.dismissedSeeds||{} };
-  if(!state.strategies.some(function(x){
-      return x.id===state.activeId; }))
-    state.activeId=state.strategies[0].id;
-  state.strategies.forEach(function(x){
-    x.params=Object.assign(defaultParams(),x.params||{});
-    /* 下載的同步檔可能是舊的（報告停在 12/18）：範例策略
-       日期先補到最新日含當天股價，再顯示與存檔 */
-    extendSeedEquity(x);
-  });
-  if(payload.watch&&typeof payload.watch==="object")
-    saveSyncWatch(payload.watch);
-  /* 下載後直接打開有資訊的那支：實際跟單優先，其次同步時
-     開著且有資料的，再其次資料最多的；不要停在沒資料的複製版
-     讓 King 以為同步沒用。 */
-  function stratInfo(x){
-    return (x.equity&&x.equity.length?2:0)+(x.holdings&&x.holdings.length?1:0);
-  }
-  var actualSt=state.strategies.filter(function(x){ return x.isActual; })[0];
-  var curSt=state.strategies.filter(function(x){
-    return x.id===state.activeId; })[0];
-  if(actualSt) state.activeId=actualSt.id;
-  else if(!curSt||!stratInfo(curSt)){
-    var best=state.strategies.slice().sort(function(a,b){
-      return stratInfo(b)-stratInfo(a); })[0];
-    if(best&&stratInfo(best)) state.activeId=best.id;
-  }
-  var opened=state.strategies.filter(function(x){
-    return x.id===state.activeId; })[0]||state.strategies[0];
-  var openedInfo=(opened.equity&&opened.equity.length
-      ?"報告至 "+fmtShortDate(opened.equity[opened.equity.length-1].date)
-      :"尚無報告淨值")+
-    "・持股 "+(opened.holdings?opened.holdings.length:0)+" 檔";
-  ui.syncSummary="下載到 "+state.strategies.length+" 支策略（"+
-    state.strategies.map(function(x){ return x.name; }).join("、")+
-    "），已打開「"+opened.name+"」："+openedInfo+"。"+
-    (stratInfo(opened)?""
-      :"這支在電腦上也還沒跑出報告與持股，先在電腦把這支跑出結果再上傳，手機才看得到資訊；也可以點上方「我的策略」換一支有資料的看。");
-  if(payload.apiQuotes&&typeof payload.apiQuotes==="object"){
-    ui.apiQuotes=payload.apiQuotes;
-    ui.apiQuotesAt=payload.apiQuotesAt||null;
-    ui.holdHistKey=""; saveApiQuotes();
-  }
-  setSyncLastAt(payload.syncAt||"");
-  if(sha) setSyncLastSha(sha);
-  ui.monthFilter=null; ui.tradePage=1; ui.hoverIdx=null;
-  save(); renderAll();
-  /* 下載後日期也要跟上：範例延伸到股價庫最新日，
-     實際／一般策略報告早於最新日就自動重跑含當天資料 */
-  setTimeout(function(){
-    if(typeof extendSeedStrategiesToDb==="function")
-      extendSeedStrategiesToDb();
-    autoUpdateReportsToLatest("私有同步下載");
-  },80);
-}
-function uploadPrivateSync(opts){
-  opts=opts||{};
-  if(ui.syncBusy) return Promise.resolve(false);
-  if(!syncConfigured()){
-    if(!opts.quiet) toast("先填私有倉庫與權杖再同步");
-    return Promise.resolve(false);
-  }
-  /* 電腦有股價資料庫但還沒算看盤摘要時先開始算，
-     上傳內容才帶得到手機盤勢摘要 */
-  if(ui.priceDb&&ui.priceDb.count&&
-      (!ui.market||ui.market.status!=="ready")&&
-      typeof ensureMarketData==="function")
-    try{ ensureMarketData(false); }catch(e){}
-  ui.syncBusy=true;
-  if(!opts.quiet){ ui.syncMsg="正在上傳到私有倉庫…";
-    ui.syncMsgErr=false; renderContent(); }
-  return verifyPrivateRepo().then(function(){
-    return fetchRemoteSync({skipIfSha:syncLastSha()});
-  })
-  .then(function(remote){
-    var last=syncLastAt();
-    if(!opts.force&&remote.payload&&remote.payload.syncAt&&
-        last&&remote.payload.syncAt>last)
-      throw new Error("私有倉庫裡有更新的同步（"+
-        remote.payload.syncAt+"），這台還沒下載。"+
-        "先按「從私有倉庫下載」，或確定要覆蓋再按一次上傳。");
-    var payload=syncPayload();
-    var body={ message:"W Pro 私有同步 "+payload.syncAt,
-      content:syncB64Encode(JSON.stringify(payload)) };
-    if(remote.sha) body.sha=remote.sha;
-    return ghSyncFetch(syncRepoPath()+"/contents/"+SYNC_FILE,
-      {method:"PUT",body:body}).then(function(res){
-        setSyncLastAt(payload.syncAt);
-        setSyncLastSha(res&&res.content&&res.content.sha
-          ?res.content.sha:"");
-        ui.syncMsg="已上傳到私有倉庫（"+fmtSyncTime(payload.syncAt)+
-          "），共 "+state.strategies.length+" 支策略"+
-          (payload.watch?"，含看盤摘要（資料日 "+
-            fmtShortDate(intToDateStr(payload.watch.latestDate))+"）"
-            :"；這次沒有看盤摘要，電腦先開一次「今日盤勢」算好再上傳，手機盤勢頁才有摘要")+
-          "。手機開 W Pro 填同一倉庫與權杖，按下載就看同一份。";
-        ui.syncMsgErr=false;
-        if(!opts.quiet) toast("已私有同步上傳");
-        return true;
-      });
-  }).catch(function(e){
-    ui.syncMsg="上傳失敗："+syncErrorText(e);
-    ui.syncMsgErr=true;
-    if(!opts.quiet) toast("私有同步上傳失敗，原因在同步區塊");
-    return false;
-  }).then(function(ok){
-    ui.syncBusy=false; renderContent(); return ok;
-  });
-}
-function downloadPrivateSync(opts){
-  opts=opts||{};
-  if(ui.syncBusy) return Promise.resolve(false);
-  if(!syncConfigured()){
-    if(!opts.quiet) toast("先填私有倉庫與權杖再同步");
-    return Promise.resolve(false);
-  }
-  ui.syncBusy=true;
-  if(!opts.quiet){ ui.syncMsg="正在從私有倉庫下載…";
-    ui.syncMsgErr=false; renderContent(); }
-  return verifyPrivateRepo().then(function(){
-    return fetchRemoteSync({});
-  })
-  .then(function(remote){
-    if(!remote.payload)
-      throw new Error("私有倉庫裡還沒有同步檔。"+
-        "先在電腦按「儲存設定並上傳」，手機再下載。");
-    applySyncPayload(remote.payload,remote.sha);
-    ui.tab="report"; ui.syncOpen=true;
-    ui.syncMsg="已下載私有同步（"+fmtSyncTime(remote.payload.syncAt)+
-      "）。"+(ui.syncSummary||"報告與持股已更新成同一份。");
-    ui.syncMsgErr=false;
-    toast("已下載同步，已打開有資訊的策略");
-    renderAll();
-    window.scrollTo(0,0);
-    return true;
-  }).catch(function(e){
-    ui.syncMsg="下載失敗："+syncErrorText(e);
-    ui.syncMsgErr=true;
-    if(!opts.quiet) toast("私有同步下載失敗，原因在同步區塊");
-    return false;
-  }).then(function(ok){
-    ui.syncBusy=false; renderContent(); return ok;
-  });
-}
-var syncUploadTimer=null;
-function queuePrivateSyncUpload(){
-  if(!syncConfigured()) return;
-  if(syncUploadTimer) clearTimeout(syncUploadTimer);
-  syncUploadTimer=setTimeout(function(){
-    uploadPrivateSync({quiet:true});
-  },4000);
-}
-function pollPrivateSync(){
-  if(!syncConfigured()||ui.syncBusy||ui.btRunning||
-      ui.startInvestBusy) return;
-  if(typeof document!=="undefined"&&document.hidden) return;
-  verifyPrivateRepo().then(function(){
-    return fetchRemoteSync({skipIfSha:syncLastSha()});
-  }).then(function(remote){
-    if(remote.unchanged||!remote.payload||
-        !remote.payload.syncAt) return;
-    if(remote.payload.syncAt<=(syncLastAt()||"")){
-      /* 這台已有這份或更新的資料，記住版本編號，
-         之後每分鐘只比對編號、不再重抓整份大檔。 */
-      if(remote.sha) setSyncLastSha(remote.sha);
-      return;
-    }
-    if(ui.syncBusy||ui.btRunning||ui.startInvestBusy) return;
-    /* 已抓到完整同步檔就直接套用，不再下載第二次。 */
-    applySyncPayload(remote.payload,remote.sha);
-    ui.syncMsg="已下載私有同步（"+fmtSyncTime(remote.payload.syncAt)+
-      "）。"+(ui.syncSummary||"報告與持股已更新成同一份。");
-    ui.syncMsgErr=false;
-    toast("已下載同步，策略與持股更新");
-    renderContent();
-  }).catch(function(){});
 }
 
 /* ---------- 資料庫同步（King 指定：手機用電腦匯入的同一組） ----------
    電腦把已匯入的全部資料庫（股價／籌碼／歷史基本面／補充／
-   股本／董監／基本面快照）分份壓縮上傳到同一個 GitHub 私人
+   股本／董監／現金股利／基本面快照）分份壓縮上傳到同一個 GitHub 私人
    倉庫，手機下載同一組寫進手機瀏覽器資料庫，之後手機選
    條件、跑回測、AI 優化和電腦用同一份資料。
    King 2026-12-21 回報手機還是沒有資料：舊版要自己找到
@@ -6871,6 +6504,7 @@ function dbSyncList(){
     {key:"extra",label:"補充資料庫",name:"wpro_extra_db_v1"},
     {key:"capital",label:"股本資料庫",name:"wpro_capital_db_v1"},
     {key:"director",label:"董監持股資料庫",name:"wpro_director_db_v1"},
+    {key:"dividend",label:"現金股利資料庫",name:"wpro_dividend_db_v1"},
     {key:"fund",label:"基本面快照資料庫",name:"wpro_fund_db_v1"}
   ];
 }
@@ -6894,6 +6528,7 @@ function dbSyncLocalInfo(){
     extra:(ui.extra&&ui.extra.count)||0,
     capital:(ui.capital&&ui.capital.count)||0,
     director:(ui.director&&ui.director.count)||0,
+    dividend:(ui.dividend&&ui.dividend.count)||0,
     fund:(ui.fund&&ui.fund.count)||0
   };
   var stamps=[
@@ -6903,10 +6538,11 @@ function dbSyncLocalInfo(){
     ui.extra&&ui.extra.importedAt,
     ui.capital&&ui.capital.importedAt,
     ui.director&&ui.director.importedAt,
+    ui.dividend&&ui.dividend.importedAt,
     ui.fund&&ui.fund.importedAt
   ].filter(function(v){ return v>0; });
   var loading=[ui.priceDb,ui.chip,ui.hist,ui.extra,ui.capital,
-    ui.director,ui.fund].some(function(x){
+    ui.director,ui.dividend,ui.fund].some(function(x){
       return !x||x.status==="loading"; });
   return { counts:counts, priceCount:counts.price,
     priceLast:(ui.priceDb&&ui.priceDb.last)||null,
@@ -7419,7 +7055,7 @@ function downloadDatabasesFromPrivate(opts){
     return manifestP.then(function(manifest){
       if(!manifest)
         throw new Error("私有倉庫裡還沒有資料庫。" +
-          "先在電腦開 W Pro（已設定同一私有同步），電腦會自動把匯入的資料庫上傳，手機再開就會自動下載。");
+          "先在電腦開 W Pro（已設定同一共用資料庫），電腦會自動把匯入的資料庫上傳，手機再開就會自動下載。");
       /* 先載入各資料庫摘要，確保本機資料庫與儲存表已建立 */
       var prep=[];
       if(typeof loadPriceDbMeta==="function") prep.push(loadPriceDbMeta());
@@ -7428,6 +7064,7 @@ function downloadDatabasesFromPrivate(opts){
       if(typeof loadExtraDbMeta==="function") prep.push(loadExtraDbMeta());
       if(typeof loadCapitalDbMeta==="function") prep.push(loadCapitalDbMeta());
       if(typeof loadDirectorDbMeta==="function") prep.push(loadDirectorDbMeta());
+      if(typeof loadDividendDbMeta==="function") prep.push(loadDividendDbMeta());
       if(typeof loadFundDb==="function") prep.push(loadFundDb());
       return Promise.all(prep).catch(function(){}).then(function(){
         var progress={done:0};
@@ -7454,6 +7091,8 @@ function downloadDatabasesFromPrivate(opts){
       reloads.push(loadCapitalDbMeta());
     if(typeof loadDirectorDbMeta==="function")
       reloads.push(loadDirectorDbMeta());
+    if(typeof loadDividendDbMeta==="function")
+      reloads.push(loadDividendDbMeta());
     if(typeof loadFundDb==="function")
       reloads.push(loadFundDb());
     return Promise.all(reloads).then(function(){
@@ -7498,7 +7137,7 @@ var dbSyncAutoChecking=false;
 function autoDbSyncCheck(reason){
   if(!syncConfigured()||ui.dbSyncBusy||dbSyncAutoChecking)
     return Promise.resolve(false);
-  if(ui.btRunning||ui.startInvestBusy||ui.syncBusy)
+  if(ui.btRunning||ui.startInvestBusy)
     return Promise.resolve(false);
   if(typeof document!=="undefined"&&document.hidden)
     return Promise.resolve(false);
@@ -7525,7 +7164,7 @@ function autoDbSyncCheck(reason){
     if(decision==="wait-upload"&&!ui.dbSyncWaitNoted){
       ui.dbSyncWaitNoted=true;
       dbSyncSetMsg("這台還沒有資料庫，私有倉庫也還沒有。"+
-        "電腦開 W Pro（已設定同一私有同步）會自動把匯入的"+
+        "電腦開 W Pro（已設定同一共用資料庫）會自動把匯入的"+
         "資料庫上傳，手機再開就會自動下載同一組，不用找按鈕。",true);
     }
     if(ui.syncOpen) renderContent();
@@ -7556,36 +7195,38 @@ function dbSyncStatusText(){
         fmtFullDate(intToDateStr(remote.priceLast)):"")+"）"
     :(syncConfigured()
       ?"私有倉庫資料庫狀態尚未檢查（開頁自動檢查）"
-      :"尚未設定私有同步");
+      :"尚未設定共用資料庫");
   return localTxt+"・"+remoteTxt+
     "。電腦匯入新資料後開 W Pro 會自動上傳，手機開 W Pro "+
     "會自動下載同一組，不用按按鈕；下方按鈕可手動立刻同步。";
 }
 
 function privateSyncHTML(){
-  var c=syncCfg(), hasToken=!!syncToken(), last=syncLastAt();
+  var c=syncCfg(), hasToken=!!syncToken();
   var open=ui.syncOpen!=null?ui.syncOpen:false;
   var status=syncConfigured()
-    ?"已設定 "+esc(c.owner)+"/"+esc(c.repo)+"（私人倉庫）"+
-      (last?"・上次同步 "+esc(fmtSyncTime(last)):"")
-    :"尚未設定：電腦上傳、手機下載，兩邊看同一份實際持股";
-  return '<section class="start-invest" data-sync-panel aria-label="私有同步">'+
+    ?"已設定 "+esc(c.owner)+"/"+esc(c.repo)+"（私人倉庫）・只共用資料庫，策略操作各裝置獨立"
+    :"尚未設定：設定後只共用資料庫，策略操作各裝置獨立";
+  return '<section class="start-invest" data-sync-panel aria-label="共用資料庫">'+
     '<button type="button" class="si-toggle" id="syncToggleBtn" aria-expanded="'+
-    (!!open)+'"><h2>私有同步（手機看同一份）</h2>'+
+    (!!open)+'"><h2>共用資料庫（操作獨立）</h2>'+
     '<span class="si-now-short">'+status+'</span>'+
     '<span class="si-chev">'+(open?"收摺 ▴":"展開 ▾")+'</span></button>'+
     (open?
     '<div class="si-help" style="margin-top:6px">'+
-    '策略與實際持股只存在這台裝置的瀏覽器，手機開網址看不到。'+
-    '設定私有同步後，電腦把策略／實際報告／持股／交易紀錄上傳到你的 '+
-    'GitHub <b>私人</b>倉庫，手機下載同一份；之後實際策略更新會自動上傳，'+
-    '手機每分鐘自動檢查下載。公開倉庫會直接擋下，不會上傳。'+
-    '資料庫（股價／籌碼／歷史基本面等）也會自動同步同一組：電腦開 W Pro 自動把匯入的資料庫上傳到私有倉庫，手機開 W Pro 自動下載同一組，就能和電腦一樣操作與回測，不用找按鈕；富邦金鑰／憑證、Gemini 金鑰與配對碼不同步。</div>'+
+    '<b>只共用資料，操作獨立分開。</b>'+
+    '共用的是資料庫：股價／籌碼／歷史基本面／補充／股本／董監／現金股利／基本面快照，'+
+    '電腦匯入後自動上傳到你的 GitHub <b>私人</b>倉庫，手機自動下載同一組，'+
+    '兩邊用同一份資料選條件、跑回測、AI 優化。公開倉庫會直接擋下，不會上傳。'+
+    '<br><b>不共用、各自獨立：</b>策略新增／刪除／改名、條件與參數、套用、'+
+    '回測結果、報告／持股／交易紀錄、實際跟單與 AI 研究對話，'+
+    '都只存在各自裝置。電腦改策略不會改到手機，手機改也不會改到電腦。'+
+    '富邦金鑰／憑證、Gemini 金鑰與配對碼也不同步。</div>'+
     '<ol class="si-help" style="padding-left:20px">'+
     '<li>GitHub 右上「＋」→ New repository，名稱例如 <code>wpro-private-sync</code>，選 <b>Private</b>，按 Create repository。</li>'+
     '<li>GitHub 頭像 → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token；Repository access 只選剛建的私有倉庫，Permissions 的 Contents 選 Read and write。</li>'+
     '<li>把倉庫帳號、倉庫名稱與權杖填到下方。權杖只存這台裝置瀏覽器本機、不進同步檔；不要貼到聊天或公開倉庫。</li>'+
-    '<li>電腦按「儲存設定並上傳」；手機開 W Pro 到同一區塊填同樣資料，按「從私有倉庫下載」。之後策略與資料庫都自動同步：電腦開頁自動上傳新匯入的資料庫，手機開頁自動下載同一組。</li></ol>'+
+    '<li>電腦與手機各填同一組設定，按「儲存設定並同步資料庫」。之後資料庫自動同步：電腦開頁自動上傳新匯入的資料庫，手機開頁自動下載同一組；策略操作永遠各裝置獨立。</li></ol>'+
     '<div class="si-grid">'+
     '<div class="field"><label>GitHub 帳號</label>'+
     '<input type="text" id="syncOwner" autocomplete="off" placeholder="例如 williamking0211-creator" value="'+esc(c.owner)+'"></div>'+
@@ -7596,10 +7237,8 @@ function privateSyncHTML(){
     (hasToken?"已保存權杖，留空不更換":"貼上細粒度權杖")+'"></div>'+
     '</div>'+
     '<div class="api-row">'+
-    '<button type="button" class="btn primary" id="syncUploadBtn"'+
-    (ui.syncBusy?" disabled":"")+'>儲存設定並上傳</button>'+
-    '<button type="button" class="btn" id="syncDownloadBtn"'+
-    (ui.syncBusy?" disabled":"")+'>從私有倉庫下載</button>'+
+    '<button type="button" class="btn primary" id="syncSaveBtn"'+
+    (ui.dbSyncBusy?" disabled":"")+'>儲存設定並同步資料庫</button>'+
     (hasToken?'<button type="button" class="btn" id="syncClearBtn">清除權杖與設定</button>':"")+
     '</div>'+
     (ui.syncMsg?'<p class="api-status '+(ui.syncMsgErr?"err":"ok")+'">'+
@@ -7610,15 +7249,15 @@ function privateSyncHTML(){
     '資料量大，第一次上傳與下載請用 Wi-Fi 並保持頁面開著，進度會顯示在畫面下方。</div>'+
     '<div class="api-row">'+
     '<button type="button" class="btn" id="dbSyncUploadBtn"'+
-    ((ui.dbSyncBusy||ui.syncBusy)?" disabled":"")+'>把這台的資料庫上傳到私有倉庫</button>'+
+    (ui.dbSyncBusy?" disabled":"")+'>把這台的資料庫上傳到私有倉庫</button>'+
     '<button type="button" class="btn primary" id="dbSyncDownloadBtn"'+
-    ((ui.dbSyncBusy||ui.syncBusy)?" disabled":"")+'>從私有倉庫下載資料庫到這台</button>'+
+    (ui.dbSyncBusy?" disabled":"")+'>從私有倉庫下載資料庫到這台</button>'+
     '</div>'+
     (ui.dbSyncMsg?'<p class="api-status '+(ui.dbSyncMsgErr?"err":"ok")+'" data-dbsync-msg>'+
       esc(ui.dbSyncMsg)+'</p>':"")+
-    '<div class="si-help">同步檔名 '+SYNC_FILE+
-    '，只放在你的私有倉庫。換手機或清瀏覽器資料後，重新填倉庫與權杖下載即可。'+
-    '若兩邊同時改策略，先下載再上傳，避免覆蓋較新的那份。</div>'
+    '<div class="si-help">資料庫清單檔名 '+DB_SYNC_MANIFEST+
+    '，只放在你的私有倉庫。換手機或清瀏覽器資料後，重新填倉庫與權杖就能再下載同一組資料庫；'+
+    '策略不會跟著過來，要在那台裝置自己操作。</div>'
     :"")+
     '</section>';
 }
@@ -7662,24 +7301,19 @@ document.addEventListener("click",function(e){
     ui.syncOpen=!(ui.syncOpen!=null?ui.syncOpen:false);
     renderContent(); return;
   }
-  if(t.closest("#syncUploadBtn")){
+  if(t.closest("#syncSaveBtn")){
     if(saveSyncSettingsFromPanel()){
-      var force=!!ui.syncForceUpload; ui.syncForceUpload=false;
-      uploadPrivateSync({force:force}).then(function(ok){
-        if(!ok&&ui.syncMsg&&ui.syncMsg.indexOf("先按")>=0)
-          ui.syncForceUpload=true;
-        /* 策略上傳完接著檢查資料庫：這台有匯入就自動上傳同一組 */
-        if(ok) autoDbSyncCheck("手動同步後");
+      /* 只同步資料庫：這台有新匯入就上傳、倉庫有新版就下載；
+         策略操作留在這台裝置，不上傳也不下載覆蓋。 */
+      ui.syncMsg="設定已儲存，正在檢查共用資料庫…";
+      ui.syncMsgErr=false; renderContent();
+      autoDbSyncCheck("儲存設定後").then(function(){
+        if(!ui.dbSyncBusy&&!ui.dbSyncMsg){
+          ui.syncMsg="設定已儲存。資料庫已是同一組；策略操作只留在這台裝置。";
+          ui.syncMsgErr=false; renderContent();
+        }
       });
     }
-    return;
-  }
-  if(t.closest("#syncDownloadBtn")){
-    if(saveSyncSettingsFromPanel())
-      downloadPrivateSync({}).then(function(ok){
-        /* 策略下載完接著檢查資料庫：倉庫有就自動下載同一組 */
-        if(ok) autoDbSyncCheck("手動同步後");
-      });
     return;
   }
   if(t.closest("#dbSyncUploadBtn")){
@@ -7694,10 +7328,10 @@ document.addEventListener("click",function(e){
     try{
       localStorage.removeItem(SYNC_CFG_KEY);
       localStorage.removeItem(SYNC_TOKEN_KEY);
-      localStorage.removeItem(SYNC_LAST_KEY);
-      localStorage.removeItem(SYNC_SHA_KEY);
+      SYNC_LEGACY_KEYS.forEach(function(k){
+        localStorage.removeItem(k); });
     }catch(err){}
-    ui.syncMsg="已清除這台裝置的私有同步權杖與設定。";
+    ui.syncMsg="已清除這台裝置的共用資料庫權杖與設定；這台的策略不受影響。";
     ui.syncMsgErr=false; renderContent(); return;
   }
 });
@@ -7729,18 +7363,19 @@ function reportHTML(st){
   }else if(!m){
     hero='<section class="block"><div class="hero"><div class="label">年化報酬</div>'+
       '<div class="big" style="color:#b9beb9">—</div>'+
-      '<p class="sentence">「'+esc(st.name)+'」這支還沒有報告與持股資料。'+
-      '手機看資訊靠私有同步：電腦把策略跑出結果並上傳，手機下載同一份；'+
+      '<p class="sentence">「'+esc(st.name)+'」這支在這台裝置還沒有報告與持股資料。'+
+      '資料庫是共用的，可以直接在這台選條件跑回測；策略操作各裝置獨立，'+
+      '另一台裝置的策略結果不會同步過來。'+
       '也可以先點上方「我的策略」換一支有資料的看（卡片上寫年化與持股檔數）。</p>'+
       '<div class="row" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">'+
       '<button type="button" class="btn primary" data-goto-strategies>看我的策略清單</button>'+
-      '<button type="button" class="btn" data-goto-sync>去私有同步下載</button>'+
+      '<button type="button" class="btn" data-goto-sync>去設定共用資料庫</button>'+
       '<button type="button" class="btn" data-open-import="equity">匯入淨值序列（電腦）</button>'+
       '<button type="button" class="btn" data-open-import="trades">匯入交易紀錄</button>'+
       '<button type="button" class="btn" data-open-import="holdings">匯入持股資料</button>'+
       '<button type="button" class="btn" data-open-import="prices">匯入股價資料庫</button></div>'+
       '<p class="small muted" style="margin:16px 0 6px">淨值序列格式（CSV）：<code class="inline">日期,淨值,大盤</code>，大盤欄可省略。'+
-      '富邦 API 尚未連線前，先用匯出檔案匯入；資料只保存在此瀏覽器。</p>'+
+      '富邦 API 尚未連線前，先用匯出檔案匯入；匯入的策略資料只保存在這台裝置。</p>'+
       '</div></section>';
   }else{
     hero='<section class="block">'+heroHTML(st,m)+'</section>';
@@ -9403,13 +9038,21 @@ var lastRebPrice=h.lastRebPrice!=null?h.lastRebPrice
 if(continued&&lastRebDate&&lastRebPrice==null)
   lastRebPrice=holdCloseOn(h.symbol,lastRebDate);
 /* 現價：股價資料庫最新收盤優先（ensureHoldHist 載入後重繪），
-   還沒載入才用回測期末價 */
+   還沒載入才用回測期末價。資料庫最新日比報告期末舊時
+   （例如報告已含 12/21 收盤、資料庫只到 12/18）不可用
+   舊收盤蓋掉較新的期末價，否則有資料庫的電腦與沒下載
+   資料庫的手機未實現損益與每月金額會不一樣
+   （King 2026-12-21 手機／電腦數字不一樣）。 */
 var hist=ui.holdHist&&ui.holdHist[h.symbol];
 var price=h.price!=null?h.price:null,priceDate=null;
+var reportEnd=holdEndDate(st);
 if(hist&&hist.dates&&hist.dates.length&&hist.c[hist.c.length-1]>0){
-  price=hist.c[hist.c.length-1];
-  priceDate=intToDateStr(hist.dates[hist.dates.length-1]);
-}
+  var histDate=intToDateStr(hist.dates[hist.dates.length-1]);
+  if(price==null||!reportEnd||histDate>=reportEnd){
+    price=hist.c[hist.c.length-1];
+    priceDate=histDate;
+  }else priceDate=reportEnd;
+}else if(price!=null&&reportEnd) priceDate=reportEnd;
 /* 連 API 抓到的最新收盤比資料庫新就用它（地圖／市值／未實現同步更新） */
 var aq=ui.apiQuotes&&ui.apiQuotes[h.symbol];
 if(aq&&aq.close>0&&(!priceDate||aq.date>priceDate||(aq.realtime&&aq.date===priceDate))){
@@ -11218,7 +10861,7 @@ var CONDITIONS=[
  {id:"lowPE", name:"低本益比", cats:["熱門","價值"], desc:"股價相對每股盈餘便宜，市場給的評價低，可能被低估，也可能是獲利即將下滑。", icon:"M4 14a8 8 0 1116 0M12 14l4-4"},
  {id:"yield", name:"高殖利率", cats:["價值"], desc:"現金股利相對股價高，領息報酬好；要確認股利不是靠處分資產硬發的。", icon:"M12 3v18M7 8c0-2 10-2 10 1s-10 2-10 5 10 3 10 1"},
  {id:"lowPB", name:"低股價淨值比", cats:["價值"], desc:"股價相對每股淨值便宜，市場給的評價低；要確認不是資產價值正在縮水。", icon:"M4 14a8 8 0 1116 0M12 14l-3-3"},
- {id:"dividendUp", name:"現金股利調高", cats:["獲利","價值"], desc:"今年公布的現金股利比去年高，代表公司對現金流有信心；實測當必要條件會扣分。目前尚無股利公告歷史來源。", icon:"M12 20V8M6 13l6-6 6 6"},
+ {id:"dividendUp", name:"現金股利調高", cats:["獲利","價值"], desc:"今年已公布的現金股利合計比去年高，代表公司對現金流有信心；實測當必要條件會扣分。需匯入現金股利資料庫（wpro_現金股利.json），依公告日判斷、不偷看未來。", icon:"M12 20V8M6 13l6-6 6 6"},
  {id:"smallCap", name:"小型股", cats:["價值","風險"], desc:"市值近似在門檻以下（預設新台幣 100 億元，門檻是參數可調）的公司，漲起來彈性大、波動也大，流動性通常較差。市值近似＝實收資本額÷10×股價，是目前股本快照回推歷史、增資期間有誤差；需匯入股本資料庫才能回測。", icon:"M7 12a3 3 0 106 0 3 3 0 00-6 0M16 17a2 2 0 104 0 2 2 0 00-4 0"},
  {id:"roe", name:"ROE 高", cats:["熱門","獲利"], desc:"股東權益報酬率高，代表公司用股東的錢賺錢的效率好，是獲利品質的指標。", icon:"M4 14a8 8 0 1116 0M12 14l5-5"},
  {id:"grossMargin", name:"毛利率高", cats:["獲利"], desc:"最近一季毛利占營收達門檻以上（預設 30%，門檻是參數可調），產品賣價扣除直接成本後剩得多，代表有定價能力或技術門檻。需匯入補充資料庫才能回測；財報依公布期限估可用日，訊號日到了才用該季。", icon:"M4 7h16M4 12h10M4 17h6"},
@@ -11918,7 +11561,7 @@ function runFixedSignalBacktest(st){
       splitConds.skipped.map(function(x){
         return condLabel(x.cond,params)+"（"+x.reason+"）";
       }).join("；")+"。匯入對應資料庫或移除該條件後再開始。");
-  var need={chip:false,hist:false,extra:false,capital:false,director:false};
+  var need={chip:false,hist:false,extra:false,capital:false,director:false,dividend:false};
   conds.forEach(function(c){
     var sup=condSupport(c.id);
     if(sup.ok&&need[sup.kind]!=null) need[sup.kind]=true;
@@ -12828,9 +12471,12 @@ function aiOptFieldCheck(conds){
   if(kinds.director) items.push({name:"董監持股（解析得到股數＋股本換算比例才算）",
     ok:!!(ui.director&&ui.director.parsedCount), text:directorStatusText(),
     next:"等富邦視窗空出來跑 node fetch_director_v2.js 後匯入"});
-  if(kinds.none) items.push({name:"品質分數高／現金股利調高",
+  if(kinds.dividend) items.push({name:"現金股利資料庫（現金股利調高）",
+    ok:!!(ui.dividend&&ui.dividend.parsedCount), text:dividendStatusText(),
+    next:"把下載完成的 wpro_現金股利.json 選進「現金股利資料庫」匯入欄位"});
+  if(kinds.none) items.push({name:"品質分數高",
     ok:false, text:"尚無資料來源，相關條件未納入回測",
-    next:"目前沒有來源，先移除這兩個條件或接受未納入"});
+    next:"目前沒有來源，先移除這個條件或接受未納入"});
   return items;
 }
 /* ---------- 自動優化記憶＋AI 配對新組合（King 定版） ----------
@@ -13701,7 +13347,7 @@ function optDbStamp(){
   }
   return [part(ui.priceDb,"updatedAt"),part(ui.chip),
     part(ui.hist),part(ui.extra),part(ui.capital),
-    part(ui.director)].join("|");
+    part(ui.director),part(ui.dividend)].join("|");
 }
 function optEvalCacheMap(){
   var stamp=optDbStamp();
@@ -13713,7 +13359,7 @@ function optEvalCacheMap(){
 }
 function loadUniverseForOpt(need,onProgress){
   need=need||{};
-  var keys2=["chip","hist","extra","capital","director"];
+  var keys2=["chip","hist","extra","capital","director","dividend"];
   var stamp=optDbStamp(), c=optUniverseCache;
   function covers(have){
     return !!have&&keys2.every(function(k){
@@ -13762,6 +13408,8 @@ function loadUniverseForOptFresh(need,onProgress){
             slim.capital=x||null; }).catch(function(){ slim.capital=null; }));
           if(need.director) loads.push(directorDbGet(sym).then(function(x){
             slim.director=x||null; }).catch(function(){ slim.director=null; }));
+          if(need.dividend) loads.push(dividendDbGet(sym).then(function(x){
+            slim.dividend=x||null; }).catch(function(){ slim.dividend=null; }));
           return Promise.all(loads).then(function(){
             stocks.push(slim); bySymbol[sym]=slim;
             if(done%100===0){
@@ -13823,8 +13471,8 @@ function aiOptBestCagr(res){
 /* ---------- KEEP 住尋優找到的更好組合（King 定版） ----------
    條件組合優化找到比之前更好的組合就停下來告訴 King；
    沒按套用也沒關係，系統先 KEEP 住這一組（條件、參數、
-   年化、夏普、回撤、原基礎都存進策略資料，跟著存檔與
-   私有同步走，重新整理、換裝置下載後都還在）。
+   年化、夏普、回撤、原基礎都存進這台裝置的策略資料，
+   重新整理後還在；換裝置操作獨立，不會跟過去）。
    再按尋優時，以 KEEP 住的年化為最低要求：沒找到比它
    更高的就不算新最佳、不更新 KEEP；後面都沒有更好的，
    按 KEEP 卡「回到KEEP住的這一組」就回到那一組條件
@@ -14396,7 +14044,7 @@ function runAiOptimizationOnce(st,direction,opts){
     :"條件組合優化第 1 步：確認資料欄位可用，載入全市場"+
      "資料（整趟只載入這一次）…";
   renderContent();
-  var need={chip:false,hist:false,extra:false,capital:false,director:false};
+  var need={chip:false,hist:false,extra:false,capital:false,director:false,dividend:false};
   baseConds.concat(CONDITIONS).forEach(function(c){
     var sup=condSupport(c.id);
     if(sup.ok&&need[sup.kind]!=null) need[sup.kind]=true;
@@ -16558,7 +16206,7 @@ function runAutoOptLoop(st,rounds,opts){
   loop.progress="讓 AI 自動優化（第 "+session.runNo+
     " 次）：確認資料欄位可用與全市場資料（已載入就直接沿用，不重新載入）…";
   renderContent();
-  var need={chip:false,hist:false,extra:false,capital:false,director:false};
+  var need={chip:false,hist:false,extra:false,capital:false,director:false,dividend:false};
   origConds.concat(CONDITIONS).forEach(function(c){
     var sup=condSupport(c.id);
     if(sup.ok&&need[sup.kind]!=null) need[sup.kind]=true;
@@ -19912,7 +19560,7 @@ function runOptTry(st){
     renderContent();return;}
   t.running=true;t.error="";t.result=null;t.progress="自己試一版：確認全市場資料（已載入就直接沿用，不重新載入）…";
   renderContent();
-  var need={chip:false,hist:false,extra:false,capital:false,director:false};
+  var need={chip:false,hist:false,extra:false,capital:false,director:false,dividend:false};
   conds.forEach(function(c){var sup=condSupport(c.id);
     if(sup.ok&&need[sup.kind]!=null)need[sup.kind]=true;});
   loadUniverseForOpt(need,function(msg){t.progress="自己試一版："+msg;})
@@ -21592,9 +21240,9 @@ function researchHTML(st){
   CONDITIONS.forEach(function(c){ var sup=condSupport(c.id);
     if(sup.ok) supCounts.ok++; else if(sup.kind==="none") supCounts.none++; else supCounts.wait++; });
   var supportLine='<div class="cond-support-line">條件庫共 '+CONDITIONS.length+' 個：目前資料庫可直接回測 <b>'+supCounts.ok+'</b> 個'+
-    (supCounts.wait?'、需先匯入資料庫 <b>'+supCounts.wait+'</b> 個（籌碼／歷史基本面／補充資料庫／股本資料庫／董監持股匯入後可回測）':"")+
-    '、尚無資料來源 <b>'+supCounts.none+'</b> 個（品質分數高、現金股利調高，可選，但回測會明說未納入，不假裝有算）。'+
-    '股價庫夠算技術／量能條件，歷史基本面夠算營收／估值／ROE／獲利成長，補充資料庫夠算毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似），股本資料庫夠算大型／小型股（市值近似），董監持股解析得到股數並以股本換算比例才算董監持股高。下方折起來的「資料庫匯入與狀態」打開可看每個資料庫還缺哪一步。</div>';
+    (supCounts.wait?'、需先匯入資料庫 <b>'+supCounts.wait+'</b> 個（籌碼／歷史基本面／補充資料庫／股本資料庫／董監持股／現金股利匯入後可回測）':"")+
+    '、尚無資料來源 <b>'+supCounts.none+'</b> 個（品質分數高，可選，但回測會明說未納入，不假裝有算）。'+
+    '股價庫夠算技術／量能條件，歷史基本面夠算營收／估值／ROE／獲利成長，補充資料庫夠算毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似），股本資料庫夠算大型／小型股（市值近似），董監持股解析得到股數並以股本換算比例才算董監持股高，現金股利庫夠算現金股利調高（依公告日）。下方折起來的「資料庫匯入與狀態」打開可看每個資料庫還缺哪一步。</div>';
   var sel=ui.researchSel?condById(ui.researchSel):null;
   var selCond=null;
   if(sel) r.conditions.forEach(function(x){ if(x.id===sel.id) selCond=x; });
@@ -21744,8 +21392,8 @@ function researchHTML(st){
   if(!r.chat.length && !ui.geminiBusy){
     chat=hasKey
       ? '<div class="msg bot"><div class="msg-time">系統說明</div><p>已連接 Gemini，你可以直接用自然語言描述想法，例如：「我想找營收爆發又突破新高的股票，抱 20 檔，停損抓 12%」（"+unitPhraseOf(st.params)+"、用起始本金現金池）。我會回覆說明，並把條件填進上方空位與參數。</p>'+
-        '<p class="small muted">提醒：免費版對話內容會被 Google 用來改進產品，不要輸入真實持股與帳戶資料。匯入股價資料庫後打「跑回測」會真跑引擎；歷史基本面（FinMind）匯入後營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高可回測，籌碼匯入後外資／投信／法人買超可回測，補充資料庫匯入後毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）可回測，股本資料庫匯入後大型／小型股（市值近似）可回測，董監持股解析得到股數並以股本換算比例才可回測；品質分數高、現金股利調高尚無來源，會明說未納入，基本面快照只做最新選股清單，不會編績效。</p></div>'
-      : '<div class="msg bot"><div class="msg-time">系統說明</div><p>目前未填 Gemini 金鑰，使用本機指令解析器：你打繁體中文指令，我把條件填進上方空位與參數；匯入股價資料庫後打「跑回測」會真跑引擎；歷史基本面（FinMind）匯入後營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高可回測，籌碼匯入後外資／投信／法人買超可回測，補充資料庫匯入後毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）可回測，股本資料庫匯入後大型／小型股（市值近似）可回測，董監持股解析得到股數並以股本換算比例才可回測；品質分數高、現金股利調高尚無來源，會明說未納入，基本面快照只做最新選股清單，不會編績效。填入金鑰後就能用自然語言對話。</p>'+
+        '<p class="small muted">提醒：免費版對話內容會被 Google 用來改進產品，不要輸入真實持股與帳戶資料。匯入股價資料庫後打「跑回測」會真跑引擎；歷史基本面（FinMind）匯入後營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高可回測，籌碼匯入後外資／投信／法人買超可回測，補充資料庫匯入後毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）可回測，股本資料庫匯入後大型／小型股（市值近似）可回測，董監持股解析得到股數並以股本換算比例才可回測，現金股利資料庫匯入後現金股利調高可回測（依公告日）；品質分數高尚無來源，會明說未納入，基本面快照只做最新選股清單，不會編績效。</p></div>'
+      : '<div class="msg bot"><div class="msg-time">系統說明</div><p>目前未填 Gemini 金鑰，使用本機指令解析器：你打繁體中文指令，我把條件填進上方空位與參數；匯入股價資料庫後打「跑回測」會真跑引擎；歷史基本面（FinMind）匯入後營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高可回測，籌碼匯入後外資／投信／法人買超可回測，補充資料庫匯入後毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）可回測，股本資料庫匯入後大型／小型股（市值近似）可回測，董監持股解析得到股數並以股本換算比例才可回測，現金股利資料庫匯入後現金股利調高可回測（依公告日）；品質分數高尚無來源，會明說未納入，基本面快照只做最新選股清單，不會編績效。填入金鑰後就能用自然語言對話。</p>'+
         '<p>試試：「突破高點 營收年增&gt;20% 月增&gt;0 停損12% 移動停利20% 時損365天報酬低於10%」（突破天數是參數，預設 20 日，可寫「突破30日高點」或讓 AI 自動優化選）「20檔 每月換股 資金300萬」「跑回測」「說明現版策略」。</p></div>';
   }
   var geminiPanel='<section class="gemini-panel" aria-label="Gemini 連線設定">'+
@@ -22105,7 +21753,7 @@ function helpHTML(){
     '<li>跑回測、看報告、說明現版策略、建立新策略、清除條件</li></ul>'+
     '<p>上方「AI 快捷選項」由 AI 依目前策略自動生成（每組含波段與趨勢），不是固定幾項：有 Gemini 金鑰時由 Gemini 生成，無金鑰或生成失敗時退回本機依目前策略生成並明說來源；按「AI 重新生成快捷選項」換一組，點任一項直接填入條件與參數，研究對話附回測按鈕。</p>'+
     '<p><b>參數規則：</b>只寫條件名、沒寫數字（例如「突破高點 營收年增」）＝參數空白，交給 AI 自動優化找最適值；寫了數字（例如「突破30日高點 營收年增&gt;20%」）＝輸入固定因子，AI 尋優不可改變。</p>'+
-    '<p class="small muted">「跑回測」用已匯入的資料庫真跑：股價庫可算突破高點（天數參數，預設 20 日）、股價強勢、創區間新高、接近高點、站上均線、均線多頭排列、成交量放大、RSI 強勢、量比區間、低波動、成交量足夠（天數／期間都是參數，可改或由 AI 自動優化選）；歷史基本面（FinMind）匯入後可算營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高，依公布日防偷看未來（月營收次月 11 日後可用、財報公布日季底＋45 天／年報＋90 天估計）；籌碼庫匯入後可算外資／投信／法人買超（累計天數與連買天數是參數）；補充資料庫匯入後可算毛利率高／毛利率提升（比前一季高）／營業利益率高／負債比低／自由現金流為正（門檻是參數），財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日），以及融資減少／大戶持股增加（比較天數是參數，大戶以外資持股比例近似、非集保大戶分級）；股本資料庫匯入後可算大型股／小型股（市值門檻是參數，股本快照近似、增資期間有誤差）；董監持股匯入且解析得到股數、並匯入股本換算比例才可算董監持股高（門檻是參數，快照無歷史日期、有前視限制），解析不到會明說未納入。品質分數高、現金股利調高尚無資料來源，選了會明說未納入。解析出的條件會填入上方空位（最多 '+MAX_CONDITIONS+' 個）與參數；看不懂的句子我會直接說，不假裝理解。</p>';
+    '<p class="small muted">「跑回測」用已匯入的資料庫真跑：股價庫可算突破高點（天數參數，預設 20 日）、股價強勢、創區間新高、接近高點、站上均線、均線多頭排列、成交量放大、RSI 強勢、量比區間、低波動、成交量足夠（天數／期間都是參數，可改或由 AI 自動優化選）；歷史基本面（FinMind）匯入後可算營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高，依公布日防偷看未來（月營收次月 11 日後可用、財報公布日季底＋45 天／年報＋90 天估計）；籌碼庫匯入後可算外資／投信／法人買超（累計天數與連買天數是參數）；補充資料庫匯入後可算毛利率高／毛利率提升（比前一季高）／營業利益率高／負債比低／自由現金流為正（門檻是參數），財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日），以及融資減少／大戶持股增加（比較天數是參數，大戶以外資持股比例近似、非集保大戶分級）；股本資料庫匯入後可算大型股／小型股（市值門檻是參數，股本快照近似、增資期間有誤差）；董監持股匯入且解析得到股數、並匯入股本換算比例才可算董監持股高（門檻是參數，快照無歷史日期、有前視限制），解析不到會明說未納入；現金股利資料庫匯入後可算現金股利調高（今年已公告合計高於去年全年、依公告日判斷）。品質分數高尚無資料來源，選了會明說未納入。解析出的條件會填入上方空位（最多 '+MAX_CONDITIONS+' 個）與參數；看不懂的句子我會直接說，不假裝理解。</p>';
 }
 function explainCurrentHTML(){
   return '<p><b>現版候選策略</b>（大搜尋選出、尚未定版）：</p><ul>'+
@@ -22468,10 +22116,10 @@ function callGemini(userText,st){
   var system="你是台股量化策略研究助理，服務對象是台灣投資人 King。"+
     "一律用繁體中文回覆，台股慣例紅漲綠跌。回答要具體、白話，說明條件背後原理與風險；"+
     "不要編造回測績效、不要假裝能連線下單或看到即時行情、不要索取或假設使用者的真實持股與帳戶資料。"+
-    "W Pro 資料狀態："+priceDbStatusText()+"；"+fundStatusText()+"；"+histStatusText()+"；"+chipStatusText()+"；"+extraStatusText()+"；"+capitalStatusText()+"；"+directorStatusText()+"。"+
+    "W Pro 資料狀態："+priceDbStatusText()+"；"+fundStatusText()+"；"+histStatusText()+"；"+chipStatusText()+"；"+extraStatusText()+"；"+capitalStatusText()+"；"+directorStatusText()+"；"+dividendStatusText()+"。"+
     "回測引擎可真跑（股價庫）：關鍵K突破（keyCandle：收盤首次站上keyMaDays日均線那根為關鍵K，之後keyWindowDays日內收盤突破關鍵K最高價進場，停損價＝關鍵K最低價下keyStopBelowPct%，停利沿keyExitMaDays日均線收盤跌破出場，逐日訊號；使用者寫關鍵K規則時用這個，不要拆成突破高點＋站上均線）、突破高點（天數是參數breakoutDays，預設20，不要寫死20日）、股價強勢、創區間新高、接近高點、站上均線（maDays）、均線多頭排列、成交量放大、RSI強勢（rsiDays/rsiMin）、量比區間、低波動、成交量足夠；籌碼資料庫已匯入時，外資/投信/法人買超也可真跑；歷史基本面資料庫（FinMind）已匯入時，營收年增/月增/創新高/連續成長（月數是參數，次月11日後才可用）、獲利成長、低本益比/高殖利率/低股價淨值比（訊號日當日或之前最近估值）、ROE高（近四季稅後淨利/最新權益，公布日季底+45天/年報+90天估計）也可真跑，依公布日防偷看未來。"+
     "補充資料庫已匯入時，毛利率高（最近一季毛利率30%以上）/毛利率提升（比前一季高）/營業利益率高（15%以上）/負債比低（不到50%）/自由現金流為正（營運現金流減資本支出絕對值）也可真跑，財報依公布期限估可用日（第1季5/15、第2季8/14、第3季11/14、第4季次年3/31）防偷看未來；融資減少/大戶持股增加與20個交易日前比較，大戶以外資持股比例近似、非集保大戶分級，必須標明近似。股本資料庫已匯入時，大型股（市值近似500億元以上）/小型股（100億元以下）可真跑，市值近似=實收資本額/10×股價，是股本快照回推歷史、增資期間有誤差，必須標明近似。董監持股已匯入且解析得到持股股數、並已匯入股本換算比例時，董監持股高（10%以上）可真跑，但它是匯入當下快照、無歷史日期、全期間套用同一比例，有前視限制，必須提醒；董監資料已匯入但未解析得到持股股數或未匯入股本時，必須明說未納入回測，不可用假數字。"+
-    "未匯入對應資料庫時，相關條件回測未納入，必須明說需先匯入哪個資料庫（基本面快照只有最新一期、無歷史，只能做最新選股清單，不可拿快照值回測過去）；品質分數高、現金股利調高尚無資料來源、回測未納入，不可假裝已算。使用者要求跑回測時 action 用 backtest，系統會真跑並回報。"+
+    "未匯入對應資料庫時，相關條件回測未納入，必須明說需先匯入哪個資料庫（基本面快照只有最新一期、無歷史，只能做最新選股清單，不可拿快照值回測過去）；現金股利資料庫已匯入時，現金股利調高（今年已公告合計高於去年全年、依公告日判斷、最近公告 400 天內）可真跑；品質分數高尚無資料來源、回測未納入，不可假裝已算。使用者要求跑回測時 action 用 backtest，系統會真跑並回報。"+
     "另有新條件：營業利益成長（最近一季營業利益比去年同季成長，可帶門檻如>10%，需補充資料庫，未匯入明說未納入）、稅後淨利成長（需歷史基本面）、雙均線趨勢（dualMaShort/dualMaLong天數參數，股價庫可跑）、流動性門檻（條件value為前百分之幾、liquidityDays天數參數，股價庫可跑）、依營收年增排序與依平均營收年增排序（value為平均月數，排序取股模式，需歷史基本面）、跌破均線出場（exitMaDays天數參數）。兩版預設：成長股波段正式版（流動性門檻前70%、收盤>10元、營收年增>20%、稅後淨利成長>0、站上均線60日、依平均營收年增排序近3月取前20檔、每訊號買1,000股、每月換股、無停損）與未命名1最佳候選（四碼普通股、流動性門檻前50%、營業利益成長>0、雙均線、依營收年增排序、跌破均線出場）。生成流程：描述想法讓AI生成/把想法整理成規則→研究目標面板（可控因子：研究方向、目標年化、可接受回撤、持股上限、成本滑價等，也是自動優化邊界）→查資料欄位→第一版回測→條件組合優化（AI研究：原本條件固定、把其他條件以不同子集加進來，給方向不用先套用、方向只引導挑組合，一找到比之前更好的組合就停下來告訴使用者並KEEP住（沒套用也留著，再按尋優以KEEP年化為最低要求，後面都沒有更好的可按「回到KEEP住的這一組」回到那一組；同期0050只作對照）；AI優化頁「讓AI自動優化」是條件下參數排列組合：條件整組固定不增減、只重組條件底下的空白參數，固定因子與持股／出場／換股不改；兩者挑組合都用貝氏＋遺傳混合引擎：貝氏推測依過去每組年化好壞推測、遺傳演化把好組合交叉變異、少量隨機探索，試過的組合與年化都記住不重跑，年化高於上次最佳才留下）→四指標（年化/夏普/最大回撤/平均持有）對照、最穩版本一鍵套用。不要自己編組合績效。"+
     "研究紀律：訓練期選參數、驗證期樣本外驗證，不偷看答案；W Pro 研究目標可設切分日（預設訓練2015–2020、驗證2021起），AI優化只用訓練期挑最佳版、鎖定後才跑驗證期，報告標明兩段數字。月營收跳升要提醒查合併等一次性原因。"+
     "每次回覆的最後，必須附上一個 ```json 程式碼區塊，格式固定如下（只填使用者這次有提到或明確暗示的項目，"+
@@ -23190,10 +22838,10 @@ var COND_KIND={
   sortRevYoy:"hist", sortRevYoy3m:"hist",
   smallCap:"capital", largeCap:"capital",
   insider:"director",
-  quality:"none", dividendUp:"none"
+  quality:"none", dividendUp:"dividend"
 };
 var COND_NEED={
-  quality:"品質分數資料與定義", dividendUp:"股利公告歷史資料"
+  quality:"品質分數資料與定義"
 };
 function condSupport(id){
   var kind=COND_KIND[id]||"none";
@@ -23230,6 +22878,15 @@ function condSupport(id){
         reason:"董監資料已匯入但解析不到持股股數，未納入回測，不用假數字（重新匯入同一批 wpro_董監持股_XX.json，不用重跑下載；仍解析不到時把匯入完成訊息的解析明細截圖給助理看）"};
     return {ok:false,kind:kind,label:"可回測（需匯入董監持股）",
       reason:"尚未匯入董監持股資料庫，本次回測未納入（等富邦視窗空出來跑 node fetch_director_v2.js，再把 wpro_董監持股_XX.json 全部選進「董監持股資料庫」匯入欄位）"};
+  }
+  if(kind==="dividend"){
+    if(ui.dividend&&ui.dividend.count&&ui.dividend.parsedCount)
+      return {ok:true,kind:kind,label:"可回測（現金股利）"};
+    if(ui.dividend&&ui.dividend.count)
+      return {ok:false,kind:kind,label:"現金股利需重新匯入",
+        reason:"現金股利已匯入但解析不到可比較的年度股利，未納入回測，不用假數字（重新匯入 wpro_現金股利.json；仍解析不到時把匯入完成訊息截圖給助理看）"};
+    return {ok:false,kind:kind,label:"可回測（需匯入現金股利）",
+      reason:"尚未匯入現金股利資料庫，本次回測未納入（把下載完成的 wpro_現金股利.json 選進「現金股利資料庫」匯入欄位）"};
   }
   return {ok:false,kind:kind,label:"尚無資料來源",
     reason:"需要"+(COND_NEED[id]||"其他資料")+"，目前尚無資料來源，本次回測未納入"};
@@ -23919,7 +23576,7 @@ function renderPriceSummary(){
   if(clearBtn) clearBtn.textContent=ui.priceClearArmed?"確定清除？再按一次":"清除股價資料庫";
   if(!db||!db.count){
     el.innerHTML='<p class="small muted" style="margin:0">'+
-      (db&&db.status==="loading"?"股價資料庫讀取中…":"尚未匯入。選取 fetch_all.js 輸出的全部 wpro_股價資料庫_XX.json（可一次多選），或逐檔匯入 CSV。資料只存在此瀏覽器的 IndexedDB，不會上傳。")+'</p>';
+      (db&&db.status==="loading"?"股價資料庫讀取中…":"尚未匯入。選取 fetch_all.js 輸出的全部 wpro_股價資料庫_XX.json（可一次多選），或逐檔匯入 CSV。資料存在此瀏覽器的 IndexedDB；設定共用資料庫後，會同步到你的私人倉庫供另一台裝置下載同一組。")+'</p>';
     return;
   }
   var codes=Object.keys(db.summaries).sort();
@@ -23945,7 +23602,7 @@ function priceDbPanelHTML(st){
   var db=ui.priceDb, split=splitConditions(researchOf(st).conditions);
   var condNote="";
   if(researchOf(st).conditions.length){
-    condNote='<p>目前條件中，可直接回測（股價／量能'+(ui.hist&&ui.hist.count?"／歷史基本面":"")+(ui.chip&&ui.chip.count?"／籌碼":"")+(ui.extra&&ui.extra.count?"／補充資料":"")+(ui.capital&&ui.capital.count?"／股本（市值近似）":"")+(ui.director&&ui.director.parsedCount&&(ui.director.ratioCount||(ui.capital&&ui.capital.count))?"／董監持股":"")+'）：<b>'+
+    condNote='<p>目前條件中，可直接回測（股價／量能'+(ui.hist&&ui.hist.count?"／歷史基本面":"")+(ui.chip&&ui.chip.count?"／籌碼":"")+(ui.extra&&ui.extra.count?"／補充資料":"")+(ui.capital&&ui.capital.count?"／股本（市值近似）":"")+(ui.director&&ui.director.parsedCount&&(ui.director.ratioCount||(ui.capital&&ui.capital.count))?"／董監持股":"")+(ui.dividend&&ui.dividend.parsedCount?"／現金股利":"")+'）：<b>'+
       (split.used.length?split.used.map(function(c){return esc(condLabel(c,st.params));}).join("、"):"（無）")+'</b>'+
       (split.skipped.length?'；未納入回測：<b>'+
         split.skipped.map(function(x){return esc(condLabel(x.cond,st.params));}).join("、")+'</b>（原因見下方基本面・籌碼面板與回測結果）':"")+'。</p>';
@@ -23954,7 +23611,7 @@ function priceDbPanelHTML(st){
     '<div class="gemini-head"><h3>股價資料庫・回測引擎</h3>'+
     '<span class="gemini-status'+(db&&db.count?" on":"")+'">'+
     (db&&db.count?"已匯入 "+fmtNum(db.count)+" 檔":"尚未匯入")+'</span></div>'+
-    '<p>'+esc(priceDbStatusText())+'。在你電腦跑 fetch_all.js 下載全市場（上市櫃普通股＋ETF，2010 年起還原股價日K）後，把輸出的多份 wpro_股價資料庫_XX.json 一次全選匯入這裡；資料存在此瀏覽器 IndexedDB，重開頁面還在，不會上傳、也不進 GitHub。資料只到匯入檔最後一天；照上方教學設定後，電腦會在週一至週五下午 3:30 連富邦 API 自動抓最新股價，開啟 W Pro 就會自動檢查匯入，也可到持股頁按「連 API 更新」先更新持股最新價。</p>'+
+    '<p>'+esc(priceDbStatusText())+'。在你電腦跑 fetch_all.js 下載全市場（上市櫃普通股＋ETF，2010 年起還原股價日K）後，把輸出的多份 wpro_股價資料庫_XX.json 一次全選匯入這裡；資料存在此瀏覽器 IndexedDB，重開頁面還在；設定共用資料庫後，會同步到你的私人倉庫供另一台裝置下載同一組（策略操作不共用）。資料只到匯入檔最後一天；照上方教學設定後，電腦會在週一至週五下午 3:30 連富邦 API 自動抓最新股價，開啟 W Pro 就會自動檢查匯入，也可到持股頁按「連 API 更新」先更新持股最新價。</p>'+
     condNote+
     '<p class="small muted">回測規則：依換股頻率在訊號日收盤選股、股數依訊號當下一次買定（之後不加碼不減碼）、成本跟參數一致（'+esc(costText(st.params))+'）、停損／停利／移動停利／時損參數生效、0050 為大盤基準。股票池是目前上市櫃名單，含存活者偏差，絕對報酬會高估。</p>'+
     '<div id="btProgressWrap" style="display:'+(ui.btRunning?"block":"none")+'">'+
@@ -24151,7 +23808,7 @@ function renderFundSummary(){
   if(!f||!f.count){
     el.innerHTML='<p class="small muted" style="margin:0">'+
       (f&&f.status==="loading"?"基本面資料庫讀取中…":
-        "尚未匯入。選取 fetch_fundamentals.js 輸出的 wpro_基本面資料庫.json（單檔）。資料只存在此瀏覽器的 IndexedDB，不會上傳。")+'</p>';
+        "尚未匯入。選取 fetch_fundamentals.js 輸出的 wpro_基本面資料庫.json（單檔）。資料存在此瀏覽器的 IndexedDB；設定共用資料庫後，會同步到你的私人倉庫供另一台裝置下載同一組。")+'</p>';
     return;
   }
   el.innerHTML='<p style="margin:0"><b>'+esc(fundStatusText())+'</b>'+
@@ -24395,7 +24052,7 @@ function renderChipSummary(){
   if(!c||!c.count){
     el.innerHTML='<p class="small muted" style="margin:0">'+
       (c&&c.status==="loading"?"籌碼資料庫讀取中…":
-        "尚未匯入。選取 fetch_chip.js 輸出的全部 wpro_籌碼資料庫_XX.json（可一次多選）。資料只存在此瀏覽器的 IndexedDB，不會上傳。")+'</p>';
+        "尚未匯入。選取 fetch_chip.js 輸出的全部 wpro_籌碼資料庫_XX.json（可一次多選）。資料存在此瀏覽器的 IndexedDB；設定共用資料庫後，會同步到你的私人倉庫供另一台裝置下載同一組。")+'</p>';
     return;
   }
   el.innerHTML='<p style="margin:0"><b>'+esc(chipStatusText())+'</b>'+
@@ -24690,7 +24347,7 @@ function renderHistSummary(){
   if(!h||!h.count){
     el.innerHTML='<p class="small muted" style="margin:0">'+
       (h&&h.status==="loading"?"歷史基本面資料庫讀取中…":
-        "尚未匯入。選取 fetch_finmind.js 輸出的全部 wpro_歷史基本面_XX.json（可一次多選）。資料只存在此瀏覽器的 IndexedDB，不會上傳。")+'</p>';
+        "尚未匯入。選取 fetch_finmind.js 輸出的全部 wpro_歷史基本面_XX.json（可一次多選）。資料存在此瀏覽器的 IndexedDB；設定共用資料庫後，會同步到你的私人倉庫供另一台裝置下載同一組。")+'</p>';
     return;
   }
   el.innerHTML='<p style="margin:0"><b>'+esc(histStatusText())+'</b>'+
@@ -24722,6 +24379,7 @@ function renderHistSummary(){
 var EXTRA_DB_NAME="wpro_extra_db_v1";
 var CAPITAL_DB_NAME="wpro_capital_db_v1";
 var DIRECTOR_DB_NAME="wpro_director_db_v1";
+var DIVIDEND_DB_NAME="wpro_dividend_db_v1";
 /* 財報可用日：依公布期限估計（防偷看未來）。
    第 1 季（3 月季末）5 月 15 日、第 2 季（6 月季末）8 月 14 日、
    第 3 季（9 月季末）11 月 14 日、第 4 季（12 月季末）次年 3 月 31 日。
@@ -25074,6 +24732,107 @@ function parseDirectorJSON(text){
   return { generated:String(root["產生日期"]||""), items:out, invalid:0,
     diag:diag };
 }
+/* 現金股利：fetch_dividend_v1.js 輸出的 wpro_現金股利.json：
+   {說明,產生日期,股票:{代號:[FinMind TaiwanStockDividend 列]}}
+   每列現金股利＝CashEarningsDistribution（盈餘分配）＋
+   CashStatutorySurplus（法定盈餘公積），依股利年度加總；
+   可用日＝公告日（AnnouncementDate，缺時用 date，再缺用
+   除息日），公告日之後才可用，不偷看未來。季配息同一
+   年度多列累計，今年累計已公告合計高於去年全年才算調高。 */
+function dividendRowCash(r){
+  if(!r||typeof r!=="object") return null;
+  var earn=toNum(r.CashEarningsDistribution);
+  var stat=toNum(r.CashStatutorySurplus);
+  if(earn!=null||stat!=null) return (earn||0)+(stat||0);
+  var direct=toNum(pick(r,["CashDividend","cashDividend","現金股利",
+    "cash","amount","每股現金股利"]));
+  return direct;
+}
+function normalizeDividendRecord(symbol,name,rows,diag){
+  var byYear={}, seen={}, used=0;
+  (Array.isArray(rows)?rows:[]).forEach(function(r){
+    if(diag) diag.rows++;
+    var cash=dividendRowCash(r);
+    if(cash==null||!isFinite(cash)) { if(diag) diag.noCash++; return; }
+    var avail=ymdIntFromStr(r.AnnouncementDate||r.announcementDate||
+      r["公告日"]||r.date||r.CashExDividendTradingDate||
+      r.exDate||r.ex_date||r["除息日"]);
+    if(avail==null){ if(diag) diag.noDate++; return; }
+    var ym=String(r.year||r["股利年度"]||r["年度"]||"").match(/(\d{4})/);
+    var year=ym?+ym[1]:Math.floor(avail/10000);
+    var ex=String(r.CashExDividendTradingDate||r.exDate||r.ex_date||"");
+    var key=year+"|"+avail+"|"+cash+"|"+ex;
+    if(seen[key]){ if(diag) diag.dup++; return; }
+    seen[key]=true; used++;
+    if(!byYear[year]) byYear[year]=[];
+    byYear[year].push({avail:avail,cash:cash});
+  });
+  if(!used) return null;
+  var years=Object.keys(byYear).map(Number).sort(function(a,b){return a-b;})
+    .map(function(year){
+      var events=byYear[year].sort(function(a,b){return a.avail-b.avail;});
+      var cum=0;
+      events=events.map(function(ev){
+        cum+=ev.cash;
+        return {avail:ev.avail,cash:ev.cash,cum:cum};
+      });
+      return {year:year,total:cum,events:events};
+    });
+  var latestAvail=0;
+  years.forEach(function(y){ y.events.forEach(function(ev){
+    if(ev.avail>latestAvail) latestAvail=ev.avail; }); });
+  return { symbol:String(symbol).trim(), name:String(name||""),
+    years:years, rows:used, latestAvail:latestAvail,
+    latestYear:years[years.length-1].year,
+    latestTotal:years[years.length-1].total };
+}
+function parseDividendJSON(text){
+  var root=parseDbJSONRoot(text,"fetch_dividend_v1.js 輸出的 wpro_現金股利.json");
+  var stocks=root["股票"]||root.stocks||null;
+  if(!stocks&&Array.isArray(root.data)){
+    stocks={};
+    root.data.forEach(function(r){
+      var code=String((r&&(r.stock_id||r.symbol||r["代號"]))||"").trim();
+      if(!code) return;
+      if(!stocks[code]) stocks[code]=[];
+      stocks[code].push(r);
+    });
+  }
+  if(!stocks||typeof stocks!=="object"||Array.isArray(stocks))
+    throw new Error("這份 JSON 裡找不到「股票」對照表，預期是下載完成的 wpro_現金股利.json，請確認沒有選錯檔案");
+  var codes=Object.keys(stocks);
+  if(!codes.length)
+    throw new Error("這份現金股利 JSON 裡沒有股票資料，預期是 wpro_現金股利.json");
+  var looksCapital=codes.every(function(code){
+    var r=stocks[code];
+    return r&&typeof r==="object"&&!Array.isArray(r)&&r["實收資本額"]!=null;
+  });
+  if(looksCapital)
+    throw new Error("這看起來是股本資料檔（每檔有實收資本額），請改到「股本資料庫（市值近似）」欄位匯入");
+  var looksExtra=codes.every(function(code){
+    var r=stocks[code];
+    return r&&typeof r==="object"&&!Array.isArray(r)&&
+      (Array.isArray(r["財報明細"])||Array.isArray(r["融資券"])||
+       Array.isArray(r["外資持股"]));
+  });
+  if(looksExtra)
+    throw new Error("這看起來是補充資料檔（每檔有財報明細／融資券／外資持股），請改到「補充資料庫」欄位匯入");
+  var names=root["名稱"]||{};
+  var diag={stocks:codes.length,parsed:0,rows:0,noCash:0,noDate:0,dup:0};
+  var items=[];
+  codes.forEach(function(code){
+    var rec=normalizeDividendRecord(code,names[code]||"",stocks[code],diag);
+    if(rec){ diag.parsed++; items.push({symbol:rec.symbol,
+      name:rec.name,record:rec}); }
+  });
+  if(!items.length)
+    throw new Error("這份檔案解析不到現金股利（共 "+fmtNum(codes.length)+
+      " 檔、"+fmtNum(diag.rows)+" 列，缺現金股利金額 "+
+      fmtNum(diag.noCash)+" 列、缺公告日 "+fmtNum(diag.noDate)+
+      " 列），請確認選的是 wpro_現金股利.json；仍不行把這段訊息截圖給助理看");
+  return { generated:String(root["產生日期"]||root.generated||""),
+    items:items, invalid:codes.length-items.length, diag:diag };
+}
 function extraDbGet(symbol){
   return auxGet(EXTRA_DB_NAME,["stocks","meta"],"stocks",symbol);
 }
@@ -25082,6 +24841,9 @@ function capitalDbGet(symbol){
 }
 function directorDbGet(symbol){
   return auxGet(DIRECTOR_DB_NAME,["stocks","meta"],"stocks",symbol);
+}
+function dividendDbGet(symbol){
+  return auxGet(DIVIDEND_DB_NAME,["stocks","meta"],"stocks",symbol);
 }
 function refreshExtraState(meta){
   var symbols=(meta&&meta.symbols)||{};
@@ -25123,6 +24885,44 @@ function refreshDirectorState(meta){
     generated:(meta&&meta.generated)||"",
     importedAt:(meta&&meta.updatedAt)||null, summaries:symbols };
   return ui.director;
+}
+function refreshDividendState(meta){
+  var symbols=(meta&&meta.symbols)||{};
+  var codes=Object.keys(symbols);
+  var rows=0, parsed=0, latestAvail=null;
+  codes.forEach(function(code){
+    var x=symbols[code]||{};
+    rows+=x.rows||0;
+    if((x.yearCount||0)>=2) parsed++;
+    if(x.latestAvail&&(!latestAvail||x.latestAvail>latestAvail))
+      latestAvail=x.latestAvail;
+  });
+  ui.dividend={ status:codes.length?"ready":"empty", count:codes.length,
+    rows:rows, parsedCount:parsed, latestAvail:latestAvail,
+    generated:(meta&&meta.generated)||"",
+    importedAt:(meta&&meta.updatedAt)||null, summaries:symbols };
+  return ui.dividend;
+}
+function loadDividendDbMeta(){
+  return auxGet(DIVIDEND_DB_NAME,["stocks","meta"],"meta","summary")
+    .then(function(meta){ return refreshDividendState(meta); })
+    .catch(function(e){
+      ui.dividend={ status:"error", count:0, rows:0, parsedCount:0,
+        latestAvail:null, generated:"", importedAt:null,
+        summaries:{}, error:(e&&e.message)||"讀取失敗" };
+      return ui.dividend;
+    });
+}
+function dividendStatusText(){
+  var x=ui.dividend;
+  if(!x||x.status==="loading") return "現金股利資料庫讀取中…";
+  if(x.status==="error") return "現金股利資料庫讀取失敗："+(x.error||"");
+  if(!x.count) return "尚未匯入現金股利資料庫";
+  return "現金股利已匯入 "+fmtNum(x.count)+" 檔・股利紀錄 "+
+    fmtNum(x.rows)+" 筆・可判斷股利調高 "+fmtNum(x.parsedCount)+" 檔"+
+    (x.latestAvail?"（最新公告日 "+
+      fmtFullDate(intToDateStr(x.latestAvail))+"）":"")+
+    (x.generated?"・產生日期 "+rocDateText(x.generated):"");
 }
 function loadExtraDbMeta(){
   return auxGet(EXTRA_DB_NAME,["stocks","meta"],"meta","summary")
@@ -25202,7 +25002,7 @@ function dbStatusOverviewHTML(suffix){
       '" style="padding:2px 10px;font-size:12.5px;margin-left:6px">'+
       (done?"匯入／更新":"去匯入")+'</button></span></li>';
   }
-  var extra=ui.extra||{}, capital=ui.capital||{}, director=ui.director||{};
+  var extra=ui.extra||{}, capital=ui.capital||{}, director=ui.director||{}, dividend=ui.dividend||{};
   return '<div class="db-status"><h3>資料庫狀態</h3>'+
     sortBarHTML("dbStatusList"+suffix,[{key:"name",label:"名稱"},{key:"status",label:"狀態（已匯入優先）"}])+
     '<ul class="db-status-list" id="dbStatusList'+suffix+'">'+
@@ -25226,6 +25026,10 @@ function dbStatusOverviewHTML(suffix){
       fmtNum(director.count||0)+" 檔・解析得到董監持股 "+fmtNum(director.parsedCount||0)+" 檔"+
         (director.count&&!director.parsedCount?"（請重新匯入同一批董監 JSON，不用重跑下載）":""),
       "等富邦視窗空出來跑 node fetch_director_v2.js，再把 wpro_董監持股_XX.json 全部選進來","director")+
+    row("現金股利",dividend,
+      fmtNum(dividend.count||0)+" 檔・股利紀錄 "+fmtNum(dividend.rows||0)+
+        " 筆・可判斷調高 "+fmtNum(dividend.parsedCount||0)+" 檔",
+      "把下載完成的 wpro_現金股利.json 選進來","dividend")+
     '</ul></div>';
 }
 function renderDbStatusOverview(){
@@ -25277,7 +25081,21 @@ var AUX_DB_CFG={
     refresh:refreshDirectorState, statusText:directorStatusText,
     renderSummary:function(){ renderDirectorSummary(); },
     progressIds:["directorImportText","directorImportBarFill","directorImportProgress"],
-    doneNote:"" }
+    doneNote:"" },
+  dividend:{ dbName:DIVIDEND_DB_NAME, label:"現金股利資料庫",
+    parse:parseDividendJSON,
+    toRecord:function(item){ return item.record; },
+    summaryOf:function(rec){ return {name:rec.name||"",
+      rows:rec.rows||0, yearCount:(rec.years||[]).length,
+      latestAvail:rec.latestAvail||null,
+      latestYear:rec.latestYear||null,
+      latestTotal:rec.latestTotal!=null?rec.latestTotal:null}; },
+    state:function(){ return ui.dividend; },
+    importState:function(){ return ui.dividendImport; },
+    refresh:refreshDividendState, statusText:dividendStatusText,
+    renderSummary:function(){ renderDividendSummary(); },
+    progressIds:["dividendImportText","dividendImportBarFill","dividendImportProgress"],
+    doneNote:"現金股利調高現在可納入回測：今年已公告合計高於去年全年、依公告日判斷不偷看未來，最近公告須在 400 天內。實測當必要條件會扣分，用之前先看回測結果。" }
 };
 function setAuxImportProgress(kind,text,pct){
   var cfg=AUX_DB_CFG[kind], st=cfg.importState();
@@ -25379,7 +25197,16 @@ function importAuxDbFiles(kind,fileList){
         msg+=state.parsedCount
           ?"董監持股高現在可納入回測：比例＝董監持股股數÷（實收資本額÷10），需同時匯入股本資料庫；董監資料是最新月份快照、無歷史日期，回測全期間套用同一比例，有前視限制。"
           :"董監資料已匯入但解析不到董監持股股數，未納入回測，不用假數字；請把這段解析明細截圖給助理看，就能判斷卡在哪一步。";
-      }else if(cfg.doneNote) msg+=cfg.doneNote;
+      }else{
+        if(kind==="dividend"&&diagTotal)
+          msg+="解析明細：本次檔案共 "+fmtNum(diagTotal.stocks||0)+
+            " 檔、"+fmtNum(diagTotal.rows||0)+" 列股利紀錄，"+
+            fmtNum(diagTotal.parsed||0)+" 檔解析成功"+
+            (diagTotal.noCash?"，缺現金股利金額 "+fmtNum(diagTotal.noCash)+" 列":"")+
+            (diagTotal.noDate?"，缺公告日 "+fmtNum(diagTotal.noDate)+" 列":"")+
+            (diagTotal.dup?"，重複列略過 "+fmtNum(diagTotal.dup)+" 列":"")+"。";
+        if(cfg.doneNote) msg+=cfg.doneNote;
+      }
     }else{
       msg=cfg.label+"沒有匯入任何資料。";
     }
@@ -25400,6 +25227,11 @@ function importAuxDbFiles(kind,fileList){
     toast(doneStocks>0
       ?cfg.label+"匯入完成，共 "+fmtNum(state.count)+" 檔"
       :cfg.label+"未匯入，請看錯誤訊息");
+    /* 共用資料：匯入完立刻檢查同步，這台較新就自動上傳到
+       私人倉庫，另一台開頁自動下載同一組，不用等一分鐘。 */
+    if(doneStocks>0&&typeof autoDbSyncCheck==="function"&&
+       typeof syncConfigured==="function"&&syncConfigured())
+      setTimeout(function(){ autoDbSyncCheck("匯入完成"); },300);
   }).catch(function(e){
     st.busy=false;
     st.msg="匯入失敗："+((e&&e.message)||"未知錯誤")+
@@ -25452,20 +25284,26 @@ function renderAuxSummary(kind,summaryId,clearBtnId,emptyText,noteText){
 }
 function renderExtraSummary(){
   renderAuxSummary("extra","extraSummary","clearExtraDb",
-    "尚未匯入。等 fetch_extra_v1.js 跑完，把 data 資料夾裡的 wpro_補充資料_XX.json 全部選進來（可一次多選）。資料只存在此瀏覽器的 IndexedDB，不會上傳。",
+    "尚未匯入。等 fetch_extra_v1.js 跑完，把 data 資料夾裡的 wpro_補充資料_XX.json 全部選進來（可一次多選）。資料存在此瀏覽器的 IndexedDB；設定共用資料庫後，會同步到你的私人倉庫供另一台裝置下載同一組。",
     "補充資料有歷史：毛利率高／提升、營業利益率高、負債比低、自由現金流為正依財報公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日）防偷看未來；融資減少／大戶持股增加與 20 個交易日前比較，大戶以外資持股比例近似、非集保大戶分級。可納入回測引擎真跑。");
 }
 function renderCapitalSummary(){
   renderAuxSummary("capital","capitalSummary","clearCapitalDb",
-    "尚未匯入。直接匯入 wpro_股本資料庫.json，不用跑程式。資料只存在此瀏覽器的 IndexedDB，不會上傳。",
+    "尚未匯入。直接匯入 wpro_股本資料庫.json，不用跑程式。資料存在此瀏覽器的 IndexedDB；設定共用資料庫後，會同步到你的私人倉庫供另一台裝置下載同一組。",
     "市值近似＝實收資本額÷10×股價：大型股為市值近似 500 億元以上、小型股為 100 億元以下，可納入回測引擎真跑。這是目前股本快照回推歷史，增資期間會有誤差，屬近似，不是歷史市值。");
 }
 function renderDirectorSummary(){
   renderAuxSummary("director","directorSummary","clearDirectorDb",
-    "尚未匯入。等富邦視窗空出來跑 node fetch_director_v2.js，再把 wpro_董監持股_XX.json 全部選進來（可一次多選）。資料只存在此瀏覽器的 IndexedDB，不會上傳。",
+    "尚未匯入。等富邦視窗空出來跑 node fetch_director_v2.js，再把 wpro_董監持股_XX.json 全部選進來（可一次多選）。資料存在此瀏覽器的 IndexedDB；設定共用資料庫後，會同步到你的私人倉庫供另一台裝置下載同一組。",
     (ui.director&&ui.director.count&&!ui.director.parsedCount)
       ?"目前解析不到持股股數（富邦回傳只有股數、沒有比例欄位），請重新匯入同一批 wpro_董監持股_XX.json，不用重跑下載；匯入完成訊息會列解析明細，仍為 0 時把該訊息截圖給助理看。解析成功前董監持股高未納入回測，不用假數字。"
       :"董監持股高以持股比例 10% 以上判斷：比例＝董事／監察人持股股數（同一法人重複列示只算一次，不含經理人與大股東）÷（實收資本額÷10），需同時匯入股本資料庫。董監資料是最新月份快照、沒有歷史日期，回測全期間套用同一比例，有前視限制，請斟酌解讀。");
+}
+
+function renderDividendSummary(){
+  renderAuxSummary("dividend","dividendSummary","clearDividendDb",
+    "尚未匯入。把下載完成的 wpro_現金股利.json（在 C:\\Wpro\\data 裡）選進來。資料存在此瀏覽器的 IndexedDB；設定共用資料庫後，會同步到你的私人倉庫供另一台裝置下載同一組，策略操作仍各裝置獨立。",
+    "現金股利調高以公告日判斷：今年已公告的現金股利合計（盈餘分配＋法定盈餘公積）高於去年全年、且最近公告在 400 天內才通過，公告日之前不偷看未來；季配息公司要累計超過去年才算調高。可納入回測引擎真跑。實測當必要條件會扣分，用之前先看回測結果。");
 }
 
 /* ----- 最新選股清單（基本面快照篩選，不回測） ----- */
@@ -25542,6 +25380,7 @@ function fundChipPanelHTML(st){
   if(ui.extra&&ui.extra.count) dbParts.push("補充資料");
   if(ui.capital&&ui.capital.count) dbParts.push("股本");
   if(ui.director&&ui.director.count) dbParts.push("董監持股");
+  if(ui.dividend&&ui.dividend.count) dbParts.push("現金股利");
   return '<section class="fund-panel" aria-label="基本面與籌碼資料庫">'+
     '<div class="gemini-head"><h3>基本面・籌碼資料庫</h3>'+
     '<span class="gemini-status'+(dbParts.length?" on":"")+'">'+
@@ -25552,8 +25391,9 @@ function fundChipPanelHTML(st){
     '<p>'+esc(extraStatusText())+'。補充資料有歷史：毛利率高／提升、營業利益率高、負債比低、自由現金流為正依財報公布期限估可用日防偷看未來，融資減少／大戶持股增加（以外資持股比例近似，非集保大戶分級）與 20 個交易日前比較，匯入後納入回測引擎真跑。</p>'+
     '<p>'+esc(capitalStatusText())+'。股本快照回推市值近似：大型股 500 億元以上、小型股 100 億元以下，匯入後納入回測引擎真跑，增資期間有誤差。</p>'+
     '<p>'+esc(directorStatusText())+'。董監持股高以持股比例 10% 以上判斷，比例＝董監持股股數÷（實收資本額÷10），需股本資料庫；解析不到股數時明說未納入，不用假數字；最新月份快照、無歷史日期、全期間套用同一比例，有前視限制。</p>'+
+    '<p>'+esc(dividendStatusText())+'。現金股利調高以公告日判斷：今年已公告合計高於去年全年、最近公告在 400 天內才通過，不偷看未來；實測當必要條件會扣分。</p>'+
     dbStatusOverviewHTML("Research")+
-    '<p class="small muted">資料庫夠用範圍：股價庫算技術／量能、歷史基本面算營收／估值／ROE／獲利成長、籌碼庫算外資／投信／法人買超、補充資料庫算毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）、股本資料庫算大型／小型股（市值近似）、董監持股解析得到股數並以股本換算比例才算董監持股高。品質分數高、現金股利調高尚無資料來源，選了會明說未納入，不假裝有算。</p>'+
+    '<p class="small muted">資料庫夠用範圍：股價庫算技術／量能、歷史基本面算營收／估值／ROE／獲利成長、籌碼庫算外資／投信／法人買超、補充資料庫算毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）、股本資料庫算大型／小型股（市值近似）、董監持股解析得到股數並以股本換算比例才算董監持股高、現金股利庫算現金股利調高（依公告日）。品質分數高尚無資料來源，選了會明說未納入，不假裝有算。</p>'+
     '<div class="gemini-actions">'+
     '<button type="button" class="btn primary" data-open-import="fund">匯入基本面快照</button>'+
     '<button type="button" class="btn primary" data-open-import="hist">匯入歷史基本面資料庫</button>'+
@@ -25561,6 +25401,7 @@ function fundChipPanelHTML(st){
     '<button type="button" class="btn primary" data-open-import="extra">匯入補充資料庫</button>'+
     '<button type="button" class="btn primary" data-open-import="capital">匯入股本資料庫</button>'+
     '<button type="button" class="btn primary" data-open-import="director">匯入董監持股</button>'+
+    '<button type="button" class="btn primary" data-open-import="dividend">匯入現金股利</button>'+
     '</div>'+screen+'</section>';
 }
 
@@ -25697,6 +25538,7 @@ function btConfig(st,overrides){
   cfg.needsCapital=["largeCap","smallCap"].some(function(id){
     return ids.indexOf(id)>=0; });
   cfg.needsDirector=ids.indexOf("insider")>=0;
+  cfg.needsDividend=ids.indexOf("dividendUp")>=0;
   cfg.lookback=Math.max(126,cfg.rankDays); /* 排序動量暖身 */
   if(ids.indexOf("breakout")>=0) cfg.lookback=Math.max(cfg.lookback,cfg.breakoutDays+1);
   if(ids.indexOf("momentum")>=0) cfg.lookback=Math.max(cfg.lookback,cfg.momentumDays);
@@ -25767,6 +25609,7 @@ function btDefinitions(cfg){
     if(c.id==="sortRevYoy") defs.push("依營收年增排序：符合其他條件者依最新已公布月營收年增率（次月 11 日後才可用）由高到低排序取前 "+cfg.holdingsCount+" 檔，每訊號買 "+fmtNum(cfg.entryShares)+" 股（歷史基本面 FinMind 月營收）");
     if(c.id==="sortRevYoy3m") defs.push("依平均營收年增排序：符合其他條件者依近 "+cfg.sortRevMonths+" 個已公布月份平均營收年增率（次月 11 日後才可用）由高到低排序取前 "+cfg.holdingsCount+" 檔，每訊號買 "+fmtNum(cfg.entryShares)+" 股（歷史基本面 FinMind 月營收）");
     if(c.id==="insider") defs.push("董監持股高：董監持股比例 ≥ "+cfg.insiderMin+"%，比例＝最新月份董事／監察人持股股數（本人＋配偶／未成年子女／利用他人名義，同一法人重複列示只算一次，不含經理人與大股東）÷（實收資本額÷10）（董監持股＋股本資料庫；最新月份快照、無歷史日期，回測全期間套用同一比例，有前視限制；算不出比例的股票不通過，不用假數字）");
+    if(c.id==="dividendUp") defs.push("現金股利調高：訊號日當下，今年已公告的現金股利合計（盈餘分配＋法定盈餘公積，依公告日累計）已高於去年全年合計，且最近一次公告在 400 天內（現金股利資料庫；公告日之後才可用，不偷看未來；季配息公司要累計超過去年才算調高）");
   });
   if(cfg.fourDigitOnly) defs.push("股票池：四碼普通股（排除 00／91 開頭）");
   if(cfg.minClose) defs.push("股票池：訊號日收盤價 > "+cfg.minClose+" 元");
@@ -26137,6 +25980,27 @@ function stockSignalSeries(stock,cfg,rebDatesInt){
     return ratio!=null&&isFinite(ratio)&&ratio<=100&&
       ratio>=cfg.insiderMin;
   }
+  function dividendPass(rd){
+    var div=stock.dividend;
+    if(!div||!Array.isArray(div.years)||div.years.length<2) return false;
+    /* 最新股利年度：公告日 <= 訊號日的年度中最大者；
+       今年累計已公告合計 > 去年全年合計才算調高，
+       且最近公告在 400 天內（停發後不再一直通過）。 */
+    var cur=null, prev=null, lastAvail=0;
+    div.years.forEach(function(y){
+      var cum=null;
+      (y.events||[]).forEach(function(ev){
+        if(ev.avail<=rd){ cum=ev.cum; if(ev.avail>lastAvail) lastAvail=ev.avail; }
+      });
+      if(cum==null) return;
+      if(!cur||y.year>cur.year){ prev=cur; cur={year:y.year,cum:cum}; }
+      else if(y.year<cur.year&&(!prev||y.year>prev.year))
+        prev={year:y.year,cum:cum};
+    });
+    if(!cur||!prev||prev.year!==cur.year-1) return false;
+    if(diffDaysInt(rd,lastAvail)>400) return false;
+    return cur.cum>prev.cum&&cur.cum>0;
+  }
   var out=new Array(rebDatesInt.length), ptr=-1;
   var outPtr=new Array(rebDatesInt.length);
   for(var k=0;k<rebDatesInt.length;k++){
@@ -26243,6 +26107,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt){
     if(pass&&cfg.needsExtra&&!extraPass(rd,ptr)) pass=false;
     if(pass&&cfg.needsCapital&&!capitalPass(c[ptr])) pass=false;
     if(pass&&cfg.needsDirector&&!directorPass()) pass=false;
+    if(pass&&cfg.needsDividend&&!dividendPass(rd)) pass=false;
     var score=cfg.rankByRevYoy3m?(revYoy3mValue()==null?-Infinity:revYoy3mValue())
       :cfg.rankByRevYoy?(revYoyValue()==null?-Infinity:revYoyValue())
       :cfg.rankByVol?(vol==null?-Infinity:-vol):(c[ptr]/c[ptr-(cfg.rankDays||126)]-1);
@@ -27569,12 +27434,13 @@ function runBacktestFlow(st,opts){
   if(!split.used.length)
     return Promise.resolve('<p>目前選的條件沒有一個能進回測引擎，所以這次沒有跑，也不會拿既有淨值冒充新條件績效。</p>'+
       skippedNoteHTML(split.skipped,st.params)+
-      '<p>基本面快照條件請看 AI 研究下方「最新選股清單」；要跑回測，先加一個股價／量能條件（突破高點、股價強勢、接近 52 週高點、量比區間、低波動），或匯入歷史基本面資料庫（營收年增／月增、低本益比、高殖利率、ROE 高）／籌碼資料庫（外資買超／法人買超）／補充資料庫（毛利率、負債比、自由現金流、融資減少、大戶持股增加）／股本資料庫（大型／小型股，市值近似）／董監持股（解析得到股數＋股本換算比例才算）後再跑。</p>'+
+      '<p>基本面快照條件請看 AI 研究下方「最新選股清單」；要跑回測，先加一個股價／量能條件（突破高點、股價強勢、接近 52 週高點、量比區間、低波動），或匯入歷史基本面資料庫（營收年增／月增、低本益比、高殖利率、ROE 高）／籌碼資料庫（外資買超／法人買超）／補充資料庫（毛利率、負債比、自由現金流、融資減少、大戶持股增加）／股本資料庫（大型／小型股，市值近似）／董監持股（解析得到股數＋股本換算比例才算）／現金股利（現金股利調高）後再跑。</p>'+
       '<div class="msg-actions"><button type="button" class="btn primary" data-open-import="hist">匯入歷史基本面資料庫</button>'+
       '<button type="button" class="btn" data-open-import="chip">匯入籌碼資料庫</button>'+
       '<button type="button" class="btn" data-open-import="extra">匯入補充資料庫</button>'+
       '<button type="button" class="btn" data-open-import="capital">匯入股本資料庫</button>'+
-      '<button type="button" class="btn" data-open-import="director">匯入董監持股</button></div>');
+      '<button type="button" class="btn" data-open-import="director">匯入董監持股</button>'+
+      '<button type="button" class="btn" data-open-import="dividend">匯入現金股利</button></div>');
   if(!ui.priceDb||!ui.priceDb.count)
     return Promise.resolve('<p>尚未匯入股價資料庫，無法真跑新條件回測，我不會拿既有淨值冒充。</p>'+
       skippedNoteHTML(split.skipped,st.params)+
@@ -27617,6 +27483,9 @@ function runBacktestFlow(st,opts){
           if(runCfg.needsDirector) loads.push(directorDbGet(sym).then(function(dd){
             stock.director=dd||null;
           }).catch(function(){ stock.director=null; }));
+          if(runCfg.needsDividend) loads.push(dividendDbGet(sym).then(function(dv){
+            stock.dividend=dv||null;
+          }).catch(function(){ stock.dividend=null; }));
           if(loads.length) return Promise.all(loads).then(function(){ return stock; });
           return stock;
         });
@@ -27971,6 +27840,7 @@ function runBacktestFlow(st,opts){
       (cfg.needsExtra?'補充資料條件真跑：財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日）防偷看未來，融資減少／大戶持股增加與 20 個交易日前比較（大戶以外資持股比例近似，非集保大戶分級）。':"")+
       (cfg.needsCapital?'大型／小型股用市值近似真跑（實收資本額÷10×股價，股本快照回推歷史、增資期間有誤差）。':"")+
       (cfg.needsDirector?'董監持股高用持股股數÷（實收資本額÷10）換算比例真跑（最新月份快照、無歷史日期、全期間套用同一比例，有前視限制）。':"")+
+      (cfg.needsDividend?'現金股利調高用現金股利資料庫真跑（今年已公告合計高於去年全年、依公告日判斷不偷看未來，最近公告須在 400 天內）。':"")+
       '成本跟參數一致（'+esc(costText(st.params))+'）已計入，持股與交易紀錄同一口徑。</p>'+
       skippedNoteHTML(split.skipped,st.params)+
       '<p class="small muted">限制：股票池是目前上市櫃名單，含存活者偏差，絕對報酬高估；滑價已依參數計入，但低流動性股票的成交困難未計；每訊號買 '+fmtNum(result.meta.entryShares||1000)+' 股、用起始本金現金池買股，總資產變大不放大股數，現金不足的訊號跳過'+(result.meta.skippedCashBuys?'（這次跳過 '+fmtNum(result.meta.skippedCashBuys)+' 次）':"")+'。完整假設在報告頁。</p>'+
@@ -28416,14 +28286,12 @@ function watchStateHTML(title,note){
       '<div class="row"><button type="button" class="btn primary" id="retryMarket">重新計算</button></div></div>';
   }else if(ui.priceDb&&ui.priceDb.status==="loading"){
     body='<div class="card empty"><h3>股價資料庫讀取中…</h3><p>讀取完成後會自動計算這一頁。</p></div>';
-  }else if(typeof syncWatchHTML==="function"&&syncWatchHTML(title)){
-    body=syncWatchHTML(title);
   }else{
     body='<div class="card empty"><h3>這一頁還沒有資訊</h3>'+
-      '<p>這台還沒有股價資料庫。已設定私有同步的話，電腦開 W Pro 會自動把匯入的資料庫上傳到私有倉庫，'+
+      '<p>這台還沒有股價資料庫。已設定共用資料庫的話，電腦開 W Pro 會自動把匯入的資料庫上傳到私有倉庫，'+
       '手機開 W Pro 會自動下載同一組，下載進度顯示在畫面下方，完成後這一頁就用電腦匯入的同一組資料看盤與回測；'+
-      '還沒設定私有同步，先到報告頁「私有同步」填私有倉庫與權杖。</p>'+
-      '<div class="row"><button type="button" class="btn primary" data-goto-sync>去私有同步下載</button>'+
+      '還沒設定，先到報告頁「共用資料庫（操作獨立）」填私有倉庫與權杖。</p>'+
+      '<div class="row"><button type="button" class="btn primary" data-goto-sync>去設定共用資料庫</button>'+
       '<button type="button" class="btn" data-open-import="prices">匯入股價資料庫</button></div></div>';
   }
   return watchHeadHTML(title,note)+body;
@@ -29155,7 +29023,7 @@ function bindLibrary(){
 
 /* ---------- 資料目錄 ---------- */
 function catalogDatasets(){
-  var db=ui.priceDb||{}, fund=ui.fund||{}, chip=ui.chip||{}, hist=ui.hist||{}, extra=ui.extra||{}, capital=ui.capital||{}, director=ui.director||{};
+  var db=ui.priceDb||{}, fund=ui.fund||{}, chip=ui.chip||{}, hist=ui.hist||{}, extra=ui.extra||{}, capital=ui.capital||{}, director=ui.director||{}, dividend=ui.dividend||{};
   var withEquity=state.strategies.filter(function(s){ return s.equity&&s.equity.length>=2; }).length;
   var paper=loadPaper();
   var paperPos=Object.keys(paper.positions).length;
@@ -29168,7 +29036,7 @@ function catalogDatasets(){
   return [
     {id:"prices",name:"股價資料庫（全市場日K）",
      status:db.count?["ok","已匯入"]:["wait",db.status==="loading"?"讀取中":"尚未匯入"],
-     desc:"上市櫃普通股＋ETF 的還原股價日K，由你在自己電腦用富邦 API（fetch_all.js）下載後匯入。看盤三頁、回測引擎與模擬帳戶估值都用這份資料；金鑰與憑證不離開你的電腦，資料只存在此瀏覽器 IndexedDB。",
+     desc:"上市櫃普通股＋ETF 的還原股價日K，由你在自己電腦用富邦 API（fetch_all.js）下載後匯入。看盤三頁、回測引擎與模擬帳戶估值都用這份資料；金鑰與憑證不離開你的電腦；資料存在此瀏覽器 IndexedDB，設定共用資料庫後經私人倉庫與另一台裝置共用同一組。",
      kv:[["涵蓋檔數",db.count?fmtNum(db.count)+" 檔":"—"],
          ["日K筆數",db.count?fmtNum(db.totalRows)+" 筆":"—"],
          ["日期範圍",db.count?fmtShortDate(intToDateStr(db.first))+" 至 "+fmtShortDate(intToDateStr(db.last)):"2010 年起（下載後匯入）"],
@@ -29202,11 +29070,11 @@ function catalogDatasets(){
      action:'<button type="button" class="btn primary" data-open-import="fund">匯入／更新基本面資料庫</button>'},
     {id:"financials",name:"估值快照與財報（基本面）",
      status:fund.count?["ok","估值快照已匯入"]:["wait",fund.status==="loading"?"讀取中":"尚未匯入"],
-     desc:"本益比、殖利率、股價淨值比已隨基本面快照匯入（最新一期、無歷史），低本益比／高殖利率可用快照在 AI 研究做最新選股清單篩選；要回測歷史請匯入「歷史基本面（FinMind）」的估值與財報歷史（ROE 高也在那裡）。毛利率／負債比見下方補充資料庫、市值見股本資料庫；品質分數高、現金股利調高仍無資料來源，選了會明說未納入，不假裝有算。",
+     desc:"本益比、殖利率、股價淨值比已隨基本面快照匯入（最新一期、無歷史），低本益比／高殖利率可用快照在 AI 研究做最新選股清單篩選；要回測歷史請匯入「歷史基本面（FinMind）」的估值與財報歷史（ROE 高也在那裡）。毛利率／負債比見下方補充資料庫、市值見股本資料庫、現金股利調高見下方現金股利資料庫；品質分數高仍無資料來源，選了會明說未納入，不假裝有算。",
      kv:[["涵蓋檔數",fund.count?fmtNum(fund.count)+" 檔":"—"],
          ["估值日期",fund.count?rocDateText(fund.valuationDate):"—"],
          ["來源","證交所／櫃買開放資料（本機 fetch_fundamentals.js 下載，免金鑰）"],
-         ["仍缺資料","品質分數、現金股利調高（尚無來源；毛利率／負債比見補充資料庫，市值見股本資料庫，ROE 見歷史基本面）"],
+         ["仍缺資料","品質分數（尚無來源；毛利率／負債比見補充資料庫，市值見股本資料庫，ROE 見歷史基本面，現金股利調高見現金股利資料庫）"],
          ["更新方式","重跑 fetch_fundamentals.js 後重新匯入快照"]],
      fields:[["本益比","估值便宜或貴（快照）"],
              ["殖利率","現金股利相對股價（快照，%）"],
@@ -29214,8 +29082,8 @@ function catalogDatasets(){
              ["ROE","見歷史基本面財報歷史（近四季稅後淨利／最新權益）"],
              ["毛利率／負債比","見補充資料庫（財報明細歷史，依公布期限估可用日）"],
              ["股本／市值","見股本資料庫（市值近似，快照回推、增資期間有誤差）"]],
-     notes:"影響的選股條件（低本益比／高殖利率快照篩選最新清單、歷史基本面匯入後可回測；品質分數高、現金股利調高尚無來源）：",
-     conds:condChips(["lowPE","yield","quality","dividendUp"]),
+     notes:"影響的選股條件（低本益比／高殖利率快照篩選最新清單、歷史基本面匯入後可回測；品質分數高尚無來源）：",
+     conds:condChips(["lowPE","yield","quality"]),
      action:'<button type="button" class="btn primary" data-open-import="fund">匯入／更新基本面資料庫</button>'},
     {id:"histfund",name:"歷史基本面（FinMind 月營收／估值／財報）",
      status:hist.count?["ok","已匯入"]:["wait",hist.status==="loading"?"讀取中":"尚未匯入"],
@@ -29301,6 +29169,24 @@ function catalogDatasets(){
      notes:"影響的選股條件（解析得到股數且已匯入股本才可回測，快照有前視限制）：",
      conds:condChips(["insider"]),
      action:'<button type="button" class="btn primary" data-open-import="director">匯入／更新董監持股資料庫</button>'},
+    {id:"dividend",name:"現金股利資料庫",
+     status:dividend.count?(dividend.parsedCount?["ok","已匯入"]:["wait","已匯入・需重新匯入修復解析"]):["wait",dividend.status==="loading"?"讀取中":"尚未匯入"],
+     desc:"歷年現金股利公告（盈餘分配＋法定盈餘公積），由 fetch_dividend_v1.js 在你電腦下載後匯入 wpro_現金股利.json。現金股利調高依公告日判斷：今年已公告合計高於去年全年、且最近公告在 400 天內才通過，公告日之前不偷看未來；季配息公司要累計超過去年才算調高。實測當必要條件會扣分，用之前先看回測結果。設定共用資料庫後，這組資料會同步到私人倉庫供另一台裝置下載，策略操作仍各裝置獨立。",
+     kv:[["涵蓋檔數",dividend.count?fmtNum(dividend.count)+" 檔":"—"],
+         ["股利紀錄筆數",dividend.count?fmtNum(dividend.rows)+" 筆":"—"],
+         ["可判斷股利調高",dividend.count?fmtNum(dividend.parsedCount)+" 檔":"—"],
+         ["最新公告日",dividend.latestAvail?fmtFullDate(intToDateStr(dividend.latestAvail)):"—"],
+         ["產生日期",dividend.count?rocDateText(dividend.generated):"—"],
+         ["來源","FinMind 現金股利（本機 fetch_dividend_v1.js 下載）"],
+         ["下一步",dividend.count?"每年股利公告季後重跑 fetch_dividend_v1.js，再重新匯入覆蓋":"把下載完成的 wpro_現金股利.json 選進來"],
+         ["匯入時間",dividend.importedAt?fmtDateTime(dividend.importedAt):"—"]],
+     fields:[["代號／名稱","公司代號與名稱"],
+             ["股利年度","現金股利所屬年度；同一年度多列（季配息）加總"],
+             ["現金股利","盈餘分配＋法定盈餘公積（每股元）"],
+             ["公告日","股利可用日；公告日之後才納入判斷，不偷看未來"]],
+     notes:"影響的選股條件（匯入後可回測，依公告日判斷）：",
+     conds:condChips(["dividendUp"]),
+     action:'<button type="button" class="btn primary" data-open-import="dividend">匯入／更新現金股利資料庫</button>'},
     {id:"strategies",name:"策略與回測結果（本機）",
      status:["local","保存在此瀏覽器"],
      desc:"你的策略清單、條件組合、參數、淨值序列、交易紀錄與持股。策略庫的年化／夏普／回撤／勝率都由這裡的淨值與交易即時計算。",
@@ -29340,13 +29226,15 @@ function catalogHTML(){
     '<span class="pill">'+esc(extraStatusText())+'</span>'+
     '<span class="pill">'+esc(capitalStatusText())+'</span>'+
     '<span class="pill">'+esc(directorStatusText())+'</span>'+
+    '<span class="pill">'+esc(dividendStatusText())+'</span>'+
     '<button type="button" class="btn primary" data-open-import="prices">匯入股價資料庫</button>'+
     '<button type="button" class="btn" data-open-import="fund">匯入基本面快照</button>'+
     '<button type="button" class="btn" data-open-import="hist">匯入歷史基本面</button>'+
     '<button type="button" class="btn" data-open-import="chip">匯入籌碼</button>'+
     '<button type="button" class="btn" data-open-import="extra">匯入補充資料</button>'+
     '<button type="button" class="btn" data-open-import="capital">匯入股本</button>'+
-    '<button type="button" class="btn" data-open-import="director">匯入董監持股</button></div></div>'+dbStatusOverviewHTML("Catalog");
+    '<button type="button" class="btn" data-open-import="director">匯入董監持股</button>'+
+    '<button type="button" class="btn" data-open-import="dividend">匯入現金股利</button></div></div>'+dbStatusOverviewHTML("Catalog");
   var metrics='<div class="sum-grid watch-metrics">'+
     '<div class="card sum-card"><div class="k">可用資料集</div><div class="v num">'+ready+' <span class="small muted">/ '+sets.length+'</span></div><div class="s">其餘為規劃中，尚未匯入</div></div>'+
     '<div class="card sum-card"><div class="k">股價資料庫</div><div class="v num">'+(db.count?fmtNum(db.count)+' <span class="small muted">檔</span>':"尚未匯入")+'</div><div class="s">'+(db.count?fmtShortDate(intToDateStr(db.first))+" 至 "+fmtShortDate(intToDateStr(db.last)):"跑 fetch_all.js 下載後匯入")+'</div></div>'+
@@ -29377,7 +29265,7 @@ function catalogHTML(){
   return head+metrics+
     sortBarHTML("dsList",[{key:"name",label:"名稱"},{key:"status",label:"狀態"}])+
     '<div class="ds-list" id="dsList">'+cards+'</div>'+
-    '<p class="footer-note">資料只保存在此瀏覽器，不上傳、不進 GitHub；富邦金鑰與憑證只在你自己的電腦使用。</p>';
+    '<p class="footer-note">策略操作只保存在此裝置；資料庫設定共用後經你的私人倉庫同步同一組，富邦金鑰與憑證只在你自己的電腦使用。</p>';
 }
 function bindCatalog(){
   document.querySelectorAll("[data-catalog-toggle]").forEach(function(b){
@@ -30896,6 +30784,10 @@ function serviceStatusHTML(){
     esc(directorStatusText())+"。解析得到持股比例才納入回測，解析不到明說未納入、不用假數字；快照無歷史日期、有前視限制；存在此瀏覽器 IndexedDB。下一步：等富邦視窗空出來跑 node fetch_director_v2.js。",
     '<span class="status-badge '+(ui.director&&ui.director.parsedCount?"ok":"wait")+'">'+(ui.director&&ui.director.count?(ui.director.parsedCount?"已匯入":"需重新匯入修復解析"):"尚未匯入")+'</span>',
     '<button type="button" class="btn" data-open-import="director">匯入／更新</button>');
+  rows+=row("現金股利資料庫",
+    esc(dividendStatusText())+"。現金股利調高依公告日判斷（今年已公告合計高於去年全年、最近公告 400 天內），可納入回測；存在此瀏覽器 IndexedDB，設定共用資料庫後經私人倉庫與另一台裝置共用同一組。下一步：把下載完成的 wpro_現金股利.json 選進來。",
+    '<span class="status-badge '+(ui.dividend&&ui.dividend.parsedCount?"ok":"wait")+'">'+(ui.dividend&&ui.dividend.count?(ui.dividend.parsedCount?"已匯入":"需重新匯入修復解析"):"尚未匯入")+'</span>',
+    '<button type="button" class="btn" data-open-import="dividend">匯入／更新</button>');
   rows+=row("Gemini AI 連線",
     hasKey?("已填金鑰，模型 "+esc(getGeminiModel())+"。金鑰只存此瀏覽器本機，不進 GitHub；"+
       "AI 研究、今日盤勢摘要、研究報告與總管共用這把金鑰。")
@@ -30909,7 +30801,7 @@ function serviceStatusHTML(){
   rows+=row("策略與回測",
     "共 "+state.strategies.length+" 支策略，其中 "+
     state.strategies.filter(function(s){ return s.equity&&s.equity.length>=2; }).length+
-    " 支有淨值序列。基本面快照只做最新選股；歷史基本面（FinMind）、籌碼、補充資料、股本與董監持股匯入後，營收／估值／ROE、法人買超、毛利率／負債比／自由現金流／融資／大戶（外資近似）、大型／小型股（市值近似）與董監持股高條件可回測，未納入時明說。",
+    " 支有淨值序列。基本面快照只做最新選股；歷史基本面（FinMind）、籌碼、補充資料、股本、董監持股與現金股利匯入後，營收／估值／ROE、法人買超、毛利率／負債比／自由現金流／融資／大戶（外資近似）、大型／小型股（市值近似）、董監持股高與現金股利調高條件可回測，未納入時明說。",
     '<span class="status-badge local">保存在此瀏覽器</span>',
     '<button type="button" class="btn" data-go="library">到策略庫</button>');
   rows+=row("模擬帳戶",
@@ -30995,13 +30887,13 @@ var FAQ_ITEMS=[
    '<li><b>歷史基本面可回測：</b>匯入歷史基本面資料庫（fetch_finmind.js，FinMind 月營收／估值／財報歷史）後，營收年增／月增、低本益比、高殖利率、ROE 高會真跑，並依公布日防偷看未來：月營收次月 11 日起才可用、估值用訊號日當日或之前最近一筆、財報公布日以季底＋45 天／年報＋90 天估計（實際公布日可能不同）。營收跳升是否為合併等一次性原因尚未排除。</li>'+
    '<li><b>籌碼可回測：</b>匯入籌碼資料庫（法人買賣超歷史）後，外資買超／法人買超（近 5 日累計且連買至少 2 日）會真跑。</li>'+
    '<li><b>補充資料可回測：</b>等 fetch_extra_v1.js 跑完匯入補充資料庫後，毛利率高／提升、營業利益率高、負債比低、自由現金流為正會真跑，財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日）防偷看未來；融資減少／大戶持股增加與 20 個交易日前比較，大戶以外資持股比例近似、非集保大戶分級。</li>'+
-   '<li><b>股本／董監可回測：</b>直接匯入 wpro_股本資料庫.json（不用跑程式）後，大型／小型股用市值近似真跑（實收資本額÷10×股價，股本快照回推、增資期間有誤差）；董監持股等富邦視窗空出來跑 fetch_director_v2.js 匯入，解析得到持股股數並以股本換算比例才真跑，解析不到明說未納入，最新月份快照、無歷史日期、有前視限制。品質分數高、現金股利調高尚無資料來源，明說未納入。</li>'+
+   '<li><b>股本／董監可回測：</b>直接匯入 wpro_股本資料庫.json（不用跑程式）後，大型／小型股用市值近似真跑（實收資本額÷10×股價，股本快照回推、增資期間有誤差）；董監持股等富邦視窗空出來跑 fetch_director_v2.js 匯入，解析得到持股股數並以股本換算比例才真跑，解析不到明說未納入，最新月份快照、無歷史日期、有前視限制。現金股利匯入 wpro_現金股利.json 後，現金股利調高依公告日真跑（今年已公告合計高於去年全年、最近公告 400 天內）；品質分數高尚無資料來源，明說未納入。</li>'+
    '<li><b>成交假設：</b>訊號日收盤選股並以收盤價成交，成本跟參數一致（買＝手續費率×折扣＋滑價，賣再加證交稅；預設買 0.1355%／賣 0.4355%）已計入，持股與交易紀錄同一口徑；低流動性與漲跌停無法成交未計。</li>'+
    '<li><b>研究紀律：</b>參數要在訓練期選、驗證期做樣本外驗證，不偷看答案；月營收跳升要查是否合併造成的一次性成長。</li></ul>'],
   ["排程會自己在背景執行嗎？",
    '<p>不會。W Pro 是靜態網頁，沒有背景程式：頁面關閉時排程不會自動執行、也不會通知。開啟頁面時會檢查到期並提示，你按「一鍵執行」才用回測引擎真跑更新；頁面開著時每分鐘檢查一次。真正全自動定時執行要靠助理這邊的排程或你電腦上的監控程式。</p>'],
   ["我的資料存在哪裡？換裝置還在嗎？",
-   '<p>策略、排程、研究報告、總管對話、模擬帳戶與 Gemini 金鑰存在此瀏覽器本機，股價、基本面快照、歷史基本面、籌碼、補充資料、股本與董監持股資料庫存在 IndexedDB，都不上傳、不進 GitHub。換裝置或清除瀏覽器網站資料就會消失；重要策略請用「程式」頁籤下載程式碼備份，資料重新匯入即可。</p>'],
+   '<p>只共用資料，操作獨立分開：股價、基本面快照、歷史基本面、籌碼、補充資料、股本、董監持股與現金股利資料庫，設定共用資料庫後經你的 GitHub 私人倉庫同步，電腦與手機用同一組。策略、排程、研究報告、總管對話、模擬帳戶與 Gemini 金鑰只存在各自裝置的瀏覽器本機，電腦改策略不會改到手機，手機改也不會改到電腦。換裝置或清除瀏覽器網站資料，該裝置的策略操作就會消失（資料庫可重新填設定下載同一組）；重要策略請用「程式」頁籤下載程式碼備份。</p>'],
   ["模擬帳戶是真實下單嗎？價格即時嗎？",
    '<p>不是。模擬帳戶是紙上交易，不連券商、不下單；買賣與估值用股價資料庫最新收盤價，不是盤中即時價，成本依目前策略參數計入（含滑價），未計漲跌停無法成交。盤中即時價要等富邦即時行情接上。</p>'],
   ["研究報告與總管的回答可信嗎？",
@@ -31063,7 +30955,7 @@ function serviceHTML(){
     :(ui.svcTab==="faq"?serviceFaqHTML()
     :(ui.svcTab==="docs"?serviceDocsHTML():serviceStatusHTML()));
   return head+nav+body+
-    '<p class="footer-note">W Pro 交易系統・資料只保存在此瀏覽器・回測與 AI 內容非投資建議。</p>';
+    '<p class="footer-note">W Pro 交易系統・只共用資料庫、策略操作各裝置獨立・回測與 AI 內容非投資建議。</p>';
 }
 function bindService(){
   document.querySelectorAll("[data-svc-tab]").forEach(function(b){
@@ -31985,6 +31877,8 @@ var FORMAT_HELP={
     '<pre>wpro_補充資料_01.json、_02.json…（fetch_extra_v1.js 輸出，一次全選）</pre>',
   capital:'<b>股本資料庫（市值近似）</b>：實收資本額快照，市值近似＝實收資本額÷10×股價，大型股（500 億元以上）／小型股（100 億元以下）可回測；股本快照回推歷史、增資期間有誤差。直接匯入，不用跑程式。'+
     '<pre>wpro_股本資料庫.json（直接匯入，不用跑程式）</pre>',
+  dividend:'<b>現金股利資料庫</b>：歷年現金股利公告（盈餘分配＋法定盈餘公積），依公告日判斷現金股利調高：今年已公告合計高於去年全年、最近公告在 400 天內才通過，不偷看未來。下載完成後選這個檔案匯入。'+
+    '<pre>wpro_現金股利.json（fetch_dividend_v1.js 輸出，在 C:\\Wpro\\data）</pre>',
   director:'<b>董監持股資料庫</b>：富邦董監持股原始回傳，匯入時加總最新月份董事／監察人持股股數，比例以股數÷（實收資本額÷10）換算（需股本資料庫），10% 以上判斷董監持股高，解析不到明說未納入、不用假數字；最新月份快照、無歷史日期，有前視限制。等富邦視窗空出來跑 fetch_director_v2.js。'+
     '<pre>wpro_董監持股_01.json、_02.json…（fetch_director_v2.js 輸出，一次全選）</pre>',
   equity:'<b>淨值序列</b>：每一列一個交易日的策略總淨值（或總資產），可加「大盤」欄做比較。'+
@@ -31997,7 +31891,7 @@ var FORMAT_HELP={
 function openImport(type){
   ui.importType=type||"equity";
   document.getElementById("importModal").classList.add("open");
-  var msgByType={prices:ui.priceImport.msg,fund:ui.fundImport.msg,chip:ui.chipImport.msg,hist:ui.histImport.msg,extra:ui.extraImport.msg,capital:ui.capitalImport.msg,director:ui.directorImport.msg};
+  var msgByType={prices:ui.priceImport.msg,fund:ui.fundImport.msg,chip:ui.chipImport.msg,hist:ui.histImport.msg,extra:ui.extraImport.msg,capital:ui.capitalImport.msg,director:ui.directorImport.msg,dividend:ui.dividendImport.msg};
   var showMsg=msgByType[ui.importType]||"";
   document.getElementById("importMsg").textContent=showMsg;
   document.getElementById("importMsg").className=showMsg?"ok":"";
@@ -32015,7 +31909,7 @@ function syncImportType(){
     b.classList.toggle("on", b.getAttribute("data-type")===ui.importType);
   });
   document.getElementById("formatBox").innerHTML=FORMAT_HELP[ui.importType];
-  var isDb=["prices","fund","chip","hist","extra","capital","director"].indexOf(ui.importType)>=0;
+  var isDb=["prices","fund","chip","hist","extra","capital","director","dividend"].indexOf(ui.importType)>=0;
   document.getElementById("priceImportSection").style.display=ui.importType==="prices"?"block":"none";
   document.getElementById("fundImportSection").style.display=ui.importType==="fund"?"block":"none";
   document.getElementById("chipImportSection").style.display=ui.importType==="chip"?"block":"none";
@@ -32023,10 +31917,11 @@ function syncImportType(){
   document.getElementById("extraImportSection").style.display=ui.importType==="extra"?"block":"none";
   document.getElementById("capitalImportSection").style.display=ui.importType==="capital"?"block":"none";
   document.getElementById("directorImportSection").style.display=ui.importType==="director"?"block":"none";
+  document.getElementById("dividendImportSection").style.display=ui.importType==="dividend"?"block":"none";
   renderDbStatusOverview();
   document.getElementById("importText").style.display=isDb?"none":"block";
   document.getElementById("importActions").style.display=isDb?"none":"flex";
-  var msgByType={prices:ui.priceImport.msg,fund:ui.fundImport.msg,chip:ui.chipImport.msg,hist:ui.histImport.msg,extra:ui.extraImport.msg,capital:ui.capitalImport.msg,director:ui.directorImport.msg};
+  var msgByType={prices:ui.priceImport.msg,fund:ui.fundImport.msg,chip:ui.chipImport.msg,hist:ui.histImport.msg,extra:ui.extraImport.msg,capital:ui.capitalImport.msg,director:ui.directorImport.msg,dividend:ui.dividendImport.msg};
   var msgEl=document.getElementById("importMsg");
   if(isDb){ msgEl.textContent=msgByType[ui.importType]||""; msgEl.className=msgByType[ui.importType]?"ok":""; }
   if(ui.importType==="prices"){ renderPriceSummary(); renderAutoUpdateStatus(); setPriceImportProgress(ui.priceImport.text,ui.priceImport.pct); }
@@ -32036,9 +31931,10 @@ function syncImportType(){
   if(ui.importType==="extra"){ renderExtraSummary(); setAuxImportProgress("extra",ui.extraImport.text,ui.extraImport.pct); }
   if(ui.importType==="capital"){ renderCapitalSummary(); setAuxImportProgress("capital",ui.capitalImport.text,ui.capitalImport.pct); }
   if(ui.importType==="director"){ renderDirectorSummary(); setAuxImportProgress("director",ui.directorImport.text,ui.directorImport.pct); }
+  if(ui.importType==="dividend"){ renderDividendSummary(); setAuxImportProgress("dividend",ui.dividendImport.text,ui.dividendImport.pct); }
 }
 function doImport(){
-  if(["prices","fund","chip","hist","extra","capital","director"].indexOf(ui.importType)>=0) return;
+  if(["prices","fund","chip","hist","extra","capital","director","dividend"].indexOf(ui.importType)>=0) return;
   var text=document.getElementById("importText").value;
   var msg=document.getElementById("importMsg");
   var st=active();
@@ -32258,6 +32154,12 @@ document.getElementById("directorFiles").addEventListener("change",function(e){
   e.target.value="";
 });
 document.getElementById("clearDirectorDb").addEventListener("click",function(){ clearAuxDbFlow("director"); });
+document.getElementById("dividendFiles").addEventListener("change",function(e){
+  var files=e.target.files;
+  importAuxDbFiles("dividend",files);
+  e.target.value="";
+});
+document.getElementById("clearDividendDb").addEventListener("click",function(){ clearAuxDbFlow("dividend"); });
 document.getElementById("priceSearch").addEventListener("input",function(e){
   ui.priceSearch=e.target.value; renderPriceSummary();
 });
@@ -32284,15 +32186,14 @@ try{
 }catch(e){}
 save();
 renderAll();
-/* 手機開頁立刻檢查私有同步，不用等一分鐘、也不用自己找下載按鈕 */
-setTimeout(function(){ pollPrivateSync(); },800);
 var fundDbReady=loadFundDb().then(function(){ renderAll(); renderFundSummary(); });
 var auxDbReady=Promise.all([
   loadChipDbMeta().then(function(){ renderAll(); renderChipSummary(); }),
   loadHistDbMeta().then(function(){ renderAll(); renderHistSummary(); }),
   loadExtraDbMeta().then(function(){ renderAll(); renderExtraSummary(); renderDbStatusOverview(); }),
   loadCapitalDbMeta().then(function(){ renderAll(); renderCapitalSummary(); renderDbStatusOverview(); }),
-  loadDirectorDbMeta().then(function(){ renderAll(); renderDirectorSummary(); renderDbStatusOverview(); })
+  loadDirectorDbMeta().then(function(){ renderAll(); renderDirectorSummary(); renderDbStatusOverview(); }),
+  loadDividendDbMeta().then(function(){ renderAll(); renderDividendSummary(); renderDbStatusOverview(); })
 ]);
 loadApiQuotes().then(function(){ renderAll(); });
 loadPriceDbMeta().then(function(){ renderAll(); renderPriceSummary();
@@ -32313,10 +32214,10 @@ loadPriceDbMeta().then(function(){ renderAll(); renderPriceSummary();
 });
 /* 頁面開著時每分鐘檢查排程到期並提示；關閉時不執行、不假裝背景有在跑 */
 setInterval(function(){ checkSchedulesDue(true); },60000);
-/* 私有同步：手機開著時每分鐘檢查私有倉庫，有新同步自動下載；
-   資料庫也每分鐘檢查，電腦匯入新資料後自動上傳、手機自動
-   下載同一組（已同步同一版只比對清單，不重抓整組） */
-setInterval(function(){ pollPrivateSync(); autoDbSyncCheck("每分鐘檢查"); },60000);
+/* 共用資料庫每分鐘檢查：電腦匯入新資料後自動上傳、手機自動
+   下載同一組（已同步同一版只比對清單，不重抓整組）。
+   策略操作各裝置獨立，不檢查、不同步。 */
+setInterval(function(){ autoDbSyncCheck("每分鐘檢查"); },60000);
 /* 富邦排程抓完後，若 W Pro 一直開著，每 5 分鐘檢查 data 資料夾並自動匯入 */
 setInterval(function(){
   if(ui.autoUpdate.handle&&ui.autoUpdate.permission==="granted")
