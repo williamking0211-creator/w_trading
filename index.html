@@ -15245,8 +15245,10 @@ function researchHTML(st){
      才分得出哪則是最新回覆；舊紀錄沒有時間就明說未記錄，
      不編造。舊的一鍵套用按鈕若試跑條件已不在（已套用／被
      新試跑取代／重新整理後遺失），改成停用並標已過期，
-     不留按了沒反應的假按鈕（King 回報不行按）。 */
-  var chat=r.chat.map(function(m){
+     不留按了沒反應的假按鈕（King 回報不行按）。
+     顯示順序（King 指定）：愈新的訊息在最上面，舊訊息在
+     最下面；資料本身仍照時間先後存，只反轉顯示。 */
+  var chat=r.chat.slice().reverse().map(function(m){
     if(m.role==="user")
       return '<div class="msg user"><div class="msg-time">傳送時間：'+
         esc(fmtMsgTime(m.ts))+'</div>'+esc(m.text)+'</div>';
@@ -15267,7 +15269,8 @@ function researchHTML(st){
   if(!modelList.some(function(m){return m.id===model;}))
     modelOptions+='<option value="'+esc(model)+'" selected>'+esc(model)+'（目前設定）</option>';
   modelOptions+='<option value="__custom">自訂模型名稱</option>';
-  if(ui.geminiBusy) chat+='<div class="msg bot thinking"><div class="msg-time">回覆中…</div><p>Gemini 思考中…</p></div>';
+  /* 思考中是最新的狀態，放最上面（King 指定愈新愈上面） */
+  if(ui.geminiBusy) chat='<div class="msg bot thinking"><div class="msg-time">回覆中…</div><p>Gemini 思考中…</p></div>'+chat;
   if(!r.chat.length && !ui.geminiBusy){
     chat=hasKey
       ? '<div class="msg bot"><div class="msg-time">系統說明</div><p>已連接 Gemini，你可以直接用自然語言描述想法，例如：「我想找營收爆發又突破新高的股票，抱 20 檔，停損抓 12%」（"+unitPhraseOf(st.params)+"、用起始本金現金池）。我會回覆說明，並把條件填進上方空位與參數。</p>'+
@@ -15341,7 +15344,7 @@ function researchHTML(st){
     foldHTML("gemini","Gemini AI 連線","填金鑰用自然語言對話；未填用本機指令解析器",geminiPanel,
       !!(ui.geminiBusy||ui.geminiDetecting||ui.geminiModelNotice))+
     '<section class="chat-wrap"><div class="chat-head"><h3>研究對話</h3>'+
-    '<span class="small muted">'+(hasKey?"Gemini 自然語言對話・失敗自動退回本機解析":"本機指令解析・填入金鑰後啟用 Gemini")+'</span></div>'+
+    '<span class="small muted">最新訊息在最上面，舊訊息在下面・'+(hasKey?"Gemini 自然語言對話・失敗自動退回本機解析":"本機指令解析・填入金鑰後啟用 Gemini")+'</span></div>'+
     '<div class="chat-log" id="chatLog">'+chat+'</div>'+
     chips+
     '<form class="composer" id="chatForm">'+
@@ -15701,9 +15704,10 @@ function chatBacktestBtnHTML(st){
     '用加上去的條件跑回測</button></div>';
 }
 function scrollResearchChat(){
+  /* 最新訊息在最上面（King 指定），捲到第一則 */
   var log=document.getElementById("chatLog");
-  if(log&&log.lastElementChild)
-    log.lastElementChild.scrollIntoView({behavior:"smooth",block:"end"});
+  if(log&&log.firstElementChild)
+    log.firstElementChild.scrollIntoView({behavior:"smooth",block:"start"});
 }
 /* 研究對話回測按鈕與上方條件欄共用：先留一則寫明這次組合的
    回覆（條件＋出場參數），再真跑引擎；比先前好直接套用跳窗，
@@ -16504,8 +16508,9 @@ function bindResearch(st){
     var inp=document.getElementById("chatInput"); if(inp) inp.focus();
   }
   function scrollChat(){
+    /* 最新訊息在最上面（King 指定），捲到第一則 */
     var log=document.getElementById("chatLog");
-    if(log&&log.lastElementChild) log.lastElementChild.scrollIntoView({behavior:"smooth",block:"end"});
+    if(log&&log.firstElementChild) log.firstElementChild.scrollIntoView({behavior:"smooth",block:"start"});
   }
 }
 
