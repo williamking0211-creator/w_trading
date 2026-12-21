@@ -6281,11 +6281,13 @@ function reportHTML(st){
 }
 
 /* 持股頁新版函式在 deriveEntryFromTrades 之後（holdingsHTML） */
-/* 股名前徽章：先顯示股名首字（無股名用代號首字，底色依代號固定挑色）。
-   公司標誌要向外部圖庫載入、會把顯示中的股號送出去，
-   所以預設不載入；King 在持股頁按「載入公司標誌」明確
-   同意後才依代號載入（上市 .TW、上櫃 .TWO），抓不到保留首字。
-   同意狀態只存此瀏覽器，可隨時關閉。
+/* 股名前徽章：先顯示股名首字（無股名用代號首字，底色依代號固定挑色），
+   再依代號向外部圖庫載入公司標誌（上市 .TW、上櫃 .TWO），
+   抓不到保留首字徽章。
+   King 指定（2026-12-21 再次更正）：公司標誌預設直接載入，
+   不可改成預設關閉或要先按同意才載入，否則標誌會「跑掉」
+   只剩首字。持股頁按鈕只供 King 手動關閉；只有他明確按
+   「關閉公司標誌」後才不載入，關閉狀態只存此瀏覽器。
    底色規則（King 指定）：logo 本身有非白色底色，就把該底色套用到圓圈底色
    並填滿；logo 是白色底（或透明底），圓圈改成很淡的淡藍色、接近白色，
    白底轉透明避免出現白色方框。 */
@@ -6304,14 +6306,17 @@ function holdAvatarHTML(name,symbol){
 }
 var stockLogoCache={};
 var LOGO_OPTIN_KEY="wpro_logo_optin_v1";
+/* 預設開啟：沒存過設定、或存的是開啟，一律載入公司標誌；
+   只有 King 明確按過「關閉公司標誌」（存 "0"）才不載入。
+   讀不到儲存空間時也預設開啟，不可退回只顯示首字。 */
 function stockLogoOptedIn(){
-  try{ return localStorage.getItem(LOGO_OPTIN_KEY)==="1"; }
-  catch(e){ return false; }
+  try{ return localStorage.getItem(LOGO_OPTIN_KEY)!=="0"; }
+  catch(e){ return true; }
 }
 function setStockLogoOptIn(on){
   try{
     if(on) localStorage.setItem(LOGO_OPTIN_KEY,"1");
-    else localStorage.removeItem(LOGO_OPTIN_KEY);
+    else localStorage.setItem(LOGO_OPTIN_KEY,"0");
   }catch(e){}
 }
 function stockLogoMedian(arr){
@@ -9321,7 +9326,7 @@ var mapSection='<section class="block">'+assetSummary+
 '<span style="margin-left:auto;display:inline-flex;gap:8px;flex-wrap:wrap">'+
 '<button type="button" class="hm-share" id="logoOptBtn" aria-pressed="'+
 (stockLogoOptedIn()?"true":"false")+
-'" title="公司標誌由外部圖庫載入，會把顯示中的股票代號送到該圖庫；未同意時只顯示股名首字徽章，不送出任何代號">'+
+'" title="公司標誌預設直接由外部圖庫載入，會把顯示中的股票代號送到該圖庫；按此可關閉，關閉後只顯示股名首字徽章，不送出任何代號">'+
 (stockLogoOptedIn()?"關閉公司標誌":"載入公司標誌")+'</button>'+
 '<button type="button" class="hm-share" id="apiToggleBtn" aria-expanded="'+
 (!!ui.apiPanelOpen)+'">連 API 更新</button>'+
@@ -29892,7 +29897,7 @@ function bindContent(st){
   if(logoOptBtn) logoOptBtn.addEventListener("click",function(){
     var on=!stockLogoOptedIn();
     setStockLogoOptIn(on);
-    toast(on?"已同意載入公司標誌：顯示中的股票代號會送到外部圖庫抓標誌"
+    toast(on?"已開啟公司標誌：顯示中的股票代號會送到外部圖庫抓標誌"
       :"已關閉公司標誌：不再送出股票代號，只顯示股名首字徽章");
     renderContent();
   });
