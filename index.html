@@ -757,6 +757,20 @@ textarea.new-code-area{min-height:220px}
 .best-cagr-card .bc-continue:hover{background:#a82f34}
 .best-cagr-card .bc-continue:disabled{opacity:.55;cursor:not-allowed}
 .best-cagr-card .bc-continue-note{flex:1;min-width:220px;font-size:13.5px;color:#454b45;line-height:1.7}
+.keep-card{display:flex;gap:18px;align-items:center;flex-wrap:wrap;border:2px solid var(--amber);background:#fdf8ec;border-radius:18px;padding:18px 20px;margin:14px 0}
+.keep-card .keep-label{font-size:13px;font-weight:800;color:var(--amber);letter-spacing:.04em}
+.keep-card .keep-num{font-size:40px;font-weight:800;letter-spacing:-1.5px;line-height:1.05}
+.keep-card .keep-main{min-width:0;flex:1}
+.keep-card .keep-name{font-weight:800;font-size:16.5px;margin-top:2px}
+.keep-card .keep-sub{font-size:13.5px;color:#454b45;line-height:1.7;margin-top:4px}
+.keep-card .keep-actions{flex:1 1 100%;display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-top:1px solid #f0dfae;padding-top:14px}
+.keep-card .keep-restore{border-radius:999px;background:var(--amber);color:#fff;font-weight:800;font-size:15px;padding:13px 26px;min-height:50px;white-space:nowrap}
+.keep-card .keep-restore:hover{background:#9a651a}
+.keep-card .keep-restore:disabled,.keep-card .keep-apply:disabled{opacity:.55;cursor:not-allowed}
+.keep-card .keep-apply{border-radius:999px;background:var(--ink);color:#fff;font-weight:800;padding:13px 24px;min-height:50px;white-space:nowrap}
+.keep-card .keep-clear{font-size:13px;color:var(--muted);text-decoration:underline;min-height:44px}
+.keep-card .keep-note{flex:1;min-width:220px;font-size:13.5px;color:#454b45;line-height:1.7}
+@media(max-width:680px){.keep-card .keep-restore,.keep-card .keep-apply{width:100%}.keep-card .keep-note{min-width:0}.keep-card .keep-num{font-size:34px}}
 @media(max-width:680px){.best-cagr-card .bc-apply{width:100%}.best-cagr-card .bc-continue{width:100%}.best-cagr-card .bc-continue-note{min-width:0}.best-cagr-card .bc-num{font-size:38px}.fold-panel>summary{padding:14px 16px}}
 .chat-wrap{margin-top:40px}
 .chat-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
@@ -5666,6 +5680,7 @@ function actualCopyOf(st){
   copy.equity=[]; copy.trades=[]; copy.holdings=[];
   delete copy.backtestMeta; delete copy.fixedSignal;
   delete copy.appliedSnapshot; delete copy.pendingManualTrial;
+  delete copy.aiOptKeep;
   copy.pendingManualTrials=[];
   if(copy.oos){ delete copy.oos;
     copy.params=Object.assign({},defaultParams(),copy.params,
@@ -5926,6 +5941,7 @@ function maybeAutoUpdateActual(reason){
 var SYNC_CFG_KEY="wpro_private_sync_cfg_v1";
 var SYNC_TOKEN_KEY="wpro_private_sync_token_v1";
 var SYNC_LAST_KEY="wpro_private_sync_last_v1";
+var SYNC_SHA_KEY="wpro_private_sync_sha_v1";
 var SYNC_FILE="wpro-sync.json";
 function syncCfg(){
   try{
@@ -5953,6 +5969,28 @@ function setSyncLastAt(v){
     else localStorage.removeItem(SYNC_LAST_KEY);
   }catch(e){}
 }
+function syncLastSha(){
+  try{ return localStorage.getItem(SYNC_SHA_KEY)||""; }
+  catch(e){ return ""; }
+}
+function setSyncLastSha(v){
+  try{
+    if(v) localStorage.setItem(SYNC_SHA_KEY,v);
+    else localStorage.removeItem(SYNC_SHA_KEY);
+  }catch(e){}
+}
+function syncSizeText(bytes){
+  var n=Number(bytes)||0;
+  if(n>=1048576) return (n/1048576).toFixed(1)+" MB";
+  if(n>=1024) return Math.round(n/1024)+" KB";
+  return n+" 位元組";
+}
+function syncErrorText(e){
+  var msg=String((e&&e.message)||"未知錯誤");
+  if(/failed to fetch|network|load failed/i.test(msg))
+    return "網路連線失敗，確認這台裝置的網路後再試一次。";
+  return msg;
+}
 function syncPayload(){
   return { version:1, syncAt:new Date().toISOString(),
     state:{ strategies:state.strategies, activeId:state.activeId,
@@ -5971,23 +6009,44 @@ function syncB64Decode(b64){
   for(var i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
   return new TextDecoder().decode(bytes);
 }
+function ghSyncHttpError(status){
+  var msg;
+  if(status===401)
+    msg="權杖不正確或已過期，請重新產生只限該私有倉庫的權杖再填入。";
+  else if(status===403)
+    msg="權杖權限不足，或 GitHub 暫時限制連線；"+
+      "確認權杖有存取這個私有倉庫且 Contents 權限正確，稍後再試。";
+  else if(status===404)
+    msg="找不到倉庫或同步檔；確認帳號、倉庫名稱正確，"+
+      "且權杖有存取這個私有倉庫。";
+  else if(status===409)
+    msg="同步檔剛被另一台裝置更新（版本衝突），先下載再上傳。";
+  else if(status===422)
+    msg="GitHub 拒絕這次同步（狀態 422），確認倉庫可寫入後再試。";
+  else if(status>=500)
+    msg="GitHub 伺服器暫時異常（狀態 "+status+"），稍後再試。";
+  else
+    msg="GitHub 連線失敗（狀態 "+status+"）。";
+  var err=new Error(msg); err.status=status; return err;
+}
 function ghSyncFetch(path,opts){
   opts=opts||{};
   return fetch("https://api.github.com"+path,{
     method:opts.method||"GET",
-    headers:{ "Accept":"application/vnd.github+json",
+    headers:{ "Accept":opts.accept||"application/vnd.github+json",
       "Authorization":"Bearer "+syncToken(),
       "X-GitHub-Api-Version":"2022-11-28",
       "Content-Type":"application/json" },
     body:opts.body?JSON.stringify(opts.body):undefined
   }).then(function(res){
+    if(opts.rawText)
+      return res.text().then(function(text){
+        if(!res.ok) throw ghSyncHttpError(res.status);
+        return text;
+      });
     return res.json().catch(function(){ return null; })
       .then(function(json){
-        if(!res.ok){
-          var err=new Error((json&&json.message)||
-            ("GitHub 連線失敗（狀態 "+res.status+"）"));
-          err.status=res.status; throw err;
-        }
+        if(!res.ok) throw ghSyncHttpError(res.status);
         return json;
       });
   });
@@ -6005,17 +6064,95 @@ function verifyPrivateRepo(){
     return repo;
   });
 }
-function fetchRemoteSync(){
+function parseSyncPayloadText(text,file){
+  var size=file&&file.size!=null?"（同步檔大小 "+
+    syncSizeText(file.size)+"）":"";
+  if(!String(text||"").trim())
+    throw new Error("私有倉庫裡的同步檔是空的"+size+
+      "，沒有套用。請在電腦重新按「儲存設定並上傳」，手機再下載。");
+  var payload;
+  try{ payload=JSON.parse(text); }
+  catch(e){
+    throw new Error("同步檔內容不完整或格式損壞"+size+
+      "，沒有套用。請在電腦重新按「儲存設定並上傳」，手機再下載。");
+  }
+  if(!payload||typeof payload!=="object"||Array.isArray(payload))
+    throw new Error("同步檔格式不對"+size+
+      "，沒有套用。請在電腦重新按「儲存設定並上傳」，手機再下載。");
+  return payload;
+}
+/* 同步檔超過 1 MB 時，GitHub 內容介面回傳的 content 是空字串、
+   encoding 是 none（官方文件：1–100 MB 只能用 raw 格式取內容）。
+   策略含報告／持股／交易紀錄，很容易超過 1 MB；舊版直接解析
+   空內容，手機就報「下載失敗」且看不出原因。改用 raw 格式取
+   整份檔案，失敗再依序用 Git 資料介面（blob）與下載網址備援。 */
+function fetchRemoteSyncLarge(file){
+  var contentsPath=syncRepoPath()+"/contents/"+SYNC_FILE;
+  return ghSyncFetch(contentsPath,
+    {accept:"application/vnd.github.raw+json",rawText:true})
+  .then(function(text){ return parseSyncPayloadText(text,file); })
+  .catch(function(rawErr){
+    if(rawErr&&rawErr.status===401) throw rawErr;
+    var viaBlob=file&&file.sha
+      ?ghSyncFetch(syncRepoPath()+"/git/blobs/"+
+          encodeURIComponent(file.sha))
+        .then(function(blob){
+          if(!blob||!blob.content)
+            throw new Error("私有倉庫裡的同步檔取不到內容（同步檔大小 "+
+              syncSizeText(file.size)+"），沒有套用。"+
+              "請在電腦重新按「儲存設定並上傳」，手機再下載。");
+          return parseSyncPayloadText(
+            syncB64Decode(blob.content),file);
+        })
+      :Promise.reject(rawErr);
+    return viaBlob.catch(function(blobErr){
+      if(blobErr&&blobErr.status===401) throw blobErr;
+      if(file&&file.download_url)
+        return fetch(file.download_url).then(function(res){
+          if(!res.ok) throw ghSyncHttpError(res.status);
+          return res.text();
+        }).then(function(text){
+          return parseSyncPayloadText(text,file);
+        });
+      throw blobErr;
+    });
+  });
+}
+function fetchRemoteSync(opts){
+  opts=opts||{};
   return ghSyncFetch(syncRepoPath()+"/contents/"+SYNC_FILE)
-    .then(function(file){
-      var payload=JSON.parse(syncB64Decode(file.content||""));
-      return {sha:file.sha,payload:payload};
-    }).catch(function(e){
-      if(e&&e.status===404) return {sha:null,payload:null};
+    .catch(function(e){
+      /* 只有查不到檔案本身才是「還沒有同步檔」；
+         大檔完整下載的錯誤要照實回報，不能假裝沒檔案。 */
+      if(e&&e.status===404) return null;
       throw e;
+    })
+    .then(function(file){
+      if(!file) return {sha:null,payload:null};
+      if(!file||typeof file!=="object"||Array.isArray(file))
+        throw new Error("私有倉庫裡的同步檔格式不對，沒有套用。"+
+          "請在電腦重新按「儲存設定並上傳」，手機再下載。");
+      /* 版本沒變就不重抓整份大檔：每分鐘自動檢查與上傳前檢查
+         只比對版本編號，避免手機反覆下載同一份同步檔。 */
+      if(opts.skipIfSha&&file.sha&&file.sha===opts.skipIfSha)
+        return {sha:file.sha,payload:null,unchanged:true};
+      var encoded=String(file.content||"").replace(/\s/g,"");
+      if(encoded&&file.encoding!=="none"){
+        try{
+          return {sha:file.sha,
+            payload:parseSyncPayloadText(
+              syncB64Decode(encoded),file)};
+        }catch(e){
+          if(file.size!=null&&file.size<=1048576) throw e;
+          /* 大檔的內嵌內容不可靠，改走 raw 完整下載 */
+        }
+      }
+      return fetchRemoteSyncLarge(file).then(function(payload){
+        return {sha:file.sha,payload:payload};
+      });
     });
 }
-function applySyncPayload(payload){
+function applySyncPayload(payload,sha){
   if(!payload||payload.version!==1||!payload.state||
       !Array.isArray(payload.state.strategies)||
       !payload.state.strategies.length)
@@ -6036,6 +6173,7 @@ function applySyncPayload(payload){
     ui.holdHistKey=""; saveApiQuotes();
   }
   setSyncLastAt(payload.syncAt||"");
+  if(sha) setSyncLastSha(sha);
   ui.monthFilter=null; ui.tradePage=1; ui.hoverIdx=null;
   save(); renderAll();
 }
@@ -6049,7 +6187,9 @@ function uploadPrivateSync(opts){
   ui.syncBusy=true;
   if(!opts.quiet){ ui.syncMsg="正在上傳到私有倉庫…";
     ui.syncMsgErr=false; renderContent(); }
-  return verifyPrivateRepo().then(fetchRemoteSync)
+  return verifyPrivateRepo().then(function(){
+    return fetchRemoteSync({skipIfSha:syncLastSha()});
+  })
   .then(function(remote){
     var last=syncLastAt();
     if(!opts.force&&remote.payload&&remote.payload.syncAt&&
@@ -6062,8 +6202,10 @@ function uploadPrivateSync(opts){
       content:syncB64Encode(JSON.stringify(payload)) };
     if(remote.sha) body.sha=remote.sha;
     return ghSyncFetch(syncRepoPath()+"/contents/"+SYNC_FILE,
-      {method:"PUT",body:body}).then(function(){
+      {method:"PUT",body:body}).then(function(res){
         setSyncLastAt(payload.syncAt);
+        setSyncLastSha(res&&res.content&&res.content.sha
+          ?res.content.sha:"");
         ui.syncMsg="已上傳到私有倉庫（"+payload.syncAt+
           "）。手機開 W Pro 填同一倉庫與權杖，按下載就看同一份實際持股。";
         ui.syncMsgErr=false;
@@ -6071,8 +6213,7 @@ function uploadPrivateSync(opts){
         return true;
       });
   }).catch(function(e){
-    ui.syncMsg="上傳失敗："+((e&&e.message)||"未知錯誤")+
-      "。確認倉庫是私人、權杖只限該倉庫且有 Contents 讀寫權限。";
+    ui.syncMsg="上傳失敗："+syncErrorText(e);
     ui.syncMsgErr=true;
     if(!opts.quiet) toast("私有同步上傳失敗，原因在同步區塊");
     return false;
@@ -6090,20 +6231,21 @@ function downloadPrivateSync(opts){
   ui.syncBusy=true;
   if(!opts.quiet){ ui.syncMsg="正在從私有倉庫下載…";
     ui.syncMsgErr=false; renderContent(); }
-  return verifyPrivateRepo().then(fetchRemoteSync)
+  return verifyPrivateRepo().then(function(){
+    return fetchRemoteSync({});
+  })
   .then(function(remote){
     if(!remote.payload)
       throw new Error("私有倉庫裡還沒有同步檔。"+
-        "先在電腦按「上傳到私有倉庫」，手機再下載。");
-    applySyncPayload(remote.payload);
+        "先在電腦按「儲存設定並上傳」，手機再下載。");
+    applySyncPayload(remote.payload,remote.sha);
     ui.syncMsg="已下載私有同步（"+(remote.payload.syncAt||"")+
       "），報告與持股已更新成同一份。";
     ui.syncMsgErr=false;
     toast("已私有同步下載，持股更新");
     return true;
   }).catch(function(e){
-    ui.syncMsg="下載失敗："+((e&&e.message)||"未知錯誤")+
-      "。確認倉庫是私人、權杖正確且有 Contents 讀取權限。";
+    ui.syncMsg="下載失敗："+syncErrorText(e);
     ui.syncMsgErr=true;
     if(!opts.quiet) toast("私有同步下載失敗，原因在同步區塊");
     return false;
@@ -6123,10 +6265,25 @@ function pollPrivateSync(){
   if(!syncConfigured()||ui.syncBusy||ui.btRunning||
       ui.startInvestBusy) return;
   if(typeof document!=="undefined"&&document.hidden) return;
-  verifyPrivateRepo().then(fetchRemoteSync).then(function(remote){
-    if(!remote.payload||!remote.payload.syncAt) return;
-    if(remote.payload.syncAt>(syncLastAt()||""))
-      downloadPrivateSync({quiet:true});
+  verifyPrivateRepo().then(function(){
+    return fetchRemoteSync({skipIfSha:syncLastSha()});
+  }).then(function(remote){
+    if(remote.unchanged||!remote.payload||
+        !remote.payload.syncAt) return;
+    if(remote.payload.syncAt<=(syncLastAt()||"")){
+      /* 這台已有這份或更新的資料，記住版本編號，
+         之後每分鐘只比對編號、不再重抓整份大檔。 */
+      if(remote.sha) setSyncLastSha(remote.sha);
+      return;
+    }
+    if(ui.syncBusy||ui.btRunning||ui.startInvestBusy) return;
+    /* 已抓到完整同步檔就直接套用，不再下載第二次。 */
+    applySyncPayload(remote.payload,remote.sha);
+    ui.syncMsg="已下載私有同步（"+remote.payload.syncAt+
+      "），報告與持股已更新成同一份。";
+    ui.syncMsgErr=false;
+    toast("已私有同步下載，持股更新");
+    renderContent();
   }).catch(function(){});
 }
 function privateSyncHTML(){
@@ -6225,6 +6382,7 @@ document.addEventListener("click",function(e){
       localStorage.removeItem(SYNC_CFG_KEY);
       localStorage.removeItem(SYNC_TOKEN_KEY);
       localStorage.removeItem(SYNC_LAST_KEY);
+      localStorage.removeItem(SYNC_SHA_KEY);
     }catch(err){}
     ui.syncMsg="已清除這台裝置的私有同步權杖與設定。";
     ui.syncMsgErr=false; renderContent(); return;
@@ -12345,6 +12503,187 @@ function aiOptBestCagr(res){
        (best==null||row.metrics.cagr>best)) best=row.metrics.cagr; });
   return best;
 }
+/* ---------- KEEP 住尋優找到的更好組合（King 定版） ----------
+   條件組合優化找到比之前更好的組合就停下來告訴 King；
+   沒按套用也沒關係，系統先 KEEP 住這一組（條件、參數、
+   年化、夏普、回撤、原基礎都存進策略資料，跟著存檔與
+   私有同步走，重新整理、換裝置下載後都還在）。
+   再按尋優時，以 KEEP 住的年化為最低要求：沒找到比它
+   更高的就不算新最佳、不更新 KEEP；後面都沒有更好的，
+   按 KEEP 卡「回到KEEP住的這一組」就回到那一組條件
+   （填回條件格、還不套用，報告不被覆蓋），要定稿再按
+   「套用KEEP這一組並回測」。
+   年化可比性：切分模式（訓練期／全期間）或股價資料
+   最新日變了，舊年化就不可比，KEEP 卡還留著可回去，
+   但最低要求不拿舊數字擋新尋優，卡上會明說。 */
+function aiOptKeepOf(st){
+  var k=st&&st.aiOptKeep;
+  return (k&&Array.isArray(k.conditions)&&k.conditions.length&&
+    k.metrics&&k.metrics.cagr!=null&&isFinite(k.metrics.cagr))
+    ?k:null;
+}
+function aiOptKeepFloor(st,split){
+  var k=aiOptKeepOf(st);
+  if(!k) return null;
+  var splitDate=split?split.date:null;
+  if((k.splitDate||null)!==splitDate) return null;
+  var last=(ui.priceDb&&ui.priceDb.last)||null;
+  if(k.dataLast&&last&&k.dataLast!==last) return null;
+  return k.metrics.cagr;
+}
+function aiOptKeepStaleText(st){
+  var k=aiOptKeepOf(st);
+  if(!k) return "";
+  var split=splitCfgOf(goalOf(st));
+  if((k.splitDate||null)!==(split?split.date:null))
+    return "這一組是"+(k.splitDate?"訓練期":"全期間")+
+      "跑出的年化，和目前"+(split?"訓練期":"全期間")+
+      "口徑不同，不拿舊年化當最低要求；組合本身還 KEEP 著，"+
+      "按下面按鈕一樣回得去。";
+  var last=(ui.priceDb&&ui.priceDb.last)||null;
+  if(k.dataLast&&last&&k.dataLast!==last)
+    return "股價資料已更新到新日期，這一組的年化是當時資料"+
+      "跑出的數字，不拿舊年化當最低要求；組合本身還 KEEP 著，"+
+      "按下面按鈕一樣回得去，套用後會用新資料重跑。";
+  return "";
+}
+function setAiOptKeep(st,row,info){
+  if(!st||!row||!row.metrics||row.metrics.cagr==null||
+     !isFinite(row.metrics.cagr)) return null;
+  info=info||{};
+  var prev=aiOptKeepOf(st);
+  /* 可比的舊 KEEP 年化更高就不降級覆蓋：後面沒找到更好的，
+     KEEP 住的還是先前那一組。口徑已變（切分／資料更新）
+     的舊 KEEP 不可比，新找到的更好組合直接接替。 */
+  if(prev&&aiOptKeepFloor(st,info.split)!=null&&
+     row.metrics.cagr<=prev.metrics.cagr+1e-9) return prev;
+  st.aiOptKeep={
+    conditions:cloneJSON(row.conditions),
+    params:cloneJSON(row.params||{}),
+    metrics:{cagr:row.metrics.cagr,
+      sharpe:row.metrics.sharpe,maxDD:row.metrics.maxDD},
+    avgHoldDays:row.avgHoldDays!=null?row.avgHoldDays:null,
+    label:(row.group?row.group+"・":"")+(row.name||"尋優組合"),
+    baseConds:cloneJSON(info.baseConds||[]),
+    baseParams:cloneJSON(info.baseParams||{}),
+    prevCagr:info.prevCagr!=null?info.prevCagr:null,
+    benchCagr:info.benchCagr!=null?info.benchCagr:null,
+    splitDate:info.split?info.split.date:null,
+    dataLast:(ui.priceDb&&ui.priceDb.last)||null,
+    at:Date.now()};
+  save();
+  return st.aiOptKeep;
+}
+function aiOptKeepCardHTML(st){
+  var k=aiOptKeepOf(st);
+  if(!k) return "";
+  var m=k.metrics;
+  var busy=ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
+    ui.autoOptLoop.running||ui.fixedSignal.running;
+  var stale=aiOptKeepStaleText(st);
+  var curText=appliedCondsText(researchOf(st).conditions,st.params);
+  var keepText=appliedCondsText(k.conditions,k.params||{});
+  var isCurrent=curText===keepText;
+  var a=applyStatusCurrent(st);
+  var applyPhase=(a&&a.kind==="ai-keep")?a.phase:null;
+  var applyLabel=applyPhase==="running"
+    ?applySpinnerHTML()+"套用回測中…"
+    :(applyPhase==="done"?"✓ 已套用KEEP這一組"
+      :(applyPhase==="error"&&!busy?"⚠ 再試一次套用KEEP這一組"
+        :"套用KEEP這一組並回測"));
+  var when=k.at?new Date(k.at):null;
+  var whenText=when?("・"+when.getFullYear()+"年"+
+    (when.getMonth()+1)+"月"+when.getDate()+"日 KEEP 住"):"";
+  return '<div class="keep-card" aria-label="KEEP住的尋優組合">'+
+    '<div><div class="keep-label">KEEP 住的這一組'+
+    (k.splitDate?"（訓練期年化）":"")+'・沒套用也留著</div>'+
+    '<div class="keep-num num '+cls(m.cagr)+'">'+
+    fmtPct(m.cagr)+'</div></div>'+
+    '<div class="keep-main"><div class="keep-name">'+
+    esc(k.label||"尋優組合")+esc(whenText)+'</div>'+
+    '<div class="keep-sub">這一組的全部條件：<b>'+
+    esc(keepText)+'</b>；'+
+    esc(freqSwap(k.params&&k.params.rebalance))+'。</div>'+
+    '<div class="keep-sub">夏普 '+
+    (m.sharpe==null?"—":m.sharpe.toFixed(2))+
+    '・最大回撤 <span class="'+cls(m.maxDD)+'">'+
+    fmtPct(m.maxDD)+'</span>・平均持有 '+
+    (k.avgHoldDays!=null?Math.round(k.avgHoldDays)+" 天":"—")+
+    (k.prevCagr!=null
+      ?'。找到它時比之前最佳 '+fmtPct(k.prevCagr)+' 高 '+
+       ((m.cagr-k.prevCagr)*100).toFixed(2)+' 個百分點。':"")+
+    (k.benchCagr!=null
+      ?'同期 0050 年化 '+fmtPct(k.benchCagr)+'（只作對照）。':"")+
+    '</div>'+
+    (stale?'<div class="keep-sub"><b>'+esc(stale)+'</b></div>':"")+
+    (isCurrent
+      ?'<div class="keep-sub"><b>目前條件格就是 KEEP 住的這一組。</b></div>'
+      :"")+
+    '</div>'+
+    '<div class="keep-actions">'+
+    '<button type="button" class="keep-restore" '+
+    'data-ai-keep-restore="1" '+
+    'aria-label="回到KEEP住的這一組條件（填回條件格，還不套用）"'+
+    (busy?" disabled":"")+'>回到KEEP住的這一組</button>'+
+    '<button type="button" class="keep-apply" '+
+    'data-ai-keep-apply="1"'+
+    ((busy||applyPhase==="running"||applyPhase==="done")
+      ?" disabled":"")+'>'+applyLabel+'</button>'+
+    '<span class="keep-note">'+
+    (stale
+      ?'再按尋優不會被舊年化擋住；找到比之前更好的新組合會停下來告訴你，並更新 KEEP。'
+      :'再按尋優以這一組年化 <b class="'+cls(m.cagr)+'">'+
+       fmtPct(m.cagr)+'</b> 為最低要求：找到更高的才停下來告訴你並更新 KEEP；'+
+       '後面都沒有比它更好的，按「回到KEEP住的這一組」就回到這一組（填回條件格、還不套用，報告不被覆蓋）。')+
+    '</span>'+
+    '<button type="button" class="keep-clear" '+
+    'data-ai-keep-clear="1"'+(busy?" disabled":"")+
+    '>清除KEEP</button>'+
+    '</div>'+
+    ((a&&a.kind==="ai-keep")?applyStatusHTML(st):"")+
+    '</div>';
+}
+function restoreAiOptKeep(st){
+  var k=aiOptKeepOf(st);
+  if(!k){ toast("還沒有 KEEP 住的組合，先跑一次條件組合優化"); return; }
+  if(ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
+      ui.autoOptLoop.running||ui.fixedSignal.running){
+    toast("回測或 AI 優化進行中，先等它完成，或按停止優化");
+    return;
+  }
+  var r=researchOf(st);
+  var conds=cloneJSON(k.conditions).slice(0,MAX_CONDITIONS);
+  conds.forEach(function(c){ c.baseFixed=true; });
+  r.conditions=conds;
+  Object.assign(st.params,cloneJSON(k.params||{}));
+  enforceFixedEffective(r.conditions,st.params);
+  st.code=generatedCode(st);
+  ui.researchSel=null; ui.lastTrial=null;
+  state.activeId=st.id; ui.tab="research";
+  var condsText=appliedCondsText(r.conditions,st.params);
+  pushChat(st,"bot",null,'<p><b>已回到 KEEP 住的這一組（還沒有套用）</b>：'+
+    esc(condsText)+'，'+esc(freqSwap(st.params.rebalance))+
+    '；這一組年化 <b class="'+cls(k.metrics.cagr)+'">'+
+    fmtPct(k.metrics.cagr)+'</b>、夏普 '+
+    (k.metrics.sharpe==null?"—":k.metrics.sharpe.toFixed(2))+
+    '、最大回撤 '+fmtPct(k.metrics.maxDD)+
+    '。報告、持股與交易紀錄維持先前結果，沒有被覆蓋。</p>'+
+    '<p class="small muted">這一組已全部標為固定基礎。再按尋優會以年化 '+
+    fmtPct(k.metrics.cagr)+' 為最低要求找更高，找到更好的會停下來告訴你並更新 KEEP；'+
+    '覺得可以了，按「套用KEEP這一組並回測」定稿。</p>'+
+    '<div class="msg-actions">'+
+    '<button type="button" class="btn primary" data-ai-keep-apply="1">套用KEEP這一組並回測</button>'+
+    '<button type="button" class="btn" data-base-opt-current="1">以目前整組為固定基礎，自動優化</button>'+
+    '<button type="button" class="btn" data-goto-cond-grid="1">看條件格</button></div>');
+  save(); renderAll();
+  var builder=document.querySelector(".research-hero .builder");
+  if(builder){
+    builder.style.scrollMarginTop="76px";
+    builder.scrollIntoView({behavior:"smooth",block:"start"});
+  }
+  toast("已回到KEEP住的這一組（還沒套用）：年化 "+
+    fmtPct(k.metrics.cagr));
+}
 /* 停止鈕（King 定版）：條件組合優化自動跑的過程中隨時可停；
    正在跑的那一組跑完才停，已試組合與最佳版都記住，
    再按一次接續跑沒試過的組合，不重複。 */
@@ -12365,14 +12704,18 @@ function stopAiOptimization(){
   renderContent();
 }
 /* 條件組合優化（King 定版）：按一次就一輪一輪（每輪 24 組
-   新組合）自動接著跑，不用一直按。門檻取「開始時目前最佳
-   年化」與「同期 0050 年化」兩者較高的一個：本身已高於
-   0050 時不會被當成已達標停下，要找到比開始時最佳更高的
-   組合才自動停；停下後再按，門檻改以新的目前最佳為準，
-   接續找更高（試過的組合記在記憶裡，不重複）。中途可按
-   停止。安全上限：連續 10 輪沒有新最佳、或這次已跑滿
-   50 輪先停下明說，可再按接續，不無限空轉。
-   opts.singleRound=true 時只跑一輪。給方向不用先套用：
+   新組合）自動接著跑，不用一直按。最低要求取「開始時
+   目前最佳年化」與「KEEP 住的年化」兩者較高的一個：
+   一找到比之前更好的組合就停下來告訴 King，這一組
+   比之前好多少；沒按套用也先 KEEP 住，再按尋優以
+   KEEP 年化為最低要求接續找更高，後面都沒有更好的，
+   按 KEEP 卡「回到KEEP住的這一組」就回到那一組。
+   同期 0050 年化只作對照顯示，不擋停下（還沒贏 0050
+   但比之前好，一樣停下來告知並 KEEP）。中途可按停止。
+   安全上限：連續 10 輪沒有新最佳、或這次已跑滿 50 輪
+   先停下明說，可再按接續，不無限空轉。
+   opts.singleRound=true 時只跑一輪（跑滿 24 組，找到
+   更好的照樣 KEEP 住最高那組）。給方向不用先套用：
    方向只引導挑哪一類組合，不換基準、不改策略與報告。 */
 function runAiOptimization(st,direction,opts){
   opts=opts||{};
@@ -12404,7 +12747,8 @@ function runAiOptimization(st,direction,opts){
   ui.aiOpt.stopRequested=false;
   var goal={roundsDone:0,noImproveRounds:0,lastBest:null,
     maxRounds:50,maxNoImprove:10,
-    goalCagr:null,startBestCagr:null,benchCagr:null};
+    goalCagr:null,startBestCagr:null,benchCagr:null,
+    keepFloorCagr:null};
   ui.aiOpt.autoGoal=goal;
   function finishAuto(prefix){
     ui.aiOpt.autoGoal=null;
@@ -12435,46 +12779,70 @@ function runAiOptimization(st,direction,opts){
       if(!res||!res.rows||!res.rows.length){
         finishAuto(""); return; }
       var bench=aiOptBenchCagr(res), best=aiOptBestCagr(res);
-      if(goal.goalCagr==null&&bench!=null){
-        goal.benchCagr=bench;
-        goal.startBestCagr=(res.startBestCagr!=null
-          ?res.startBestCagr:best);
-        goal.goalCagr=Math.max(bench,
-          goal.startBestCagr==null?-Infinity:goal.startBestCagr);
-      }
+      if(goal.startBestCagr==null&&res.startBestCagr!=null)
+        goal.startBestCagr=res.startBestCagr;
+      if(goal.keepFloorCagr==null&&res.keepFloorCagr!=null)
+        goal.keepFloorCagr=res.keepFloorCagr;
+      goal.benchCagr=bench;
+      goal.goalCagr=goal.startBestCagr;
       res.benchCagr=bench; res.bestCagr=best;
       res.goalCagr=goal.goalCagr;
       res.startBestCagr=goal.startBestCagr;
+      res.keepFloorCagr=goal.keepFloorCagr;
       res.autoRounds=goal.roundsDone;
       var period=res.split?"訓練期":"全期間";
       var triedTxt=res.triedTotal!=null
         ?"累計已試 "+res.triedTotal+" 組":"已試組合都記住了";
+      var keepNow=aiOptKeepOf(st);
+      var keepTxt=keepNow
+        ?"KEEP 住的年化 "+fmtPct(keepNow.metrics.cagr)+
+         " 還在，後面沒有比它更好的話，按上方 KEEP 卡"+
+         "「回到KEEP住的這一組」就回到那一組條件組合。"
+        :"";
+      var foundBetter=!!res.foundBetter&&best!=null;
+      if(foundBetter){
+        toast("找到比之前更好的組合，已停下來並KEEP住，年化 "+
+          fmtPct(best));
+        finishAuto("找到比之前更好的，已停下來告訴你：這一組"+
+          "年化 "+fmtPct(best)+
+          (goal.startBestCagr!=null
+            ?"，比之前最佳（開始時最佳與 KEEP 較高者）"+
+             fmtPct(goal.startBestCagr)+" 高 "+
+             ((best-goal.startBestCagr)*100).toFixed(2)+
+             " 個百分點"
+            :"（之前沒有可比的最佳組合）")+
+          (bench!=null
+            ?"；同期 0050 年化（"+period+"）"+fmtPct(bench)+
+             (best>bench+1e-9
+               ?"，已贏 0050 "+((best-bench)*100).toFixed(1)+
+                " 個百分點"
+               :"，還差 "+((bench-best)*100).toFixed(1)+
+                " 個百分點才贏 0050（0050 只作對照，比之前"+
+                "好就先停下來告知）")
+            :"")+
+          "（這次自動跑了 "+goal.roundsDone+" 輪，"+
+          triedTxt+"）。你沒有按套用也沒關係，系統已先 "+
+          "KEEP 住這一組（上方 KEEP 卡看得到，重新整理也還在）；"+
+          "再按「繼續優化（找更高年化）」或「開始條件組合優化」，"+
+          "會以 KEEP 年化 "+fmtPct(best)+
+          " 為最低要求接續找更高，試過的組合不重跑；後面都"+
+          "沒有比它更好的，按 KEEP 卡「回到KEEP住的這一組」"+
+          "就回到這一組。滿意就按套用，不套用也不會改動"+
+          "目前策略與報告。");
+        return;
+      }
       if(ui.aiOpt.stopRequested){
         finishAuto("已停止：這次自動跑了 "+goal.roundsDone+
           " 輪，"+triedTxt+"，目前最佳年化 "+
           (best!=null?fmtPct(best):"—")+
           (bench!=null?"，同期 0050 年化（"+period+"）"+
-            fmtPct(bench):"")+
-          "。再按一次「開始條件組合優化」會用同一組固定條件"+
-          "接續試沒試過的組合，不會重複已試的。");
-        return;
-      }
-      if(goal.goalCagr!=null&&best!=null&&
-         best>goal.goalCagr+1e-9){
-        finishAuto("已超過門檻，自動停止：目前最佳年化 "+
-          fmtPct(best)+"，高於門檻 "+fmtPct(goal.goalCagr)+
-          "（開始時目前最佳 "+
-          (goal.startBestCagr!=null
-            ?fmtPct(goal.startBestCagr):"—")+
-          " 與同期 0050 年化（"+period+"）"+fmtPct(bench)+
-          " 兩者較高的一個），高出 "+
-          ((best-goal.goalCagr)*100).toFixed(1)+
-          " 個百分點（這次自動跑了 "+goal.roundsDone+" 輪，"+
-          triedTxt+"）。還想找更高，按下方最高年化字卡的"+
-          "「繼續優化（找更高年化）」：不用先套用，門檻改以"+
-          "目前最佳 "+fmtPct(best)+
-          " 為準，接續試沒試過的組合，不重複；滿意就按同一張"+
-          "字卡的套用，不套用也不會改動目前策略。");
+            fmtPct(bench)+"（只作對照）":"")+
+          "。這一趟沒有找到比之前更好的組合。"+keepTxt+
+          "再按一次「開始條件組合優化」會用同一組固定條件"+
+          "接續試沒試過的組合，不會重複已試的"+
+          (goal.keepFloorCagr!=null
+            ?"，最低要求是 KEEP 年化 "+
+             fmtPct(goal.keepFloorCagr):"")+"。");
         return;
       }
       if(res.exhausted){
@@ -12482,53 +12850,58 @@ function runAiOptimization(st,direction,opts){
           "（目前固定條件與資料支援範圍內），目前最佳年化 "+
           (best!=null?fmtPct(best):"—")+
           (bench!=null?"，同期 0050 年化（"+period+"）"+
-            fmtPct(bench):"")+
-          (goal.goalCagr!=null?"，門檻 "+
-            fmtPct(goal.goalCagr)+"，還沒超過":"")+
-          "。改原本固定條件或匯入更多資料庫後再按，會接續"+
+            fmtPct(bench)+"（只作對照）":"")+
+          (goal.startBestCagr!=null
+            ?"，最低要求 "+fmtPct(goal.startBestCagr)+
+             "（開始時最佳與 KEEP 較高者），這一趟沒有找到"+
+             "比它更好的":"")+
+          "。"+keepTxt+
+          "改原本固定條件或匯入更多資料庫後再按，會接續"+
           "試沒試過的組合，不重複。");
         return;
       }
-      if(bench==null||best==null){
-        finishAuto("先停下：這一輪算不出"+
-          (bench==null?"同期 0050 年化":"最佳年化")+
-          "，無法判定門檻（目前最佳與 0050 較高者），"+
-          "不假裝、不無限跑。"+
-          triedTxt+"，確認股價資料庫有 0050 後再按，會接續"+
-          "試沒試過的組合，不重複。");
-        return;
-      }
-      if(goal.lastBest==null||best>goal.lastBest+1e-9)
+      if(best!=null&&(goal.lastBest==null||
+         best>goal.lastBest+1e-9))
         goal.noImproveRounds=0;
       else goal.noImproveRounds++;
-      goal.lastBest=Math.max(goal.lastBest==null?-Infinity:
-        goal.lastBest,best);
+      if(best!=null)
+        goal.lastBest=Math.max(goal.lastBest==null?-Infinity:
+          goal.lastBest,best);
       if(goal.noImproveRounds>=goal.maxNoImprove||
          goal.roundsDone>=goal.maxRounds){
         finishAuto("先停下（安全上限）：這次自動跑了 "+
           goal.roundsDone+" 輪"+
           (goal.noImproveRounds>=goal.maxNoImprove
-            ?"，連續 "+goal.noImproveRounds+" 輪沒有新最佳":"")+
-          "，目前最佳年化 "+fmtPct(best)+"，同期 0050 年化（"+
-          period+"）"+fmtPct(bench)+"，門檻 "+
-          fmtPct(goal.goalCagr)+"（開始時目前最佳與 0050 "+
-          "較高者），還差 "+
-          ((goal.goalCagr-best)*100).toFixed(1)+" 個百分點。"+
-          triedTxt+"；再按一次會接續試沒試過的組合，不重複，"+
+            ?"，連續 "+goal.noImproveRounds+
+             " 輪沒有找到比之前更好的組合":"")+
+          "，目前最佳年化 "+(best!=null?fmtPct(best):"—")+
+          (bench!=null?"，同期 0050 年化（"+period+"）"+
+            fmtPct(bench)+"（只作對照）":"")+
+          (goal.startBestCagr!=null&&best!=null
+            ?"，最低要求 "+fmtPct(goal.startBestCagr)+
+             "（開始時最佳與 KEEP 較高者），還差 "+
+             ((goal.startBestCagr-best)*100).toFixed(1)+
+             " 個百分點":"")+
+          "。"+keepTxt+triedTxt+
+          "；再按一次會接續試沒試過的組合，不重複，"+
           "也可以換個方向或調整固定條件再跑。");
         return;
       }
       ui.aiOpt.note="條件組合優化同一趟進行中：已跑完 "+
         goal.roundsDone+" 輪（"+triedTxt+"），目前最佳年化 "+
-        fmtPct(best)+
-        "，同期 0050 年化（"+period+"）"+fmtPct(bench)+
-        "，門檻 "+fmtPct(goal.goalCagr)+
-        "（開始時目前最佳與 0050 較高者），還差 "+
-        ((goal.goalCagr-best)*100).toFixed(1)+
-        " 個百分點；不用再按，正在自動接著跑第 "+
+        (best!=null?fmtPct(best):"—")+
+        (bench!=null?"，同期 0050 年化（"+period+"）"+
+          fmtPct(bench)+"（只作對照，不擋停下）":"")+
+        (goal.startBestCagr!=null
+          ?"，最低要求 "+fmtPct(goal.startBestCagr)+
+           "（開始時最佳與 KEEP 較高者），還差 "+
+           ((goal.startBestCagr-(best==null?goal.startBestCagr:best))*100).toFixed(1)+
+           " 個百分點":"")+
+        "；不用再按，正在自動接著跑第 "+
         (goal.roundsDone+1)+" 輪（每輪 24 組新組合，試過的"+
         "不重跑）。全市場資料只載入一次，輪與輪之間不重新"+
-        "載入、不關閉，線圖累積一直跑；超過門檻就自動停。"+
+        "載入、不關閉，線圖累積一直跑；一找到比之前更好的"+
+        "組合就停下來告訴你並 KEEP 住。"+
         "想停按「停止優化」，停下後再按接續、不重複已試。";
       renderContent();
       return tick().then(round);
@@ -12674,7 +13047,7 @@ function runAiOptimizationOnce(st,direction,opts){
   ui.aiOpt.running=true;
   ui.aiOpt.note=continuing
     ?"同一趟條件組合優化接續中：上一輪 24 組已跑完，還沒"+
-     "超過門檻，自動接著跑第 "+opts._roundNo+" 輪新組合"+
+     "找到比之前更好的，自動接著跑第 "+opts._roundNo+" 輪新組合"+
      "（試過的不重跑）；全市場資料只載入一次，不重新載入，"+
      "線圖累積一直跑、不關閉。"
     :"";
@@ -12693,6 +13066,7 @@ function runAiOptimizationOnce(st,direction,opts){
     roundNo:opts._roundNo||1,
     prevBestCagr:prevBestCagr,triedBefore:bucket.tried.length,
     thresholdCagr:prevBestCagr,exhausted:false,
+    foundBetter:false,keepCagr:null,keepFloorCagr:null,
     directionBiasLabel:dirBias.label,
     goalCagr:(ui.aiOpt.autoGoal?ui.aiOpt.autoGoal.goalCagr:null),
     startBestCagr:(ui.aiOpt.autoGoal
@@ -12843,8 +13217,11 @@ function runAiOptimizationOnce(st,direction,opts){
       :"先跑目前基準版"+
        (prevBestCagr!=null
          ?"，再以上次最佳年化 "+fmtPct(prevBestCagr)+
-           " 為門檻配對新條件組合"
-         :"，再把其他條件組合加進來")+"…";
+           " 為最低要求配對新條件組合（有 KEEP 住的組合時"+
+           "以 KEEP 年化為最低要求，找到比之前更好的就"+
+           "停下來告訴你並更新 KEEP）"
+         :"，再把其他條件組合加進來（找到比之前更好的就"+
+           "停下來告訴你並 KEEP 住）")+"…";
     renderContent();
     return evalRow({group:"第一版",
       name:prevBest?"目前基準版（原條件固定）":"基準版（原條件固定）",
@@ -12862,7 +13239,7 @@ function runAiOptimizationOnce(st,direction,opts){
            基礎與門檻照樣設定。 */
         if(!continuing) ui.aiOpt.results.rows.push({
           group:"上次最佳版",
-          name:"本輪基礎・門檻（上次跑出，不重跑）",
+          name:"本輪基礎・最低要求（上次跑出，不重跑）",
           conditions:prevBest.conditions,params:prevBest.params,
           status:"done",
           note:"上次最佳年化 "+fmtPct(prevBestCagr)+
@@ -12906,23 +13283,34 @@ function runAiOptimizationOnce(st,direction,opts){
         ?baseRow.metrics.benchCagr
         :benchCagrFromEquity(baseRow.equityLite);
       ui.aiOpt.results.benchCagr=benchCagrNow;
-      /* 門檻在這次自動優化的第一輪定下：開始時目前最佳
-         （基準版與上次最佳較高者）與同期 0050 較高的一個；
-         之後幾輪不跟著新最佳往上移，超過就停。再按一次
-         重新定門檻，接續找更高。 */
-      if(ui.aiOpt.autoGoal&&ui.aiOpt.autoGoal.goalCagr==null&&
-         benchCagrNow!=null){
-        ui.aiOpt.autoGoal.benchCagr=benchCagrNow;
-        ui.aiOpt.autoGoal.startBestCagr=thresholdCagr;
-        ui.aiOpt.autoGoal.goalCagr=Math.max(benchCagrNow,
-          thresholdCagr==null?-Infinity:thresholdCagr);
-      }
+      /* 最低要求在這次按尋優的第一輪定下：開始時目前最佳
+         （基準版與上次最佳較高者）與 KEEP 住的年化兩者
+         較高的一個（King 定版）。找到比它更高的組合就停
+         下來告訴 King 並更新 KEEP；沒找到就不更新 KEEP，
+         KEEP 住的還是先前那一組。同期 0050 只作對照，
+         不擋停下。之後幾輪最低要求不跟著往上移；再按
+         一次重新定最低要求（那時 KEEP 已是新最佳）。 */
+      var keepFloor=aiOptKeepFloor(st,split);
+      var pressStartBest=thresholdCagr;
+      if(keepFloor!=null&&(pressStartBest==null||
+         keepFloor>pressStartBest))
+        pressStartBest=keepFloor;
+      ui.aiOpt.results.keepFloorCagr=keepFloor;
       if(ui.aiOpt.autoGoal){
+        if(ui.aiOpt.autoGoal.startBestCagr==null){
+          ui.aiOpt.autoGoal.startBestCagr=pressStartBest;
+          ui.aiOpt.autoGoal.keepFloorCagr=keepFloor;
+          ui.aiOpt.autoGoal.goalCagr=pressStartBest;
+        }
+        ui.aiOpt.autoGoal.benchCagr=benchCagrNow;
+        pressStartBest=ui.aiOpt.autoGoal.startBestCagr;
         ui.aiOpt.results.goalCagr=ui.aiOpt.autoGoal.goalCagr;
-        ui.aiOpt.results.startBestCagr=
-          ui.aiOpt.autoGoal.startBestCagr;
-      }else if(ui.aiOpt.results.startBestCagr==null){
-        ui.aiOpt.results.startBestCagr=thresholdCagr;
+        ui.aiOpt.results.startBestCagr=pressStartBest;
+        ui.aiOpt.results.keepFloorCagr=
+          ui.aiOpt.autoGoal.keepFloorCagr;
+      }else{
+        ui.aiOpt.results.startBestCagr=pressStartBest;
+        ui.aiOpt.results.goalCagr=pressStartBest;
       }
       var phase=0,totalTarget=24,donePairs=0;
       /* 貝氏＋遺傳逐組挑：每跑完一組就把基因與年化寫進
@@ -12943,15 +13331,12 @@ function runAiOptimizationOnce(st,direction,opts){
             ui.aiOpt.results.stopped=true;
             return Promise.resolve();
           }
-          /* 超過門檻就提早停，不把這一輪剩下的組合跑完
-             浪費時間。門檻是開始時目前最佳與 0050 較高者，
-             本身已高於 0050 不會一開始就停。只跑一輪模式
-             （autoGoal 不存在）照常跑滿 24 組。 */
-          if(ui.aiOpt.autoGoal&&
-             ui.aiOpt.autoGoal.goalCagr!=null&&
-             thresholdCagr!=null&&
-             thresholdCagr>ui.aiOpt.autoGoal.goalCagr+1e-9){
-            ui.aiOpt.results.beatBench=true;
+          /* 一找到比之前更好的組合就停下來告訴 King
+             （King 定版），不把這一輪剩下的組合跑完浪費
+             時間；那一組已 KEEP 住。只跑一輪模式
+             （autoGoal 不存在）照常跑滿 24 組，最高那組
+             更新 KEEP。 */
+          if(ui.aiOpt.autoGoal&&ui.aiOpt.results.foundBetter){
             return Promise.resolve();
           }
           if(doneInPhase>=want) return nextPhase();
@@ -13001,11 +13386,11 @@ function runAiOptimizationOnce(st,direction,opts){
                 "，目標高於它":"")+
             (benchCagrNow!=null
               ?"，同期 0050 年化 "+fmtPct(benchCagrNow):"")+
-            (ui.aiOpt.autoGoal&&
-             ui.aiOpt.autoGoal.goalCagr!=null
-              ?"，門檻 "+fmtPct(ui.aiOpt.autoGoal.goalCagr)+
-                "（開始時目前最佳與 0050 較高者，超過就自動"+
-                "停，可按停止優化）":"")+
+            (pressStartBest!=null
+              ?"，最低要求 "+fmtPct(pressStartBest)+
+                "（開始時最佳與 KEEP 較高者，找到比之前更好"+
+                "的就停下來告訴你並 KEEP 住，可按停止優化）"
+              :"，找到比之前更好的就停下來告訴你並 KEEP 住")+
             (dirBias.label
               ?"，方向引導："+dirBias.label+
                 "（不用先套用）":"")+
@@ -13042,11 +13427,40 @@ function runAiOptimizationOnce(st,direction,opts){
                 "新最佳：年化 "+fmtPct(row.metrics.cagr)+
                 (wasThreshold!=null
                   ?"，高於先前最佳 "+fmtPct(wasThreshold):"")+
-                "，已存為下次自動優化的基礎，下一組貝氏＋"+
-                "遺傳引擎會把這一組當好組合依據再挑新條件。";
+                "，已存為下次自動優化的基礎。";
+              if(pressStartBest==null||
+                 row.metrics.cagr>pressStartBest+1e-9){
+                /* 比之前（開始時最佳／KEEP）更好：KEEP 住
+                   這一組，自動模式下一步就停下來告知。 */
+                ui.aiOpt.results.foundBetter=true;
+                var kept=setAiOptKeep(st,row,{
+                  baseConds:baseConds,baseParams:baseParams,
+                  prevCagr:pressStartBest,
+                  benchCagr:benchCagrNow,split:split});
+                if(kept)
+                  ui.aiOpt.results.keepCagr=kept.metrics.cagr;
+                row.note+="這一組比之前的好，"+
+                  (ui.aiOpt.autoGoal
+                    ?"系統停下來告訴你，並已 KEEP 住這一組"
+                    :"已 KEEP 住這一組（只跑一輪模式跑滿 24 組，"+
+                     "之後有更高的會更新 KEEP）")+
+                  "；你沒有按套用也留著。再按尋優以年化 "+
+                  fmtPct(row.metrics.cagr)+
+                  " 為最低要求，後面都沒有比它更好的，按 "+
+                  "KEEP 卡「回到KEEP住的這一組」就回到這一組。";
+              }else{
+                row.note+="但還沒超過最低要求 "+
+                  fmtPct(pressStartBest)+
+                  "（開始時最佳與 KEEP 較高者），不更新 "+
+                  "KEEP、繼續找比 KEEP 更好的。";
+              }
             }else if(row.status==="done"&&row.metrics){
               row.note=(row.note?row.note+"；":"")+
                 "年化未高於目前最佳 "+fmtPct(wasThreshold)+
+                (pressStartBest!=null&&
+                 row.metrics.cagr<=pressStartBest+1e-9
+                  ?"，也沒超過最低要求 "+
+                   fmtPct(pressStartBest)+"（KEEP 不更新）":"")+
                 "，不算新最佳；這一組已記錄進貝氏＋遺傳"+
                 "歷史，下次不會重跑，推測時會避開這類組合。";
             }
@@ -13121,8 +13535,17 @@ function runAiOptimizationOnce(st,direction,opts){
         ?"；同期 0050 年化 "+
           fmtPct(ui.aiOpt.results.benchCagr):"")+
       (ui.aiOpt.results.goalCagr!=null
-        ?"；門檻 "+fmtPct(ui.aiOpt.results.goalCagr)+
-          "（開始時目前最佳與 0050 較高者）":"")+
+        ?"；最低要求 "+fmtPct(ui.aiOpt.results.goalCagr)+
+          "（開始時最佳與 KEEP 較高者）":"")+
+      (ui.aiOpt.results.foundBetter
+        ?"；找到比之前更好的，已 KEEP 住年化 "+
+         fmtPct(ui.aiOpt.results.keepCagr)+
+         " 這一組，沒按套用也留著，再按尋優以它為最低要求"
+        :(ui.aiOpt.results.keepFloorCagr!=null
+          ?"；這一輪沒有比 KEEP（年化 "+
+           fmtPct(ui.aiOpt.results.keepFloorCagr)+
+           "）更好的，KEEP 還在，按 KEEP 卡"+
+           "「回到KEEP住的這一組」就回到那一組":""))+
       (ui.aiOpt.autoGoal
         ?"；全市場資料整趟只載入一次，線圖累積一直跑、"+
          "不關閉重開":"")+"。";
@@ -15753,7 +16176,7 @@ function aiOptLiveChartHTML(res,running){
     (prevBest&&prevBest.metrics
       ?'開始這一趟前的最佳版（年化 '+fmtPct(prevBest.metrics.cagr)+
        '）是先前結果、這一趟沒有重跑，所以不畫線，它是'+
-       '要高於的門檻基礎。':"");
+       '要高於的最低要求基礎。':"");
   var doneN=0,notradeN=0,skipN=0;
   rows.forEach(function(row){
     if(row.fromMemory) return;
@@ -15790,16 +16213,19 @@ function aiOptLiveChartHTML(res,running){
          :'。')+
        (res.goalCagr!=null&&best.metrics&&
         best.metrics.cagr!=null
-         ?'<br><b>門檻（開始時目前最佳與 0050 較高者）：'+
+         ?'<br><b>最低要求（開始時最佳與 KEEP 較高者）：'+
           fmtPct(res.goalCagr)+'</b>，目前最佳 '+
           (best.metrics.cagr>res.goalCagr+1e-9
-            ?'已超過門檻，高出 '+
+            ?'已比之前更好，高出 '+
              ((best.metrics.cagr-res.goalCagr)*100).toFixed(1)+
-             ' 個百分點；再按一次門檻改以目前最佳為準接續找更高。'
+             ' 個百分點；系統停下來告訴你並 KEEP 住這一組，'+
+             '再按尋優以 KEEP 年化為最低要求接續找更高。'
             :'還差 '+
              ((res.goalCagr-best.metrics.cagr)*100).toFixed(1)+
-             ' 個百分點，條件組合優化會一輪一輪接著跑到超過'+
-             '門檻（可按停止優化，停下後再按接續、不重複已試）。')
+             ' 個百分點，條件組合優化會一輪一輪接著跑，'+
+             '一找到比之前更好的就停下來告訴你並 KEEP 住'+
+             '（0050 只作對照；可按停止優化，停下後再按'+
+             '接續、不重複已試）。')
          :"")+'</p>'
       :'<p class="small muted" style="margin:4px 0 0">'+
        '同期 0050 年化算不出來（基準資料不足），不假裝。</p>');
@@ -19335,7 +19761,7 @@ function baseOptInlineHTML(st,source,trialId,msgTs){
     if(pm&&+pm[2]>0) pct=Math.min(100,Math.round(+pm[1]/+pm[2]*100));
     else if(rows.length) pct=Math.min(96,Math.round(rows.length/26*100));
   }
-  var body='<p>固定基礎：<b>'+(a.itemsHTML||esc(a.fixedText||""))+'</b>。不用先套用，報告維持先前結果；AI 把其他條件組合加進來逐批真回測，每輪 24 組自動接下一輪；全市場資料整趟只載入一次，不重新載入、不關閉，線圖累積一直跑。門檻是開始時目前最佳與同期 0050 較高者，超過才自動停（可按停止優化，停下後再按接續、不重複已試）。方向欄寫波段／趨勢／籌碼等會引導挑組合。滿意才按下方字卡的套用。</p>';
+  var body='<p>固定基礎：<b>'+(a.itemsHTML||esc(a.fixedText||""))+'</b>。不用先套用，報告維持先前結果；AI 把其他條件組合加進來逐批真回測，每輪 24 組自動接下一輪；全市場資料整趟只載入一次，不重新載入、不關閉，線圖累積一直跑。一找到比之前更好的組合就停下來告訴你並 KEEP 住（沒按套用也留著；再按尋優以 KEEP 年化為最低要求，後面都沒有更好的，按「回到KEEP住的這一組」就回到那一組；可按停止優化，停下後再按接續、不重複已試）。方向欄寫波段／趨勢／籌碼等會引導挑組合。滿意才按下方字卡的套用。</p>';
   if(a.errorHTML) body+=a.errorHTML;
   if(running)
     body+='<div role="status"><b>'+esc(ao.progress||"全市場真跑中…")+'</b>'+
@@ -19471,8 +19897,14 @@ function aiOptResultsHTML(st,res,running){
     if(topIdx>=0&&!running){
       var top=res.rows[topIdx], tm=top.metrics;
       var stableRow=res.rows.filter(function(x){return x.best;})[0];
+      var keepTop=aiOptKeepOf(st);
+      var topIsKeep=!!(keepTop&&
+        Math.abs(keepTop.metrics.cagr-tm.cagr)<=1e-9&&
+        appliedCondsText(keepTop.conditions,keepTop.params||{})===
+          appliedCondsText(top.conditions,top.params));
       topCard='<div class="best-cagr-card" aria-label="最高年化報酬">'+
-        '<div><div class="bc-label">最高年化報酬'+(res.split?'（訓練期）':"")+'・已選出</div>'+
+        '<div><div class="bc-label">最高年化報酬'+(res.split?'（訓練期）':"")+
+        (topIsKeep?'・已KEEP住（沒套用也留著）':'・已選出')+'</div>'+
         '<div class="bc-num num '+cls(tm.cagr)+'">'+fmtPct(tm.cagr)+'</div></div>'+
         '<div class="bc-main"><div class="bc-name">編號 '+(topIdx+1)+'・'+esc(top.group)+'・'+esc(top.name)+'</div>'+
         '<div class="bc-sub">這一組的全部條件（套用後依序填入上方條件格）：<b>'+
@@ -19494,29 +19926,43 @@ function aiOptResultsHTML(st,res,running){
         aiApplyBtnHTML(st,res,topIdx,"套用最高年化版並回測","bc-apply")+
         '<button type="button" class="btn" data-ai-tobuilder="'+topIdx+'"'+
         (ui.btRunning?" disabled":"")+'>帶回條件格再調整（不套用）</button>'+
-        /* 繼續優化（King 指定）：不用先套用、不用捲回去按開始，
-           就在這張字卡接續找更高；沿用這次的固定原條件與優化
-           記憶，門檻改以目前最佳年化為準，試過的組合不重跑。 */
+        /* 繼續優化＋回到 KEEP（King 定版）：不用先套用，
+           就在這張字卡接續找更高，最低要求是 KEEP 年化；
+           後面都沒有比 KEEP 更好的，按「回到KEEP住的
+           這一組」就回到 KEEP 住的那一組條件組合。 */
         (function(){
           var busy=ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
             ui.autoOptLoop.running||ui.fixedSignal.running;
           var exhausted=!!res.exhausted;
+          var floorCagr=keepTop?keepTop.metrics.cagr:tm.cagr;
           return '<div class="bc-continue-row">'+
             '<button type="button" class="bc-continue" '+
             'data-ai-continue-opt="1" '+
-            'aria-label="繼續優化：不用先套用，以目前最佳年化為門檻'+
+            'aria-label="繼續優化：不用先套用，以KEEP年化為最低要求'+
             '接續找更高，試過的組合不重跑"'+
             ((busy||exhausted)?" disabled":"")+'>'+
             '繼續優化（找更高年化）</button>'+
+            (keepTop
+              ?'<button type="button" class="btn" '+
+               'data-ai-keep-restore="1" '+
+               'aria-label="回到KEEP住的這一組條件（填回條件格，還不套用）"'+
+               (busy?" disabled":"")+'>回到KEEP住的這一組</button>'
+              :"")+
             '<span class="bc-continue-note">'+
             (exhausted
               ?'可排列組合的新條件子集已接近試完（目前固定條件與'+
                '資料支援範圍內），先改原本固定條件或匯入更多資料庫，'+
-               '再繼續優化；試過的組合都記住了，不會重跑。'
-              :'不用先套用：以目前最佳年化'+(res.split?"（訓練期）":"")+
-               ' <b class="'+cls(tm.cagr)+'">'+fmtPct(tm.cagr)+
-               '</b> 為門檻接續找更高，沿用這次的固定原條件、'+
+               '再繼續優化；試過的組合都記住了，不會重跑。'+
+               (keepTop?'KEEP 住的年化 '+fmtPct(floorCagr)+
+                 ' 這一組還在，按「回到KEEP住的這一組」就回得去。':"")
+              :'不用先套用：'+(keepTop
+                 ?'這一組已 KEEP 住，再按繼續優化以 KEEP 年化'
+                 :'以目前最佳年化')+(res.split?"（訓練期）":"")+
+               ' <b class="'+cls(floorCagr)+'">'+fmtPct(floorCagr)+
+               '</b> 為最低要求接續找更高，沿用這次的固定原條件、'+
                '試過的組合不重跑，報告、持股與交易紀錄不被改動；'+
+               '找到比它更好的會停下來告訴你並更新 KEEP，後面都'+
+               '沒有更好的，按「回到KEEP住的這一組」就回到那一組。'+
                '進行中可按停止優化，停下後再按接續。')+
             '</span></div>';
         })()+'</div>';
@@ -19547,7 +19993,7 @@ function aiOptResultsHTML(st,res,running){
       '<p class="small muted">紅漲綠跌。'+
       (res.split?'組合只跑訓練期（至 '+fmtFullDate(res.split.trainEnd)+
         '），鎖定後才跑下方驗證期對照。':"")+
-      '不用先套用：按上方最高年化字卡的「繼續優化（找更高年化）」就以目前最佳為門檻接續找更高（方向欄寫波段／趨勢／籌碼等可引導挑組合），試過的組合不重跑，報告不會被改動；滿意才按套用。</p>'+
+      '不用先套用：找到比之前更好的組合系統會停下來告訴你並 KEEP 住；按上方最高年化字卡的「繼續優化（找更高年化）」就以 KEEP 年化為最低要求接續找更高（方向欄寫波段／趨勢／籌碼等可引導挑組合），試過的組合不重跑，報告不會被改動；後面都沒有比 KEEP 更好的，按「回到KEEP住的這一組」就回到那一組，滿意才按套用。</p>'+
       (res.split?splitValidationHTML(res.split,
         res.goal?res.goal.start:"",res.goal?res.goal.end:"",
         res.validation
@@ -19570,7 +20016,7 @@ function aiOptPanelHTML(st){
     '<div class="gemini-head"><h3>條件組合優化</h3>'+
     '<span class="gemini-status'+((ao.running||ao.autoGoal)?" on":"")+'">'+
     ((ao.running||ao.autoGoal)?"貝氏＋遺傳真跑中…（同一趟接續，不重新載入）":"原條件固定，貝氏＋遺傳挑其他條件")+'</span></div>'+
-    '<p><b>條件組合優化</b>：原本條件整組固定，AI 把其他條件以不同子集加進來逐組真回測，按一次自動一輪一輪接著跑（每輪 24 組）；<b>全市場資料整趟只載入一次</b>，跑完一輪直接接下一輪，不重新載入、不關閉，<b>線圖累積一直跑</b>（已試組合都記住、不重跑）。<b>門檻取開始時目前最佳年化與同期 0050 年化較高的一個</b>，超過才自動停；本身已高於 0050 時要找到比目前最佳更高才停，停下後再按門檻改以新最佳為準接續找更高（可隨時停止，試過的組合不重跑）。<b>給方向不用先套用</b>：在下方方向欄寫波段／趨勢／成長／籌碼／價值等，或直接寫條件名（例如「不要低波動」），AI 就優先往那個方向挑組合，不會換掉目前最佳的基礎、也不會改動目前策略與報告；只有明寫「成長股波段正式版」或「未命名1最佳候選」才換成該預設版基準。連續 10 輪沒有新最佳或跑滿 50 輪會先停下明說，可再按接續。</p>'+
+    '<p><b>條件組合優化</b>：原本條件整組固定，AI 把其他條件以不同子集加進來逐組真回測，按一次自動一輪一輪接著跑（每輪 24 組）；<b>全市場資料整趟只載入一次</b>，跑完一輪直接接下一輪，不重新載入、不關閉，<b>線圖累積一直跑</b>（已試組合都記住、不重跑）。<b>一找到比之前更好的組合，系統就停下來告訴你這一組比之前好多少</b>（同期 0050 年化只作對照，還沒贏 0050 但比之前好也先停）；<b>你沒有按套用也沒關係，系統先 KEEP 住這一組</b>，再按尋優以 KEEP 年化為最低要求接續找更高，後面都沒有比它更好的，按下方 KEEP 卡「回到KEEP住的這一組」就回到那一組條件組合（可隨時停止，試過的組合不重跑）。<b>給方向不用先套用</b>：在下方方向欄寫波段／趨勢／成長／籌碼／價值等，或直接寫條件名（例如「不要低波動」），AI 就優先往那個方向挑組合，不會換掉目前最佳的基礎、也不會改動目前策略與報告；只有明寫「成長股波段正式版」或「未命名1最佳候選」才換成該預設版基準。連續 10 輪沒有新最佳或跑滿 50 輪會先停下明說，可再按接續。</p>'+
     (res&&res.baseFixedFlow&&res.baseConds
       ?'<p class="small"><b>固定基礎'+(ao.running?"進行中":"（最近一次）")+'：</b>'+
        esc(freqSwap(res.baseParams&&res.baseParams.rebalance))+'、'+
@@ -19581,15 +20027,16 @@ function aiOptPanelHTML(st){
     (splitCfgOf(goalOf(st))
       ?'<p class="small muted">訓練／驗證切分已開，切分日 '+fmtFullDate(splitCfgOf(goalOf(st)).date)+'：組合只跑訓練期挑最佳，鎖定後才跑驗證期對照。</p>':"")+
     optMemoryStatusHTML(st)+
+    aiOptKeepCardHTML(st)+
     '<div class="field"><label for="aiOptDirection">給條件組合優化的方向（不用先套用）</label>'+
     '<input type="text" id="aiOptDirection" value="'+esc(ao.direction||"")+
     '" placeholder="例如：波段、籌碼、不要低波動（留空也可以）" autocomplete="off" '+
     'style="width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;font-size:15px">'+
-    '<div class="help">寫方向只引導 AI 優先挑哪一類條件組合，不用先套用最佳版、不會換掉目前最佳的基礎、報告不被改動；門檻是目前最佳與 0050 較高者，超過才停。只有明寫「成長股波段正式版」或「未命名1最佳候選」才換成該預設版基準。</div></div>'+
+    '<div class="help">寫方向只引導 AI 優先挑哪一類條件組合，不用先套用最佳版、不會換掉目前最佳的基礎、報告不被改動；找到比之前更好的就停下來告訴你並 KEEP 住，再按尋優以 KEEP 年化為最低要求。只有明寫「成長股波段正式版」或「未命名1最佳候選」才換成該預設版基準。</div></div>'+
     '<div class="gemini-actions">'+
     '<button type="button" class="btn primary" id="runAiOpt"'+
     (ao.running||ao.autoGoal||ui.btRunning||ui.autoOptLoop.running?" disabled":"")+'>'+
-    (ao.running||ao.autoGoal?"條件組合優化進行中…（超過門檻自動停）"
+    (ao.running||ao.autoGoal?"條件組合優化進行中…（找到更好的就停）"
       :"開始條件組合優化（不用一直按）")+'</button>'+
     '<button type="button" class="btn" id="runAiOptSingle"'+
     (ao.running||ao.autoGoal||ui.btRunning||ui.autoOptLoop.running?" disabled":"")+'>'+
@@ -20538,7 +20985,7 @@ function localReplyHTML(st,text){
   if(parsed.action==="growthPreset"){
     applyGrowthPreset(st);
     return '<p>已套用「<b>成長股波段正式版</b>」：流動性門檻（前70%・60日平均成交值）、收盤 &gt;10 元、營收年增 &gt;20%、稅後淨利成長 &gt;0（需歷史基本面，未匯入會明說未納入）、站上均線（60日）、依平均營收年增排序（近3月）取前 20 檔、"+unitPhraseOf(st.params)+"、"+freqSwap(st.params.rebalance)+"（換股方式已鎖定，套預設版不跳掉）、無固定停損、無大盤濾網。</p>'+
-      '<p class="small muted">下一步：按下方回測按鈕看單版結果，或到上方按「開始條件組合優化」，不用先套用；方向欄寫波段／趨勢／籌碼等引導挑組合，門檻是目前最佳與 0050 較高者，超過才停。</p>'+
+      '<p class="small muted">下一步：按下方回測按鈕看單版結果，或到上方按「開始條件組合優化」，不用先套用；方向欄寫波段／趨勢／籌碼等引導挑組合，找到比之前更好的就停下來告訴你並 KEEP 住，再按尋優以 KEEP 年化為最低要求。</p>'+
       chatBacktestBtnHTML(st);
   }
   if(parsed.action==="candidatePreset"){
@@ -20708,7 +21155,7 @@ function callGemini(userText,st){
     "回測引擎可真跑（股價庫）：關鍵K突破（keyCandle：收盤首次站上keyMaDays日均線那根為關鍵K，之後keyWindowDays日內收盤突破關鍵K最高價進場，停損價＝關鍵K最低價下keyStopBelowPct%，停利沿keyExitMaDays日均線收盤跌破出場，逐日訊號；使用者寫關鍵K規則時用這個，不要拆成突破高點＋站上均線）、突破高點（天數是參數breakoutDays，預設20，不要寫死20日）、股價強勢、創區間新高、接近高點、站上均線（maDays）、均線多頭排列、成交量放大、RSI強勢（rsiDays/rsiMin）、量比區間、低波動、成交量足夠；籌碼資料庫已匯入時，外資/投信/法人買超也可真跑；歷史基本面資料庫（FinMind）已匯入時，營收年增/月增/創新高/連續成長（月數是參數，次月11日後才可用）、獲利成長、低本益比/高殖利率/低股價淨值比（訊號日當日或之前最近估值）、ROE高（近四季稅後淨利/最新權益，公布日季底+45天/年報+90天估計）也可真跑，依公布日防偷看未來。"+
     "補充資料庫已匯入時，毛利率高（最近一季毛利率30%以上）/毛利率提升（比前一季高）/營業利益率高（15%以上）/負債比低（不到50%）/自由現金流為正（營運現金流減資本支出絕對值）也可真跑，財報依公布期限估可用日（第1季5/15、第2季8/14、第3季11/14、第4季次年3/31）防偷看未來；融資減少/大戶持股增加與20個交易日前比較，大戶以外資持股比例近似、非集保大戶分級，必須標明近似。股本資料庫已匯入時，大型股（市值近似500億元以上）/小型股（100億元以下）可真跑，市值近似=實收資本額/10×股價，是股本快照回推歷史、增資期間有誤差，必須標明近似。董監持股已匯入且解析得到持股股數、並已匯入股本換算比例時，董監持股高（10%以上）可真跑，但它是匯入當下快照、無歷史日期、全期間套用同一比例，有前視限制，必須提醒；董監資料已匯入但未解析得到持股股數或未匯入股本時，必須明說未納入回測，不可用假數字。"+
     "未匯入對應資料庫時，相關條件回測未納入，必須明說需先匯入哪個資料庫（基本面快照只有最新一期、無歷史，只能做最新選股清單，不可拿快照值回測過去）；品質分數高、現金股利調高尚無資料來源、回測未納入，不可假裝已算。使用者要求跑回測時 action 用 backtest，系統會真跑並回報。"+
-    "另有新條件：營業利益成長（最近一季營業利益比去年同季成長，可帶門檻如>10%，需補充資料庫，未匯入明說未納入）、稅後淨利成長（需歷史基本面）、雙均線趨勢（dualMaShort/dualMaLong天數參數，股價庫可跑）、流動性門檻（條件value為前百分之幾、liquidityDays天數參數，股價庫可跑）、依營收年增排序與依平均營收年增排序（value為平均月數，排序取股模式，需歷史基本面）、跌破均線出場（exitMaDays天數參數）。兩版預設：成長股波段正式版（流動性門檻前70%、收盤>10元、營收年增>20%、稅後淨利成長>0、站上均線60日、依平均營收年增排序近3月取前20檔、每訊號買1,000股、每月換股、無停損）與未命名1最佳候選（四碼普通股、流動性門檻前50%、營業利益成長>0、雙均線、依營收年增排序、跌破均線出場）。生成流程：描述想法讓AI生成/把想法整理成規則→研究目標面板（可控因子：研究方向、目標年化、可接受回撤、持股上限、成本滑價等，也是自動優化邊界）→查資料欄位→第一版回測→條件組合優化（AI研究：原本條件固定、把其他條件以不同子集加進來，給方向不用先套用、方向只引導挑組合，門檻取開始時目前最佳與同期0050較高者、超過才停；AI優化頁「讓AI自動優化」是條件下參數排列組合：條件整組固定不增減、只重組條件底下的空白參數，固定因子與持股／出場／換股不改；兩者挑組合都用貝氏＋遺傳混合引擎：貝氏推測依過去每組年化好壞推測、遺傳演化把好組合交叉變異、少量隨機探索，試過的組合與年化都記住不重跑，年化高於上次最佳才留下）→四指標（年化/夏普/最大回撤/平均持有）對照、最穩版本一鍵套用。不要自己編組合績效。"+
+    "另有新條件：營業利益成長（最近一季營業利益比去年同季成長，可帶門檻如>10%，需補充資料庫，未匯入明說未納入）、稅後淨利成長（需歷史基本面）、雙均線趨勢（dualMaShort/dualMaLong天數參數，股價庫可跑）、流動性門檻（條件value為前百分之幾、liquidityDays天數參數，股價庫可跑）、依營收年增排序與依平均營收年增排序（value為平均月數，排序取股模式，需歷史基本面）、跌破均線出場（exitMaDays天數參數）。兩版預設：成長股波段正式版（流動性門檻前70%、收盤>10元、營收年增>20%、稅後淨利成長>0、站上均線60日、依平均營收年增排序近3月取前20檔、每訊號買1,000股、每月換股、無停損）與未命名1最佳候選（四碼普通股、流動性門檻前50%、營業利益成長>0、雙均線、依營收年增排序、跌破均線出場）。生成流程：描述想法讓AI生成/把想法整理成規則→研究目標面板（可控因子：研究方向、目標年化、可接受回撤、持股上限、成本滑價等，也是自動優化邊界）→查資料欄位→第一版回測→條件組合優化（AI研究：原本條件固定、把其他條件以不同子集加進來，給方向不用先套用、方向只引導挑組合，一找到比之前更好的組合就停下來告訴使用者並KEEP住（沒套用也留著，再按尋優以KEEP年化為最低要求，後面都沒有更好的可按「回到KEEP住的這一組」回到那一組；同期0050只作對照）；AI優化頁「讓AI自動優化」是條件下參數排列組合：條件整組固定不增減、只重組條件底下的空白參數，固定因子與持股／出場／換股不改；兩者挑組合都用貝氏＋遺傳混合引擎：貝氏推測依過去每組年化好壞推測、遺傳演化把好組合交叉變異、少量隨機探索，試過的組合與年化都記住不重跑，年化高於上次最佳才留下）→四指標（年化/夏普/最大回撤/平均持有）對照、最穩版本一鍵套用。不要自己編組合績效。"+
     "研究紀律：訓練期選參數、驗證期樣本外驗證，不偷看答案；W Pro 研究目標可設切分日（預設訓練2015–2020、驗證2021起），AI優化只用訓練期挑最佳版、鎖定後才跑驗證期，報告標明兩段數字。月營收跳升要提醒查合併等一次性原因。"+
     "每次回覆的最後，必須附上一個 ```json 程式碼區塊，格式固定如下（只填使用者這次有提到或明確暗示的項目，"+
     "純問答時 conditions 用空陣列、params 用空物件、action 用 null）：\n"+
@@ -25610,12 +26057,15 @@ function startBaseOptFromTrial(trialId,anchorOpts){
   anchorOpts.trialId=trialId;
   startBaseOptFlow(st,src.conditions,src.params,anchorOpts);
 }
-/* 繼續優化（King 指定，最高年化字卡上的按鈕）：不用先套用，
-   沿用這次優化的原基礎與優化記憶接續找更高——門檻改以目前
-   最佳年化與同期 0050 較高者為準，試過的組合不重跑，報告、
-   持股與交易紀錄不被改動。從字卡下方展開區按的，進度與結果
-   一樣出現在那張字卡下面；從上方條件組合優化面板按的，沿用
-   原基礎原樣接續（條件格後來改了也不偷換基礎）。 */
+/* 繼續優化（King 定版，最高年化字卡上的按鈕）：不用先套用，
+   沿用這次優化的原基礎與優化記憶接續找更高——最低要求是
+   KEEP 住的年化（開始時最佳與 KEEP 較高者），找到比之前
+   更好的就停下來告訴 King 並更新 KEEP；後面都沒有更好
+   的，按「回到KEEP住的這一組」回到 KEEP 那一組。試過的
+   組合不重跑，報告、持股與交易紀錄不被改動。從字卡下方
+   展開區按的，進度與結果一樣出現在那張字卡下面；從上方
+   條件組合優化面板按的，沿用原基礎原樣接續（條件格後來
+   改了也不偷換基礎）。 */
 function continueAiOptimization(st,res){
   if(ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
       ui.autoOptLoop.running||ui.fixedSignal.running){
@@ -25665,6 +26115,40 @@ document.addEventListener("click",function(e){
         ui.baseOptInline.resultsRef)
       contRes=ui.baseOptInline.resultsRef;
     continueAiOptimization(active(),contRes);
+    return;
+  }
+  /* KEEP 住的組合（King 定版）：一按回到那一組條件組合
+     （填回條件格、還不套用）；要定稿按套用並回測；
+     清除 KEEP 後最低要求回到開始時最佳。 */
+  var keepRestore=e.target.closest("[data-ai-keep-restore]");
+  if(keepRestore&&!keepRestore.disabled){
+    e.stopPropagation();
+    restoreAiOptKeep(active());
+    return;
+  }
+  var keepApply=e.target.closest("[data-ai-keep-apply]");
+  if(keepApply&&!keepApply.disabled){
+    e.stopPropagation();
+    var keepSt=active(), keep=aiOptKeepOf(keepSt);
+    if(!keep){ toast("還沒有 KEEP 住的組合，先跑一次條件組合優化"); return; }
+    applyVersionOneClick({strategyId:keepSt.id,
+      conditions:cloneJSON(keep.conditions),
+      params:cloneJSON(keep.params||{}),
+      label:"KEEP住的這一組",
+      applyMeta:{kind:"ai-keep"},
+      source:"條件組合優化KEEP組合一鍵套用（年化 "+
+        fmtPct(keep.metrics.cagr)+"）"});
+    return;
+  }
+  var keepClear=e.target.closest("[data-ai-keep-clear]");
+  if(keepClear&&!keepClear.disabled){
+    e.stopPropagation();
+    var clearSt=active();
+    if(aiOptKeepOf(clearSt)){
+      delete clearSt.aiOptKeep;
+      clearSt.updatedAt=Date.now(); save(); renderContent();
+      toast("已清除KEEP：之後尋優的最低要求回到開始時最佳年化");
+    }
     return;
   }
   var b=e.target.closest("[data-manual-base-opt]");
