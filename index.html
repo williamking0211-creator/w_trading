@@ -715,6 +715,13 @@ textarea.new-code-area{min-height:220px}
 .builder-cta.ready{background:var(--ink)}
 .builder-cta.ready:hover{background:#333}
 .builder-sub{display:flex;gap:10px;flex-wrap:wrap}
+.trial-flow{border:1px solid #c9d8f2;background:#f2f6fd;border-radius:16px;padding:14px 16px;font-size:13.5px;line-height:1.75;color:#26324a}
+.trial-flow b{color:var(--ink)}
+.trial-result{border:2px solid var(--ink);background:#fff;border-radius:18px;padding:16px 18px}
+.trial-result h4{margin:0 0 4px;font-size:17px}
+.trial-result .tr-sub{font-size:13px;color:var(--muted);line-height:1.7;overflow-wrap:anywhere}
+.trial-result .msg-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.slot .slot-base{font-size:11px;font-weight:800;color:#2456a6;background:#e8f0fe;border-radius:999px;padding:1px 8px;line-height:1.6}
 .builder-sub .btn{flex:1;justify-content:center;padding:11px 14px}
 .param-chips{display:flex;gap:8px;flex-wrap:wrap}
 .param-chips .pill b{color:var(--ink)}
@@ -16009,6 +16016,48 @@ function baseOptStatusHTML(st){
       '</div></div>';
   return "";
 }
+/* 試跑結果卡（King 定版流程）：選好條件先試跑一版報酬率，
+   還不套用；結果直接顯示在條件格下方，不用捲到研究對話找。
+   條件留在格子裡，可再加條件重跑、或以這組為固定基礎自動
+   優化（條件排列組合）、滿意才按套用。改了條件後卡片會明說
+   這是上一組的結果。 */
+function trialResultHTML(st){
+  var t=ui.lastTrial;
+  if(!t||t.strategyId!==st.id) return "";
+  if(!manualTrialLive(st,t.trialId)) return "";
+  var r=researchOf(st);
+  var curText=appliedCondsText(r.conditions,st.params);
+  var changed=curText!==t.condsText;
+  var m=t.cmpMetrics||t.metrics;
+  if(!m) return "";
+  var busy=ui.btRunning||ui.aiOpt.running||ui.autoOptLoop.running;
+  return '<section class="trial-result" aria-label="試跑結果（尚未套用）">'+
+    '<h4>試跑結果（尚未套用）</h4>'+
+    '<div class="tr-sub">這一組：<b>'+esc(t.condsText)+'</b>；'+
+    esc(freqSwap(t.params&&t.params.rebalance))+'。'+
+    (t.cmpNote?esc(t.cmpNote):"")+
+    '報告、持股與交易紀錄還是先前結果，沒有被這一組覆蓋。'+
+    (changed
+      ?'<b>你已經改了上方條件</b>（目前：'+esc(curText)+
+       '），下面數字是上一組試跑的；改好後按「先試跑這一組」跑新的一版，'+
+       '或直接以目前整組為固定基礎按自動優化。'
+      :'條件還留在上方格子裡：可以再加條件重新試跑，'+
+       '或以這組為固定基礎按自動優化，讓 AI 組合其他條件；'+
+       '加了新想法（固定條件）後再按一次優化也可以。'+
+       '覺得報酬率可以了，再按「套用這一組」。')+
+    '</div>'+
+    '<div class="metric-row">'+
+    '<div class="metric-cell"><div class="k">年化報酬（試跑・'+esc(t.cmpLabel||"全期間")+'）</div><div class="v num '+cls(m.cagr)+'">'+fmtPct(m.cagr)+'</div></div>'+
+    '<div class="metric-cell"><div class="k">夏普比率（試跑）</div><div class="v num">'+(m.sharpe==null?"—":m.sharpe.toFixed(2))+'</div></div>'+
+    '<div class="metric-cell"><div class="k">最大回撤（試跑）</div><div class="v num '+cls(m.maxDD)+'">'+fmtPct(m.maxDD)+'</div></div>'+
+    '<div class="metric-cell"><div class="k">波動率（試跑）</div><div class="v num">'+fmtPct(m.vol).replace("+","")+'</div></div></div>'+
+    '<div class="msg-actions">'+
+    '<button type="button" class="btn primary" data-manual-apply="'+t.trialId+'"'+(busy?" disabled":"")+'>套用這一組</button>'+
+    '<button type="button" class="btn" data-manual-base-opt="'+t.trialId+'"'+(busy?" disabled":"")+'>以這組為固定基礎，自動優化</button>'+
+    '<button type="button" class="btn" data-goto-cond-grid="1">繼續加條件</button>'+
+    '<button type="button" class="btn" data-goto-report="1">看完整報告（先前結果）</button>'+
+    '</div></section>';
+}
 function aiOptPanelHTML(st){
   var ao=ui.aiOpt||{};
   var fieldHTML="";
@@ -16042,7 +16091,8 @@ function aiOptPanelHTML(st){
             fmtPct(stableRow.metrics.cagr)+'、最大回撤 '+fmtPct(stableRow.metrics.maxDD)+
             '），定稿前請對照下方條件組合比較表與回撤，不要只挑單一尖峰。':""))+
         '</div></div>'+
-        '<button type="button" class="bc-apply" data-ai-apply="'+topIdx+'">一鍵代入最高年化版並回測</button></div>';
+        '<button type="button" class="bc-apply" data-ai-apply="'+topIdx+'">套用最高年化版並回測</button>'+
+        '<button type="button" class="btn" data-ai-tobuilder="'+topIdx+'">帶回條件格再調整（不套用）</button></div>';
     }
     var stylePick="";
     if(!ao.running){
@@ -16053,7 +16103,8 @@ function aiOptPanelHTML(st){
           avgHoldDays:row.avgHoldDays,
           score:row.metrics?aiOptScore(row.metrics,row.avgHoldDays,styleGoal):null,
           label:"編號 "+(i+1)+"・"+row.group+"・"+row.name,
-          applyHTML:'<button type="button" class="btn primary" data-ai-apply="'+i+'">選改這一版並回測</button>'};
+          applyHTML:'<button type="button" class="btn primary" data-ai-apply="'+i+'">套用這一版並回測</button> '+
+            '<button type="button" class="btn" data-ai-tobuilder="'+i+'">帶回條件格再調整（不套用）</button>'};
       }),res.split?"訓練期":"全期間");
     }
     var body=res.rows.map(function(row,i){
@@ -16076,7 +16127,8 @@ function aiOptPanelHTML(st){
         '<td class="num">'+(row.avgHoldDays!=null?Math.round(row.avgHoldDays)+" 天":"—")+'</td>'+
         '<td>'+((row.status==="done"||row.status==="notrade")
           ?'<button type="button" class="btn'+(row.best?" primary":"")+
-            '" data-ai-apply="'+i+'" style="padding:4px 12px">一鍵套用定稿並回測</button>'
+            '" data-ai-apply="'+i+'" style="padding:4px 12px">套用這一組並回測</button> '+
+            '<button type="button" class="btn" data-ai-tobuilder="'+i+'" style="padding:4px 12px">帶回條件格再調整（不套用）</button>'
           :'<span class="small muted">已跳過</span>')+'</td></tr>';
     }).join("");
     tableHTML=topCard+stylePick+'<h4 style="margin:16px 0 6px">條件組合比較表（研究方向：'+
@@ -16088,12 +16140,12 @@ function aiOptPanelHTML(st){
           esc(res.dupSkipped.join("、"))+'。</p>':"")+
       '<div class="fund-table-wrap"><table class="fund-table"><thead><tr>'+
       '<th>編號</th><th class="l">條件組合</th><th>年化報酬'+(res.split?'（訓練期）':"")+'</th><th>夏普比率</th>'+
-      '<th>最大回撤</th><th>平均持有</th><th>定稿</th></tr></thead>'+
+      '<th>最大回撤</th><th>平均持有</th><th>套用／再調整</th></tr></thead>'+
       '<tbody>'+body+'</tbody></table></div>'+
       '<p class="small muted">紅漲綠跌。四指標比較：年化／夏普／最大回撤／平均持有天數。'+
       (res.split?'組合只跑訓練期（至 '+fmtFullDate(res.split.trainEnd)+
         '），最穩版本用訓練期鎖定後才跑下方驗證期對照，驗證結果不回頭改參數。':"")+
-      '最穩版本以綜合評分（夏普−|最大回撤|，並依研究目標的可接受回撤與目標年化調整）最高者標記；新最佳的判定看年化報酬是否高於上次最佳。組合回測不會改動目前策略，按「一鍵套用定稿並回測」才寫回整組條件並自動跑回測跳報告。</p>'+
+      '最穩版本以綜合評分（夏普−|最大回撤|，並依研究目標的可接受回撤與目標年化調整）最高者標記；新最佳的判定看年化報酬是否高於上次最佳。組合回測不會改動目前策略：覺得報酬率可以了，按「套用這一組並回測」才寫入；還想調整，按「帶回條件格再調整（不套用）」把這一組放回上方條件格（全部標為固定基礎），再加你想固定的條件，然後按「以目前整組為固定基礎，自動優化」再優化一次，或先試跑看新報酬率。</p>'+
       (res.split?splitValidationHTML(res.split,
         res.goal?res.goal.start:"",res.goal?res.goal.end:"",
         res.validation
@@ -16116,7 +16168,7 @@ function aiOptPanelHTML(st){
     (splitCfgOf(goalOf(st))
       ?'（訓練／驗證切分已開，切分日 '+fmtFullDate(splitCfgOf(goalOf(st)).date)+
         '：組合只跑訓練期挑最佳，鎖定後才跑驗證期對照）':"")+
-    '。試過的組合會記住（跟著策略存檔保存，關掉重開也不重跑），每次按都配對沒試過的新組合，不會每次都一樣；年化報酬高於上次最佳才算新最佳並存為下次基礎，沒高於就明說、最佳仍是上次那組，再按一次接著試下一批。加入的條件用預設值（例如營收年增 &gt;20%）；缺資料的條件不納入排列組合並明說，不假裝。策略型態不先預選：跑完後結果區會把波段型與趨勢型各最佳一版並列，你看完數字再自己選改套用。自動優化的邊界就是下方折起來的「研究目標」（回測起訖、成本與滑價）。全部用回測引擎全市場真跑，需要一段時間，跑的時候請不要關閉頁面。</p>'+
+    '。試過的組合會記住（跟著策略存檔保存，關掉重開也不重跑），每次按都配對沒試過的新組合，不會每次都一樣；年化報酬高於上次最佳才算新最佳並存為下次基礎，沒高於就明說、最佳仍是上次那組，再按一次接著試下一批。加入的條件用預設值（例如營收年增 &gt;20%）；缺資料的條件不納入排列組合並明說，不假裝。策略型態不先預選：跑完後結果區會把波段型與趨勢型各最佳一版並列，你看完數字再自己選改套用。自動優化的邊界就是下方折起來的「研究目標」（回測起訖、成本與滑價）。全部用回測引擎全市場真跑，需要一段時間，跑的時候請不要關閉頁面。跑完不自動套用：滿意按「套用這一組並回測」，還想加固定條件就按「帶回條件格再調整（不套用）」再優化一次。</p>'+
     optMemoryStatusHTML(st)+
     '<div class="field"><label for="aiOptDirection">研究方向</label>'+
     '<input type="text" id="aiOptDirection" value="'+esc(ao.direction||"")+
@@ -16307,7 +16359,9 @@ function researchHTML(st){
       slots+='<div class="slot filled"><button type="button" class="slot-x" data-slot-remove="'+i+'" aria-label="移除條件">✕</button>'+
         '<button type="button" class="slot-name" data-slot-select="'+esc(c.id)+'" title="點選改這個條件的參數" aria-label="改參數：'+esc(condLabel(c,p))+'">'+
         (def?'<svg class="slot-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+def.icon+'"/></svg>':"")+
-        '<span>'+esc(condLabel(c,p))+'</span></button></div>';
+        '<span>'+esc(condLabel(c,p))+'</span>'+
+        (c.baseFixed?'<span class="slot-base">固定基礎</span>':"")+
+        '</button></div>';
     }else{
       slots+='<div class="slot"><div class="plus">+</div><div class="slot-hint">條件 '+(i+1)+'</div></div>';
     }
@@ -16436,15 +16490,15 @@ function researchHTML(st){
       return '<div class="msg user"><div class="msg-time">傳送時間：'+
         esc(fmtMsgTime(m.ts))+'</div>'+esc(m.text)+'</div>';
     var html=String(m.html||"").replace(
-      /<button type="button" class="btn primary" data-manual-apply="([^"]+)">一鍵套用這次條件<\/button>/g,
-      function(all,trialId){
+      /<button type="button" class="btn primary" data-manual-apply="([^"]+)">(一鍵套用這次條件|套用這一組)<\/button>/g,
+      function(all,trialId,label){
         return manualTrialLive(st,trialId)?all:
-          '<button type="button" class="btn" disabled>一鍵套用這次條件（已過期，請重新跑回測）</button>';
+          '<button type="button" class="btn" disabled>'+label+'（已過期，請重新試跑）</button>';
       }).replace(
-      /<button type="button" class="btn" data-manual-base-opt="([^"]+)">以這組為固定基礎，直接做 AI 優化<\/button>/g,
-      function(all,trialId){
+      /<button type="button" class="btn" data-manual-base-opt="([^"]+)">以這組為固定基礎，(直接做 AI 優化|自動優化)<\/button>/g,
+      function(all,trialId,label){
         return manualTrialLive(st,trialId)?all:
-          '<button type="button" class="btn" disabled>以這組為固定基礎，直接做 AI 優化（已過期，請重新跑回測）</button>';
+          '<button type="button" class="btn" disabled>以這組為固定基礎，'+label+'（已過期，請重新試跑）</button>';
       });
     return '<div class="msg bot"><div class="msg-time">回覆時間：'+
       esc(fmtMsgTime(m.ts))+'</div>'+html+'</div>';
@@ -16499,7 +16553,7 @@ function researchHTML(st){
     (r.conditions.length?esc(fixedBlankSummaryText(r.conditions,p)):"尚未選條件。")+'</div>'+
     supportLine+paramChipsHTML(st)+
     '<div class="builder-sub" style="margin-top:12px">'+
-      '<button type="button" class="btn" id="runBacktestBtn"'+(ui.btRunning||ui.autoOptLoop.running?" disabled":"")+'>跑回測</button>'+
+      '<button type="button" class="btn" id="runBacktestBtn"'+(ui.btRunning||ui.autoOptLoop.running?" disabled":"")+'>先試跑這一組（不套用）</button>'+
       '<button type="button" class="btn" id="createFromConditions">用這組條件建立新策略</button>'+
       '<button type="button" class="btn" id="clearConditions">清除條件</button>'+
     '</div>';
@@ -16516,9 +16570,21 @@ function researchHTML(st){
       freqRow+'</div>'+
       '<div class="cat-tabs" role="tablist" aria-label="條件類別">'+catTabs+'</div>'+
       '<div class="cond-desc"><span class="dash" aria-hidden="true"></span><span>'+desc+'</span></div>'+
-      '<div class="cond-grid">'+condBtns+'</div>'+paramPanel+
-      '<button type="button" class="builder-cta'+(ready?" ready":"")+'" id="applyConditions" '+(ready&&!ui.btRunning&&!ui.autoOptLoop.running?"":"disabled")+'>'+
-        (ui.btRunning?"回測計算中…":(ready?(ui.priceDb&&ui.priceDb.count?"用股價資料庫跑回測（結果可一鍵套用）":"套用條件（尚未匯入股價資料庫）"):"先選一個條件"))+'</button>'+
+      '<div class="cond-grid" id="condGrid">'
+      +condBtns+'</div>'+paramPanel+
+      '<div class="trial-flow"><b>先試跑、滿意才套用：</b>'+
+      '① 選好條件，按「先試跑這一組」跑出一版報酬率，<b>還不套用</b>，'+
+      '報告維持先前結果；② 看完數字可以再加條件重新試跑，'+
+      '或按「以目前整組為固定基礎，自動優化」，你選的條件全部固定、'+
+      'AI 去組合其他條件（條件排列組合）；③ 優化結果可以帶回條件格、'+
+      '再加你想固定的條件、再按一次優化；④ 覺得報酬率可以了，'+
+      '再按「套用」才寫入策略與報告。</div>'+
+      '<button type="button" class="builder-cta'+(ready?" ready":"")+'" id="applyConditions" '+(ready&&!ui.btRunning&&!ui.aiOpt.running&&!ui.autoOptLoop.running?"":"disabled")+'>'+
+        (ui.btRunning?"試跑計算中…":(ready?(ui.priceDb&&ui.priceDb.count?"先試跑這一組（不套用）":"先試跑這一組（尚未匯入股價資料庫）"):"先選一個條件"))+'</button>'+
+      '<button type="button" class="btn" data-base-opt-current="1" style="width:100%;justify-content:center;padding:13px 14px"'+
+        (ready&&!ui.btRunning&&!ui.aiOpt.running&&!ui.autoOptLoop.running?"":" disabled")+'>'+
+        '以目前整組為固定基礎，自動優化（AI 組合其他條件）</button>'+
+      trialResultHTML(st)+
     '</div></section>'+
     foldHTML("builderx","條件參數與其他操作","參數規則・資料支援・建立新策略・清除條件，要用到再打開",builderExtra)+
     aiOptPanelHTML(st)+
@@ -16896,7 +16962,7 @@ function manualTrialLive(st,trialId){
 function chatBacktestBtnHTML(st){
   return '<div class="msg-actions"><button type="button" '+
     'class="btn primary" data-chat-backtest="'+st.id+'">'+
-    '用加上去的條件跑回測</button></div>';
+    '用加上去的條件先試跑（不套用）</button></div>';
 }
 function scrollResearchChat(){
   /* 最新訊息在最上面（King 指定），捲到第一則 */
@@ -16916,15 +16982,17 @@ function startChatBacktest(st){
   var r=researchOf(st), p=st.params;
   st.code=generatedCode(st);
   var oldSnap=st.appliedSnapshot||null;
-  pushChat(st,"bot",null,'<p>這次要跑的項目：<b>'+
+  pushChat(st,"bot",null,'<p>這次先試跑的項目：<b>'+
     condDiffListHTML(oldSnap?oldSnap.conditions:[],oldSnap?oldSnap.params:{},
       r.conditions,p)+
     '</b>'+condDiffLegendHTML(!!oldSnap)+
-    '。準備用回測引擎跑回測：比先前好就直接套用到「'+
-    esc(st.name)+'」並跳視窗通知；較差不自動覆蓋、報告維持先前結果，'+
-    '但結果會留「一鍵套用這次條件」按鈕，想用按一下就套用。'+
-    '訓練／驗證切分開啟時，套用判定只看訓練期，驗證期只顯示對照。</p>');
-  queueBacktest(st,st,{manual:true});
+    '。先跑出一版報酬率給你看，<b>還不套用</b>：「'+
+    esc(st.name)+'」的報告、持股與交易紀錄維持先前結果，'+
+    '條件也留在上方條件格。跑完你可以再加條件重新試跑，'+
+    '或按「以這組為固定基礎，直接做 AI 優化」讓 AI 組合其他條件，'+
+    '覺得報酬率可以了，再按「套用這一組」才寫入。'+
+    '訓練／驗證切分開啟時，比較只看訓練期，驗證期只顯示對照。</p>');
+  queueBacktest(st,st,{manual:true,trialOnly:true});
   touch();
   maybeRunPendingBacktest(function(){ renderAll(); scrollResearchChat(); });
 }
@@ -16986,7 +17054,7 @@ function localReplyHTML(st,text){
   if(parsed.action==="backtest"){
     var res1=hasWork?applyParsed(st,parsed):null;
     st.code=generatedCode(st);
-    queueBacktest(st,st,{manual:true});
+    queueBacktest(st,st,{manual:true,trialOnly:true});
     var snap0=st.appliedSnapshot||null;
     return (res1&&res1.applied.length?'<p>這次要試的項目：<b>'+
       condDiffListHTML(snap0?snap0.conditions:[],snap0?snap0.params:{},
@@ -16996,7 +17064,7 @@ function localReplyHTML(st,text){
         (parsed.params.exitBelowQuarter
           ?"加跌破"+(st.params.exitMaDays||60)+"日均線出場"
           :"取消跌破均線出場")+'</b>。</p>':"")+
-      '<p>準備用回測引擎跑回測（全市場逐檔計算，進度顯示在上方「股價資料庫・回測引擎」面板）。比先前好就直接套用並跳視窗通知；較差不自動覆蓋，但結果會留「一鍵套用這次條件」按鈕，想用按一下就套用。訓練／驗證切分開啟時，套用判定只看訓練期，驗證期只顯示對照。</p>';
+      '<p>先試跑一版報酬率（全市場逐檔計算），<b>還不套用</b>：報告維持先前結果、條件留在上方條件格。跑完可再加條件重跑，或以這組為固定基礎按自動優化讓 AI 組合其他條件，滿意再按「套用這一組」。訓練／驗證切分開啟時，比較只看訓練期，驗證期只顯示對照。</p>';
   }
   if(hasWork){
     var res=applyParsed(st,parsed);
@@ -17329,8 +17397,8 @@ function submitChat(st,raw,after){
     }else if(applied.action==="report"){
       ui.pendingTab="report";
     }else if(applied.action==="backtest"){
-      queueBacktest(st,st,{manual:true});
-      html+='<p>準備用回測引擎跑回測，結果接著回報；比先前好就直接套用並跳視窗通知；較差不自動覆蓋，但結果會留「一鍵套用這次條件」按鈕，想用按一下就套用。訓練／驗證切分開啟時，套用判定只看訓練期，驗證期只顯示對照。未納入的條件會逐項明說原因。</p>';
+      queueBacktest(st,st,{manual:true,trialOnly:true});
+      html+='<p>先試跑一版報酬率，結果接著回報，<b>還不套用</b>：報告維持先前結果、條件留在上方條件格。跑完可再加條件重跑，或以這組為固定基礎按自動優化讓 AI 組合其他條件，滿意再按「套用這一組」。訓練／驗證切分開啟時，比較只看訓練期，驗證期只顯示對照。未納入的條件會逐項明說原因。</p>';
     }else if(applied.action==="create"&&researchOf(st).conditions.length){
       html+=localReplyHTML(st,"建立新策略");
     }else if(applied.changed){
@@ -17516,7 +17584,7 @@ function bindResearch(st){
       (hasDb
         ?'<p>正在用股價資料庫跑回測：比先前好就直接套用到「'+
           esc(st.name)+'」並跳視窗通知；較差不自動覆蓋、報告維持先前結果，'+
-          '但結果會留「一鍵套用這次條件」按鈕，想用按一下就套用。</p>'
+          '但結果會留「套用這一組」按鈕，想用按一下就套用。</p>'
         :'<p>尚未匯入股價資料庫，這次先填條件與參數、不跑回測，'+
           '不會拿既有淨值冒充；匯入後按「用股價資料庫跑回測」即可真跑。</p>'));
     touch();
@@ -17613,6 +17681,49 @@ function bindResearch(st){
         params:row.params,
         label:"變體定稿（"+row.group+"・"+row.name+"）",
         source:"條件排列組合變體定稿一鍵套用（"+row.group+"・"+row.name+"）"});
+    });
+  });
+  document.querySelectorAll("[data-ai-tobuilder]").forEach(function(b){
+    b.addEventListener("click",function(){
+      if(ui.btRunning||ui.aiOpt.running||ui.autoOptLoop.running){
+        toast("回測或 AI 優化進行中，先等它完成"); return;
+      }
+      var idx=+b.getAttribute("data-ai-tobuilder");
+      var rows=(ui.aiOpt.results&&ui.aiOpt.results.rows)||[];
+      var row=rows[idx];
+      if(!row) return;
+      /* 帶回條件格再調整（King 定版）：不套用、不覆蓋報告。
+         這一組全部標固定基礎，你再加的條件按優化時也一起固定，
+         AI 只能再組合其他條件、不可拿掉這些。 */
+      var conds=cloneJSON(row.conditions).slice(0,MAX_CONDITIONS);
+      conds.forEach(function(c){ c.baseFixed=true; });
+      r.conditions=conds;
+      Object.assign(st.params,cloneJSON(row.params||{}));
+      enforceFixedEffective(r.conditions,st.params);
+      st.code=generatedCode(st);
+      ui.researchSel=null; ui.lastTrial=null;
+      var condsText=appliedCondsText(r.conditions,st.params);
+      pushChat(st,"bot",null,'<p><b>已把這一組帶回上方條件格（還沒有套用）</b>：'+
+        esc(condsText)+'，'+esc(freqSwap(st.params.rebalance))+
+        (row.metrics?'；這一組年化 <b class="'+cls(row.metrics.cagr)+'">'+
+          fmtPct(row.metrics.cagr)+'</b>、夏普 '+
+          (row.metrics.sharpe==null?"—":row.metrics.sharpe.toFixed(2))+
+          '、最大回撤 '+fmtPct(row.metrics.maxDD):"")+
+        '。報告、持股與交易紀錄維持先前結果。</p>'+
+        '<p class="small muted">這一組已全部標為固定基礎。你有想法就再加固定條件，'+
+        '然後按「以目前整組為固定基礎，自動優化」讓 AI 再組合其他條件；'+
+        '或先試跑看加了條件後的報酬率。覺得可以了，再按套用。</p>'+
+        '<div class="msg-actions">'+
+        '<button type="button" class="btn primary" data-base-opt-current="1">以目前整組為固定基礎，自動優化</button>'+
+        '<button type="button" class="btn" data-chat-backtest="'+st.id+'">先試跑這一組（不套用）</button>'+
+        '<button type="button" class="btn" data-goto-cond-grid="1">繼續加條件</button></div>');
+      touch(); renderAll();
+      var builder=document.querySelector(".research-hero .builder");
+      if(builder){
+        builder.style.scrollMarginTop="76px";
+        builder.scrollIntoView({behavior:"smooth",block:"start"});
+      }
+      toast("已帶回條件格（不套用）：可再加固定條件後再按自動優化");
     });
   });
   var clearBtn=document.getElementById("clearConditions");
@@ -18177,7 +18288,7 @@ function priceDbPanelHTML(st){
     '<div class="gemini-actions">'+
     '<button type="button" class="btn primary" data-open-import="prices">匯入股價資料庫</button>'+
     '<button type="button" class="btn" id="runBacktestBtn2"'+(ui.btRunning?" disabled":"")+'>'+
-    (ui.btRunning?"回測計算中…":"用目前條件跑回測")+'</button>'+
+    (ui.btRunning?"試跑計算中…":"先試跑目前條件（不套用）")+'</button>'+
     (db&&db.count?'<button type="button" class="btn danger" id="clearPriceDbPanel">'+
       (ui.priceClearArmed?"確定清除？再按一次":"清除股價資料庫")+'</button>':"")+
     '</div></section>';
@@ -21193,6 +21304,7 @@ function applyManualTrial(trialId){
     captureAppliedSnapshot(st,trial.metrics,
       trial.result.meta.avgHoldDays);
     delete ui.manualTrials[trialId];
+    if(ui.lastTrial&&ui.lastTrial.trialId===trialId) ui.lastTrial=null;
     ui.hoverIdx=null; ui.monthFilter=null; ui.tradePage=1;
     pushChat(st,"bot",null,'<p><b>已一鍵套用這次手改條件</b>（'+
       esc(appliedCondsText(researchOf(st).conditions,st.params))+
@@ -21338,8 +21450,9 @@ function startBaseOptFlow(st,conds,params){
         esc(appliedCondsText(top.conditions,top.params))+'</b>。':"")+
       esc(ao.note||"")+'</p>'+
       '<p class="small muted">報告、持股與交易紀錄仍是先前結果，'+
-      '沒有被自動覆蓋；要採用哪一組，到上方「條件排列組合」'+
-      '比較表按該列「一鍵套用定稿並回測」，或選波段／趨勢版。</p>'+
+      '沒有被自動覆蓋；覺得報酬率可以了，到上方「條件排列組合」'+
+      '比較表按該列「套用這一組並回測」；還想調整，按該列'+
+      '「帶回條件格再調整（不套用）」，再加固定條件後再按一次優化。</p>'+
       '<div class="msg-actions"><button type="button" class="btn primary" '+
       'data-goto-ai-opt-panel="1">看條件組合比較表（本頁上方）</button></div>');
     st.updatedAt=Date.now(); save(); renderAll();
@@ -21381,6 +21494,19 @@ document.addEventListener("click",function(e){
     return;
   }
   /* 看本頁上方的條件排列組合區塊：只捲動同一頁，不切頁籤 */
+  var cg=e.target.closest("[data-goto-cond-grid]");
+  if(cg&&!cg.disabled){
+    e.stopPropagation();
+    if(ui.tab!=="research"){ ui.tab="research"; renderAll(); }
+    var grid=document.getElementById("condGrid")||
+      document.querySelector(".research-hero .builder");
+    if(grid){
+      grid.style.scrollMarginTop="76px";
+      grid.scrollIntoView({behavior:"smooth",block:"start"});
+    }
+    toast("在這裡加條件，加好按「先試跑這一組」或「自動優化」");
+    return;
+  }
   var g=e.target.closest("[data-goto-ai-opt-panel]");
   if(g&&!g.disabled){
     e.stopPropagation();
@@ -21392,6 +21518,12 @@ document.addEventListener("click",function(e){
 function runBacktestFlow(st,opts){
   opts=opts||{};
   var manual=!!opts.manual;
+  /* 試跑模式（King 定版）：選好條件先跑一版報酬率，還不套用。
+     不管比先前好或差都不自動寫入報告、條件留在條件格，
+     可再加條件重跑、或以這組為固定基礎自動優化，
+     滿意才按套用。一鍵套用預設版（manual 非 trialOnly）
+     維持原本較好直接套用的行為。 */
+  var trialOnly=!!opts.trialOnly;
   var baseline=manual?manualBaseline(st):null;
   var r=researchOf(st), split=splitConditions(r.conditions);
   if(!r.conditions.length)
@@ -21658,11 +21790,11 @@ function runBacktestFlow(st,opts){
         '、最大回撤 '+fmtPct(data.valid.maxDD)+
         '）。報告頁「訓練期／驗證期」表有完整對照。</p>';
     }
-    if(manual&&baseline&&cmpNewM&&!manualBetter){
-      /* 較差（或相同）：不自動覆蓋，報告／持股／交易維持先前，
-         條件與參數恢復快照；但試跑結果保留下來，訊息永遠留
-         「一鍵套用這次條件」按鈕，年化好看想用就按一下套用，
-         不用重新選條件（King 定版）。 */
+    if(manual&&cmpNewM&&(trialOnly||(baseline&&!manualBetter))){
+      /* 試跑（或一鍵預設版較差）：不覆蓋報告／持股／交易。
+         試跑模式條件與參數留在條件格不還原，讓 King 繼續
+         加條件或以這組為固定基礎優化；結果保留下來，
+         滿意按「套用這一組」才寫入（King 定版）。 */
       var trialId="mt"+Date.now().toString(36)+
         Math.floor(Math.random()*1e6).toString(36);
       var trialConds=cloneJSON(researchOf(st).conditions);
@@ -21676,9 +21808,6 @@ function runBacktestFlow(st,opts){
         metrics:newM,cmpMetrics:cmpNewM,cmpLabel:cmpLabel};
       st.pendingManualTrial={id:trialId,conditions:trialConds,
         params:trialParams,createdAt:new Date().toISOString()};
-      /* 試跑條件存清單保留最近 5 次：舊回覆的「一鍵套用這次
-         條件」按鈕重新整理後還按得下去（用保留條件重跑套用），
-         不會被下一次試跑蓋掉變成按了沒反應（King 回報） */
       if(!Array.isArray(st.pendingManualTrials))
         st.pendingManualTrials=[];
       st.pendingManualTrials=st.pendingManualTrials.filter(
@@ -21686,46 +21815,61 @@ function runBacktestFlow(st,opts){
       st.pendingManualTrials.push(st.pendingManualTrial);
       if(st.pendingManualTrials.length>5)
         st.pendingManualTrials=st.pendingManualTrials.slice(-5);
+      var cmpNote="";
+      if(baseline&&cmpOldScore!=null&&newScore!=null)
+        cmpNote=cmpLabel+"綜合評分 "+newScore.toFixed(3)+"，先前 "+
+          cmpOldScore.toFixed(3)+"（"+
+          (manualBetter?"這組比先前好":"這組沒有贏先前")+
+          (useTrain?"；比較只看訓練期，驗證期只顯示":"")+"）。";
+      else
+        cmpNote="沒有先前結果可比較，這是第一版試跑數字。";
+      if(trialOnly)
+        ui.lastTrial={strategyId:st.id,trialId:trialId,
+          conditions:trialConds,params:trialParams,
+          condsText:appliedCondsText(trialConds,trialParams),
+          metrics:newM,cmpMetrics:cmpNewM,cmpLabel:cmpLabel,
+          cmpNote:cmpNote};
       var reverted=false;
-      if(baseline.snapshot){
+      if(!trialOnly&&baseline&&baseline.snapshot){
         researchOf(st).conditions=cloneJSON(baseline.snapshot.conditions);
         st.params=cloneJSON(baseline.snapshot.params);
         st.code=generatedCode(st);
         ui.researchSel=null;
         reverted=true;
       }
-      var worseHtml='<p>回測完成，這次手動改的條件<b>綜合評分沒有贏先前，尚未自動套用</b>：'+
-        cmpLabel+'綜合評分 '+newScore.toFixed(3)+'，先前 '+
-        cmpOldScore.toFixed(3)+
-        (useTrain?'（判定只看訓練期，驗證期只顯示、不參與判定）'
-          :(splitCfg?'（期間未跨切分日，這次以全期間判定）':""))+
-        '。報告、持股與交易紀錄維持先前結果'+
-        (reverted?'，條件與參數已恢復先前套用的組合。':
-          '；沒有先前條件快照可恢復，條件空位保留這次試的組合，報告仍是先前結果。')+'</p>'+
+      var worseHtml='<p>'+(trialOnly
+          ?'<b>試跑完成，這一版還沒有套用</b>：'
+          :'回測完成，這次條件<b>綜合評分沒有贏先前，尚未自動套用</b>：')+
+        esc(cmpNote)+
+        '報告、持股與交易紀錄維持先前結果'+
+        (trialOnly
+          ?'，條件留在上方條件格，沒有被還原。'
+          :(reverted?'，條件與參數已恢復先前套用的組合。':
+            '；沒有先前條件快照可恢復，條件空位保留這次試的組合，報告仍是先前結果。'))+'</p>'+
         '<div class="metric-row">'+
-        '<div class="metric-cell"><div class="k">年化報酬（這次・'+cmpLabel+'）</div><div class="v num '+cls(cmpNewM.cagr)+'">'+fmtPct(cmpNewM.cagr)+'</div></div>'+
-        '<div class="metric-cell"><div class="k">夏普比率（這次・'+cmpLabel+'）</div><div class="v num">'+(cmpNewM.sharpe==null?"—":cmpNewM.sharpe.toFixed(2))+'</div></div>'+
-        '<div class="metric-cell"><div class="k">最大回撤（這次・'+cmpLabel+'）</div><div class="v num '+cls(cmpNewM.maxDD)+'">'+fmtPct(cmpNewM.maxDD)+'</div></div>'+
-        '<div class="metric-cell"><div class="k">波動率（這次・'+cmpLabel+'）</div><div class="v num">'+fmtPct(cmpNewM.vol).replace("+","")+'</div></div></div>'+
-        manualCompareHTML(cmpOldM,cmpNewM,cmpOldScore,newScore,cmpLabel)+
+        '<div class="metric-cell"><div class="k">年化報酬（試跑・'+cmpLabel+'）</div><div class="v num '+cls(cmpNewM.cagr)+'">'+fmtPct(cmpNewM.cagr)+'</div></div>'+
+        '<div class="metric-cell"><div class="k">夏普比率（試跑・'+cmpLabel+'）</div><div class="v num">'+(cmpNewM.sharpe==null?"—":cmpNewM.sharpe.toFixed(2))+'</div></div>'+
+        '<div class="metric-cell"><div class="k">最大回撤（試跑・'+cmpLabel+'）</div><div class="v num '+cls(cmpNewM.maxDD)+'">'+fmtPct(cmpNewM.maxDD)+'</div></div>'+
+        '<div class="metric-cell"><div class="k">波動率（試跑・'+cmpLabel+'）</div><div class="v num">'+fmtPct(cmpNewM.vol).replace("+","")+'</div></div></div>'+
+        (baseline&&cmpOldM
+          ?manualCompareHTML(cmpOldM,cmpNewM,cmpOldScore,newScore,cmpLabel):"")+
         splitLine(splitData,"這次")+
-        '<p>這次試的項目：<b>'+diffListHTML+'</b>'+diffLegendHTML+'，'+
+        '<p>這次試跑的項目：<b>'+diffListHTML+'</b>'+diffLegendHTML+'，'+
         '全市場 '+fmtNum(result.meta.universeCount)+' 檔、'+
         fmtShortDate(result.meta.periodStart)+' 至 '+fmtShortDate(result.meta.periodEnd)+
         '，成本跟參數一致（'+esc(costText(trialParams))+'）已計入。</p>'+
         skippedNoteHTML(split.skipped,trialParams)+
-        '<p class="small muted">綜合評分與 AI 自動優化同一口徑（年化／夏普／最大回撤）'+
-        (useTrain?'，判定只看訓練期':"")+
-        '。年化好看但綜合評分沒贏，是因為評分同時看夏普與最大回撤；'+
-        '你要用這組條件，按下方「一鍵套用這次條件」就直接套用並更新報告，不用重新選條件。'+
-        '也可以不用先套用，直接按「以這組為固定基礎，直接做 AI 優化」：'+
-        '連的是 AI 研究的條件排列組合，就在這一頁原地開始、不跳到「AI 優化」頁籤'+
-        '（那頁跑的是條件下的參數排列組合，是另一種）；這組條件與參數整組固定不可拿掉、'+
-        '換股方式鎖定，AI 把其他所有有資料的條件排列組合加進來逐批真回測，'+
-        '報告維持先前結果，跑完你選套用定稿才覆蓋。'+
-        '下次跑出綜合評分比先前好的結果會直接自動套用並跳視窗通知。</p>'+
-        '<div class="msg-actions"><button type="button" class="btn primary" data-manual-apply="'+trialId+'">一鍵套用這次條件</button>'+
-        '<button type="button" class="btn" data-manual-base-opt="'+trialId+'">以這組為固定基礎，直接做 AI 優化</button>'+
+        '<p class="small muted">接下來你自己決定：'+
+        '<b>再加條件</b>就直接在上方條件格加，改好按「先試跑這一組」跑新的一版；'+
+        '<b>自動優化</b>按「以這組為固定基礎，自動優化」，這組條件與參數整組固定不可拿掉、'+
+        '換股方式鎖定，AI 把其他所有有資料的條件排列組合加進來逐批真回測'+
+        '（條件排列組合，就在這一頁原地開始，不跳到「AI 優化」頁籤，'+
+        '那頁跑的是條件下的參數排列組合）；優化結果可以帶回條件格、'+
+        '再加你想固定的條件、再按一次優化。'+
+        '<b>覺得報酬率可以了</b>，再按「套用這一組」才寫入策略與報告。</p>'+
+        '<div class="msg-actions"><button type="button" class="btn primary" data-manual-apply="'+trialId+'">套用這一組</button>'+
+        '<button type="button" class="btn" data-manual-base-opt="'+trialId+'">以這組為固定基礎，自動優化</button>'+
+        '<button type="button" class="btn" data-goto-cond-grid="1">繼續加條件</button>'+
         '<button type="button" class="btn" data-goto-report="1">看完整報告（先前結果）</button></div>';
       return worseHtml;
     }
@@ -21794,7 +21938,8 @@ function runBacktestFlow(st,opts){
 var pendingBacktest=null;
 function queueBacktest(targetSt,chatSt,opts){
   pendingBacktest={targetId:targetSt.id,chatId:(chatSt||targetSt).id,
-    manual:!!(opts&&opts.manual)};
+    manual:!!(opts&&opts.manual),
+    trialOnly:!!(opts&&opts.trialOnly)};
 }
 function maybeRunPendingBacktest(after){
   if(!pendingBacktest){ if(after) after(); return; }
@@ -21806,7 +21951,7 @@ function maybeRunPendingBacktest(after){
   });
   if(!target){ if(after) after(); return; }
   if(after) after(); /* 先顯示「準備跑回測」訊息與進度區 */
-  runBacktestFlow(target,{manual:pend.manual}).then(function(html){
+  runBacktestFlow(target,{manual:pend.manual,trialOnly:pend.trialOnly}).then(function(html){
     pushChat(chat||target,"bot",null,html);
     touch();
     if(after) after();
