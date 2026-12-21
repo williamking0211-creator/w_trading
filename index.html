@@ -3367,7 +3367,7 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   dividend:{status:"loading",count:0,rows:0,parsedCount:0,latestAvail:null,generated:"",importedAt:null,summaries:{}},
   dividendImport:{busy:false,text:"",pct:null,msg:""}, dividendClearArmed:false,
   btRunning:false, btText:"", btPct:0, siOpen:null, manualTrials:{}, startInvestMsg:null, startInvestBusy:false,
-  aiOpt:{running:false,direction:"",progress:"",results:null,note:"",fieldCheck:null,stopRequested:false,autoGoal:null}, baseOptInline:null, applyStatus:null,
+  aiOpt:{running:false,direction:"",progress:"",results:null,note:"",noteKind:"",fieldCheck:null,stopRequested:false,autoGoal:null}, baseOptInline:null, applyStatus:null,
   autoOptLoop:{running:false,stopRequested:false,rounds:10,progress:"",note:"",session:null,confirmApply:false,instruction:"",model:"gemini",branchTop:3},
   fixedSignal:{running:false,progress:"",note:"",error:""},
   optSub:"overview", optIntroOpen:false, optRulesOpen:false, optBranchOpen:false, optAdvOpen:false, optFailedOpen:true,
@@ -3497,11 +3497,11 @@ function fmtFullDate(s){
   return p[0]+"/"+parseInt(p[1],10)+"/"+parseInt(p[2],10);
 }
 var toastTimer=null;
-function toast(msg){
+function toast(msg,ms){
   var t=document.getElementById("toast");
   t.textContent=msg; t.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer=setTimeout(function(){ t.classList.remove("show"); },2600);
+  toastTimer=setTimeout(function(){ t.classList.remove("show"); },ms||2600);
 }
 
 /* ---------- 指標計算（全部由匯入資料即時算） ---------- */
@@ -14275,7 +14275,11 @@ function runAiOptimization(st,direction,opts){
     catch(e){ ui.aiOpt.stopRequested=false;
       ui.aiOpt.note="條件組合優化沒有跑成："+
         ((e&&e.message)||"未知錯誤")+"。既有策略資料沒有被改動。";
-      renderContent(); return Promise.resolve(); }
+      ui.aiOpt.noteKind="blocked";
+      renderContent();
+      aiOptBlockedFeedback(opts,"尋優沒有跑成："+
+        ((e&&e.message)||"未知錯誤"));
+      return Promise.resolve(); }
     if(opts.onResults) opts.onResults(ui.aiOpt.results);
     return single.then(function(res){
       if(ui.aiOpt.stopRequested&&ui.aiOpt.results&&
@@ -14291,6 +14295,7 @@ function runAiOptimization(st,direction,opts){
   if(ui.aiOpt.running||ui.aiOpt.autoGoal||ui.btRunning||
       ui.autoOptLoop.running||ui.fixedSignal.running){
     toast("回測或 AI 優化進行中，先等它完成，或按終止尋優");
+    renderContent();
     return Promise.resolve();
   }
   ui.aiOpt.stopRequested=false;
@@ -14436,11 +14441,24 @@ function runAiOptimization(st,direction,opts){
   }
   return round();
 }
+/* 尋優被擋下時的即時回饋（King 2026-12-21 手機版回報
+   「按了尋優沒反應」）：以前只把原因寫在 AI 快捷選項下方
+   一段小字，按鈕不變、沒有提示，手機上按下去當下看不到
+   就像沒反應。現在原因移到按鈕正下方警示框（aiOptPanelHTML），
+   再跳提示浮層並自動捲到原因處；從字卡按的固定基礎流程
+   本來就會在字卡下面展開＋提示，不重複跳。 */
+function aiOptBlockedFeedback(opts,shortMsg){
+  if(opts&&opts.baseConditions) return;
+  toast(shortMsg,5200);
+  var el=document.getElementById("aiOptNote");
+  if(el) el.scrollIntoView({behavior:"smooth",block:"center"});
+}
 function runAiOptimizationOnce(st,direction,opts){
   opts=opts||{};
   if(ui.aiOpt.running||ui.btRunning||ui.autoOptLoop.running||
       ui.fixedSignal.running){
-    toast("回測或 AI 優化進行中，先等它完成"); return Promise.resolve();
+    toast("回測或 AI 優化進行中，先等它完成");
+    renderContent(); return Promise.resolve();
   }
   direction=String(direction||"").trim();
   /* 固定基礎流程（King 定版）：研究對話選完的那組直接當基準，
@@ -14542,26 +14560,32 @@ function runAiOptimizationOnce(st,direction,opts){
     ui.aiOpt.results&&ui.aiOpt.results.rows&&
     ui.aiOpt.results.rows.length);
   if(!baseConds.length){
-    ui.aiOpt.note="還沒有基準條件：先在上方選條件，再按「開始條件組合優化」；方向欄寫波段／趨勢／籌碼等只引導挑組合，不用先套用任何一版。";
+    ui.aiOpt.note="尋優沒有開始：還沒有基準條件，先在上方選條件，再按「開始條件組合優化」；方向欄寫波段／趨勢／籌碼等只引導挑組合，不用先套用任何一版。";
+    ui.aiOpt.noteKind="blocked";
     if(!continuingEarly) ui.aiOpt.results=null;
     else ui.aiOpt.results.roundFailed=ui.aiOpt.note;
     renderContent();
+    aiOptBlockedFeedback(opts,"尋優沒有開始：還沒有基準條件，先選條件再按");
     return Promise.resolve();
   }
   if(!ui.priceDb||!ui.priceDb.count){
-    ui.aiOpt.note="尚未匯入股價資料庫，條件組合優化無法真跑，不會假裝有結果。先匯入股價資料庫再跑。";
+    ui.aiOpt.note="尋優沒有開始：尚未匯入股價資料庫，條件組合優化無法真跑，不會假裝有結果。先匯入股價資料庫再跑。";
+    ui.aiOpt.noteKind="blocked";
     if(!continuingEarly) ui.aiOpt.results=null;
     else ui.aiOpt.results.roundFailed=ui.aiOpt.note;
     renderContent();
+    aiOptBlockedFeedback(opts,"尋優沒有開始：尚未匯入股價資料庫");
     return Promise.resolve();
   }
   var split=splitCfgOf(goal);
   var splitErr=splitErrorOf(goal,baseParams.start,baseParams.end);
   if(splitErr){
-    ui.aiOpt.note=splitErr;
+    ui.aiOpt.note="尋優沒有開始："+splitErr;
+    ui.aiOpt.noteKind="blocked";
     if(!continuingEarly) ui.aiOpt.results=null;
     else ui.aiOpt.results.roundFailed=ui.aiOpt.note;
     renderContent();
+    aiOptBlockedFeedback(opts,"尋優沒有開始："+splitErr);
     return Promise.resolve();
   }
   function evalParams(p){
@@ -14569,13 +14593,18 @@ function runAiOptimizationOnce(st,direction,opts){
   }
   var baseSplit=splitConditions(baseConds);
   if(baseSplit.skipped.length){
-    ui.aiOpt.note="原本固定條件有缺資料，無法完整真跑，先不排列組合以免拿少了條件的版本冒充原條件："+
+    ui.aiOpt.note="尋優沒有開始：原本固定條件有缺資料，無法完整真跑，先不排列組合以免拿少了條件的版本冒充原條件："+
       baseSplit.skipped.map(function(x){
         return condLabel(x.cond,baseParams)+"（"+x.reason+"）";
       }).join("；")+"。匯入對應資料庫或移除該條件後再按。";
+    ui.aiOpt.noteKind="blocked";
     if(!continuingEarly) ui.aiOpt.results=null;
     else ui.aiOpt.results.roundFailed=ui.aiOpt.note;
     renderContent();
+    aiOptBlockedFeedback(opts,"尋優沒有開始：有條件缺資料（"+
+      baseSplit.skipped.map(function(x){
+        return condLabel(x.cond,baseParams); }).join("、")+
+      "），原因就在按鈕下方");
     return Promise.resolve();
   }
   /* King 定版：原本條件整組固定（條件與參數都不動、不優化
@@ -14610,6 +14639,7 @@ function runAiOptimizationOnce(st,direction,opts){
   var continuing=continuingEarly;
   var prevResults=continuing?ui.aiOpt.results:null;
   ui.aiOpt.running=true;
+  ui.aiOpt.noteKind="";
   ui.aiOpt.note=continuing
     ?"同一趟條件尋優接續中：上一輪 24 組已跑完，自動接著跑第 "+
      opts._roundNo+" 輪新組合找最高報酬"+
@@ -17044,7 +17074,8 @@ function runAutoOptLoop(st,rounds,opts){
   var loop=ui.autoOptLoop;
   if(loop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.btRunning||
       ui.fixedSignal.running){
-    toast("回測或 AI 優化進行中，先等它完成"); return Promise.resolve();
+    toast("回測或 AI 優化進行中，先等它完成");
+    renderContent(); return Promise.resolve();
   }
   rounds=Math.round(+rounds)||10;
   rounds=Math.min(300,Math.max(1,rounds));
@@ -17246,17 +17277,25 @@ function runAutoOptLoop(st,rounds,opts){
       function(c){ return front.indexOf(c)<0; }));
   }
   loop.session=session;
+  /* 被擋下也要即時跳提示（手機版按了像沒反應，King
+     2026-12-21）：原因同時寫在下方警示框，提示先講結論。
+     研究佇列逐方向跑的不跳，避免連續彈提示。 */
+  function autoOptBlocked(shortMsg){
+    session.finished=true; renderContent();
+    if(!opts.onlyDirection) toast(shortMsg,5200);
+    return Promise.resolve();
+  }
   if(splitErr){
     session.error=splitErr;
-    session.finished=true; renderContent(); return Promise.resolve();
+    return autoOptBlocked("自動優化沒有開始："+splitErr);
   }
   if(!origConds.length){
     session.error="目前條件格是空的，無法真跑自動優化。若已在研究方向寫了條件，先到「AI 研究」研究目標按「儲存研究目標」解析填入，或選條件（例如「突破高點」）再按開始。";
-    session.finished=true; renderContent(); return Promise.resolve();
+    return autoOptBlocked("自動優化沒有開始：目前條件格是空的，先選條件再按");
   }
   if(!ui.priceDb||!ui.priceDb.count){
     session.error="尚未匯入股價資料庫，自動優化無法真跑，不會假裝有結果。先匯入股價資料庫（fetch_all.js 下載後匯入 wpro_股價資料庫_XX.json）再開始。";
-    session.finished=true; renderContent(); return Promise.resolve();
+    return autoOptBlocked("自動優化沒有開始：尚未匯入股價資料庫");
   }
   var split=splitConditions(origConds);
   if(split.skipped.length){
@@ -17264,7 +17303,10 @@ function runAutoOptLoop(st,rounds,opts){
       split.skipped.map(function(x){
         return condLabel(x.cond,origParams)+"（"+x.reason+"）"; }).join("；")+
       "。匯入對應資料庫或移除該條件後再開始。";
-    session.finished=true; renderContent(); return Promise.resolve();
+    return autoOptBlocked("自動優化沒有開始：有條件缺資料（"+
+      split.skipped.map(function(x){
+        return condLabel(x.cond,origParams); }).join("、")+
+      "），原因就在下方警示框");
   }
   bucket.runCount=(bucket.runCount||0)+1;
   session.runNo=bucket.runCount;
@@ -21077,6 +21119,7 @@ function askOptAI(st,text){
 function bindAutoOptControls(st){
   var startBtn=document.getElementById("startAutoOpt");
   if(startBtn) startBtn.addEventListener("click",function(){
+    startBtn.disabled=true; startBtn.textContent="檢查中…";
     var loop=ui.autoOptLoop;
     var roundsInp=document.getElementById("optRounds")||
       document.getElementById("autoOptRounds");
@@ -21098,6 +21141,7 @@ function bindAutoOptControls(st){
   if(stopBtn) stopBtn.addEventListener("click",stopAutoOptLoop);
   document.querySelectorAll("[data-start-auto]").forEach(function(b){
     b.addEventListener("click",function(){
+      b.disabled=true; b.textContent="檢查中…";
       runAutoOptLoop(st,ui.autoOptLoop.rounds||10,{
         instruction:ui.autoOptLoop.instruction,model:ui.autoOptLoop.model,
         branchTop:ui.autoOptLoop.branchTop});});});
@@ -22210,7 +22254,9 @@ function aiOptPanelHTML(st){
     '<span class="small muted">一鍵套用會把條件與參數填入上方條件欄，已匯入股價資料庫就直接跑回測（比先前好直接套用，較差留一鍵套用按鈕）；營業利益成長需補充資料庫、稅後淨利成長需歷史基本面，未匯入會明說未納入。下方快捷選項由 AI 依目前策略自動生成（含波段與趨勢），不是固定幾項；按「AI 重新生成快捷選項」換一組。</span></div>'+
     ((applyStatusCurrent(st)&&ui.applyStatus.kind==="preset")
       ?applyStatusHTML(st):"")+
-    quickGenHTML(st,"data-followup")+
+    /* 狀況與被擋下的原因就放在按鈕正下方（King 2026-12-21
+       手機版：以前放在 AI 快捷選項下方，按下去當下看不到，
+       像沒反應）；被擋下用警示框＋role=alert 明說沒開始。 */
     (inlineActive
       ?'<p class="small" style="margin:10px 0 0"><b>這次固定基礎自動優化的狀況與結果在你按的那張字卡下面</b>（'+
        ((ao.running||ao.autoGoal)?"進行中，進度在那裡即時更新":"已停下並展開")+
@@ -22218,7 +22264,10 @@ function aiOptPanelHTML(st){
        '<div class="gemini-actions"><button type="button" class="btn primary" '+
        'data-goto-base-opt-inline="1">回到字卡下面看'+((ao.running||ao.autoGoal)?"進度":"結果")+'</button></div>'
       :(ao.progress?'<p class="small" style="margin:10px 0 0">'+esc(ao.progress)+'</p>':"")+
-       (ao.note?'<p class="small" style="margin:10px 0 0">'+esc(ao.note)+'</p>':""))+
+       (ao.note?(ao.noteKind==="blocked"
+         ?'<div class="auto-opt-warn" id="aiOptNote" role="alert" style="margin-top:10px">'+esc(ao.note)+'</div>'
+         :'<p class="small" id="aiOptNote" style="margin:10px 0 0">'+esc(ao.note)+'</p>'):""))+
+    quickGenHTML(st,"data-followup")+
     fieldHTML+tableHTML+'</section>';
 }
 function dataQualityHTML(){
@@ -23797,12 +23846,17 @@ function bindResearch(st){
   var aiOptBtn=document.getElementById("runAiOpt");
   if(aiOptBtn) aiOptBtn.addEventListener("click",function(){
     var inp=document.getElementById("aiOptDirection");
+    /* 按下去立刻有反應（手機版）：先變「檢查中…」並停用，
+       開始跑或被擋下都會重繪成正確狀態與原因。 */
+    aiOptBtn.disabled=true; aiOptBtn.textContent="檢查中…";
     runAiOptimization(st,inp?inp.value:"");
   });
   var aiOptSingleBtn=document.getElementById("runAiOptSingle");
   if(aiOptSingleBtn) aiOptSingleBtn.addEventListener("click",
     function(){
       var inp=document.getElementById("aiOptDirection");
+      aiOptSingleBtn.disabled=true;
+      aiOptSingleBtn.textContent="檢查中…";
       runAiOptimization(st,inp?inp.value:"",{singleRound:true});
     });
   var aiDirInp=document.getElementById("aiOptDirection");
