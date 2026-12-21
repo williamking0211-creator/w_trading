@@ -1448,6 +1448,26 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 .api-status{font-weight:700}
 .api-status.err{color:#8c1d18}
 .api-status.ok{color:#0b5c40}
+/* 連富邦 API 自動抓股價教學（匯入視窗） */
+.auto-update{border:1px solid #b9d2f5;background:#f2f6fd;border-radius:14px;
+  padding:16px 18px;margin:0 0 16px;color:#26324a;font-size:14.5px;line-height:1.75}
+.auto-update h3{margin:0 0 4px;font-size:17px}
+.auto-update p{margin:6px 0}
+.auto-update ol{margin:8px 0;padding-left:24px}
+.auto-update li{margin:7px 0}
+.auto-update code{background:#fff;border:1px solid #d3e2f8;border-radius:6px;
+  padding:1px 7px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:13.5px;overflow-wrap:anywhere}
+.auto-update .command{display:block;margin:7px 0;padding:10px 12px;border-radius:10px;
+  white-space:normal;overflow-wrap:anywhere}
+.auto-update-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 4px}
+.auto-update-status{font-weight:700;margin-top:10px!important}
+.auto-update-status.err{color:#8c1d18}
+.auto-update-status.ok{color:#0b5c40}
+@media (max-width:640px){
+  .auto-update{padding:14px}
+  .auto-update-actions .btn{flex:1 1 100%}
+}
 .next-reb-card{padding:18px 20px}
 .next-reb-remind{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
   padding-bottom:14px;border-bottom:1px solid var(--line-soft)}
@@ -2111,6 +2131,27 @@ tr.applied-row td{background:#e9f7ef}
     </div>
     <div class="format-box" id="formatBox"></div>
     <div id="priceImportSection" style="display:none">
+      <section class="auto-update" aria-labelledby="autoUpdateTitle">
+        <h3 id="autoUpdateTitle">連富邦 API 自動抓股價（只設定一次）</h3>
+        <p>設定好之後，你的電腦會在<strong>週一至週五下午 3:30</strong>自動登入富邦 API、抓全市場最新股價到 <code>C:\Wpro\data</code>；你再開啟 W Pro，頁面會自動檢查並匯入新資料，不必每天手動跑程式、選檔案。</p>
+        <ol>
+          <li>按下方「下載自動更新設定檔」，把下載的 <code>WPro_設定自動更新.ps1</code> 移到 <code>C:\Wpro</code>，和 <code>fetch_all_v7.js</code> 放在同一個資料夾。</li>
+          <li>在 Windows 搜尋「PowerShell」並開啟，貼上這一行後按 Enter：
+            <code class="command">powershell -ExecutionPolicy Bypass -File "C:\Wpro\WPro_設定自動更新.ps1"</code>
+          </li>
+          <li>照畫面依序輸入富邦登入 ID、API 金鑰、憑證檔完整路徑、憑證密碼。金鑰與密碼輸入時不會顯示，會用 Windows 加密後只存在你的電腦，不會上傳、不會進 GitHub，也不要截圖登入畫面。</li>
+          <li>設定檔最後問「現在立即試跑一次嗎？」時輸入 <code>Y</code> 再按 Enter，先確認真的能登入並抓到資料。完成後，Windows 工作排程器會多一個「WPro_富邦自動抓股價」。</li>
+          <li>回到這一頁，按「選擇自動匯入資料夾」，選 <code>C:\Wpro\data</code> 並允許讀取。之後開啟 W Pro 就會自動檢查；頁面一直開著時，每 5 分鐘也會檢查一次。</li>
+        </ol>
+        <p class="small muted">自動抓取時電腦要開機、登入 Windows 並連上網路；如果下午 3:30 關機，之後開機登入會補跑。瀏覽器若再次詢問資料夾權限，按「立即檢查並自動匯入」允許即可。每次結果會寫在 <code>C:\Wpro\data\自動更新紀錄.txt</code>。</p>
+        <div class="auto-update-actions">
+          <button type="button" class="btn primary" id="downloadAutoUpdateSetup">1. 下載自動更新設定檔</button>
+          <button type="button" class="btn" id="copyAutoUpdateCommand">2. 複製 PowerShell 指令</button>
+          <button type="button" class="btn" id="chooseAutoUpdateFolder">3. 選擇自動匯入資料夾</button>
+          <button type="button" class="btn" id="checkAutoUpdateFolder">立即檢查並自動匯入</button>
+        </div>
+        <p class="auto-update-status" id="autoUpdateStatus" role="status"></p>
+      </section>
       <div class="actions" style="margin-top:0">
         <label class="file-label">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M4 19h16"/></svg>
@@ -2904,6 +2945,7 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   openChecks:{}, hoverIdx:null, savedNote:"", researchCat:"熱門", researchSel:null, chatDraft:"", pendingTab:null, geminiBusy:false, geminiVerified:false, geminiDetecting:false, geminiModels:null, geminiModelNotice:"",
   priceDb:{status:"loading",count:0,totalRows:0,first:null,last:null,has0050:false,updatedAt:null,summaries:{}},
   priceImport:{busy:false,text:"",pct:null,msg:""}, priceSearch:"", priceClearArmed:false,
+  autoUpdate:{busy:false,handle:null,folderName:"",signature:"",lastImportedMtime:0,permission:"unknown",msg:"",err:false},
   fund:{status:"loading",count:0,generated:"",revYM:"",valuationDate:"",importedAt:null,stocks:{}},
   fundImport:{busy:false,msg:""}, fundClearArmed:false,
   chip:{status:"loading",count:0,totalRows:0,first:null,last:null,generated:"",startDate:"",importedAt:null,summaries:{}},
@@ -7827,13 +7869,10 @@ return '<div class="api-panel" id="apiPanel" aria-label="連 API 更新資料教
 esc(ui.apiMsg)+'</p>':'<p class="api-status" id="apiStatus"></p>')+
 (apiLast?'<p>目前已連 API 更新到 <b>'+esc(fmtFullDate(apiLast))+
 '</b> 的收盤價（存在此瀏覽器，重開頁面還在；要再更新就再按一次上面的按鈕）。</p>':"")+
-'<h4>方法二：富邦本機工具更新全市場（回測日期往後延）</h4>'+
-'<ol>'+
-'<li>在你的電腦開命令提示字元，輸入 <code>cd C:\\Wpro</code>。</li>'+
-'<li>執行 <code>node fetch_all_v7.js</code>，照畫面登入。金鑰與憑證密碼只在你電腦輸入，不要截圖登入區、不要把 C:\\Wpro 資料夾上傳或傳給別人。</li>'+
-'<li>跑完回這一頁按上方「匯入資料」，把 data 資料夾裡的 wpro_股價資料庫_XX.json 全部選進來匯入。</li>'+
-'<li>匯入後到「AI 研究」重跑回測，報告與持股日期就會更新到最新交易日。只用方法一不會改回測淨值與全市場資料庫。</li>'+
-'</ol>'+
+'<h4>方法二：連富邦 API 自動抓全市場（只設定一次）</h4>'+
+'<p>照「匯入資料 → 股價資料庫」最上方的教學設定一次：下載設定檔、移到 <code>C:\\Wpro</code>、在 PowerShell 貼上指令並輸入富邦登入資料。之後電腦會在週一至週五下午 3:30 自動登入富邦 API 抓全市場股價；你開啟 W Pro，頁面會檢查 <code>C:\\Wpro\\data</code> 並自動匯入，不必每天手動跑程式、選檔案。</p>'+
+'<div class="api-row"><button type="button" class="btn primary" data-open-import="prices">打開自動更新教學</button></div>'+
+'<p>自動匯入後到「AI 研究」重跑回測，報告與持股日期就會更新到最新交易日。只用方法一不會改回測淨值與全市場資料庫。</p>'+
 '<p class="small muted" style="margin:0">富邦 API 需要憑證檔登入，公開網頁不能直接連你的帳戶，所以全市場更新走本機工具；FinMind 金鑰只用來抓公開股價，不會下單。</p>'+
 '</div>';
 }
@@ -20327,6 +20366,333 @@ function priceDbStatusText(){
     (db.has0050?"・含 0050 基準":"・缺 0050 基準");
 }
 
+/* ----- 連富邦 API 自動抓股價：本機排程＋資料夾自動匯入 -----
+   富邦登入需要 ID、API 金鑰、憑證檔與憑證密碼，公開網頁不能直接連帳戶；
+   設定檔在 King 電腦用 Windows 加密保存登入資料，工作排程器週一至週五
+   15:30 跑既有 fetch_all_v7.js。網頁只記住 C:\Wpro\data 資料夾讀取權限，
+   開頁或每 5 分鐘檢查 wpro_股價資料庫_XX.json 是否更新，更新才自動匯入。 */
+var AUTO_UPDATE_COMMAND='powershell -ExecutionPolicy Bypass -File "C:\\Wpro\\WPro_設定自動更新.ps1"';
+function autoUpdateSetupScript(){
+  return [
+'# W Pro 交易系統：連富邦 API 自動抓股價設定檔',
+'# 只在你的電腦執行：建立週一至週五下午 3:30 的 Windows 工作排程，',
+'# 自動執行 C:\\Wpro\\fetch_all_v7.js。只查詢行情，不下單。',
+'$ErrorActionPreference = "Stop"',
+'$WproDir = "C:\\Wpro"',
+'$FetchPath = Join-Path $WproDir "fetch_all_v7.js"',
+'$DataDir = Join-Path $WproDir "data"',
+'$SecretPath = Join-Path $WproDir "WPro_富邦登入資料.xml"',
+'$RunnerPath = Join-Path $WproDir "WPro_每日自動抓股價.ps1"',
+'try {',
+'  if (-not (Test-Path -LiteralPath $FetchPath)) {',
+'    throw "找不到 $FetchPath，請先把 fetch_all_v7.js 放進 C:\\Wpro。"',
+'  }',
+'  $NodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue',
+'  if (-not $NodeCommand) { throw "找不到 node.exe，請先確認 Node.js 已安裝。" }',
+'  $NodePath = $NodeCommand.Source',
+'  New-Item -ItemType Directory -Path $DataDir -Force | Out-Null',
+'  Write-Host ""',
+'  Write-Host "W Pro 連富邦 API 自動抓股價設定" -ForegroundColor Cyan',
+'  Write-Host "金鑰與憑證密碼輸入時不會顯示；輸入後會用 Windows 加密，只存在這台電腦。"',
+'  Write-Host "不要截圖登入畫面，也不要把 C:\\Wpro 資料夾上傳或傳給別人。"',
+'  Write-Host ""',
+'  $PersonalId = (Read-Host "請輸入富邦登入 ID").Trim()',
+'  if (-not $PersonalId) { throw "登入 ID 不能空白。" }',
+'  $ApiKey = Read-Host "請輸入富邦 API 金鑰（輸入不會顯示）" -AsSecureString',
+'  $CertPath = (Read-Host "請輸入憑證檔完整路徑（例如 C:\\Wpro\\憑證.pfx）").Trim().Trim(\'"\')',
+'  if (-not (Test-Path -LiteralPath $CertPath)) { throw "找不到憑證檔：$CertPath" }',
+'  $CertPass = Read-Host "請輸入憑證密碼（輸入不會顯示）" -AsSecureString',
+'  $LoginData = @(',
+'    [pscredential]::new($PersonalId, $ApiKey),',
+'    [pscredential]::new($CertPath, $CertPass)',
+'  )',
+'  Export-Clixml -InputObject $LoginData -LiteralPath $SecretPath',
+'  $Runner = @\'',
+'$ErrorActionPreference = "Stop"',
+'$WproDir = "C:\\Wpro"',
+'$DataDir = Join-Path $WproDir "data"',
+'$FetchPath = Join-Path $WproDir "fetch_all_v7.js"',
+'$SecretPath = Join-Path $WproDir "WPro_富邦登入資料.xml"',
+'$LogPath = Join-Path $DataDir "自動更新紀錄.txt"',
+'$NodePath = \'__NODE_PATH__\'',
+'[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+'$OutputEncoding = [System.Text.Encoding]::UTF8',
+'function Write-UpdateLog {',
+'  param([string]$Text)',
+'  $Line = "[" + (Get-Date -Format "yyyy-MM-dd HH:mm:ss") + "] " + $Text',
+'  Add-Content -LiteralPath $LogPath -Value $Line -Encoding UTF8',
+'  Write-Host $Line',
+'}',
+'try {',
+'  New-Item -ItemType Directory -Path $DataDir -Force | Out-Null',
+'  Write-UpdateLog "開始連富邦 API 抓全市場最新股價"',
+'  $LoginData = @(Import-Clixml -LiteralPath $SecretPath)',
+'  if ($LoginData.Count -lt 2) { throw "登入資料不完整，請重新執行 WPro_設定自動更新.ps1。" }',
+'  $env:FUBON_PERSONAL_ID = $LoginData[0].UserName',
+'  $env:FUBON_API_KEY = $LoginData[0].GetNetworkCredential().Password',
+'  $env:FUBON_CERT_PATH = $LoginData[1].UserName',
+'  $env:FUBON_CERT_PASS = $LoginData[1].GetNetworkCredential().Password',
+'  Set-Location -LiteralPath $WproDir',
+'  $ErrorActionPreference = "Continue"',
+'  & $NodePath $FetchPath 2>&1 | ForEach-Object {',
+'    $Line = $_.ToString()',
+'    Add-Content -LiteralPath $LogPath -Value $Line -Encoding UTF8',
+'    Write-Host $Line',
+'  }',
+'  $ExitCode = $LASTEXITCODE',
+'  $ErrorActionPreference = "Stop"',
+'  if ($ExitCode -ne 0) { throw "fetch_all_v7.js 執行失敗，結束代碼 $ExitCode。" }',
+'  Write-UpdateLog "抓取完成。開啟 W Pro 後，頁面會檢查並自動匯入新股價。"',
+'} catch {',
+'  Write-UpdateLog ("抓取失敗：" + $_.Exception.Message)',
+'  exit 1',
+'} finally {',
+'  Remove-Item Env:FUBON_PERSONAL_ID -ErrorAction SilentlyContinue',
+'  Remove-Item Env:FUBON_API_KEY -ErrorAction SilentlyContinue',
+'  Remove-Item Env:FUBON_CERT_PATH -ErrorAction SilentlyContinue',
+'  Remove-Item Env:FUBON_CERT_PASS -ErrorAction SilentlyContinue',
+'}',
+'\'@',
+'  $Runner = $Runner.Replace("__NODE_PATH__", $NodePath.Replace("\'", "\'\'"))',
+'  Set-Content -LiteralPath $RunnerPath -Value $Runner -Encoding UTF8',
+'  $Action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument ("-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"" + $RunnerPath + "`"") -WorkingDirectory $WproDir',
+'  $Trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At "15:30"',
+'  $Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 6)',
+'  $CurrentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name',
+'  $Principal = New-ScheduledTaskPrincipal -UserId $CurrentUser -LogonType Interactive -RunLevel Limited',
+'  Register-ScheduledTask -TaskName "WPro_富邦自動抓股價" -Action $Action -Trigger $Trigger -Settings $Settings -Principal $Principal -Description "週一至週五下午 3:30 連富邦 API 自動抓全市場股價到 C:\\Wpro\\data，只查詢行情、不下單。" -Force | Out-Null',
+'  Write-Host ""',
+'  Write-Host "設定完成：週一至週五下午 3:30 會自動連富邦 API 抓股價。" -ForegroundColor Green',
+'  Write-Host "電腦關機錯過時間時，之後開機登入 Windows 會補跑。"',
+'  Write-Host "紀錄位置：C:\\Wpro\\data\\自動更新紀錄.txt"',
+'  $RunNow = Read-Host "現在立即試跑一次嗎？輸入 Y 後按 Enter；不想試跑直接按 Enter"',
+'  if ($RunNow -match "^[Yy]$") {',
+'    Write-Host "開始試跑，抓取期間請不要關閉這個視窗……" -ForegroundColor Cyan',
+'    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $RunnerPath',
+'    if ($LASTEXITCODE -eq 0) {',
+'      Write-Host "試跑完成。回到 W Pro，按「選擇自動匯入資料夾」選 C:\\Wpro\\data。" -ForegroundColor Green',
+'    } else {',
+'      Write-Host "試跑失敗，請看 C:\\Wpro\\data\\自動更新紀錄.txt 最後幾行。" -ForegroundColor Red',
+'    }',
+'  }',
+'} catch {',
+'  Write-Host ""',
+'  Write-Host ("設定失敗：" + $_.Exception.Message) -ForegroundColor Red',
+'  Write-Host "可以把這一行錯誤截圖給助理，但不要截登入 ID、金鑰或密碼。"',
+'}',
+'Read-Host "按 Enter 關閉"'
+  ].join("\r\n");
+}
+function downloadAutoUpdateSetup(){
+  var blob=new Blob(["\ufeff"+autoUpdateSetupScript()],
+    {type:"text/plain;charset=utf-8"});
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="WPro_設定自動更新.ps1";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); },2000);
+  setAutoUpdateStatus("設定檔已下載。下一步把它移到 C:\\Wpro，再開啟 PowerShell 貼上指令。",false);
+  toast("自動更新設定檔已下載");
+}
+function copyAutoUpdateCommand(){
+  function done(){
+    setAutoUpdateStatus("指令已複製。開啟 PowerShell 後貼上，再按 Enter。",false);
+    toast("PowerShell 指令已複製");
+  }
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(AUTO_UPDATE_COMMAND).then(done).catch(function(){
+      setAutoUpdateStatus("複製失敗，請手動複製教學第 2 步的指令。",true);
+    });
+  }else{
+    var ta=document.createElement("textarea");
+    ta.value=AUTO_UPDATE_COMMAND; document.body.appendChild(ta);
+    ta.select();
+    try{ document.execCommand("copy"); done(); }
+    catch(e){ setAutoUpdateStatus("複製失敗，請手動複製教學第 2 步的指令。",true); }
+    ta.remove();
+  }
+}
+function setAutoUpdateStatus(msg,err){
+  ui.autoUpdate.msg=msg||""; ui.autoUpdate.err=!!err;
+  renderAutoUpdateStatus();
+}
+function renderAutoUpdateStatus(){
+  var el=document.getElementById("autoUpdateStatus");
+  if(!el) return;
+  var au=ui.autoUpdate, msg=au.msg;
+  if(!msg){
+    if(!window.showDirectoryPicker)
+      msg="這個瀏覽器不能記住資料夾自動匯入，請用 Chrome 或 Edge 開 W Pro；富邦自動抓取設定仍可照上面步驟完成。";
+    else if(au.handle&&au.permission==="granted")
+      msg="已記住資料夾「"+(au.folderName||"data")+"」。開啟 W Pro 或頁面開著每 5 分鐘，會自動檢查並匯入新股價。";
+    else if(au.handle)
+      msg="已記住資料夾「"+(au.folderName||"data")+"」，但瀏覽器需要你再允許讀取：按「立即檢查並自動匯入」。";
+    else
+      msg="尚未選擇自動匯入資料夾。完成富邦排程後，按「選擇自動匯入資料夾」選 C:\\Wpro\\data。";
+  }
+  el.textContent=msg;
+  el.className="auto-update-status"+(au.err?" err":(au.handle?" ok":""));
+  var chooseBtn=document.getElementById("chooseAutoUpdateFolder");
+  var checkBtn=document.getElementById("checkAutoUpdateFolder");
+  if(chooseBtn){
+    chooseBtn.disabled=au.busy||!window.showDirectoryPicker;
+    chooseBtn.textContent=au.handle?"3. 重新選擇自動匯入資料夾":"3. 選擇自動匯入資料夾";
+  }
+  if(checkBtn){
+    checkBtn.disabled=au.busy||ui.priceImport.busy;
+    checkBtn.textContent=au.busy?"檢查／匯入中…":"立即檢查並自動匯入";
+  }
+}
+function saveAutoUpdateFolder(){
+  var au=ui.autoUpdate;
+  if(!au.handle) return Promise.resolve();
+  return priceDbPutMeta({key:"autoUpdateFolder",handle:au.handle,
+    folderName:au.folderName,signature:au.signature,
+    lastImportedMtime:au.lastImportedMtime,updatedAt:Date.now()});
+}
+function loadAutoUpdateFolder(){
+  return priceDbStore("meta","readonly").then(function(store){
+    return idbRequest(store.get("autoUpdateFolder"));
+  }).then(function(rec){
+    if(!rec||!rec.handle){ renderAutoUpdateStatus(); return null; }
+    ui.autoUpdate.handle=rec.handle;
+    ui.autoUpdate.folderName=rec.folderName||rec.handle.name||"data";
+    ui.autoUpdate.signature=rec.signature||"";
+    ui.autoUpdate.lastImportedMtime=rec.lastImportedMtime||0;
+    if(rec.handle.queryPermission){
+      return rec.handle.queryPermission({mode:"read"}).then(function(p){
+        ui.autoUpdate.permission=p; renderAutoUpdateStatus(); return p;
+      });
+    }
+    ui.autoUpdate.permission="unknown"; renderAutoUpdateStatus(); return null;
+  }).catch(function(){
+    ui.autoUpdate.permission="unknown"; renderAutoUpdateStatus(); return null;
+  });
+}
+function collectAutoUpdateFiles(handle){
+  var files=[];
+  var iterator=handle.values();
+  function next(){
+    return iterator.next().then(function(step){
+      if(step.done) return files;
+      var entry=step.value;
+      if(entry.kind==="file"&&/^wpro_股價資料庫(?:_\d+)?\.json$/i.test(entry.name)){
+        return entry.getFile().then(function(file){
+          files.push(file); return next();
+        });
+      }
+      return next();
+    });
+  }
+  return next().then(function(list){
+    return list.sort(function(a,b){ return a.name.localeCompare(b.name,"zh-Hant"); });
+  });
+}
+function checkAutoUpdateFolder(interactive){
+  var au=ui.autoUpdate;
+  if(au.busy||ui.priceImport.busy||ui.btRunning) return Promise.resolve(false);
+  if(!au.handle){
+    if(interactive) setAutoUpdateStatus("先按「選擇自動匯入資料夾」，選 C:\\Wpro\\data。",true);
+    return Promise.resolve(false);
+  }
+  au.busy=true; renderAutoUpdateStatus();
+  var permission=Promise.resolve(au.permission);
+  if(au.handle.queryPermission){
+    permission=au.handle.queryPermission({mode:"read"}).then(function(p){
+      au.permission=p;
+      if(p!=="granted"&&interactive&&au.handle.requestPermission){
+        return au.handle.requestPermission({mode:"read"}).then(function(p2){
+          au.permission=p2; return p2;
+        });
+      }
+      return p;
+    });
+  }
+  return permission.then(function(p){
+    if(p!=="granted"){
+      au.busy=false;
+      setAutoUpdateStatus("瀏覽器尚未允許讀取資料夾。按「立即檢查並自動匯入」，再按允許。",true);
+      return false;
+    }
+    return collectAutoUpdateFiles(au.handle).then(function(files){
+      if(!files.length){
+        au.busy=false;
+        setAutoUpdateStatus("這個資料夾裡找不到 wpro_股價資料庫_XX.json，請確認選的是 C:\\Wpro\\data，而且富邦自動抓取已跑完。",true);
+        return false;
+      }
+      var signature=files.map(function(f){
+        return f.name+":"+f.size+":"+f.lastModified;
+      }).join("|");
+      var newest=Math.max.apply(null,files.map(function(f){ return f.lastModified||0; }));
+      var db=ui.priceDb;
+      if(signature===au.signature){
+        au.busy=false;
+        setAutoUpdateStatus("股價資料已是最新，資料到 "+
+          (db&&db.last?fmtFullDate(intToDateStr(db.last)):"目前匯入日")+
+          "。富邦排程抓到新檔後，這裡會自動匯入。",false);
+        return false;
+      }
+      if(!au.signature&&db&&db.count&&db.updatedAt&&newest<=db.updatedAt){
+        au.signature=signature; au.lastImportedMtime=newest; au.busy=false;
+        return saveAutoUpdateFolder().then(function(){
+          setAutoUpdateStatus("已記住 C:\\Wpro\\data；目前檔案和已匯入股價相同，資料到 "+
+            (db.last?fmtFullDate(intToDateStr(db.last)):"目前匯入日")+
+            "。之後有新檔會自動匯入。",false);
+          return false;
+        });
+      }
+      if(!interactive&&Date.now()-newest<120000){
+        au.busy=false;
+        setAutoUpdateStatus("偵測到富邦正在寫入新股價，等下載完成後會自動匯入。",false);
+        return false;
+      }
+      setAutoUpdateStatus("找到 "+files.length+" 份新股價檔，正在自動匯入…",false);
+      return importPriceFiles(files).then(function(){
+        au.busy=false;
+        if(/有 \d+ 個問題/.test(ui.priceImport.msg||"")){
+          setAutoUpdateStatus("自動匯入有問題："+ui.priceImport.msg,true);
+          renderAutoUpdateStatus(); return false;
+        }
+        au.signature=signature; au.lastImportedMtime=newest;
+        return saveAutoUpdateFolder().then(function(){
+          var latest=ui.priceDb&&ui.priceDb.last?
+            fmtFullDate(intToDateStr(ui.priceDb.last)):"最新交易日";
+          setAutoUpdateStatus("自動匯入完成，股價資料已更新到 "+latest+"。",false);
+          toast("股價資料已自動更新到 "+latest);
+          return true;
+        });
+      });
+    });
+  }).catch(function(e){
+    au.busy=false;
+    setAutoUpdateStatus("自動檢查失敗："+((e&&e.message)||"無法讀取資料夾")+
+      "。請確認選的是 C:\\Wpro\\data，或重新選擇資料夾。",true);
+    return false;
+  });
+}
+function chooseAutoUpdateFolder(){
+  if(!window.showDirectoryPicker){
+    setAutoUpdateStatus("這個瀏覽器不能記住資料夾自動匯入，請用 Chrome 或 Edge 開 W Pro。",true);
+    return;
+  }
+  window.showDirectoryPicker({id:"wpro-data",mode:"read"}).then(function(handle){
+    ui.autoUpdate.handle=handle;
+    ui.autoUpdate.folderName=handle.name||"data";
+    ui.autoUpdate.signature="";
+    ui.autoUpdate.lastImportedMtime=0;
+    ui.autoUpdate.permission="granted";
+    return saveAutoUpdateFolder().then(function(){
+      return checkAutoUpdateFolder(true);
+    }).catch(function(){
+      setAutoUpdateStatus("資料夾已選好，但瀏覽器無法記住它；這次先檢查匯入，下次開啟可能要再選一次。",true);
+      return checkAutoUpdateFolder(true);
+    });
+  }).catch(function(e){
+    if(e&&e.name==="AbortError") return;
+    setAutoUpdateStatus("選擇資料夾失敗："+((e&&e.message)||"請再試一次"),true);
+  });
+}
+
 /* ----- 匯入（多份 JSON／單檔 CSV，顯示進度） ----- */
 function setPriceImportProgress(text,pct){
   ui.priceImport.text=text||""; ui.priceImport.pct=(pct==null?null:pct);
@@ -20430,8 +20796,11 @@ function clearPriceDbFlow(){
     refreshPriceDbState(null);
     ui.market={status:"empty"}; ui.briefAi=null; ui.paperPrices={};
     ui.priceImport.msg="已清除股價資料庫。";
-    renderPriceSummary(); renderAll();
-    toast("股價資料庫已清除");
+    ui.autoUpdate.signature=""; ui.autoUpdate.lastImportedMtime=0;
+    return saveAutoUpdateFolder().catch(function(){}).then(function(){
+      renderPriceSummary(); renderAutoUpdateStatus(); renderAll();
+      toast("股價資料庫已清除");
+    });
   }).catch(function(e){ toast("清除失敗："+((e&&e.message)||"")); });
 }
 function renderPriceSummary(){
@@ -20477,7 +20846,7 @@ function priceDbPanelHTML(st){
     '<div class="gemini-head"><h3>股價資料庫・回測引擎</h3>'+
     '<span class="gemini-status'+(db&&db.count?" on":"")+'">'+
     (db&&db.count?"已匯入 "+fmtNum(db.count)+" 檔":"尚未匯入")+'</span></div>'+
-    '<p>'+esc(priceDbStatusText())+'。在你電腦跑 fetch_all.js 下載全市場（上市櫃普通股＋ETF，2010 年起還原股價日K）後，把輸出的多份 wpro_股價資料庫_XX.json 一次全選匯入這裡；資料存在此瀏覽器 IndexedDB，重開頁面還在，不會上傳、也不進 GitHub。資料只到匯入檔最後一天；要更新到最新交易日，在你電腦重跑 fetch_all_v7.js 後再匯入，或到持股頁按「連 API 更新」先更新持股最新價。</p>'+
+    '<p>'+esc(priceDbStatusText())+'。在你電腦跑 fetch_all.js 下載全市場（上市櫃普通股＋ETF，2010 年起還原股價日K）後，把輸出的多份 wpro_股價資料庫_XX.json 一次全選匯入這裡；資料存在此瀏覽器 IndexedDB，重開頁面還在，不會上傳、也不進 GitHub。資料只到匯入檔最後一天；照上方教學設定後，電腦會在週一至週五下午 3:30 連富邦 API 自動抓最新股價，開啟 W Pro 就會自動檢查匯入，也可到持股頁按「連 API 更新」先更新持股最新價。</p>'+
     condNote+
     '<p class="small muted">回測規則：依換股頻率在訊號日收盤選股、股數依訊號當下一次買定（之後不加碼不減碼）、成本跟參數一致（'+esc(costText(st.params))+'）、停損／停利／移動停利／時損參數生效、0050 為大盤基準。股票池是目前上市櫃名單，含存活者偏差，絕對報酬會高估。</p>'+
     '<div id="btProgressWrap" style="display:'+(ui.btRunning?"block":"none")+'">'+
@@ -21731,7 +22100,7 @@ function dbStatusOverviewHTML(suffix){
     '<ul class="db-status-list" id="dbStatusList'+suffix+'">'+
     row("股價庫",ui.priceDb,
       fmtNum((ui.priceDb||{}).count||0)+" 檔・"+fmtNum((ui.priceDb||{}).totalRows||0)+" 筆日K",
-      "在你電腦跑 fetch_all.js 下載全市場日K，再把 wpro_股價資料庫_XX.json 全部選進來","prices")+
+      "照下方「連富邦 API 自動抓股價」教學設定一次，之後自動抓取並匯入","prices")+
     row("歷史基本面",ui.hist,
       fmtNum((ui.hist||{}).count||0)+" 檔・月營收 "+fmtNum((ui.hist||{}).revRows||0)+" 筆",
       "在你電腦跑 fetch_finmind.js，再把 wpro_歷史基本面_XX.json 全部選進來","hist")+
@@ -28335,6 +28704,12 @@ function openImport(type){
   document.getElementById("importMsg").textContent=showMsg;
   document.getElementById("importMsg").className=showMsg?"ok":"";
   syncImportType();
+  if(ui.importType==="prices"&&!ui.autoUpdate.handle){
+    setTimeout(function(){
+      var title=document.getElementById("autoUpdateTitle");
+      if(title) title.scrollIntoView({behavior:"auto",block:"start"});
+    },30);
+  }
 }
 function closeImport(){ document.getElementById("importModal").classList.remove("open"); }
 function syncImportType(){
@@ -28356,7 +28731,7 @@ function syncImportType(){
   var msgByType={prices:ui.priceImport.msg,fund:ui.fundImport.msg,chip:ui.chipImport.msg,hist:ui.histImport.msg,extra:ui.extraImport.msg,capital:ui.capitalImport.msg,director:ui.directorImport.msg};
   var msgEl=document.getElementById("importMsg");
   if(isDb){ msgEl.textContent=msgByType[ui.importType]||""; msgEl.className=msgByType[ui.importType]?"ok":""; }
-  if(ui.importType==="prices"){ renderPriceSummary(); setPriceImportProgress(ui.priceImport.text,ui.priceImport.pct); }
+  if(ui.importType==="prices"){ renderPriceSummary(); renderAutoUpdateStatus(); setPriceImportProgress(ui.priceImport.text,ui.priceImport.pct); }
   if(ui.importType==="fund") renderFundSummary();
   if(ui.importType==="chip"){ renderChipSummary(); setChipImportProgress(ui.chipImport.text,ui.chipImport.pct); }
   if(ui.importType==="hist"){ renderHistSummary(); setHistImportProgress(ui.histImport.text,ui.histImport.pct); }
@@ -28533,6 +28908,12 @@ document.getElementById("importFile").addEventListener("change",function(e){
   e.target.value="";
 });
 
+document.getElementById("downloadAutoUpdateSetup").addEventListener("click",downloadAutoUpdateSetup);
+document.getElementById("copyAutoUpdateCommand").addEventListener("click",copyAutoUpdateCommand);
+document.getElementById("chooseAutoUpdateFolder").addEventListener("click",chooseAutoUpdateFolder);
+document.getElementById("checkAutoUpdateFolder").addEventListener("click",function(){
+  checkAutoUpdateFolder(true);
+});
 document.getElementById("priceFiles").addEventListener("change",function(e){
   var files=e.target.files;
   importPriceFiles(files);
@@ -28595,9 +28976,17 @@ loadPriceDbMeta().then(function(){ renderAll(); renderPriceSummary();
   if(isWatchTab(ui.tab)||ui.tab==="reports"||ui.tab==="manager") ensureMarketData();
   ensurePaperPrices(paperNeededSymbols());
   checkSchedulesDue(true);
+  return loadAutoUpdateFolder();
+}).then(function(permission){
+  if(permission==="granted") checkAutoUpdateFolder(false);
 });
 /* 頁面開著時每分鐘檢查排程到期並提示；關閉時不執行、不假裝背景有在跑 */
 setInterval(function(){ checkSchedulesDue(true); },60000);
+/* 富邦排程抓完後，若 W Pro 一直開著，每 5 分鐘檢查 data 資料夾並自動匯入 */
+setInterval(function(){
+  if(ui.autoUpdate.handle&&ui.autoUpdate.permission==="granted")
+    checkAutoUpdateFolder(false);
+},300000);
 </script>
 </body>
 </html>
