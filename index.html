@@ -1274,6 +1274,10 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 .pair-main .sym{color:var(--muted);font-size:13.5px;margin-left:6px}
 .pair-main .rsn{color:var(--faint);font-size:12.5px;margin-left:8px;white-space:nowrap}
 .pair-main .dt{color:var(--muted);font-size:13.5px;margin-top:3px}
+.cash-check{margin:0 2px 10px;padding:10px 14px;border-radius:12px;font-size:13.5px;line-height:1.6}
+.cash-check.ok{background:#eef7f1;color:#14532d}
+.cash-check.bad{background:#fdf0f0;color:#8c1d18;font-weight:700}
+.cash-check.warn{background:#fdf6e9;color:#7a5a12}
 .pair-main .nt{color:var(--faint);font-size:12.5px;margin-top:2px;line-height:1.5}
 .pair-right{text-align:right;white-space:nowrap}
 .pair-right .ret{font-weight:800;font-size:18px}
@@ -2279,6 +2283,182 @@ function costTitleText(x,open){
 function fixedSharesOpts(st){
   return {fixedShares:true,shares:recordSharesOf(st),
     costs:costsOfRecord(st)};
+}
+/* 現金檢查（King 2026-12-21 提問：本金 100 萬怎麼買超過 100 萬
+   的一張）：回測買進一律先看當時手上剩餘現金，買進金額（含
+   買進成本）不可超過買進前剩餘現金，現金不足就跳過、不借錢。
+   買進金額可以超過起始本金，前提是先前賣出獲利已回到現金池、
+   當時剩餘現金真的夠。這支依原始交易紀錄逐筆重算現金帳驗證：
+   起始本金 → 賣出款入帳 → 買進扣款（同日先賣後買，與引擎
+   換股／出場順序一致），任何一筆買進超過當時剩餘現金就列為
+   未通過；缺股數／價格的紀錄列為無法驗證，不假裝通過。 */
+function cashLedgerCheck(trades,capital,costs){
+  var buyCost=(costs&&costs.buy)||0, sellCost=(costs&&costs.sell)||0;
+  function num(v){ var n=Number(v);
+    return (v!=null&&v!==""&&isFinite(n))?n:null; }
+  var events=(trades||[]).map(function(t){
+    return {date:t.date,symbol:String(t.symbol||""),name:t.name||"",
+      side:t.side,qty:num(t.qty),price:num(t.price)};
+  }).sort(function(a,b){
+    if(a.date!==b.date) return a.date<b.date?-1:1;
+    return (a.side==="sell"?0:1)-(b.side==="sell"?0:1); });
+  var cash=capital, buys=0, sells=0, unknown=0, violations=[];
+  var minCashAfterBuy=null, maxBuy=null;
+  events.forEach(function(t){
+    if(!(t.qty>0)||!(t.price>0)){ unknown++; return; }
+    if(t.side==="buy"){
+      var spend=t.qty*t.price*(1+buyCost);
+      buys++;
+      if(spend>cash+1)
+        violations.push({date:t.date,symbol:t.symbol,name:t.name,
+          amount:spend,cashBefore:cash});
+      if(!maxBuy||spend>maxBuy.amount)
+        maxBuy={date:t.date,symbol:t.symbol,name:t.name,
+          amount:spend,cashBefore:cash};
+      cash-=spend;
+      if(minCashAfterBuy==null||cash<minCashAfterBuy)
+        minCashAfterBuy=cash;
+    }else if(t.side==="sell"){
+      sells++;
+      cash+=t.qty*t.price*(1-sellCost);
+    }else unknown++;
+  });
+  return {capital:capital,buys:buys,sells:sells,unknown:unknown,
+    violations:violations,minCashAfterBuy:minCashAfterBuy,
+    maxBuy:maxBuy,endCash:cash,
+    ok:violations.length===0&&unknown===0&&buys>0};
+}
+/* 顯示口徑現金帳：配對紀錄以顯示股數（整張 1,000 股／零股）
+   重算，檢查畫面上看到的買入金額是否超過當時剩餘現金。
+   舊紀錄原始股數與顯示股數不同時，兩邊分開驗證、分開講。 */
+function displayCashLedgerCheck(pairs,capital,costs){
+  var events=[];
+  (pairs||[]).forEach(function(x){
+    if(x.buyDate&&x.qty>0&&x.buyPrice>0)
+      events.push({date:x.buyDate,symbol:x.symbol,name:x.name,
+        side:"buy",qty:x.qty,price:x.buyPrice});
+    if(x.sellDate&&x.qty>0&&x.sellPrice!=null&&x.sellPrice>0)
+      events.push({date:x.sellDate,symbol:x.symbol,name:x.name,
+        side:"sell",qty:x.qty,price:x.sellPrice});
+  });
+  return cashLedgerCheck(events,capital,costs);
+}
+/* 目前這份紀錄的現金檢查結果：新版回測看引擎寫入的
+   meta.cashCheck（全期間逐筆檢查，不受原始紀錄保存筆數限制）；
+   舊紀錄沒有就依原始交易紀錄重算；種子範例（台積電買進持有／
+   動量輪動）是全倉淨值序列、不是現金池，分開說明不混算。 */
+function cashCheckForStrategy(st,pairs){
+  var meta=(st&&st.backtestMeta)||null;
+  var capital=(meta&&meta.capital>0)?meta.capital
+    :((st&&st.params&&st.params.capital>0)?st.params.capital:1000000);
+  if(meta&&meta.cashCheck)
+    return {source:"engine",capital:capital,check:meta.cashCheck,
+      ok:!(meta.cashCheck.violations>0)};
+  if(!meta&&st&&st.oos)
+    return {source:"oos",capital:capital,ok:null};
+  if(!meta&&st&&st.seedId){
+    var seedCheck=cashLedgerCheck(st.trades||[],capital,
+      {buy:0,sell:0});
+    return {source:"seed",capital:capital,check:seedCheck,
+      ok:seedCheck.ok};
+  }
+  var truncated=!!(meta&&meta.tradesStored!=null&&
+    meta.tradesTotal!=null&&meta.tradesStored<meta.tradesTotal);
+  var raw=cashLedgerCheck((st&&st.trades)||[],capital,
+    costsOfRecord(st));
+  var disp=pairs?displayCashLedgerCheck(pairs,capital,
+    costsOfRecord(st)):null;
+  return {source:"ledger",capital:capital,check:raw,display:disp,
+    truncated:truncated,
+    ok:truncated?null:raw.ok};
+}
+function cashCheckText(st,pairs){
+  var r=cashCheckForStrategy(st,pairs);
+  var cap=fmtNum(Math.round(r.capital));
+  if(r.source==="engine"){
+    var c=r.check;
+    var maxTxt=(c.maxBuyAmount>0)
+      ?"最大一筆買進 "+fmtNum(Math.round(c.maxBuyAmount))+
+       " 元（含買進成本），買進前剩餘現金 "+
+       fmtNum(Math.round(c.maxBuyCashBefore))+" 元":"";
+    if(!r.ok)
+      return {ok:false,text:"現金檢查未通過：有 "+
+        fmtNum(c.violations)+" 筆買進超過買進前剩餘現金，"+
+        "這份回測不可信，請重跑。"};
+    return {ok:true,text:"現金檢查通過：共 "+fmtNum(c.buys)+
+      " 次買進，每次買進金額（含成本）都沒有超過買進前剩餘現金"+
+      (maxTxt?"；"+maxTxt:"")+
+      (c.skippedCashBuys?"；現金不足跳過 "+
+        fmtNum(c.skippedCashBuys)+" 次":"")+"。"+
+      (c.maxBuyAmount>r.capital
+        ?"買進金額超過起始本金 "+cap+
+         " 元，是先前賣出獲利回到現金池後累積的錢，不是借錢。"
+        :"")};
+  }
+  if(r.source==="oos")
+    return {ok:null,text:"這支是全倉輪動範例：每次先賣出全部持股、"+
+      "再用賣出款買進下一檔，買進金額等於當時全部資產"+
+      "（起始本金 "+cap+" 元複利累積），沒有另外借錢；"+
+      "它不是現金池逐筆買進，紀錄未提供股數與價格，"+
+      "無法逐筆重算現金帳。"};
+  if(r.source==="seed"){
+    var sc=r.check;
+    return {ok:r.ok,text:r.ok
+      ?"現金檢查通過：一次買進 "+
+        fmtNum(Math.round(sc.maxBuy?sc.maxBuy.amount:0))+
+        " 元，沒有超過起始本金 "+cap+" 元（範例未計交易成本）。"
+      :"現金檢查未通過：買進金額超過起始本金 "+cap+" 元。"};
+  }
+  var raw=r.check, disp=r.display;
+  /* 原始紀錄只保存最近一部分時，現金帳缺了先前賣出入帳，
+     重算會誤判超額：一律列無法驗證，不下未通過結論 */
+  if(r.truncated)
+    return {ok:null,text:"現金檢查無法驗證：這份舊紀錄沒有逐筆"+
+      "買進前剩餘現金，且原始紀錄只保存最近一部分，"+
+      "無法確認每次買進是否在當時剩餘現金之內。請重跑回測，"+
+      "重跑後會逐筆檢查並顯示買進前剩餘現金。"};
+  if(raw.violations.length){
+    var v=raw.violations[0];
+    return {ok:false,text:"現金檢查未通過："+v.date+" 買進 "+
+      (v.name||v.symbol)+" "+v.symbol+" 需 "+
+      fmtNum(Math.round(v.amount))+" 元（含成本），超過買進前"+
+      "剩餘現金 "+fmtNum(Math.round(v.cashBefore))+" 元"+
+      (raw.violations.length>1?"（共 "+
+        fmtNum(raw.violations.length)+" 筆超額）":"")+
+      "。先確認起始本金設定是否正確；本金沒錯的話這份紀錄不可信，請重跑回測。"};
+  }
+  if(disp&&!r.truncated&&disp.violations.length){
+    var dv=disp.violations[0];
+    return {ok:false,text:"現金檢查未通過（顯示口徑）：舊紀錄以"+
+      "每筆 "+fmtNum(recordSharesOf(st))+" 股顯示，"+
+      dv.date+" 買進 "+(dv.name||dv.symbol)+" "+dv.symbol+
+      " 顯示需 "+fmtNum(Math.round(dv.amount))+
+      " 元，超過當時剩餘現金 "+
+      fmtNum(Math.round(dv.cashBefore))+
+      " 元，顯示金額不是當時實際買賣金額。請重跑回測，"+
+      "重跑後每筆會顯示買進前剩餘現金。"};
+  }
+  if(r.truncated||raw.unknown>0||!raw.buys)
+    return {ok:null,text:"現金檢查無法驗證：這份舊紀錄沒有逐筆"+
+      "買進前剩餘現金"+(r.truncated?"，且原始紀錄只保存最近一部分":"")+
+      "，無法確認每次買進是否在當時剩餘現金之內。請重跑回測，"+
+      "重跑後會逐筆檢查並顯示買進前剩餘現金。"};
+  return {ok:true,text:"現金檢查通過（依交易紀錄重算）：共 "+
+    fmtNum(raw.buys)+" 次買進，每次買進金額（含成本）都沒有"+
+    "超過買進前剩餘現金"+
+    (raw.maxBuy?"；最大一筆 "+fmtNum(Math.round(raw.maxBuy.amount))+
+      " 元，買進前剩餘現金 "+
+      fmtNum(Math.round(raw.maxBuy.cashBefore))+" 元":"")+"。"+
+    (raw.maxBuy&&raw.maxBuy.amount>r.capital
+      ?"買進金額超過起始本金 "+cap+
+       " 元，是先前賣出獲利回到現金池後累積的錢，不是借錢。"
+      :"")};
+}
+function cashCheckHTML(st,pairs){
+  var r=cashCheckText(st,pairs);
+  var clsName=r.ok===true?"cash-check ok"
+    :(r.ok===false?"cash-check bad":"cash-check warn");
+  return '<p class="'+clsName+'" role="status">'+esc(r.text)+'</p>';
 }
 function simplePnl(qty,buyPrice,endPrice){
   if(!(qty>0)||!(buyPrice>0)||endPrice==null||!isFinite(endPrice)) return null;
@@ -4335,7 +4515,8 @@ function pairTrades(trades,params,truth,opts){
     return {date:t.date,symbol:String(t.symbol),name:t.name||"",side:t.side,
       qty:num(t.qty),price:num(t.price),pnl:num(t.pnl),
       buyDate:t.buyDate||null,buyPrice:num(t.buyPrice),reason:t.reason||"",
-      entryQty:num(t.entryQty),signalDate:t.signalDate||null};
+      entryQty:num(t.entryQty),signalDate:t.signalDate||null,
+      cashBefore:num(t.cashBefore),cashAfter:num(t.cashAfter)};
   }).sort(function(a,b){
     if(a.date!==b.date) return a.date<b.date?-1:1;
     return (a.side==="sell"?0:1)-(b.side==="sell"?0:1); });
@@ -4354,7 +4535,8 @@ function pairTrades(trades,params,truth,opts){
          buyPrice:t.price,qty:(t.qty!=null&&t.qty>0)?t.qty:null,
          origQty:(t.qty!=null&&t.qty>0)?t.qty:null,
          entryQty:(t.entryQty!=null&&t.entryQty>0)?t.entryQty:null,
-         signalDate:t.signalDate||t.date});
+         signalDate:t.signalDate||t.date,
+         cashBefore:t.cashBefore,cashAfter:t.cashAfter});
     }else if(t.side==="sell"){
       lastSell[t.symbol]={date:t.date,price:t.price,reason:t.reason||""};
       var q=open[t.symbol]||[];
@@ -4363,6 +4545,7 @@ function pairTrades(trades,params,truth,opts){
       /* 訊號當下買進股數：第一批（進場那筆買進）的原始股數，
          不是後續加碼合計、也不是賣出合計（King 更正） */
       var signalQty=null, signalDate=null, signalPrice=null, firstLotTake=0;
+      var buyCashBefore=null, buyCashAfter=null;
       while(q.length&&(need==null||need>1e-9)){
         var lot=q[0]; lotCount++;
         var take;
@@ -4374,6 +4557,8 @@ function pairTrades(trades,params,truth,opts){
           signalDate=lot.signalDate||lot.buyDate;
           signalPrice=lot.buyPrice;
           firstLotTake=take;
+          buyCashBefore=lot.cashBefore!=null?lot.cashBefore:null;
+          buyCashAfter=lot.cashAfter!=null?lot.cashAfter:null;
         }
         if(!firstBuyDate) firstBuyDate=lot.buyDate;
         if(!lotName) lotName=lot.name;
@@ -4457,6 +4642,8 @@ function pairTrades(trades,params,truth,opts){
         pnl:pnl,buyPrice:buyPrice,sellPrice:t.price,qty:t.qty,
         signalQty:signalQty,signalDate:signalDate,
         signalPrice:signalPrice,
+        buyCashBefore:buyCashBefore,buyCashAfter:buyCashAfter,
+        sellCashAfter:t.cashAfter!=null?t.cashAfter:null,
         topUpQty:Math.max(0,takenQty-firstLotTake),
         fifoPrice:fifoPrice,lotCount:lotCount,avgPrice:avgPrice,
         avgUnknown:avgUnknown,
@@ -4548,6 +4735,7 @@ function pairTrades(trades,params,truth,opts){
     if(kept.length){
       var kQty=0,kCost=0,kTaken=0,kDate=null,kName="";
       var kSignalQty=null,kSignalDate=null,kSignalPrice=null;
+      var kCashBefore=null,kCashAfter=null;
       kept.forEach(function(b){
         if(b.qty!=null) kQty+=b.qty;
         if(b.qty>0&&b.buyPrice!=null){ kCost+=b.buyPrice*b.qty; kTaken+=b.qty; }
@@ -4556,6 +4744,8 @@ function pairTrades(trades,params,truth,opts){
           kSignalQty=b.entryQty!=null?b.entryQty:b.origQty;
           kSignalDate=b.signalDate||b.buyDate;
           kSignalPrice=b.buyPrice;
+          kCashBefore=b.cashBefore!=null?b.cashBefore:null;
+          kCashAfter=b.cashAfter!=null?b.cashAfter:null;
         }
         if(!kName) kName=b.name;
       });
@@ -4565,6 +4755,7 @@ function pairTrades(trades,params,truth,opts){
         sellPrice:null,qty:kQty>0?kQty:null,
         signalQty:kSignalQty,signalDate:kSignalDate||kDate,
         signalPrice:kSignalPrice,
+        buyCashBefore:kCashBefore,buyCashAfter:kCashAfter,
         topUpQty:Math.max(0,kQty-(kSignalQty||0)),
         reason:"持有中",note:"",
         fifoPrice:null,lotCount:kept.length,avgPrice:kept.length>1,
@@ -4759,7 +4950,8 @@ function tradesHTML(st){
   var head='<section class="block" id="tradesBlock"><div class="block-head trade-head"><h2>交易紀錄'+
     '<span class="trade-count">共 '+fmtNum(pairs.length)+' 筆</span></h2>'+
     filterNote+'</div>'+
-    unitSettingHTML("unitSettingTrades",true,st)+sumNote;
+    unitSettingHTML("unitSettingTrades",true,st)+sumNote+
+    ((st.trades&&st.trades.length)?cashCheckHTML(st,allPairs):"");
   if(!st.trades.length)
     return head+'<div class="card empty"><h3>尚無交易紀錄</h3><p>跑回測或匯入後顯示。</p>'+
       '<div class="row"><button type="button" class="btn primary" data-open-import="trades">匯入交易紀錄</button></div></div></section>';
@@ -4829,11 +5021,21 @@ function tradesHTML(st){
        編號、排序、收益金額、天數保留。買進股數、買入金額、
        交易成本移到滑鼠提示，不刪資料。 */
     var costLine=costLineText(x,!x.sellDate);
+    var cashTitle=(x.buyCashBefore!=null)
+      ?"・買進前剩餘現金 "+fmtNum(Math.round(x.buyCashBefore))+
+       " 元"+(x.buyCashAfter!=null?"・買進後剩餘 "+
+       fmtNum(Math.round(x.buyCashAfter))+" 元":""):"";
     var fullTitle=(x.buyDate||"買入日不詳")+" → "+(x.sellDate||"持有中")+
       (x.qty>0?"・買進 "+fmtQty(x.qty)+" 股":"")+
       (x.buyAmount!=null?"・買入金額 "+
         fmtNum(Math.round(x.buyAmount))+" 元":"")+
-      (costLine?"・"+costLine:"");
+      cashTitle+(costLine?"・"+costLine:"");
+    /* 買入金額超過起始本金的那幾列直接顯示買進前剩餘現金，
+       不用猜錢從哪裡來（先前賣出獲利回到現金池累積） */
+    var cashNote=(x.buyCashBefore!=null&&x.buyAmount!=null&&
+        x.buyAmount>amountBasis(st).capital)
+      ?'<div class="dt num">買進前剩餘現金 '+
+        fmtNum(Math.round(x.buyCashBefore))+' 元</div>':"";
     var amtHtml=x.pnl!=null
       ?'<div class="amt num '+cls(x.pnl)+'" title="'+
         esc(costTitleText(x,!x.sellDate)||
@@ -4852,7 +5054,7 @@ function tradesHTML(st){
       '<div class="pair-main"><div><span class="nm">'+esc(x.name||x.symbol)+'</span>'+
         '<span class="sym num">'+esc(x.symbol)+'</span></div>'+
         '<div class="dt num" title="'+esc(fullTitle)+'">'+buyTxt+' → '+sellTxt+
-        (x.days!=null?"・"+fmtNum(x.days)+" 天":"")+'</div>'+
+        (x.days!=null?"・"+fmtNum(x.days)+" 天":"")+'</div>'+cashNote+
         '</div>'+
       '<div class="pair-right"><div class="ret num '+cls(x.ret)+'">'+
         (x.ret!=null?fmtPct(x.ret,1):"—")+'</div>'+
@@ -21140,7 +21342,7 @@ function btDefinitions(cfg){
   if(cfg.minClose) defs.push("股票池：訊號日收盤價 > "+cfg.minClose+" 元");
   if(cfg.rebalance==="daily") defs.push("換股方式：不定期（逐日訊號）——每個交易日收盤檢查條件，符合且持股未滿 "+cfg.holdingsCount+" 檔（有空位）才依排序遞補進場，不等換股日；已持有者不因條件不符合自動賣出，也不加碼／減碼再平衡，出場只靠停損／停利／移動停利／時損"+(cfg.exitBelowQuarter?"／跌破均線":"")+"；當日出場的股票當天不買回，隔日訊號仍符合才再進場（時損／最長持有出場者須等訊號曾不符合才可再進場）");
   defs.push("交易成本（跟參數一致）："+costText(cfg.params)+"，買賣各計一次、不重複算滑價；持股明細與交易紀錄同一口徑");
-  defs.push("部位大小與股數：買賣單位是"+unitLabelOf(cfg.params)+"，每一次買進就是 "+fmtNum(cfg.entryShares)+" 股，買入金額＝"+fmtNum(cfg.entryShares)+" 股×買價，賣出淨損益＝（賣出價－買入價）×"+fmtNum(cfg.entryShares)+" 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢；用起始本金 "+fmtNum(cfg.capital)+" 元現金池買股，賣出款回到現金池，之後不加碼、不減碼，賣出也是 "+fmtNum(cfg.entryShares)+" 股。現金不足買滿 "+fmtNum(cfg.entryShares)+" 股的訊號跳過、不借錢，跳過次數會在回測假設列出；買賣最低單位 1 股，股數一律整股");
+  defs.push("部位大小與股數：買賣單位是"+unitLabelOf(cfg.params)+"，每一次買進就是 "+fmtNum(cfg.entryShares)+" 股，買入金額＝"+fmtNum(cfg.entryShares)+" 股×買價，賣出淨損益＝（賣出價－買入價）×"+fmtNum(cfg.entryShares)+" 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢；用起始本金 "+fmtNum(cfg.capital)+" 元現金池買股，賣出款回到現金池，之後不加碼、不減碼，賣出也是 "+fmtNum(cfg.entryShares)+" 股。每次買進先檢查當時剩餘現金，買進金額（含成本）不可超過買進前剩餘現金；現金不足買滿 "+fmtNum(cfg.entryShares)+" 股的訊號跳過、不借錢，跳過次數會在回測假設列出。買進金額可以超過起始本金，前提是先前賣出獲利已回到現金池、當時剩餘現金真的夠；買賣最低單位 1 股，股數一律整股");
   if(cfg.timeStopDays) defs.push("時損：持有達 "+cfg.timeStopDays+" 天（日曆天，自進場日起算）且報酬（現價÷加權進場價－1，未扣成本）低於 "+cfg.timeStopReturn+"% 即以收盤價出場；出場後該股須等曾不在選股名單（訊號重置）才可再進場，避免賣掉又立刻買回");
   if(cfg.maxHoldDays) defs.push("最長持有上限：持有達 "+cfg.maxHoldDays+" 天不論報酬一律以收盤價出場；出場後同樣須等訊號重置才可再進場");
   if(cfg.slowDays) defs.push("慢牛收緊停利：持有達 "+cfg.slowDays+" 天且報酬不超過 "+cfg.slowGainMax+"%（慢牛佔位）時，改以自持有期高點回落 "+cfg.slowTrailingStop+"% 出場（比一般移動停利緊）；賺超過門檻者不收緊，讓趨勢跑");
@@ -21622,10 +21824,17 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
      1,000 股（含買進成本）時跳過該訊號並計數，不買零股湊數。 */
   var entryShares=cfg.entryShares||ENTRY_SHARES;
   var skippedCashBuys=0, skippedCashSet={}; /* 同一檔連續訊號現金不足只計一次 */
+  /* 現金檢查摘要（King 2026-12-21）：逐筆驗證買進金額（含成本）
+     不超過買進前剩餘現金；買進可超過起始本金（賣出獲利回到
+     現金池累積），但不可超過當時手上剩餘現金、不借錢。 */
+  var cashBuys=0, cashSells=0, cashViolations=0;
+  var minCashAfterBuy=null, maxBuyAmount=0, maxBuyCashBefore=null;
+  var maxBuyDate=null, maxBuySymbol=null;
   function buyCostFor(price){ return entryShares*price*(1+buyCost); }
   function tryBuy(pick,price,dateInt,dateStr,reason){
     if(!(price>0)) return false;
     var spend=buyCostFor(price);
+    var cashBefore=cash;
     if(cash<spend){ if(!skippedCashSet[pick.symbol]){
         skippedCashSet[pick.symbol]=true; skippedCashBuys++; } return false; }
     var pos={symbol:pick.symbol,name:pick.name||"",shares:entryShares,
@@ -21639,10 +21848,19 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     positions[pick.symbol]=pos;
     delete skippedCashSet[pick.symbol];
     cash-=spend;
+    cashBuys++;
+    if(spend>cashBefore+1) cashViolations++;
+    if(minCashAfterBuy==null||cash<minCashAfterBuy)
+      minCashAfterBuy=cash;
+    if(spend>maxBuyAmount){ maxBuyAmount=spend;
+      maxBuyCashBefore=cashBefore; maxBuyDate=dateStr;
+      maxBuySymbol=pick.symbol; }
     if(!lite) trades.push({date:dateStr,symbol:pick.symbol,
       name:pick.name||"",side:"buy",qty:entryShares,
       price:Math.round(price*10000)/10000,pnl:null,
-      reason:reason,signalDate:dateStr,entryQty:entryShares});
+      reason:reason,signalDate:dateStr,entryQty:entryShares,
+      cashBefore:Math.round(cashBefore*100)/100,
+      cashAfter:Math.round(cash*100)/100});
     return true;
   }
   var rebSet={}; rebIdxList.forEach(function(i){ rebSet[i]=true; });
@@ -21680,7 +21898,9 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     shares=Math.min(shares,pos.shares);
     var proceeds=shares*price*(1-sellCost);
     var costPart=pos.costBasis*(shares/pos.shares);
+    var sellCashBefore=cash;
     cash+=proceeds;
+    cashSells++;
     /* 賣出紀錄帶買入日與買價；損益是淨損益＝賣出淨額
        （已扣手續費折扣後＋證交稅＋滑價）－買進總成本
        （含買進手續費折扣後＋滑價），與現金／淨值同口徑 */
@@ -21690,7 +21910,9 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       buyDate:pos.entryDateInt!=null?intToDateStr(pos.entryDateInt):null,
       signalDate:pos.signalDateInt!=null?intToDateStr(pos.signalDateInt):null,
       entryQty:pos.entryShares!=null?Math.round(pos.entryShares*10000)/10000:null,
-      buyPrice:Math.round(pos.entryPrice*10000)/10000});
+      buyPrice:Math.round(pos.entryPrice*10000)/10000,
+      cashBefore:Math.round(sellCashBefore*100)/100,
+      cashAfter:Math.round(cash*100)/100});
     pos.shares-=shares; pos.costBasis-=costPart;
     if(pos.shares<1e-9){
       if(pos.entryDateInt!=null)
@@ -21842,7 +22064,17 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     avgHoldDays:holdDaysList.length?
       holdDaysList.reduce(function(a,b){return a+b;},0)/holdDaysList.length:null,
     finalCash:cash, entryShares:entryShares, fixedShares:true,
-    skippedCashBuys:skippedCashBuys };
+    skippedCashBuys:skippedCashBuys,
+    cashCheck:{capital:cfg.capital,buys:cashBuys,sells:cashSells,
+      violations:cashViolations,
+      minCashAfterBuy:minCashAfterBuy==null?null
+        :Math.round(minCashAfterBuy*100)/100,
+      maxBuyAmount:Math.round(maxBuyAmount*100)/100,
+      maxBuyCashBefore:maxBuyCashBefore==null?null
+        :Math.round(maxBuyCashBefore*100)/100,
+      maxBuyDate:maxBuyDate,maxBuySymbol:maxBuySymbol,
+      skippedCashBuys:skippedCashBuys,
+      finalCash:Math.round(cash*100)/100} };
 }
 function runBacktestCore(opts){
   var cfg=opts.cfg, calStock=opts.calendarStock;
@@ -21937,6 +22169,7 @@ function runBacktestCore(opts){
           holdingsCount:cfg.holdingsCount, entryShares:sim.entryShares,
           unitMode:unitModeOf(cfg.params), oddShares:oddSharesOf(cfg.params),
           fixedShares:!!sim.fixedShares, skippedCashBuys:sim.skippedCashBuys||0,
+          cashCheck:sim.cashCheck||null,
           avgHoldings:sim.avgHoldings, avgCashRatio:sim.avgCashRatio,
           avgHoldDays:sim.avgHoldDays, slippage:cfg.slippage, finalCash:sim.finalCash,
           avgEligible:avgEligible, everHeldCount:symbols.length,
@@ -23183,6 +23416,7 @@ function backtestMetaHTML(st){
         ?'（不帶訓練期末持股延續，與固定訊號同一口徑）'
         :'（這份是舊口徑、帶訓練期末持股延續；重跑回測改空手重算）')+
       '；AI 選版與手動套用判定只看訓練期，驗證期鎖定後才跑、只顯示對照（見上方訓練期／驗證期表）。全期間淨值是連續持有跨過切分日，與訓練＋驗證不複利相加。</li>':"")+
+    '<li><b>現金檢查：</b>'+esc(cashCheckText(st,null).text)+'</li>'+
     '<li><b>資格：</b>0050 只作大盤基準、不進選股池；股票至少要有 126 個交易日歷史且最近 15 天內有成交才可被選。</li>'+
     '</ul>'+
     '<div class="oos-limit"><b>存活者偏差，先講清楚：</b>股票池是目前上市櫃名單，已下市股票不在資料裡，絕對報酬與年化會高估，只有相對比較較可信。全市場含低流動性股票，未設流動性門檻，實際成交滑價可能比回測大。過去績效不代表未來，非投資建議。</div>'+
@@ -26994,7 +27228,7 @@ function doImport(){
   try{
     var n=0;
     if(ui.importType==="equity"){ st.equity=parseEquity(text); n=st.equity.length; ui.hoverIdx=null; delete st.oos; delete st.backtestMeta; }
-    else if(ui.importType==="trades"){ st.trades=parseTrades(text); n=st.trades.length; }
+    else if(ui.importType==="trades"){ st.trades=parseTrades(text); n=st.trades.length; delete st.backtestMeta; /* 匯入紀錄不是上次回測產物，現金檢查改依匯入紀錄重算 */ }
     else { st.holdings=parseHoldings(text); n=st.holdings.length; }
     touch();
     msg.className="ok"; msg.textContent="匯入成功，共 "+fmtNum(n)+" 筆，報告已重新計算。";
@@ -27131,7 +27365,7 @@ document.getElementById("clearData").addEventListener("click",function(){
   if(ui.importType==="capital"){ clearAuxDbFlow("capital"); return; }
   if(ui.importType==="director"){ clearAuxDbFlow("director"); return; }
   if(ui.importType==="equity"){ st.equity=[]; ui.hoverIdx=null; delete st.backtestMeta; delete st.appliedSnapshot; }
-  else if(ui.importType==="trades"){ st.trades=[]; ui.monthFilter=null; ui.tradePage=1; }
+  else if(ui.importType==="trades"){ st.trades=[]; ui.monthFilter=null; ui.tradePage=1; delete st.backtestMeta; }
   else st.holdings=[];
   touch(); renderAll();
   var msg=document.getElementById("importMsg");
