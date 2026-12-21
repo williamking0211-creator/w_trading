@@ -1521,6 +1521,10 @@ tr.applied-row td{background:#e9f7ef}
 .opt-subtabs .seg button{border-radius:999px;padding:6px 28px;font-size:15px;min-height:38px}
 .opt-hero{border-radius:24px;padding:34px 38px 28px;background:linear-gradient(180deg,#d9e6f7 0,#e7edf7 55%,#f3f6fa 100%);margin-bottom:26px}
 .opt-hero h2{font-size:30px;margin:0 0 14px;font-weight:800;letter-spacing:.2px}
+.opt-hero-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+.opt-hero-head h2{margin:0}
+.opt-intro-toggle{border:1px solid #b9cbe4;background:rgba(255,255,255,.75);color:#1d4ed8;font-weight:700;border-radius:999px;padding:7px 16px;min-height:38px;font-size:14px;cursor:pointer}
+.opt-intro-toggle:hover{background:#fff}
 .opt-hero .opt-lead{font-size:16.5px;line-height:1.8;margin:0}
 .opt-hero .opt-sub{color:#47536b;font-size:14px;line-height:1.75;margin:10px 0 0}
 .opt-instruct-label{font-weight:700;margin:24px 0 10px;font-size:15px}
@@ -2630,10 +2634,10 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   director:{status:"loading",count:0,parsedCount:0,generated:"",importedAt:null,summaries:{}},
   directorImport:{busy:false,text:"",pct:null,msg:""}, directorClearArmed:false,
   btRunning:false, btText:"", btPct:0, manualTrials:{},
-  aiOpt:{running:false,direction:"",progress:"",results:null,note:"",fieldCheck:null}, baseOptInline:null, applyStatus:null,
+  aiOpt:{running:false,direction:"",progress:"",results:null,note:"",fieldCheck:null,stopRequested:false,autoGoal:null}, baseOptInline:null, applyStatus:null,
   autoOptLoop:{running:false,stopRequested:false,rounds:10,progress:"",note:"",session:null,confirmApply:false,instruction:"",model:"gemini",branchTop:3},
   fixedSignal:{running:false,progress:"",note:"",error:""},
-  optSub:"overview", optRulesOpen:false, optBranchOpen:false, optAdvOpen:false, optFailedOpen:true,
+  optSub:"overview", optIntroOpen:false, optRulesOpen:false, optBranchOpen:false, optAdvOpen:false, optFailedOpen:true,
   optAsk:{msgs:[],busy:false,draft:""}, optChat:[], optTry:{holdings:null,rebalance:null,liquidity:"keep",sort:"keep",running:false,progress:"",error:"",result:null}, optBottomDraft:"", optBottomImageName:"", optLuckCache:null, optQueue:[], optQueueActive:null, optQueueLog:[], optQueueNotice:"", optQueueTimer:null, optQueuePaused:"", optDirFail:{}, optDirHistory:{}, optGlobalBest:null, optDirShowAll:true, optDirDetail:null, optDiag:{results:{},busy:{},open:{}}, optCapacity:null, optTreeQuestions:[], optTreeQKey:"", optTreeQSource:"", optTreeQBusy:false,
   genMode:"ai", researchFolds:{}, quickGen:{items:[],source:"",busy:false,key:"",attemptKey:"",seed:0}, reportPro:false, tradeSort:"recent", tradeSortDir:1, tradeSortMode:"amount", tradePage:1, holdSort:"pnl", holdShowAll:false, holdPeriod:"cum", holdColor:"ret",
   holdHover:true, holdHideName:false, holdZoom:null, holdBin:null, holdRemind:true,
@@ -7477,16 +7481,19 @@ function aiHTML(st){
   if(sub==="dialog")
     return '<div class="opt-wrap">'+subtabs+optDialogHTML(st)+optBottomHTML()+'</div>';
   var loop=ui.autoOptLoop, session=loop.session, goal=goalOf(st);
-  var busy=loop.running||ui.aiOpt.running||ui.btRunning||
+  var busy=loop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.btRunning||
     ui.fixedSignal.running;
   var conds=researchOf(st).conditions;
   var roundsOpts=[10,30,50,100,300];
   if(roundsOpts.indexOf(loop.rounds||10)<0) roundsOpts.push(loop.rounds);
   var hero='<section class="opt-hero" aria-label="讓 AI 自動優化">'+
-    '<h2>讓 AI 自動優化</h2>'+
+    '<div class="opt-hero-head"><h2>讓 AI 自動優化</h2>'+
+    '<button type="button" class="opt-intro-toggle" id="optIntroToggle" aria-expanded="'+(!!ui.optIntroOpen)+'">'+(ui.optIntroOpen?"收摺說明 ▾":"展開說明 ▸")+'</button></div>'+
+    (ui.optIntroOpen?
     '<p class="opt-lead"><b>這一頁跑的是條件下的參數排列組合</b>（不是條件排列組合）：AI 連續做 '+(loop.rounds||10)+' 回合，條件整組固定不增不減，AI 用<b>貝氏＋遺傳混合引擎</b>挑參數組合逐回合真回測：貝氏推測記住過去每組參數的年化好壞、推測哪些檔位像好組合避開差的，遺傳演化把年化好的組合交叉變異生下一代，另留少量隨機探索（可同時換多個參數）；你輸入固定的參數不改，持股／出場／換股維持原本設定。每次按都配對沒試過的新參數組合（歷史不足 6 組時先探索與變異累積），以上次最佳年化為門檻，高於它才留下成為新最佳。最佳版鎖定後跑驗證期對照，進行中上方即時走勢圖會跟著更新。網頁要開著跑，關掉或重新整理就停止；可隨時按停止。條件排列組合（原條件固定、和其他條件排列組合）在「AI 研究」上方那一區；研究對話按「以這組為固定基礎，直接做 AI 優化」連的是那邊，就在 AI 研究原地開始，不會跳來這一頁。</p>'+
     '<p class="opt-sub">目前策略「'+esc(st.name)+'」'+
-    (conds.length?'，條件：'+esc(conds.map(function(c){return condLabel(c,p);}).join("、"))+'。'+esc(fixedBlankSummaryText(conds,p)):'，還沒有選股條件，先到「AI 研究」選條件（例如「突破高點」）再開始。')+'</p>'+
+    (conds.length?'，條件：'+esc(conds.map(function(c){return condLabel(c,p);}).join("、"))+'。'+esc(fixedBlankSummaryText(conds,p)):'，還沒有選股條件，先到「AI 研究」選條件（例如「突破高點」）再開始。')+'</p>'
+    :"")+
     '<div class="opt-instruct-label">每回合交代 AI（選填・研究目標）</div>'+
     '<div class="opt-instruct">'+
     '<textarea id="optInstruction" rows="3" placeholder="留空就由 AI 自己挑；寫了就是研究目標，每回合 Gemini 都照這個目標提案。例如：突破天數往短一點試、排序月數不要超過 6 個月。" aria-label="每回合交代 AI"'+(loop.running?" disabled":"")+'>'+esc(loop.instruction||"")+'</textarea>'+
@@ -8206,7 +8213,7 @@ function fixedSignalResultHTML(st,includeRules){
 function fixedSignalHTML(st){
   var fs=ui.fixedSignal,goal=goalOf(st),split=splitCfgOf(goal);
   var busy=fs.running||ui.autoOptLoop.running||
-    ui.aiOpt.running||ui.btRunning;
+    (ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.btRunning;
   return '<div class="fixed-signal">'+
     '<h4>目前版本固定參數回測（先定參數・全期間・不看未來）</h4>'+
     '<p class="fin-sub">條件與參數先定好，鎖定目前版本，從回測開始'+
@@ -8242,7 +8249,7 @@ function fixedSignalReportHTML(st){
 function runFixedSignalBacktest(st){
   var fs=ui.fixedSignal;
   if(fs.running||ui.autoOptLoop.running||
-      ui.aiOpt.running||ui.btRunning){
+      (ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.btRunning){
     toast("回測或 AI 優化進行中，先等它完成");
     return Promise.resolve();
   }
@@ -9996,7 +10003,194 @@ function loadUniverseForOpt(need,onProgress){
     });
   });
 }
+/* 同期 0050 年化：用淨值序列裡的基準（0050）起訖值與
+   日曆年數算，和 computeMetrics 的 benchCagr 同一口徑。
+   圖例、圖下說明與「贏 0050」判定都用這個數字，不寫死。 */
+function benchCagrFromEquity(rows){
+  if(!rows||rows.length<2) return null;
+  var first=null,last=null;
+  rows.forEach(function(r){
+    if(r&&r.bench!=null&&isFinite(r.bench)&&r.bench>0){
+      if(first==null) first=r; last=r; } });
+  if(!first||!last||first===last) return null;
+  var years=Math.max((parseDate(last.date)-parseDate(first.date))/
+    86400000/365.25,1/365.25);
+  return Math.pow(last.bench/first.bench,1/years)-1;
+}
+function aiOptBenchCagr(res){
+  var rows=(res&&res.rows)||[],bench=null;
+  rows.forEach(function(row){
+    if(bench==null&&row.metrics&&row.metrics.benchCagr!=null)
+      bench=row.metrics.benchCagr; });
+  if(bench==null) rows.forEach(function(row){
+    if(bench==null&&row.equityLite)
+      bench=benchCagrFromEquity(row.equityLite); });
+  return bench;
+}
+function aiOptBestCagr(res){
+  var best=(res&&res.thresholdCagr!=null)?res.thresholdCagr:null;
+  ((res&&res.rows)||[]).forEach(function(row){
+    if(row.status==="done"&&row.metrics&&row.metrics.cagr!=null&&
+       (best==null||row.metrics.cagr>best)) best=row.metrics.cagr; });
+  return best;
+}
+/* 停止鈕（King 定版）：自動跑到贏 0050 的過程中隨時可停；
+   正在跑的那一組跑完才停，已試組合與最佳版都記住，
+   再按一次接續跑沒試過的組合，不重複。 */
+function aiOptStopBtnHTML(){
+  var ao=ui.aiOpt||{};
+  if(!ao.running&&!ao.autoGoal) return "";
+  return '<button type="button" class="btn" data-ai-opt-stop="1"'+
+    (ao.stopRequested?" disabled":"")+'>'+
+    (ao.stopRequested?"停止中…這一組跑完就停"
+      :"停止優化（停下後再按接續，不重複已試）")+'</button>';
+}
+function stopAiOptimization(){
+  if(!ui.aiOpt.running&&!ui.aiOpt.autoGoal) return;
+  ui.aiOpt.stopRequested=true;
+  ui.aiOpt.progress="已收到停止：正在跑的這一組跑完就停，"+
+    "已試組合與目前最佳都記住了；再按一次自動優化會接續"+
+    "試沒試過的組合，不會重複。";
+  renderContent();
+}
+/* 自動跑到贏 0050（King 定版）：按一次就一輪一輪（每輪
+   24 組新組合）自動接著跑，不用一直按，直到目前最佳年化
+   高於同期 0050 年化才自動停；中途可按停止，停下後再按
+   接續（試過的組合記在記憶裡，不重複）。安全上限：連續
+   10 輪沒有新最佳、或這次已跑滿 50 輪先停下明說，可再按
+   接續，不無限空轉。opts.singleRound=true 時只跑一輪
+   （已贏 0050 還想再多試一輪時用）。 */
 function runAiOptimization(st,direction,opts){
+  opts=opts||{};
+  if(opts.singleRound){
+    ui.aiOpt.stopRequested=false;
+    var single;
+    try{ single=runAiOptimizationOnce(st,direction,opts); }
+    catch(e){ ui.aiOpt.stopRequested=false;
+      ui.aiOpt.note="條件排列組合沒有跑成："+
+        ((e&&e.message)||"未知錯誤")+"。既有策略資料沒有被改動。";
+      renderContent(); return Promise.resolve(); }
+    if(opts.onResults) opts.onResults(ui.aiOpt.results);
+    return single.then(function(res){
+      if(ui.aiOpt.stopRequested&&ui.aiOpt.results&&
+         ui.aiOpt.results.rows&&ui.aiOpt.results.rows.length)
+        ui.aiOpt.note="已停止（只跑一輪模式）：已試組合與目前"+
+          "最佳都記住了，再按自動優化會接續試沒試過的組合，"+
+          "不會重複。"+(ui.aiOpt.note||"");
+      ui.aiOpt.stopRequested=false;
+      renderContent();
+      return res;
+    });
+  }
+  if(ui.aiOpt.running||ui.aiOpt.autoGoal||ui.btRunning||
+      ui.autoOptLoop.running||ui.fixedSignal.running){
+    toast("回測或 AI 優化進行中，先等它完成，或按停止優化");
+    return Promise.resolve();
+  }
+  ui.aiOpt.stopRequested=false;
+  var goal={roundsDone:0,noImproveRounds:0,lastBest:null,
+    maxRounds:50,maxNoImprove:10};
+  ui.aiOpt.autoGoal=goal;
+  function finishAuto(prefix){
+    ui.aiOpt.autoGoal=null;
+    ui.aiOpt.stopRequested=false;
+    if(prefix) ui.aiOpt.note=prefix+(ui.aiOpt.note||"");
+    renderContent();
+  }
+  function round(){
+    var p;
+    try{ p=runAiOptimizationOnce(st,direction,opts); }
+    catch(e){ finishAuto("自動優化沒有跑成："+
+      ((e&&e.message)||"未知錯誤")+
+      "。已試組合與最佳版都記住了，再按一次會接續試"+
+      "沒試過的組合，不重複。"); return Promise.resolve(); }
+    if(opts.onResults) opts.onResults(ui.aiOpt.results);
+    return p.then(function(){
+      goal.roundsDone++;
+      var res=ui.aiOpt.results;
+      if(!res||!res.rows||!res.rows.length){
+        finishAuto(""); return; }
+      var bench=aiOptBenchCagr(res), best=aiOptBestCagr(res);
+      res.benchCagr=bench; res.bestCagr=best;
+      res.autoRounds=goal.roundsDone;
+      var period=res.split?"訓練期":"全期間";
+      var triedTxt=res.triedTotal!=null
+        ?"累計已試 "+res.triedTotal+" 組":"已試組合都記住了";
+      if(ui.aiOpt.stopRequested){
+        finishAuto("已停止：這次自動跑了 "+goal.roundsDone+
+          " 輪，"+triedTxt+"，目前最佳年化 "+
+          (best!=null?fmtPct(best):"—")+
+          (bench!=null?"，同期 0050 年化（"+period+"）"+
+            fmtPct(bench):"")+
+          "。再按一次「自動跑到贏 0050」會用同一組固定條件"+
+          "接續試沒試過的組合，不會重複已試的。");
+        return;
+      }
+      if(bench!=null&&best!=null&&best>bench+1e-9){
+        finishAuto("已贏 0050，自動停止：目前最佳年化 "+
+          fmtPct(best)+"，高於同期 0050 年化（"+period+"）"+
+          fmtPct(bench)+"，贏 "+
+          ((best-bench)*100).toFixed(1)+" 個百分點（這次自動"+
+          "跑了 "+goal.roundsDone+" 輪，"+triedTxt+
+          "）。不用再一直按；還想再多試，按「只跑一輪"+
+          "（24 組）」；滿意就按下方最高年化字卡的套用。");
+        return;
+      }
+      if(res.exhausted){
+        finishAuto("先停下：可排列組合的新條件子集已接近試完"+
+          "（目前固定條件與資料支援範圍內），目前最佳年化 "+
+          (best!=null?fmtPct(best):"—")+
+          (bench!=null?"，同期 0050 年化（"+period+"）"+
+            fmtPct(bench)+"，還沒贏":"")+
+          "。改原本固定條件或匯入更多資料庫後再按，會接續"+
+          "試沒試過的組合，不重複。");
+        return;
+      }
+      if(bench==null||best==null){
+        finishAuto("先停下：這一輪算不出"+
+          (bench==null?"同期 0050 年化":"最佳年化")+
+          "，無法判定有沒有贏 0050，不假裝、不無限跑。"+
+          triedTxt+"，確認股價資料庫有 0050 後再按，會接續"+
+          "試沒試過的組合，不重複。");
+        return;
+      }
+      if(goal.lastBest==null||best>goal.lastBest+1e-9)
+        goal.noImproveRounds=0;
+      else goal.noImproveRounds++;
+      goal.lastBest=Math.max(goal.lastBest==null?-Infinity:
+        goal.lastBest,best);
+      if(goal.noImproveRounds>=goal.maxNoImprove||
+         goal.roundsDone>=goal.maxRounds){
+        finishAuto("先停下（安全上限）：這次自動跑了 "+
+          goal.roundsDone+" 輪"+
+          (goal.noImproveRounds>=goal.maxNoImprove
+            ?"，連續 "+goal.noImproveRounds+" 輪沒有新最佳":"")+
+          "，目前最佳年化 "+fmtPct(best)+"，同期 0050 年化（"+
+          period+"）"+fmtPct(bench)+"，還差 "+
+          ((bench-best)*100).toFixed(1)+" 個百分點。"+
+          triedTxt+"；再按一次會接續試沒試過的組合，不重複，"+
+          "也可以先放寬或調整固定條件再跑。");
+        return;
+      }
+      ui.aiOpt.note="自動優化進行中：已跑完 "+goal.roundsDone+
+        " 輪，目前最佳年化 "+fmtPct(best)+"，同期 0050 年化（"+
+        period+"）"+fmtPct(bench)+"，還差 "+
+        ((bench-best)*100).toFixed(1)+" 個百分點；不用再按，"+
+        "正在自動接著跑下一輪（每輪 24 組新組合），贏 0050 "+
+        "就自動停。想停按「停止優化」，停下後再按接續、"+
+        "不重複已試。";
+      renderContent();
+      return tick().then(round);
+    }).catch(function(e){
+      finishAuto("自動優化沒有跑成："+
+        ((e&&e.message)||"未知錯誤")+
+        "。已試組合與最佳版都記住了，再按一次會接續試"+
+        "沒試過的組合，不重複。");
+    });
+  }
+  return round();
+}
+function runAiOptimizationOnce(st,direction,opts){
   opts=opts||{};
   if(ui.aiOpt.running||ui.btRunning||ui.autoOptLoop.running||
       ui.fixedSignal.running){
@@ -10181,7 +10375,7 @@ function runAiOptimization(st,direction,opts){
         row.note=(row.note?row.note+"；":"")+
           noTradeNote(result.meta,v.conditions.length);
       }else{
-        row.metrics=m?{cagr:m.cagr,sharpe:m.sharpe,maxDD:m.maxDD}:null;
+        row.metrics=m?{cagr:m.cagr,sharpe:m.sharpe,maxDD:m.maxDD,benchCagr:m.benchCagr}:null;
         if(!row.metrics){
           row.status="skipped";
           row.note="跳過：回測淨值不足，算不出年化／夏普／最大回撤";
@@ -10272,17 +10466,39 @@ function runAiOptimization(st,direction,opts){
       }
       ui.aiOpt.results.thresholdCagr=thresholdCagr;
       renderContent();
+      var benchCagrNow=(baseRow.metrics&&
+        baseRow.metrics.benchCagr!=null)
+        ?baseRow.metrics.benchCagr
+        :benchCagrFromEquity(baseRow.equityLite);
+      ui.aiOpt.results.benchCagr=benchCagrNow;
       var phase=0,totalTarget=24,donePairs=0;
       /* 貝氏＋遺傳逐組挑：每跑完一組就把基因與年化寫進
          歷史，下一組貝氏立刻用更新後的好壞推測、遺傳
          族群也多一個新成員，不是一批先全挑好才跑。 */
       function nextPhase(){
+        if(ui.aiOpt.stopRequested){
+          ui.aiOpt.results.stopped=true;
+          return Promise.resolve();
+        }
         if(phase>=3||donePairs>=totalTarget)
           return Promise.resolve();
         phase++;
         var want=Math.min(8,totalTarget-donePairs);
         var doneInPhase=0;
         function step(){
+          if(ui.aiOpt.stopRequested){
+            ui.aiOpt.results.stopped=true;
+            return Promise.resolve();
+          }
+          /* 自動跑到贏 0050：最佳已高於同期 0050 就提早停，
+             不把這一輪剩下的組合跑完浪費時間。只跑一輪模式
+             （autoGoal 不存在）照常跑滿 24 組。 */
+          if(ui.aiOpt.autoGoal&&benchCagrNow!=null&&
+             thresholdCagr!=null&&
+             thresholdCagr>benchCagrNow+1e-9){
+            ui.aiOpt.results.beatBench=true;
+            return Promise.resolve();
+          }
           if(doneInPhase>=want) return nextPhase();
           var baseIds=baseConds.map(function(c){return c.id;});
           var bestIds=(currentBest.conditions||[])
@@ -10321,6 +10537,9 @@ function runAiOptimization(st,direction,opts){
             (thresholdCagr!=null
               ?"，目前最佳年化 "+fmtPct(thresholdCagr)+
                 "，目標高於它":"")+
+            (benchCagrNow!=null
+              ?"，同期 0050 年化 "+fmtPct(benchCagrNow)+
+                "（贏它就自動停，可按停止優化）":"")+
             (split?"，只跑訓練期（至 "+split.trainEnd+"）":"")+
             "，全市場真跑中…";
           renderContent();
@@ -10420,6 +10639,11 @@ function runAiOptimization(st,direction,opts){
       (hybridSources["隨機探索"]||0)+
       " 組；每組年化都記進歷史，貝氏依好壞推測避開差的、"+
       "遺傳把好組合交叉變異，歷史不足 6 組時先探索與變異累積）。";
+    ui.aiOpt.results.newTriedCount=newTriedCount;
+    ui.aiOpt.results.triedTotal=bucket.tried.length;
+    ui.aiOpt.results.bestCagr=thresholdCagr;
+    if(ui.aiOpt.results.benchCagr==null)
+      ui.aiOpt.results.benchCagr=aiOptBenchCagr(ui.aiOpt.results);
     var pairNote="第 "+runNo+" 次自動優化：原本條件固定不動、"+
       "不改參數／持股／出場／換股，本輪把其他條件排列組合，"+
       "試了 "+newTriedCount+" 組先前沒試過的新組合（累計已試 "+
@@ -10428,11 +10652,11 @@ function runAiOptimization(st,direction,opts){
         ?"，上次最佳年化 "+fmtPct(prevBestCagr):"")+"。"+
       (improved
         ?"本輪找到新最佳，年化 "+fmtPct(thresholdCagr)+
-          "，已存為下次基礎；再按一次會從這一組出發排列組合"+
+          "，已存為下次基礎；下一輪會從這一組出發排列組合"+
           "下一批新條件，目標高於 "+fmtPct(thresholdCagr)+"。"
         :(thresholdCagr!=null
           ?"本輪沒有一組年化高於目前最佳 "+fmtPct(thresholdCagr)+
-            "，最佳仍是先前那組；再按一次會接著排列組合下一批"+
+            "，最佳仍是先前那組；下一輪會接著排列組合下一批"+
             "沒試過的條件，不會重跑本輪這批。"
           :""))+
       (ui.aiOpt.results.exhausted
@@ -10451,7 +10675,7 @@ function runAiOptimization(st,direction,opts){
       :(ui.aiOpt.results.rows.some(function(x){return x.status==="notrade";})
         ?"但全部組合都無交易、跑不出資料：不是年化 0% 的成績，而是沒有股票同時符合全部條件（或現金不足買滿設定股數）。請先放寬原本固定條件再跑，排列組合才有意義。"
         :"但沒有組合成功跑出指標（多半是資料未匯入或期間太短）。"));
-    if(split&&bestIdx>=0&&optUni){
+    if(split&&bestIdx>=0&&optUni&&!ui.aiOpt.stopRequested){
       /* 最穩版本已用訓練期鎖定，現在才跑驗證期對照 */
       var rows=ui.aiOpt.results.rows;
       var versions=[];
@@ -11959,7 +12183,7 @@ function sanitizeGeminiProposal(text,baseVersion,restrictions,goal,session){
 }
 function runAutoOptLoop(st,rounds,opts){
   var loop=ui.autoOptLoop;
-  if(loop.running||ui.aiOpt.running||ui.btRunning||
+  if(loop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.btRunning||
       ui.fixedSignal.running){
     toast("回測或 AI 優化進行中，先等它完成"); return Promise.resolve();
   }
@@ -12967,7 +13191,8 @@ function autoOptLiveChartHTML(){
   var orig=session.original, best=session.best||orig;
   var trial=session.liveTrial;
   var specs=[{rows:orig.equityLite,bench:true,color:"#9aa39a",
-    dash:true,label:"灰虛線：0050",cagr:null}];
+    dash:true,label:"灰虛線：0050（同期）",
+    cagr:benchCagrFromEquity(orig.equityLite)}];
   if(best!==orig&&best.label!=="原版")
     specs.push({rows:orig.equityLite,color:"#e07b00",dash:false,
       label:"橘線：原版",
@@ -13033,8 +13258,10 @@ function aiOptLiveChartHTML(res,running){
        row.equityLite&&row.equityLite.length>=2) trialIdx=i;
   });
   var base=rows[baseIdx],best=rows[bestIdx];
+  var benchCagr=aiOptBenchCagr(res);
+  if(benchCagr==null) benchCagr=benchCagrFromEquity(base.equityLite);
   var specs=[{rows:base.equityLite,bench:true,color:"#9aa39a",
-    dash:true,label:"灰虛線：0050",cagr:null}];
+    dash:true,label:"灰虛線：0050（同期）",cagr:benchCagr}];
   if(bestIdx!==baseIdx)
     specs.push({rows:base.equityLite,color:"#e07b00",dash:false,
       label:"橘線：基準版（固定基礎）",
@@ -13087,7 +13314,25 @@ function aiOptLiveChartHTML(res,running){
       ?'・最近試跑年化 <span class="'+
        cls(rows[trialIdx].metrics.cagr)+'">'+
        fmtPct(rows[trialIdx].metrics.cagr)+'</span>':"")+
-    '。</p>';
+    '。</p>'+
+    (benchCagr!=null
+      ?'<p class="small" style="margin:4px 0 0" role="status">'+
+       '<b>同期 0050 年化報酬（'+(res.split?"訓練期":"全期間")+
+       '）：<span class="'+cls(benchCagr)+'">'+fmtPct(benchCagr)+
+       '</span></b>'+
+       (best.metrics&&best.metrics.cagr!=null
+         ?(best.metrics.cagr>benchCagr+1e-9
+           ?'，目前最佳年化 '+fmtPct(best.metrics.cagr)+
+            ' 已贏 0050，贏 '+
+            ((best.metrics.cagr-benchCagr)*100).toFixed(1)+
+            ' 個百分點。'
+           :'，目前最佳年化 '+fmtPct(best.metrics.cagr)+
+            ' 還差 '+((benchCagr-best.metrics.cagr)*100).toFixed(1)+
+            ' 個百分點才贏 0050，自動優化會一輪一輪接著跑到'+
+            '贏它（可按停止優化，停下後再按接續、不重複已試）。')
+         :'。')+'</p>'
+      :'<p class="small muted" style="margin:4px 0 0">'+
+       '同期 0050 年化算不出來（基準資料不足），不假裝。</p>');
   return liveEquityChartHTML(
     '即時走勢圖（條件排列組合'+(running?'進行中':'本次結果')+'）',
     note,specs,baseRows,periodText)+summary;
@@ -13155,7 +13400,7 @@ function autoOptApplyHTML(session){
       '</div></div>';
   }
   if(session.keptCount>0||session.bestFromMemory){
-    var busy=ui.btRunning||ui.aiOpt.running;
+    var busy=ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal);
     if(loop.confirmApply)
       return '<div class="auto-opt-confirm" role="alertdialog" '+
         'aria-label="確認一鍵套用最佳版並回測"><b>一鍵套用最佳版並回測？</b><br>'+
@@ -13452,7 +13697,7 @@ function autoOptSessionHTML(st,opts){
 function autoOptCardHTML(st){
   var loop=ui.autoOptLoop;
   var goal=goalOf(st);
-  var busy=loop.running||ui.aiOpt.running||ui.btRunning||
+  var busy=loop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.btRunning||
     ui.fixedSignal.running;
   var sparkle='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>';
   return '<section class="auto-opt-card auto-opt" aria-label="讓 AI 自動優化">'+
@@ -13728,7 +13973,7 @@ function optDirApplyState(st,d){
       session.best.label.indexOf("・"+d.name+"・")>=0)));
   if(sessionIsDirBest&&session.applyingBacktest)
     return {kind:"applying"};
-  if(ui.autoOptLoop.running||ui.btRunning||ui.aiOpt.running)
+  if(ui.autoOptLoop.running||ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal))
     return {kind:"running"};
   if(sessionIsDirBest){
     if(session.applied&&session.appliedBacktestDone)
@@ -13797,7 +14042,7 @@ function startOptDirApply(st,d){
 }
 function startGlobalBestApply(st){
   var g=ui.optGlobalBest;
-  if(ui.autoOptLoop.running||ui.btRunning||ui.aiOpt.running){
+  if(ui.autoOptLoop.running||ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)){
     toast("研究或回測進行中，先等它完成再套用"); return;
   }
   if(!g||!g.original||g.strategyId!==st.id){
@@ -14258,7 +14503,7 @@ function resumeOptQueue(st){
 }
 function pumpOptQueue(st){
   if(ui.optQueueActive||ui.optQueuePaused)return;
-  if(ui.autoOptLoop.running||ui.aiOpt.running||ui.btRunning||
+  if(ui.autoOptLoop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.btRunning||
       ui.fixedSignal.running){
     /* 忙碌時加入的佇列不能遺失：延後重試，
        等目前工作結束後自動逐一研究。 */
@@ -15648,7 +15893,7 @@ function optDialogHTML(st){
       '<p class="fin-sub">'+esc(st.desc||versionSummaryText(session.best||session.original)||"")+'</p>'+
       '<pre class="fin-code">'+esc(st.code||"")+'</pre></details>';
   }
-  var busy=loop.running||ui.aiOpt.running||ui.btRunning||
+  var busy=loop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.btRunning||
     ui.fixedSignal.running;
   var autoCard='<section class="opt-hero fin-auto-mini" aria-label="讓 AI 自動優化">'+
     '<h2>讓 AI 自動優化</h2>'+
@@ -15902,6 +16147,10 @@ function bindAiTab(st){
   var rulesToggle=document.getElementById("optRulesToggle");
   if(rulesToggle) rulesToggle.addEventListener("click",function(){
     ui.optRulesOpen=!ui.optRulesOpen; renderContent();
+  });
+  var introToggle=document.getElementById("optIntroToggle");
+  if(introToggle) introToggle.addEventListener("click",function(){
+    ui.optIntroOpen=!ui.optIntroOpen; renderContent();
   });
   var adv=document.getElementById("optAdv");
   if(adv) adv.addEventListener("toggle",function(){
@@ -16396,7 +16645,7 @@ function generateQuickOptions(st,manual){
 }
 function quickGenHTML(st,attr){
   var items=ensureQuickOptions(st), q=quickGenState();
-  var busy=!!(q.busy||ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running);
+  var busy=!!(q.busy||ui.btRunning||ui.autoOptLoop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal));
   return '<div class="quick-gen-head"><b>AI 快捷選項</b>'+
     '<span class="small muted">'+esc(q.source||"依目前策略自動生成")+
     '・每組含波段與趨勢，點選直接填入條件與參數，研究對話附回測按鈕</span>'+
@@ -16573,7 +16822,7 @@ function applyRowPhase(st,res,idx){
 function aiApplyBtnHTML(st,res,idx,text,clsName,style){
   var phase=applyRowPhase(st,res,idx);
   var a=applyStatusCurrent(st);
-  var busy=ui.btRunning||ui.aiOpt.running||ui.autoOptLoop.running||
+  var busy=ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.autoOptLoop.running||
     ui.fixedSignal.running;
   var label=text, dis=busy, cls=clsName;
   if(phase==="running"){
@@ -16597,7 +16846,7 @@ function baseOptInlineHTML(st,source,trialId,msgTs){
   var ao=ui.aiOpt||{};
   var res=a.resultsRef||null;
   var isCurrent=!!(res&&ao.results===res);
-  var running=!!(a.phase==="running"&&ao.running&&isCurrent);
+  var running=!!(a.phase==="running"&&(ao.running||ao.autoGoal)&&isCurrent);
   var phase=running?"running":a.phase;
   var rows=(res&&res.rows)||[];
   var note=a.finalNote||(isCurrent?ao.note:"")||"";
@@ -16619,8 +16868,11 @@ function baseOptInlineHTML(st,source,trialId,msgTs){
   var body='<p>固定基礎：<b>'+(a.itemsHTML||esc(a.fixedText||""))+'</b>。'+
     '這組條件與參數整組固定不可拿掉、換股方式鎖定，AI 把其他'+
     '所有有資料的條件以不同子集排列組合加進來逐批真回測'+
-    '（24 組新組合，分 3 批），不優化參數、不改持股／出場／'+
-    '換股；年化高於上次最佳才算新最佳。報告、持股與交易'+
+    '（自動一輪一輪接著跑，每輪 24 組新組合分 3 批，直到'+
+    '最佳年化贏過同期 0050 年化才自動停，不用一直按；可按'+
+    '停止優化，停下後再按接續、不重複已試），不優化參數、'+
+    '不改持股／出場／換股；年化高於上次最佳才算新最佳。'+
+    '同期 0050 年化寫在即時走勢圖圖例與圖下方。報告、持股與交易'+
     '紀錄維持先前結果，沒有被覆蓋；覺得報酬率可以了，按'+
     '走勢圖下方最高年化字卡或波段／趨勢最佳版的「套用這一組'+
     '並回測」才寫入，還想調整就按「帶回條件格再調整（不套用）」，'+
@@ -16633,7 +16885,8 @@ function baseOptInlineHTML(st,source,trialId,msgTs){
       '網頁要開著跑，關掉或重新整理就停止。跑完這一區會自動展開結果，'+
       '看完可以收摺起來。</div>'+
       (pct!=null?'<div class="progress-track"><div class="progress-fill" style="width:'+
-        pct+'%"></div></div>':"")+'</div>';
+        pct+'%"></div></div>':"")+
+      '<div class="msg-actions">'+aiOptStopBtnHTML()+'</div></div>';
   if(!running&&note)
     body+='<p>'+esc(note)+'</p>';
   if(rows.length||running)
@@ -16673,7 +16926,7 @@ function baseOptStatusHTML(st){
       '「條件排列組合」區塊。網頁要開著跑，關掉就停止。</div>'+
       '<div class="msg-actions"><button type="button" class="btn" '+
       'data-goto-ai-opt-panel="1">看條件排列組合進度</button>'+
-      '</div></div>';
+      aiOptStopBtnHTML()+'</div></div>';
   if(res.rows&&res.rows.length)
     return '<div class="base-opt-status" role="status">'+
       '<b>條件排列組合已跑完（固定基礎那組）</b>'+
@@ -16697,7 +16950,7 @@ function trialResultHTML(st){
   var changed=curText!==t.condsText;
   var m=t.cmpMetrics||t.metrics;
   if(!m) return "";
-  var busy=ui.btRunning||ui.aiOpt.running||ui.autoOptLoop.running;
+  var busy=ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.autoOptLoop.running;
   return '<section class="trial-result" aria-label="試跑結果（尚未套用）">'+
     '<h4>試跑結果（尚未套用）</h4>'+
     '<div class="tr-sub">這一組：<b>'+esc(t.condsText)+'</b>；'+
@@ -16765,6 +17018,15 @@ function aiOptResultsHTML(st,res,running){
         '<div class="bc-main"><div class="bc-name">編號 '+(topIdx+1)+'・'+esc(top.group)+'・'+esc(top.name)+'</div>'+
         '<div class="bc-sub">這一組的全部條件（套用後依序填入上方條件格）：<b>'+
         esc(appliedCondsText(top.conditions,top.params))+'</b></div>'+
+        (function(){ var bc=aiOptBenchCagr(res);
+          return bc==null?"":'<div class="bc-sub"><b>同期 0050 年化'+
+            (res.split?"（訓練期）":"（全期間）")+'：<span class="'+
+            cls(bc)+'">'+fmtPct(bc)+'</span></b>，這一組年化 '+
+            fmtPct(tm.cagr)+(tm.cagr>bc+1e-9
+              ?' 已贏 0050，贏 '+((tm.cagr-bc)*100).toFixed(1)+
+               ' 個百分點。'
+              :' 還差 '+((bc-tm.cagr)*100).toFixed(1)+
+               ' 個百分點才贏 0050。')+'</div>'; })()+
         '<div class="bc-sub">夏普 '+(tm.sharpe==null?"—":tm.sharpe.toFixed(2))+
         '・最大回撤 <span class="'+cls(tm.maxDD)+'">'+fmtPct(tm.maxDD)+'</span>'+
         '・平均持有 '+(top.avgHoldDays!=null?Math.round(top.avgHoldDays)+" 天":"—")+
@@ -16822,12 +17084,12 @@ function aiOptPanelHTML(st){
      那張字卡下面（跑完展開、可收摺），這裡不重複顯示，
      只留指引按鈕帶回字卡下方展開區。 */
   var inlineActive=baseOptInlinePlaced(st);
-  var tableHTML=inlineActive?"":aiOptResultsHTML(st,res,ao.running);
+  var tableHTML=inlineActive?"":aiOptResultsHTML(st,res,ao.running||!!ao.autoGoal);
   return '<section class="fund-panel" id="aiOptPanel" aria-label="條件排列組合">'+
     '<div class="gemini-head"><h3>條件排列組合</h3>'+
     '<span class="gemini-status'+(ao.running?" on":"")+'">'+
     (ao.running?"貝氏＋遺傳真跑中…":"原條件固定，貝氏＋遺傳挑其他條件")+'</span></div>'+
-    '<p><b>這裡是 AI 研究的條件排列組合</b>：原本條件整組固定（條件與參數都不動、不優化參數、不改持股／出場／換股），AI 把其他所有有資料的條件以不同子集加進來，逐組真回測（每按一次跑 24 組新組合，分 3 批顯示）。挑組合用<b>貝氏＋遺傳混合引擎</b>：貝氏推測記住過去每組條件組合的年化好壞、推測哪些條件出現在好組合避開差的，遺傳演化把年化好的組合交叉變異生下一代，另留少量隨機探索；每跑完一組就更新依據再挑下一組，歷史不足 6 組時先探索與變異累積，結果列會標明每一組的來源。「AI 優化」頁籤跑的是另一種——條件整組不增減、只用同一套貝氏＋遺傳引擎挑條件下的參數組合；研究對話按「以這組為固定基礎，直接做 AI 優化」連的是這裡的條件排列組合，就在這一頁開始，不跳過去，跑出來的狀況與結果出現在你按的那張字卡下面，跑完自動展開、看完可以收摺起來'+
+    '<p><b>這裡是 AI 研究的條件排列組合</b>：原本條件整組固定（條件與參數都不動、不優化參數、不改持股／出場／換股），AI 把其他所有有資料的條件以不同子集加進來，逐組真回測（<b>按一次就自動一輪一輪接著跑，每輪 24 組新組合分 3 批，直到目前最佳年化贏過同期 0050 年化才自動停，不用一直按</b>；中途可按「停止優化」，停下後再按接續、試過的組合不重複；連續 10 輪沒有新最佳或一次跑滿 50 輪會先停下明說，可再按接續）。挑組合用<b>貝氏＋遺傳混合引擎</b>：貝氏推測記住過去每組條件組合的年化好壞、推測哪些條件出現在好組合避開差的，遺傳演化把年化好的組合交叉變異生下一代，另留少量隨機探索；每跑完一組就更新依據再挑下一組，歷史不足 6 組時先探索與變異累積，結果列會標明每一組的來源。「AI 優化」頁籤跑的是另一種——條件整組不增減、只用同一套貝氏＋遺傳引擎挑條件下的參數組合；研究對話按「以這組為固定基礎，直接做 AI 優化」連的是這裡的條件排列組合，就在這一頁開始，不跳過去，跑出來的狀況與結果出現在你按的那張字卡下面，跑完自動展開、看完可以收摺起來'+
     (res&&res.baseFixedFlow&&res.baseConds
       ?'。<b>固定基礎'+(ao.running?"進行中":"（最近一次）")+'：</b>'+
        esc(freqSwap(res.baseParams&&res.baseParams.rebalance))+'、'+
@@ -16838,7 +17100,7 @@ function aiOptPanelHTML(st){
     (splitCfgOf(goalOf(st))
       ?'（訓練／驗證切分已開，切分日 '+fmtFullDate(splitCfgOf(goalOf(st)).date)+
         '：組合只跑訓練期挑最佳，鎖定後才跑驗證期對照）':"")+
-    '。試過的組合與年化會記住（跟著策略存檔保存，關掉重開也不重跑，上限 600 組），是貝氏推測與遺傳族群的依據；每次按都配對沒試過的新組合，不會每次都一樣；年化報酬高於上次最佳才算新最佳並存為下次基礎，沒高於就明說、最佳仍是上次那組，再按一次接著試下一批。加入的條件用預設值（例如營收年增 &gt;20%）；缺資料的條件不納入排列組合並明說，不假裝。策略型態不先預選：跑完後結果區會把波段型與趨勢型各最佳一版並列，你看完數字再自己選改套用。自動優化的邊界就是下方折起來的「研究目標」（回測起訖、成本與滑價）。全部用回測引擎全市場真跑，需要一段時間，跑的時候請不要關閉頁面。跑完不自動套用：滿意按「套用這一組並回測」，還想加固定條件就按「帶回條件格再調整（不套用）」再優化一次。</p>'+
+    '。試過的組合與年化會記住（跟著策略存檔保存，關掉重開也不重跑，上限 600 組），是貝氏推測與遺傳族群的依據；每次按都配對沒試過的新組合，不會每次都一樣；年化報酬高於上次最佳才算新最佳並存為下次基礎，沒高於就明說、最佳仍是上次那組，下一輪自動接著試下一批；同期 0050 年化會寫在即時走勢圖圖例與圖下方，贏它就自動停。已贏 0050 還想再多試，按「只跑一輪（24 組）」。加入的條件用預設值（例如營收年增 &gt;20%）；缺資料的條件不納入排列組合並明說，不假裝。策略型態不先預選：跑完後結果區會把波段型與趨勢型各最佳一版並列，你看完數字再自己選改套用。自動優化的邊界就是下方折起來的「研究目標」（回測起訖、成本與滑價）。全部用回測引擎全市場真跑，需要一段時間，跑的時候請不要關閉頁面。跑完不自動套用：滿意按「套用這一組並回測」，還想加固定條件就按「帶回條件格再調整（不套用）」再優化一次。</p>'+
     optMemoryStatusHTML(st)+
     '<div class="field"><label for="aiOptDirection">研究方向</label>'+
     '<input type="text" id="aiOptDirection" value="'+esc(ao.direction||"")+
@@ -16847,8 +17109,13 @@ function aiOptPanelHTML(st){
     '<div class="help">方向含「成長」或「波段」時，基準版用成長股波段正式版（流動性門檻前70%、收盤 &gt;10 元、營收年增 &gt;20%、稅後淨利成長 &gt;0、站上均線60日、依平均營收年增排序近3月取前 20 檔、每訊號依買賣單位設定買進、每月換股、無停損）；含「未命名1」或「最佳候選」時用未命名1最佳候選（四碼普通股、流動性門檻前50%、營業利益成長 &gt;0、雙均線、依營收年增排序、跌破均線出場）；其他方向用目前上方選的條件與參數當基準版。</div></div>'+
     '<div class="gemini-actions">'+
     '<button type="button" class="btn primary" id="runAiOpt"'+
-    (ao.running||ui.btRunning||ui.autoOptLoop.running?" disabled":"")+'>'+
-    (ao.running?"AI 優化真跑中…":"試出最好設定（自動優化）")+'</button>'+
+    (ao.running||ao.autoGoal||ui.btRunning||ui.autoOptLoop.running?" disabled":"")+'>'+
+    (ao.running||ao.autoGoal?"自動優化真跑中…（贏 0050 自動停）"
+      :"自動跑到贏 0050（不用一直按）")+'</button>'+
+    '<button type="button" class="btn" id="runAiOptSingle"'+
+    (ao.running||ao.autoGoal||ui.btRunning||ui.autoOptLoop.running?" disabled":"")+'>'+
+    '只跑一輪（24 組）</button>'+
+    aiOptStopBtnHTML()+
     (function(){
       var a=applyStatusCurrent(st);
       function presetBtn(id,key,label){
@@ -17294,10 +17561,10 @@ function researchHTML(st){
       '起來；③ 優化結果可以帶回條件格、'+
       '再加你想固定的條件、再按一次優化；④ 覺得報酬率可以了，'+
       '再按「套用」才寫入策略與報告。</div>'+
-      '<button type="button" class="builder-cta'+(ready?" ready":"")+'" id="applyConditions" '+(ready&&!ui.btRunning&&!ui.aiOpt.running&&!ui.autoOptLoop.running?"":"disabled")+'>'+
+      '<button type="button" class="builder-cta'+(ready?" ready":"")+'" id="applyConditions" '+(ready&&!ui.btRunning&&!(ui.aiOpt.running||ui.aiOpt.autoGoal)&&!ui.autoOptLoop.running?"":"disabled")+'>'+
         (ui.btRunning?"試跑計算中…":(ready?(ui.priceDb&&ui.priceDb.count?"先試跑這一組（不套用）":"先試跑這一組（尚未匯入股價資料庫）"):"先選一個條件"))+'</button>'+
       '<button type="button" class="btn" data-base-opt-current="1" style="width:100%;justify-content:center;padding:13px 14px"'+
-        (ready&&!ui.btRunning&&!ui.aiOpt.running&&!ui.autoOptLoop.running?"":" disabled")+'>'+
+        (ready&&!ui.btRunning&&!(ui.aiOpt.running||ui.aiOpt.autoGoal)&&!ui.autoOptLoop.running?"":" disabled")+'>'+
         '以目前整組為固定基礎，自動優化（AI 組合其他條件）</button>'+
       baseOptInlineHTML(st,"current")+
       trialResultHTML(st)+
@@ -17690,7 +17957,7 @@ function scrollResearchChat(){
    回覆（條件＋出場參數），再真跑引擎；比先前好直接套用跳窗，
    較差留一鍵套用按鈕（手改口徑） */
 function startChatBacktest(st){
-  if(ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running||
+  if(ui.btRunning||ui.autoOptLoop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
       ui.fixedSignal.running){
     toast("回測或 AI 自動優化進行中，等完成或停止後再跑");
     return;
@@ -18284,7 +18551,7 @@ function bindResearch(st){
      （手改口徑：比先前好直接套用跳窗，較差留一鍵套用按鈕）；
      沒匯入股價庫就捲回上方條件欄，讓填入的條件直接看得到。 */
   function applyPresetAndBacktest(isGrowth){
-    if(ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running){
+    if(ui.btRunning||ui.autoOptLoop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)){
       toast("回測或 AI 自動優化進行中，等完成或停止後再一鍵套用");
       return;
     }
@@ -18385,6 +18652,12 @@ function bindResearch(st){
     var inp=document.getElementById("aiOptDirection");
     runAiOptimization(st,inp?inp.value:"");
   });
+  var aiOptSingleBtn=document.getElementById("runAiOptSingle");
+  if(aiOptSingleBtn) aiOptSingleBtn.addEventListener("click",
+    function(){
+      var inp=document.getElementById("aiOptDirection");
+      runAiOptimization(st,inp?inp.value:"",{singleRound:true});
+    });
   var aiDirInp=document.getElementById("aiOptDirection");
   if(aiDirInp) aiDirInp.addEventListener("input",function(){
     ui.aiOpt.direction=aiDirInp.value;
@@ -18408,7 +18681,7 @@ function bindResearch(st){
   });
   document.querySelectorAll("[data-ai-tobuilder]").forEach(function(b){
     b.addEventListener("click",function(){
-      if(ui.btRunning||ui.aiOpt.running||ui.autoOptLoop.running){
+      if(ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.autoOptLoop.running){
         toast("回測或 AI 優化進行中，先等它完成"); return;
       }
       var idx=+b.getAttribute("data-ai-tobuilder");
@@ -21672,7 +21945,7 @@ function versionApplyBtnHTML(strategyId,version,label,source,text,clsName){
     conditions:cloneCondList(version.conditions),
     params:Object.assign({},version.params||{}),
     label:label||"",source:source||"",applyKey:key};
-  var busy=ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running||
+  var busy=ui.btRunning||ui.autoOptLoop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
     ui.fixedSignal.running;
   var a=ui.applyStatus;
   var phase=(a&&a.kind==="version"&&a.key===key&&
@@ -21698,7 +21971,7 @@ function versionApplyBtnHTML(strategyId,version,label,source,text,clsName){
 }
 function applyVersionOneClick(entry){
   if(!entry) return;
-  if(ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running||
+  if(ui.btRunning||ui.autoOptLoop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
       ui.fixedSignal.running){
     toast("回測或 AI 優化進行中，先等它完成再套用"); return;
   }
@@ -22020,7 +22293,7 @@ function showManualApplyModal(st,baseline,newM,newScore,splitInfo,diffHTML){
    不重跑）；重新整理後試跑結果不在記憶體，改用保留的條件與
    參數重跑回測再套用。兩條路都只按一下。 */
 function applyManualTrial(trialId){
-  if(ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running||
+  if(ui.btRunning||ui.autoOptLoop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
       ui.fixedSignal.running){
     toast("回測或 AI 優化進行中，先等它完成再套用"); return;
   }
@@ -22156,7 +22429,7 @@ document.addEventListener("click",function(e){
    原組也還按得下去。跑出來的狀況與結果出現在按的那張
    字卡正下方，跑完自動展開，看完可以收摺起來。 */
 function startBaseOptFlow(st,conds,params,anchorOpts){
-  if(ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running||
+  if(ui.btRunning||ui.autoOptLoop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
       ui.fixedSignal.running){
     toast("回測或 AI 優化進行中，先等它完成"); return;
   }
@@ -22213,7 +22486,9 @@ function startBaseOptFlow(st,conds,params,anchorOpts){
   showInline("已在這張字卡下面開始自動優化，跑完會展開結果");
   var done=runAiOptimization(st,"",{
     baseConditions:fixed.conditions,
-    baseParams:fixed.params});
+    baseParams:fixed.params,
+    singleRound:!!(anchorOpts&&anchorOpts.singleRound),
+    onResults:function(res){ anchor.resultsRef=res||null; }});
   anchor.resultsRef=ui.aiOpt.results||null;
   renderAll();
   function finishInline(){
@@ -22293,6 +22568,12 @@ document.addEventListener("click",function(e){
     return;
   }
   /* 字卡下方展開區：收摺鈕收起來、指引鈕帶回並展開 */
+  var stopAi=e.target.closest("[data-ai-opt-stop]");
+  if(stopAi&&!stopAi.disabled){
+    e.stopPropagation();
+    stopAiOptimization();
+    return;
+  }
   var col=e.target.closest("[data-base-opt-collapse]");
   if(col&&!col.disabled){
     e.stopPropagation();
@@ -22366,7 +22647,7 @@ function runBacktestFlow(st,opts){
       skippedNoteHTML(split.skipped,st.params)+
       '<p>先在你電腦跑 fetch_all.js 下載全市場股價，再把輸出的多份 wpro_股價資料庫_XX.json 一次全選匯入。</p>'+
       '<div class="msg-actions"><button type="button" class="btn primary" data-open-import="prices">匯入股價資料庫</button></div>');
-  if(ui.btRunning||ui.aiOpt.running||ui.autoOptLoop.running||
+  if(ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.autoOptLoop.running||
       ui.fixedSignal.running)
     return Promise.resolve('<p>回測或 AI 自動優化正在計算中，等它完成或停止後再跑下一次。</p>');
   var cfg=btConfig(st);
@@ -26289,7 +26570,7 @@ function bindContent(st){
   document.querySelectorAll("[data-unit-rerun]").forEach(function(b){
     b.addEventListener("click",function(){
       var cur=active(), want=entrySharesOf(cur.params);
-      if(ui.btRunning||ui.aiOpt.running||ui.autoOptLoop.running||
+      if(ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.autoOptLoop.running||
           ui.fixedSignal.running){
         toast("回測或 AI 自動優化正在計算中，等它完成後再重跑"); return;
       }
