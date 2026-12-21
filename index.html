@@ -744,6 +744,8 @@ textarea.new-code-area{min-height:220px}
 .msg.bot ul{margin:4px 0 8px;padding-left:20px}
 .msg.bot li{margin:3px 0}
 .msg .msg-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.msg-time{font-size:12px;line-height:1.5;margin-bottom:5px;color:var(--muted)}
+.msg.user .msg-time{color:rgba(255,255,255,.72);text-align:right}
 .metric-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:10px 0 4px}
 .metric-cell{background:#fff;border:1px solid var(--line-soft);border-radius:12px;padding:10px 12px}
 .metric-cell .k{font-size:12px;color:var(--muted)}
@@ -14751,9 +14753,23 @@ function researchHTML(st){
         :'<div class="ex-ann" style="color:#b9beb9">—</div><div class="ex-sub">尚無淨值資料，匯入後即時計算</div>')+
       '</button>';
   }).join("");
+  /* 每則回覆標回覆時間、每則傳送標傳送時間（King 指定），
+     才分得出哪則是最新回覆；舊紀錄沒有時間就明說未記錄，
+     不編造。舊的一鍵套用按鈕若試跑條件已不在（已套用／被
+     新試跑取代／重新整理後遺失），改成停用並標已過期，
+     不留按了沒反應的假按鈕（King 回報不行按）。 */
   var chat=r.chat.map(function(m){
-    if(m.role==="user") return '<div class="msg user">'+esc(m.text)+'</div>';
-    return '<div class="msg bot">'+m.html+'</div>';
+    if(m.role==="user")
+      return '<div class="msg user"><div class="msg-time">傳送時間：'+
+        esc(fmtMsgTime(m.ts))+'</div>'+esc(m.text)+'</div>';
+    var html=String(m.html||"").replace(
+      /<button type="button" class="btn primary" data-manual-apply="([^"]+)">一鍵套用這次條件<\/button>/g,
+      function(all,trialId){
+        return manualTrialLive(st,trialId)?all:
+          '<button type="button" class="btn" disabled>一鍵套用這次條件（已過期，請重新跑回測）</button>';
+      });
+    return '<div class="msg bot"><div class="msg-time">回覆時間：'+
+      esc(fmtMsgTime(m.ts))+'</div>'+html+'</div>';
   }).join("");
   var hasKey=!!getGeminiKey(), model=getGeminiModel();
   var modelList=(ui.geminiModels&&ui.geminiModels.length)?ui.geminiModels:GEMINI_PRESET_MODELS;
@@ -14763,12 +14779,12 @@ function researchHTML(st){
   if(!modelList.some(function(m){return m.id===model;}))
     modelOptions+='<option value="'+esc(model)+'" selected>'+esc(model)+'（目前設定）</option>';
   modelOptions+='<option value="__custom">自訂模型名稱</option>';
-  if(ui.geminiBusy) chat+='<div class="msg bot thinking"><p>Gemini 思考中…</p></div>';
+  if(ui.geminiBusy) chat+='<div class="msg bot thinking"><div class="msg-time">回覆中…</div><p>Gemini 思考中…</p></div>';
   if(!r.chat.length && !ui.geminiBusy){
     chat=hasKey
-      ? '<div class="msg bot"><p>已連接 Gemini，你可以直接用自然語言描述想法，例如：「我想找營收爆發又突破新高的股票，抱 20 檔，停損抓 12%」（"+unitPhraseOf(st.params)+"、用起始本金現金池）。我會回覆說明，並把條件填進上方空位與參數。</p>'+
+      ? '<div class="msg bot"><div class="msg-time">系統說明</div><p>已連接 Gemini，你可以直接用自然語言描述想法，例如：「我想找營收爆發又突破新高的股票，抱 20 檔，停損抓 12%」（"+unitPhraseOf(st.params)+"、用起始本金現金池）。我會回覆說明，並把條件填進上方空位與參數。</p>'+
         '<p class="small muted">提醒：免費版對話內容會被 Google 用來改進產品，不要輸入真實持股與帳戶資料。匯入股價資料庫後打「跑回測」會真跑引擎；歷史基本面（FinMind）匯入後營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高可回測，籌碼匯入後外資／投信／法人買超可回測，補充資料庫匯入後毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）可回測，股本資料庫匯入後大型／小型股（市值近似）可回測，董監持股解析得到股數並以股本換算比例才可回測；品質分數高、現金股利調高尚無來源，會明說未納入，基本面快照只做最新選股清單，不會編績效。</p></div>'
-      : '<div class="msg bot"><p>目前未填 Gemini 金鑰，使用本機指令解析器：你打繁體中文指令，我把條件填進上方空位與參數；匯入股價資料庫後打「跑回測」會真跑引擎；歷史基本面（FinMind）匯入後營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高可回測，籌碼匯入後外資／投信／法人買超可回測，補充資料庫匯入後毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）可回測，股本資料庫匯入後大型／小型股（市值近似）可回測，董監持股解析得到股數並以股本換算比例才可回測；品質分數高、現金股利調高尚無來源，會明說未納入，基本面快照只做最新選股清單，不會編績效。填入金鑰後就能用自然語言對話。</p>'+
+      : '<div class="msg bot"><div class="msg-time">系統說明</div><p>目前未填 Gemini 金鑰，使用本機指令解析器：你打繁體中文指令，我把條件填進上方空位與參數；匯入股價資料庫後打「跑回測」會真跑引擎；歷史基本面（FinMind）匯入後營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高可回測，籌碼匯入後外資／投信／法人買超可回測，補充資料庫匯入後毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）可回測，股本資料庫匯入後大型／小型股（市值近似）可回測，董監持股解析得到股數並以股本換算比例才可回測；品質分數高、現金股利調高尚無來源，會明說未納入，基本面快照只做最新選股清單，不會編績效。填入金鑰後就能用自然語言對話。</p>'+
         '<p>試試：「突破高點 營收年增&gt;20% 月增&gt;0 停損12% 移動停利20% 時損365天報酬低於10%」（突破天數是參數，預設 20 日，可寫「突破30日高點」或讓 AI 自動優化選）「20檔 每月換股 資金300萬」「跑回測」「說明現版策略」。</p></div>';
   }
   var geminiPanel='<section class="gemini-panel" aria-label="Gemini 連線設定">'+
@@ -15018,8 +15034,15 @@ function parseCommand(raw){
   v=num(/接近高點\s*(\d+)\s*日/);
   if(v!=null){ out.params.nearHighDays=v;
     markFixed("near52","nearHighDays",v); }
-  if(/跌破季線出場|跌破60日線出場|季線出場/.test(t)){
+  /* 跌破均線出場：沒寫天數就沿用目前天數（預設 60 日），
+     不寫死覆蓋；「加跌破均線出場」也要認得（King 回報
+     按了這句卻解析不出、條件沒加上） */
+  if(/取消跌破均線出場|不要跌破均線出場|拿掉跌破均線出場|取消季線出場/.test(t)){
+    out.params.exitBelowQuarter=false;
+  }else if(/跌破季線出場|跌破60日(?:均)?線出場|季線出場/.test(t)){
     out.params.exitBelowQuarter=true; out.params.exitMaDays=60;
+  }else if(/跌破均線(?:就)?出場|跌破均線賣出/.test(t)){
+    out.params.exitBelowQuarter=true;
   }
   v=num(/跌破\s*(\d+)\s*日(?:均)?線出場/);
   if(v!=null){ out.params.exitBelowQuarter=true; out.params.exitMaDays=v; }
@@ -15153,9 +15176,93 @@ function applyParsed(st,parsed){
 }
 function pushChat(st,role,text,html){
   var r=researchOf(st);
-  r.chat.push(role==="user"?{role:"user",text:text}:{role:"bot",html:html});
+  /* 每則訊息存時間戳，研究對話顯示傳送／回覆時間（King 指定） */
+  r.chat.push(role==="user"
+    ?{role:"user",text:text,ts:Date.now()}
+    :{role:"bot",html:html,ts:Date.now()});
   if(r.chat.length>60) r.chat=r.chat.slice(r.chat.length-60);
 }
+/* 訊息時間：2026年12月21日 11:14:05；舊紀錄沒有時間戳
+   就明說未記錄，不拿現在時間冒充舊回覆時間 */
+function fmtMsgTime(ts){
+  var n=+ts;
+  if(!n||!isFinite(n)) return "舊紀錄未記錄時間";
+  var d=new Date(n);
+  if(isNaN(d)) return "舊紀錄未記錄時間";
+  function p2(v){ return String(v).padStart(2,"0"); }
+  return d.getFullYear()+"年"+(d.getMonth()+1)+"月"+d.getDate()+"日 "+
+    p2(d.getHours())+":"+p2(d.getMinutes())+":"+p2(d.getSeconds());
+}
+/* 一鍵套用試跑還在不在：同工作階段的試跑結果、或存檔保留的
+   試跑條件（重新整理後用保留條件重跑套用）任一存在就算活著 */
+function manualTrialLive(st,trialId){
+  if(ui.manualTrials&&ui.manualTrials[trialId]) return true;
+  if(st&&st.pendingManualTrial&&st.pendingManualTrial.id===trialId)
+    return true;
+  if(st&&Array.isArray(st.pendingManualTrials))
+    return st.pendingManualTrials.some(function(t){
+      return t&&t.id===trialId; });
+  return false;
+}
+/* key 上加了條件／參數的回覆，附回測按鈕（King 指定）：
+   按下去就用目前條件格的組合真跑回測，不用再打「跑回測」
+   或捲回上方找按鈕 */
+function chatBacktestBtnHTML(st){
+  return '<div class="msg-actions"><button type="button" '+
+    'class="btn primary" data-chat-backtest="'+st.id+'">'+
+    '用加上去的條件跑回測</button></div>';
+}
+function scrollResearchChat(){
+  var log=document.getElementById("chatLog");
+  if(log&&log.lastElementChild)
+    log.lastElementChild.scrollIntoView({behavior:"smooth",block:"end"});
+}
+/* 研究對話回測按鈕與上方條件欄共用：先留一則寫明這次組合的
+   回覆（條件＋出場參數），再真跑引擎；比先前好直接套用跳窗，
+   較差留一鍵套用按鈕（手改口徑） */
+function startChatBacktest(st){
+  if(ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running||
+      ui.fixedSignal.running){
+    toast("回測或 AI 自動優化進行中，等完成或停止後再跑");
+    return;
+  }
+  var r=researchOf(st), p=st.params;
+  st.code=generatedCode(st);
+  var exitNotes=[];
+  if(p.exitBelowQuarter)
+    exitNotes.push("跌破"+(p.exitMaDays||60)+"日均線出場");
+  if(p.stopLoss) exitNotes.push("停損 "+p.stopLoss+"%");
+  if(p.trailingStop)
+    exitNotes.push("移動停利 "+p.trailingStop+"%"+
+      (p.trailingArm?"（漲到 +"+p.trailingArm+"% 後啟動）":""));
+  pushChat(st,"bot",null,'<p>這次要跑的條件：<b>'+
+    (r.conditions.length
+      ?r.conditions.map(function(c){
+          return esc(condLabel(c,p)); }).join("、")
+      :"（尚未選條件）")+
+    '</b>，'+freqSwap(p.rebalance)+
+    (exitNotes.length?'，出場：'+esc(exitNotes.join("、")):"")+
+    '。準備用回測引擎跑回測：比先前好就直接套用到「'+
+    esc(st.name)+'」並跳視窗通知；較差不自動覆蓋、報告維持先前結果，'+
+    '但結果會留「一鍵套用這次條件」按鈕，想用按一下就套用。'+
+    '訓練／驗證切分開啟時，套用判定只看訓練期，驗證期只顯示對照。</p>');
+  queueBacktest(st,st,{manual:true});
+  touch();
+  maybeRunPendingBacktest(function(){ renderAll(); scrollResearchChat(); });
+}
+document.addEventListener("click",function(e){
+  if(!e.target.closest) return;
+  var b=e.target.closest("[data-chat-backtest]");
+  if(!b||b.disabled) return;
+  e.stopPropagation();
+  var st=null;
+  state.strategies.forEach(function(s){
+    if(s.id===b.getAttribute("data-chat-backtest")) st=s; });
+  if(!st){ toast("找不到這支策略，沒有跑回測"); return; }
+  state.activeId=st.id;
+  if(ui.tab!=="research") ui.tab="research";
+  startChatBacktest(st);
+});
 function localReplyHTML(st,text){
   var parsed=parseCommand(text);
   var hasWork=parsed.conds.length||Object.keys(parsed.params).length||parsed.fixedSharesNote||parsed.unitNote;
@@ -15168,12 +15275,14 @@ function localReplyHTML(st,text){
   if(parsed.action==="growthPreset"){
     applyGrowthPreset(st);
     return '<p>已套用「<b>成長股波段正式版</b>」：流動性門檻（前70%・60日平均成交值）、收盤 &gt;10 元、營收年增 &gt;20%、稅後淨利成長 &gt;0（需歷史基本面，未匯入會明說未納入）、站上均線（60日）、依平均營收年增排序（近3月）取前 20 檔、"+unitPhraseOf(st.params)+"、每月底換股、無固定停損、無大盤濾網。</p>'+
-      '<p class="small muted">下一步：按「用股價資料庫跑回測（結果可一鍵套用）」看單版結果，或到上方「AI 優化流程」按「試出最好設定（自動優化）」，依序比較持股檔數／換股頻率／成長與流動性門檻／排序取股／條件增減／出場方式變體再定稿。</p>';
+      '<p class="small muted">下一步：按下方回測按鈕看單版結果，或到上方「AI 優化流程」按「試出最好設定（自動優化）」，依序比較持股檔數／換股頻率／成長與流動性門檻／排序取股／條件增減／出場方式變體再定稿。</p>'+
+      chatBacktestBtnHTML(st);
   }
   if(parsed.action==="candidatePreset"){
     applyCandidatePreset(st);
     return '<p>已套用「<b>未命名1最佳候選</b>」：四碼普通股（排除 00／91 開頭）、流動性門檻（前50%・60日平均成交值）、收盤 &gt;10 元、營收年增 &gt;20%、營業利益成長 &gt;0（需補充資料庫，未匯入會明說未納入）、雙均線趨勢（20＋60日）、依營收年增排序取前 20 檔、"+unitPhraseOf(st.params)+"、每月換股、跌破均線出場（60日）、無固定停損。</p>'+
-      '<p class="small muted">下一步：按「用股價資料庫跑回測（結果可一鍵套用）」看單版結果，或到上方「AI 優化流程」比較變體再定稿。</p>';
+      '<p class="small muted">下一步：按下方回測按鈕看單版結果，或到上方「AI 優化流程」比較變體再定稿。</p>'+
+      chatBacktestBtnHTML(st);
   }
   if(parsed.action==="clear"){
     researchOf(st).conditions=[]; ui.researchSel=null;
@@ -15201,6 +15310,10 @@ function localReplyHTML(st,text){
     st.code=generatedCode(st);
     queueBacktest(st,st,{manual:true});
     return (res1&&res1.applied.length?'<p>這次要試的條件：<b>'+res1.applied.map(esc).join("、")+'</b>。</p>':"")+
+      (parsed.params.exitBelowQuarter!=null?'<p>參數更新：<b>'+
+        (parsed.params.exitBelowQuarter
+          ?"加跌破"+(st.params.exitMaDays||60)+"日均線出場"
+          :"取消跌破均線出場")+'</b>。</p>':"")+
       '<p>準備用回測引擎跑回測（全市場逐檔計算，進度顯示在上方「股價資料庫・回測引擎」面板）。比先前好就直接套用並跳視窗通知；較差不自動覆蓋，但結果會留「一鍵套用這次條件」按鈕，想用按一下就套用。訓練／驗證切分開啟時，套用判定只看訓練期，驗證期只顯示對照。</p>';
   }
   if(hasWork){
@@ -15217,12 +15330,21 @@ function localReplyHTML(st,text){
        parsed.params.slowDays!=null)
       paramNotes.push(timeStopText(pp)||"取消全部時損");
     if(parsed.params.rebalance) paramNotes.push(freqSwap(pp.rebalance)+"");
-    if(parsed.params.exitBelowQuarter) paramNotes.push("跌破均線出場");
+    if(parsed.params.exitBelowQuarter!=null)
+      paramNotes.push(parsed.params.exitBelowQuarter
+        ?"加跌破"+(pp.exitMaDays||60)+"日均線出場"
+        :"取消跌破均線出場");
     if(parsed.params.capital!=null) paramNotes.push("資金 "+fmtMoney(pp.capital)+" 元");
+    /* key 上加了條件／參數就附回測按鈕（King 指定）；
+       全部被空位滿擋下、什麼都沒加上時不附，免得按了跑舊組合 */
+    var addedWork=res.applied.length||paramNotes.length;
     return (res.applied.length?'<p>已填入條件空位：<b>'+res.applied.map(esc).join("、")+'</b>（目前 '+researchOf(st).conditions.length+'/'+MAX_CONDITIONS+'）。</p>':"")+
       (paramNotes.length?'<p>參數更新：'+paramNotes.map(esc).join("、")+'。</p>':"")+
       (res.overflow.length?'<p>條件空位已滿，<b>'+res.overflow.map(esc).join("、")+'</b> 沒放進去；先移除一個空位再加。</p>':"")+
-      '<p class="small muted">下一步：按「用股價資料庫跑回測（結果可一鍵套用）」，或打「跑回測」「建立新策略」。</p>';
+      (addedWork
+        ?'<p class="small muted">條件已加上去，按下方按鈕就用目前這組條件跑回測。</p>'+
+          chatBacktestBtnHTML(st)
+        :'<p class="small muted">這次沒有新的條件加上去，先移除一個空位再加。</p>');
   }
   return '<p>這句我解析不出可執行的條件，不假裝理解。</p>'+helpHTML();
 }
@@ -15327,7 +15449,7 @@ function callGemini(userText,st){
     "frequency 只能是 \"daily\"（不定期逐日訊號）、\"weekly\"、\"monthly\"、\"quarterly\" 或 null。"+
     "params 可用欄位：stopLoss（停損%）、trailingStop（移動停利%）、trailingArm（漲到+%後啟動）、takeProfit（停利%）、timeStopDays＋timeStopReturn（時損：持有達天數且報酬低於此%出場）、maxHoldDays（最長持有上限天數）、slowDays＋slowGainMax＋slowTrailingStop（慢牛收緊停利）、feeRate／feeDiscount／taxRate／slippage（成本參數，買＝手續費×折扣＋滑價、賣再加證交稅）、"+
     "holdingsCount（持股檔數）、breakoutDays、revenueYoyMin、revenueMomMin、"+
-    "volRatioMin、volRatioMax、capital（資金元）、maDays、dualMaShort、dualMaLong、rsiDays、rsiMin、nearHighDays、nearHighPct、newHighDays、liquidityDays、exitMaDays、rankDays、momentumMonths等天數參數。action 只能是 null、\"backtest\"（跑回測）、\"create\"（建立新策略）、\"clear\"（清除條件）、\"report\"（看報告）。"+
+    "volRatioMin、volRatioMax、capital（資金元）、maDays、dualMaShort、dualMaLong、rsiDays、rsiMin、nearHighDays、nearHighPct、newHighDays、liquidityDays、exitMaDays（跌破均線出場天數，配合 exitBelowQuarter:true／false 開關跌破均線出場）、rankDays、momentumMonths等天數參數。使用者說加跌破均線出場時 params 給 exitBelowQuarter:true（沒寫天數不要給 exitMaDays，沿用目前天數）。action 只能是 null、\"backtest\"（跑回測）、\"create\"（建立新策略）、\"clear\"（清除條件）、\"report\"（看報告）。"+
     "JSON 區塊之外不要再提 JSON 的存在。\n"+context;
   var history=r.chat.slice(-8).map(function(m){
     var txt=m.role==="user"?m.text:String(m.html||"").replace(/<[^>]+>/g," ").replace(/\s+/g," ").slice(0,600);
@@ -15464,6 +15586,12 @@ function applyGeminiJSON(st,obj){
     }
     if(src.maDays!=null) paramNotes.push("站上均線 "+p.maDays+" 日");
     if(src.rsiDays!=null) paramNotes.push("RSI "+p.rsiDays+" 日");
+    if(typeof src.exitBelowQuarter==="boolean"){
+      st.params.exitBelowQuarter=src.exitBelowQuarter; changed=true;
+      paramNotes.push(src.exitBelowQuarter
+        ?"加跌破"+(p.exitMaDays||60)+"日均線出場"
+        :"取消跌破均線出場");
+    }
   }
   enforceFixedEffective(researchOf(st).conditions,st.params);
   if(paramNotes.length) notes.push("參數更新："+paramNotes.map(esc).join("、"));
@@ -15511,6 +15639,10 @@ function submitChat(st,raw,after){
       html+='<p>準備用回測引擎跑回測，結果接著回報；比先前好就直接套用並跳視窗通知；較差不自動覆蓋，但結果會留「一鍵套用這次條件」按鈕，想用按一下就套用。訓練／驗證切分開啟時，套用判定只看訓練期，驗證期只顯示對照。未納入的條件會逐項明說原因。</p>';
     }else if(applied.action==="create"&&researchOf(st).conditions.length){
       html+=localReplyHTML(st,"建立新策略");
+    }else if(applied.changed){
+      /* key 上加了條件／參數就附回測按鈕（King 指定） */
+      html+='<p class="small muted">條件已加上去，按下方按鈕就用目前這組條件跑回測。</p>'+
+        chatBacktestBtnHTML(st);
     }
     pushChat(st,"bot",null,html);
     touch(); maybeRunPendingBacktest(after);
@@ -15639,14 +15771,8 @@ function bindResearch(st){
     });
   });
   function startBacktestFromBuilder(){
-    st.code=generatedCode(st);
-    pushChat(st,"bot",null,'<p>手動改的條件：<b>'+
-      (r.conditions.length?r.conditions.map(function(c){return esc(condLabel(c,st.params));}).join("、"):"（尚未選條件）")+
-      '</b>，'+freqSwap(st.params.rebalance)+'。準備用回測引擎跑回測：比先前好就直接套用到「'+
-      esc(st.name)+'」並跳視窗通知；較差不自動覆蓋、報告維持先前結果，但結果會留「一鍵套用這次條件」按鈕，想用按一下就套用。訓練／驗證切分開啟時，套用判定只看訓練期，驗證期只顯示對照。</p>');
-    queueBacktest(st,st,{manual:true});
-    touch();
-    maybeRunPendingBacktest(function(){ renderAll(); scrollChat(); });
+    /* 與研究對話「用加上去的條件跑回測」按鈕同一條路徑 */
+    startChatBacktest(st);
   }
   var applyBtn=document.getElementById("applyConditions");
   if(applyBtn) applyBtn.addEventListener("click",startBacktestFromBuilder);
@@ -19147,11 +19273,15 @@ function applyManualTrial(trialId){
     toast("回測或 AI 優化進行中，先等它完成再套用"); return;
   }
   var trial=(ui.manualTrials||{})[trialId]||null;
-  var st=null;
+  var st=null, pendSaved=null;
   state.strategies.forEach(function(s){
     if(trial&&s.id===trial.strategyId) st=s;
     if(!trial&&s.pendingManualTrial&&
-       s.pendingManualTrial.id===trialId) st=s;
+       s.pendingManualTrial.id===trialId){
+      st=s; pendSaved=s.pendingManualTrial; }
+    if(!trial&&Array.isArray(s.pendingManualTrials))
+      s.pendingManualTrials.forEach(function(t){
+        if(t&&t.id===trialId){ st=s; pendSaved=t; } });
   });
   if(!st){
     toast("這次試跑結果已套用或已過期，請重新跑一次手改回測");
@@ -19172,7 +19302,11 @@ function applyManualTrial(trialId){
       fmtNum(trial.result.meta.universeCount)+" 檔）";
     st.benchName=trial.benchName;
     delete st.oos;
-    delete st.pendingManualTrial;
+    if(st.pendingManualTrial&&st.pendingManualTrial.id===trialId)
+      delete st.pendingManualTrial;
+    if(Array.isArray(st.pendingManualTrials))
+      st.pendingManualTrials=st.pendingManualTrials.filter(
+        function(t){ return !t||t.id!==trialId; });
     st.code=generatedCode(st);
     captureAppliedSnapshot(st,trial.metrics,
       trial.result.meta.avgHoldDays);
@@ -19196,16 +19330,21 @@ function applyManualTrial(trialId){
   }
   /* 重新整理後：先把保留的全部條件填入條件格，再重跑回測；
      未匯入股價庫也照樣填入顯示，只是不重跑 */
-  var pend=st.pendingManualTrial;
+  var pend=pendSaved||st.pendingManualTrial;
   researchOf(st).conditions=cloneJSON(pend.conditions);
   st.params=cloneJSON(pend.params);
   st.code=generatedCode(st);
-  delete st.pendingManualTrial;
+  if(st.pendingManualTrial&&st.pendingManualTrial.id===trialId)
+    delete st.pendingManualTrial;
+  if(Array.isArray(st.pendingManualTrials))
+    st.pendingManualTrials=st.pendingManualTrials.filter(
+      function(t){ return !t||t.id!==trialId; });
   var pendText=appliedCondsText(researchOf(st).conditions,st.params);
   if(!ui.priceDb||!ui.priceDb.count){
     pushChat(st,"bot",null,'<p><b>已一鍵套用這次手改條件</b>（'+
       esc(pendText)+'，已全部填入上方條件格）。尚未匯入股價資料庫，'+
-      '所以沒有重跑回測；匯入後按「用股價資料庫跑回測」即可。</p>');
+      '所以沒有重跑回測；匯入後按下方按鈕即可跑。</p>'+
+      chatBacktestBtnHTML(st));
     st.updatedAt=Date.now(); save();
     ui.tab="research"; renderAll(); window.scrollTo(0,0);
     toast("已套用，"+pendText+"，已填入條件格（未匯入股價庫，尚未回測）");
@@ -19402,6 +19541,16 @@ function runBacktestFlow(st,opts){
         metrics:newM,cmpMetrics:cmpNewM,cmpLabel:cmpLabel};
       st.pendingManualTrial={id:trialId,conditions:trialConds,
         params:trialParams,createdAt:new Date().toISOString()};
+      /* 試跑條件存清單保留最近 5 次：舊回覆的「一鍵套用這次
+         條件」按鈕重新整理後還按得下去（用保留條件重跑套用），
+         不會被下一次試跑蓋掉變成按了沒反應（King 回報） */
+      if(!Array.isArray(st.pendingManualTrials))
+        st.pendingManualTrials=[];
+      st.pendingManualTrials=st.pendingManualTrials.filter(
+        function(t){ return t&&t.id!==trialId; });
+      st.pendingManualTrials.push(st.pendingManualTrial);
+      if(st.pendingManualTrials.length>5)
+        st.pendingManualTrials=st.pendingManualTrials.slice(-5);
       var reverted=false;
       if(baseline.snapshot){
         researchOf(st).conditions=cloneJSON(baseline.snapshot.conditions);
