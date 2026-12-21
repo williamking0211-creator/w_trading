@@ -1300,7 +1300,24 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 .hold-more button{border:1px solid var(--line);border-radius:999px;background:#fff;
   padding:9px 26px;font-weight:600;font-size:14.5px;min-height:42px}
 .hold-more button:hover{border-color:#c9cdc9;background:#fafbfa}
-.hold-summary{color:var(--muted);font-size:13.5px;line-height:1.8;margin:14px 2px 0}
+/* 總市值／現金／未實現損益：放大後與持股地圖融合在最上方（King 指定） */
+.hm-asset{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));
+  gap:10px 28px;padding:2px 2px 16px;margin-bottom:16px;
+  border-bottom:1px solid var(--line-soft)}
+.hm-asset-item{min-width:0}
+.hm-asset-label{color:var(--muted);font-size:15px;font-weight:700;
+  letter-spacing:.04em;margin-bottom:3px}
+.hm-asset-num{font-size:clamp(26px,3vw,36px);font-weight:800;line-height:1.15;
+  letter-spacing:-.5px}
+.hm-asset-item:first-child .hm-asset-num{font-size:clamp(32px,4vw,44px)}
+.hm-asset-unit{font-size:.52em;font-weight:700;letter-spacing:0;margin-left:2px}
+.hm-asset-pct{font-size:.58em;font-weight:800;letter-spacing:0;white-space:nowrap}
+.hm-asset-note{color:var(--muted);font-size:13px;line-height:1.6;margin-top:3px}
+@media(max-width:760px){
+  .hm-asset{grid-template-columns:minmax(0,1fr);gap:14px;padding-bottom:14px}
+  .hm-asset-num{font-size:32px}
+  .hm-asset-item:first-child .hm-asset-num{font-size:38px}
+}
 .hold-head .trade-sort{border-radius:20px}
 .pair-right .amt .amt-label{font-weight:500;color:var(--muted);font-size:12.5px}
 @media(max-width:760px){.pair-right .amt{font-size:13px;white-space:normal;line-height:1.4}
@@ -7356,7 +7373,35 @@ var sentence=withCum.length
 (best?"，"+esc(best.h.name||best.h.symbol)+
 (best.cumPct>0?"賺最多 ":"表現最好 ")+fmtPct(best.cumPct,1):"")+"。"
 :"進場價未提供，盈虧無法計算，不顯示假數字。";
-ui._holdShareText=""+title+"\n進場以來加權報酬 "+
+/* 總市值／現金／未實現損益放大放到最上面，與持股地圖融合在同一區塊
+   （King 指定；原持股明細下方小字摘要移上來，不重複顯示）。
+   數字口徑不變：總市值＝各檔市值合計、現金＝回測期末現金、
+   未實現損益＝各檔未實現淨損益合計（已扣成本），% 以總成本為分母。 */
+var missingPnlCount=rows.filter(function(r){return r.pnl==null;}).length;
+var showPnl=!!(data.totalCost&&!st.oos);
+var assetSummary='<div class="hm-asset" aria-label="持股資產摘要">'+
+'<div class="hm-asset-item"><div class="hm-asset-label">總市值</div>'+
+'<div class="hm-asset-num num">'+fmtNum(Math.round(data.totalMv))+
+'<span class="hm-asset-unit">元</span></div></div>'+
+(data.cash!=null
+?'<div class="hm-asset-item"><div class="hm-asset-label">現金</div>'+
+'<div class="hm-asset-num num">'+fmtNum(Math.round(data.cash))+
+'<span class="hm-asset-unit">元</span></div></div>':"")+
+(showPnl
+?'<div class="hm-asset-item"><div class="hm-asset-label">未實現損益</div>'+
+'<div class="hm-asset-num num '+cls(data.totalPnl)+'">'+
+fmtSignedMoney(data.totalPnl)+'<span class="hm-asset-unit">元</span> '+
+'<span class="hm-asset-pct">（'+fmtPct(data.totalPnl/data.totalCost,2)+'）</span></div>'+
+(missingPnlCount
+?'<div class="hm-asset-note">另有 '+missingPnlCount+' 檔缺進場價或現價未計入</div>':"")+
+'</div>':"")+
+'</div>';
+ui._holdShareText=""+title+"\n"+
+"總市值 "+fmtNum(Math.round(data.totalMv))+" 元"+
+(data.cash!=null?"・現金 "+fmtNum(Math.round(data.cash))+" 元":"")+
+(showPnl?"・未實現損益 "+fmtSignedMoney(data.totalPnl)+" 元（"+
+fmtPct(data.totalPnl/data.totalCost,2)+"）":"")+"\n"+
+"進場以來加權報酬 "+
 (weighted!=null?fmtPct(weighted,2):"—")+"\n"+
 sentence.replace(/&amp;/g,"&")+"\n"+
 rows.slice().sort(function(a,b){return b.weight-a.weight;})
@@ -7365,7 +7410,8 @@ return (r.h.name||r.h.symbol)+" "+r.h.symbol+" 比重 "+
 fmtPct(r.weight,1).replace("+","")+" 累計 "+
 (r.cumPct!=null?fmtPct(r.cumPct,2):"—");
 }).join("\n");
-var mapSection='<section class="block"><div class="hm-head"><h2>'+esc(title)+'</h2>'+
+var mapSection='<section class="block">'+assetSummary+
+'<div class="hm-head"><h2>'+esc(title)+'</h2>'+
 (daysTo!=null&&daysTo>=0
 ?(st.params.rebalance==="daily"
 ?'<span class="hm-tag">不定期（逐日訊號）</span>'
@@ -7485,17 +7531,10 @@ var more=sorted.length>8
 ?'<div class="hold-more"><button type="button" id="holdShowAll">'+
 (showAll?"收合（只顯示前 8 檔）":"顯示全部 "+sorted.length+" 檔")+
 '</button></div>':"";
-var summary='<p class="hold-summary">總市值 '+fmtNum(Math.round(data.totalMv))+' 元'+
-(data.cash!=null?'・現金 '+fmtNum(Math.round(data.cash))+' 元':"")+
-(data.totalCost&&!st.oos?'・未實現損益 <span class="'+cls(data.totalPnl)+'">'+
-fmtSignedMoney(data.totalPnl)+' 元（'+fmtPct(data.totalPnl/data.totalCost,2)+'）</span>'+
-(rows.some(function(r){return r.pnl==null;})
-?'（另有 '+rows.filter(function(r){return r.pnl==null;}).length+' 檔缺進場價或現價未計入）':""):"")+
-'</p>';
 var detailSection='<section class="block"><div class="block-head hold-head"><h2>持股明細'+
 '<span class="hold-count">'+rows.length+'</span></h2>'+
 '<div class="trade-sort" role="group" aria-label="持股排序">'+sortPills+'</div></div>'+
-'<div class="card pair-list">'+body+'</div>'+more+summary+
+'<div class="card pair-list">'+body+'</div>'+more+
 (isOldSizingMeta(st.backtestMeta)?'<p class="small muted" style="margin-top:12px">舊紀錄已依每筆買進 1,000 股顯示；淨值曲線重跑回測後更新。</p>':"")+
 (st.oos?'<p class="small muted" style="margin-top:12px">目前持有 '+st.oos.currentSymbol+'（'+(OOS_NAMES[st.oos.currentSymbol]||"")+'），自 '+fmtShortDate(st.oos.currentSince)+' 起，依回測最後一筆持倉切換。進場價未提供，盈虧不顯示假數字；股數照策略買進訊號一張 1,000 股。這是回測持倉，不是即時帳戶持股。</p>':"")+
 (!st.backtestMeta&&!st.oos?'<p class="small muted" style="margin-top:12px">資料來源：'+esc(st.source||"富邦 API 資料庫匯出")+'。匯入持股沒有進場日／訊號日欄位時明說未提供，盈虧以成本價為基準。</p>':"")+
