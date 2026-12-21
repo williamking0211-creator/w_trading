@@ -2051,7 +2051,7 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
         <div class="progress-track"><div class="progress-fill" id="directorImportBarFill" style="width:0%"></div></div>
         <p class="small muted" id="directorImportText" style="margin:6px 0 0"></p>
       </div>
-      <p class="small muted" style="margin:10px 0">等富邦視窗空出來，在你電腦跑 node fetch_director_v2.js，把輸出的 wpro_董監持股_XX.json 全部選進來（可一次多選、合併匯入）。富邦回傳只有持股股數、沒有比例欄位：匯入時加總最新月份董事／監察人持股股數（同一法人重複列示只算一次，不含經理人與大股東），比例以股數÷（實收資本額÷10）換算，需同時匯入股本資料庫，才以 10% 以上判斷「董監持股高」；解析不到會明說未納入回測，絕不用假數字。舊匯入若顯示解析 0 檔，重新匯入同一批檔案即可修復，不用重跑下載。董監資料是最新月份快照、沒有歷史日期，回測全期間套用同一比例，有前視限制，請斟酌解讀。資料存在此瀏覽器 IndexedDB，重開頁面還在，不會上傳。</p>
+      <p class="small muted" style="margin:10px 0">等富邦視窗空出來，在你電腦跑 node fetch_director_v2.js，把輸出的 wpro_董監持股_XX.json 全部選進來（可一次多選、合併匯入）。富邦回傳只有持股股數、沒有比例欄位：匯入時加總最新月份董事／監察人持股股數（同一法人重複列示只算一次，不含經理人與大股東），比例以股數÷（實收資本額÷10）換算，需同時匯入股本資料庫，才以 10% 以上判斷「董監持股高」；解析不到會明說未納入回測，絕不用假數字。若顯示解析 0 檔，重新匯入同一批檔案即可（不用重跑下載），匯入完成訊息會列解析明細；仍為 0 時把該訊息截圖給助理看。董監資料是最新月份快照、沒有歷史日期，回測全期間套用同一比例，有前視限制，請斟酌解讀。資料存在此瀏覽器 IndexedDB，重開頁面還在，不會上傳。</p>
       <div id="directorSummary"></div>
     </div>
     <textarea id="importText" placeholder="在此貼上資料…" aria-label="貼上匯入資料"></textarea>
@@ -4600,11 +4600,11 @@ function unitSettingHTML(id,showJump,st){
     '<div class="us-opts">'+
       '<div class="us-opt'+(mode==="lot"?" on":"")+'">'+
         optBtn("lot","整張：1 張（1,000 股）",
-          "策略買進訊號出現就買 1 張，賣出訊號出現就賣 1,000 股；買入金額＝1,000 股×買價，淨損益＝（賣出價－買入價）×1,000 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢。")+
+          "買進訊號買 1 張，賣出訊號賣 1,000 股。")+
       '</div>'+
       '<div class="us-opt'+(mode==="odd"?" on":"")+'">'+
         optBtn("odd","零股（自訂股數）",
-          "策略買進訊號出現就買下方設定的股數，賣出訊號出現就賣同樣股數；買入金額＝股數×買價，淨損益＝（賣出價－買入價）×股數－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢。")+
+          "買進訊號買下方股數，賣出賣同樣股數。")+
         '<div class="us-odd-row"><label for="'+(id||"unitSetting")+
           '-odd">每訊號買進</label>'+
           '<input id="'+(id||"unitSetting")+'-odd" type="number" '+
@@ -4751,12 +4751,16 @@ function tradesHTML(st){
     var buyTxt=x.buyDate?((x.estDate?"約 ":"")+fmtShortDate(x.buyDate))
       :"買入日不詳";
     var sellTxt=x.sellDate?fmtShortDate(x.sellDate):"持有中";
-    var fullTitle=(x.buyDate||"買入日不詳")+" → "+(x.sellDate||"持有中");
-    var buyLine=(x.qty>0)
-      ?'買進 '+fmtQty(x.qty)+' 股'+(x.buyAmount!=null
-        ?'・買入金額 '+fmtNum(Math.round(x.buyAmount))+' 元':"")
-      :"";
+    /* 照 FinLab 簡化（King 指定字太多）：每列只留股名代號、
+       買賣日期・天數，右側報酬 %／買價 → 賣價／收益金額；
+       編號、排序、收益金額、天數保留。買進股數、買入金額、
+       交易成本移到滑鼠提示，不刪資料。 */
     var costLine=costLineText(x,!x.sellDate);
+    var fullTitle=(x.buyDate||"買入日不詳")+" → "+(x.sellDate||"持有中")+
+      (x.qty>0?"・買進 "+fmtQty(x.qty)+" 股":"")+
+      (x.buyAmount!=null?"・買入金額 "+
+        fmtNum(Math.round(x.buyAmount))+" 元":"")+
+      (costLine?"・"+costLine:"");
     var amtHtml=x.pnl!=null
       ?'<div class="amt num '+cls(x.pnl)+'" title="'+
         esc(costTitleText(x,!x.sellDate)||
@@ -4776,9 +4780,6 @@ function tradesHTML(st){
         '<span class="sym num">'+esc(x.symbol)+'</span></div>'+
         '<div class="dt num" title="'+esc(fullTitle)+'">'+buyTxt+' → '+sellTxt+
         (x.days!=null?"・"+fmtNum(x.days)+" 天":"")+'</div>'+
-        (buyLine?'<div class="dt num">'+buyLine+'</div>':"")+
-        (costLine?'<div class="dt num" title="'+
-          esc(costTitleText(x,!x.sellDate))+'">'+esc(costLine)+'</div>':"")+
         '</div>'+
       '<div class="pair-right"><div class="ret num '+cls(x.ret)+'">'+
         (x.ret!=null?fmtPct(x.ret,1):"—")+'</div>'+
@@ -6905,67 +6906,69 @@ if(ui.holdSortDir<0) sorted.reverse();
 var showAll=!!ui.holdShowAll||sorted.length<=8;
 var shown=showAll?sorted:sorted.slice(0,8);
 function dTxt(date){ return fmtShortDate(date); }
+/* 照 FinLab 簡化（King 指定字太多）：每列只留股名代號＋續抱標籤、
+   第二行進場／現價／持股天數，右側盈虧 %／收益金額／比重；
+   編號、排序、收益金額、天數保留。重算價、本期、買進股數、
+   總成本、交易成本、市值移到滑鼠提示，不刪資料。 */
 var body=shown.map(function(r,ri){
 var h=r.h, line2, title2="";
-var priceTxt=(r.price!=null?fmtNum(r.price,2):"—")+
-(r.priceDate?"（"+dTxt(r.priceDate)+"收盤）":"");
-var daysTxt=r.holdDays!=null?" · 持股 "+r.holdDays+" 天"
-:" · 持股天數未提供（無進場日）";
+var priceTxt=r.price!=null?fmtNum(r.price,2):"—";
+var daysTxt=r.holdDays!=null?"・持股 "+r.holdDays+" 天":"・天數未提供";
 if(r.continued&&r.lastRebDate&&r.lastRebPrice!=null){
 if(r.entryDate&&r.entryPrice!=null){
-line2=dTxt(r.entryDate)+" 進場・進場價 "+fmtPrice(r.entryPrice)+
-" · "+dTxt(r.lastRebDate)+" 重算 "+fmtNum(r.lastRebPrice,2)+
-(r.periodPct!=null?" · 本期"+fmtPct(r.periodPct,2):"")+
-" · 現價 "+priceTxt+daysTxt+(r.derived?"（進場資訊由交易紀錄推算）":"");
-}else{
-line2="續抱 · "+dTxt(r.lastRebDate)+" 重算 "+fmtNum(r.lastRebPrice,2)+
-(r.periodPct!=null?" · 本期"+fmtPct(r.periodPct,2):"")+
-" · 現價 "+priceTxt+daysTxt;
-}
-title2="進場 "+(r.entryDate||"不詳")+"・最近換股重算 "+r.lastRebDate+
+line2=dTxt(r.entryDate)+" 進場 "+fmtPrice(r.entryPrice)+
+"・現價 "+priceTxt+daysTxt;
+title2="進場 "+r.entryDate+"・最近換股重算 "+r.lastRebDate+" "+
+fmtNum(r.lastRebPrice,2)+
+(r.periodPct!=null?"・本期"+fmtPct(r.periodPct,2):"")+
 "・右側累計盈虧以進場價計，本期以重算價計";
+}else{
+line2=dTxt(r.lastRebDate)+" 重算 "+fmtNum(r.lastRebPrice,2)+
+"・現價 "+priceTxt+daysTxt;
+title2="續抱・最近換股重算 "+r.lastRebDate+
+(r.periodPct!=null?"・本期"+fmtPct(r.periodPct,2):"");
+}
 }else if(r.entryDate&&r.entryPrice!=null){
 var sig=h.signalDate||(st.backtestMeta?r.entryDate:null);
-line2=dTxt(r.entryDate)+" 進場・進場價 "+fmtPrice(r.entryPrice)+
-(sig?" · 訊號日 "+dTxt(sig):" · 訊號日未提供")+
-" · 現價 "+priceTxt+daysTxt+(r.derived?"（進場資訊由交易紀錄推算）":"");
-title2="進場 "+r.entryDate+(sig?"・訊號日 "+sig:"")+"・累計盈虧以進場價為基準";
+line2=dTxt(r.entryDate)+" 進場 "+fmtPrice(r.entryPrice)+
+(sig&&sig!==r.entryDate?"・訊號日 "+dTxt(sig):"")+
+"・現價 "+priceTxt+daysTxt;
+title2="進場 "+r.entryDate+(sig?"・訊號日 "+sig:"・訊號日未提供")+
+"・累計盈虧以進場價為基準";
 }else if(r.entryDate){
-line2=dTxt(r.entryDate)+" 進場 · 進場價未提供 · 現價 "+priceTxt+daysTxt;
+line2=dTxt(r.entryDate)+" 進場・現價 "+priceTxt+daysTxt;
 title2="進場 "+r.entryDate+"，進場價未提供，盈虧無法計算";
 }else{
-line2="進場資訊未提供"+
-(h.cost!=null?" · 成本價 "+fmtNum(h.cost,2):"")+" · 現價 "+priceTxt+daysTxt;
+line2=(h.cost!=null?"成本價 "+fmtNum(h.cost,2)+"・":"")+
+"現價 "+priceTxt+daysTxt;
 title2="匯入持股沒有進場日／訊號日，盈虧以成本價為基準";
 }
+if(r.priceDate) title2+="・現價為 "+r.priceDate+" 收盤";
+if(r.derived) title2+="・進場資訊由交易紀錄推算";
 if(r.holdDays!=null) title2+="・持股 "+r.holdDays+" 天（進場日至"+
 (r.holdAsOf||"現價日")+"，日曆天數，同日進場 0 天）";
+if(r.qty!=null&&r.qty>0){
+title2+="・買進 "+fmtQty(r.qty)+" 股";
+if(r.costBasis!=null) title2+="・買進總成本 "+
+fmtNum(Math.round(r.costBasis))+" 元（含買進成本）";
+var holdCostLine=costLineText(r,true);
+if(holdCostLine) title2+="・"+holdCostLine;
+if(r.mv!=null) title2+="・市值 "+fmtNum(Math.round(r.mv))+" 元";
+}
 var amtHtml;
 if(r.gainAmt!=null){
 var amtR=Math.round(r.gainAmt);
 amtHtml='<div class="amt num '+cls(amtR)+'" title="'+esc(costTitleText(r,true)||"未實現淨損益已扣買進成本與預估賣出成本（手續費折扣後＋證交稅＋滑價）")+'"><span class="amt-label">收益 </span>'+
-fmtSignedMoney(amtR)+' 元'+
-(Math.abs(amtR)>=10000?' <span class="wan">（'+fmtWan(amtR)+'元）</span>':"")+'</div>';
+fmtSignedMoney(amtR)+' 元</div>';
 }else{
 amtHtml='<div class="amt num" title="進場價未提供，收益金額無法計算">'+
 '<span class="amt-label">收益 </span>—</div>';
-}
-/* 買進股數・買入金額・市值：買入金額＝股數×買價，市值＝股數×現價 */
-var holdDetail="";
-if(r.qty!=null&&r.qty>0){
-var hdParts=['買進 <b>'+fmtQty(r.qty)+' 股</b>'];
-if(r.costBasis!=null) hdParts.push('買進總成本 '+
-fmtNum(Math.round(r.costBasis))+' 元（含買進成本）');
-var holdCostLine=costLineText(r,true);
-if(holdCostLine) hdParts.push(esc(holdCostLine));
-if(r.mv!=null) hdParts.push('市值 '+fmtNum(Math.round(r.mv))+' 元');
-holdDetail='<div class="dt num">'+hdParts.join('・')+'</div>';
 }
 return '<div class="pair-row" data-stock-sym="'+esc(h.symbol)+'" data-stock-name="'+esc(h.name||h.symbol)+'" data-stock-buy="'+esc(r.entryDate||"")+'" data-stock-sell="" tabindex="0" role="button" title="點看股票資訊（K線買賣標記／TradingView／基本面／營收／法人）" aria-label="查看 '+(esc(h.name||h.symbol))+' 股票資訊"><span class="row-no num" aria-hidden="true">'+(ri+1)+'</span>'+holdAvatarHTML(h.name,h.symbol)+
 '<div class="pair-main"><div><span class="nm">'+esc(h.name||h.symbol)+'</span>'+
 '<span class="sym num">'+esc(h.symbol)+'</span>'+
 (r.continued?'<span class="hold-tag">續抱</span>':"")+'</div>'+
-'<div class="dt num" title="'+esc(title2)+'">'+esc(line2)+'</div>'+holdDetail+'</div>'+
+'<div class="dt num" title="'+esc(title2)+'">'+esc(line2)+'</div></div>'+
 '<div class="pair-right"><div class="ret num '+cls(r.cumPct)+'">'+
 (r.cumPct!=null?fmtPct(r.cumPct,2):"—")+'</div>'+amtHtml+
 '<div class="px num">'+fmtPct(r.weight,1).replace("+","")+'</div></div></div>';
@@ -15888,7 +15891,7 @@ function condSupport(id){
         reason:"董監持股股數已解析，但富邦回傳沒有比例欄位，比例要用股數÷（實收資本額÷10）換算，本次回測未納入（先把 wpro_股本資料庫.json 選進「股本資料庫（市值近似）」匯入欄位，不用跑程式）"};
     if(ui.director&&ui.director.count)
       return {ok:false,kind:kind,label:"董監需重新匯入",
-        reason:"董監資料已匯入但舊匯入未存持股股數，未納入回測，不用假數字（重新匯入同一批 wpro_董監持股_XX.json 即可修復，不用重跑下載）"};
+        reason:"董監資料已匯入但解析不到持股股數，未納入回測，不用假數字（重新匯入同一批 wpro_董監持股_XX.json，不用重跑下載；仍解析不到時把匯入完成訊息的解析明細截圖給助理看）"};
     return {ok:false,kind:kind,label:"可回測（需匯入董監持股）",
       reason:"尚未匯入董監持股資料庫，本次回測未納入（等富邦視窗空出來跑 node fetch_director_v2.js，再把 wpro_董監持股_XX.json 全部選進「董監持股資料庫」匯入欄位）"};
   }
@@ -17191,43 +17194,93 @@ function directorPersonKey(name){
   if(parts.length>1&&parts[0].length>=2) t=parts[0];
   return t;
 }
+/* 欄位別名：富邦官方欄位為 title／name／heldShares／
+   relatedHeldShares；其餘別名是防 SDK 版本或轉存時改名的備援，
+   只在程式內部使用，不顯示在頁面上。 */
+function directorField(row,aliases){
+  for(var i=0;i<aliases.length;i++)
+    if(row[aliases[i]]!=null) return row[aliases[i]];
+  return null;
+}
+function directorMonthKey(v){
+  var s=String(v==null?"":v).trim();
+  var m=s.match(/^(\d{4})[-\/](\d{1,2})/)||s.match(/^(\d{4})(\d{2})$/);
+  if(m) return m[1]+"-"+("0"+(+m[2])).slice(-2);
+  return s;
+}
+function directorIsPersonRow(r){
+  if(!r||typeof r!=="object"||Array.isArray(r)) return false;
+  return directorField(r,["heldShares","relatedHeldShares","title",
+    "職稱","持股股數","目前持股股數"])!=null;
+}
+/* 遞迴找董監列：實樣為 [{date:"2026-11",directors:[{...}]}]，
+   也接受 {data:[{date,directors}]}、{directors:[...]}、
+   直接的人員陣列，以及多一層巢狀的轉存形狀。 */
 function directorMonthRows(raw){
   var cand=[];
   function consider(month,rows){
     if(Array.isArray(rows)&&rows.length)
-      cand.push({month:String(month||""),rows:rows});
+      cand.push({month:directorMonthKey(month),rows:rows});
   }
-  if(Array.isArray(raw)){
-    var isMonths=raw.some(function(el){
-      return el&&typeof el==="object"&&Array.isArray(el.directors); });
-    if(isMonths) raw.forEach(function(el){
-      if(el&&typeof el==="object") consider(el.date,el.directors); });
-    else consider("",raw);
-  }else if(raw&&typeof raw==="object"){
-    if(Array.isArray(raw.data)) raw.data.forEach(function(el){
-      if(el&&typeof el==="object") consider(el.date,el.directors); });
-    if(Array.isArray(raw.directors)) consider(raw.date,raw.directors);
+  function walk(node,month,depth){
+    if(node==null||depth>6) return;
+    if(Array.isArray(node)){
+      if(node.length&&node.some(directorIsPersonRow)&&
+         !node.some(function(el){
+           return el&&typeof el==="object"&&Array.isArray(el.directors); })){
+        consider(month,node); return;
+      }
+      node.forEach(function(el){ walk(el,month,depth+1); });
+      return;
+    }
+    if(typeof node==="object"){
+      var m=node.date!=null?node.date:
+        (node["資料年月"]!=null?node["資料年月"]:month);
+      if(Array.isArray(node.directors)) consider(m,node.directors);
+      Object.keys(node).forEach(function(k){
+        if(k==="directors") return;
+        var child=node[k];
+        if(child!=null&&typeof child==="object") walk(child,m,depth+1);
+      });
+    }
   }
+  walk(raw,"",0);
   if(!cand.length) return null;
-  cand.sort(function(a,b){ return a.month<b.month?-1:(a.month>b.month?1:0); });
+  cand.sort(function(a,b){
+    if(a.month!==b.month) return a.month<b.month?-1:1;
+    return a.rows.length-b.rows.length;
+  });
   return cand[cand.length-1];
 }
-function parseDirectorHoldings(raw){
+function parseDirectorHoldings(raw,diag){
   var picked=directorMonthRows(raw);
-  if(!picked) return null;
+  if(!picked){ if(diag) diag.noRows++; return null; }
+  if(diag){ diag.withRows++; diag.rows+=picked.rows.length; }
   var byName={}, seq=0;
   picked.rows.forEach(function(r){
     if(!r||typeof r!=="object") return;
-    var title=String(r.title||"");
-    if(!/董事|監察人|法人代表/.test(title)) return;
-    var held=toNum(r.heldShares);
-    if(held==null||held<0) return;
-    var related=toNum(r.relatedHeldShares);
+    var title=String(directorField(r,["title","職稱","身分","身份"])||"");
+    var isDirector=/董事|監察人|監事|法人代表|chairman|director|supervisor/i
+      .test(title);
+    var isManager=/經理|大股東|主管|manager|president|officer/i.test(title);
+    /* 董事兼總經理等複合職稱算董監；純經理人／大股東不計；
+       職稱空白時視為董監列（來源本身就是董監持股） */
+    if(!isDirector&&(isManager||title.trim()!=="")){
+      if(diag) diag.titleExcluded++;
+      return;
+    }
+    var held=toNum(directorField(r,["heldShares","sharesHeld",
+      "currentShares","holdingShares","持股股數","目前持股股數",
+      "目前持股","持有股數","持股數","shares"]));
+    if(held==null||held<0){ if(diag) diag.noShares++; return; }
+    var related=toNum(directorField(r,["relatedHeldShares",
+      "relatedShares","配偶未成年子女持股股數","利用他人名義持股股數"]));
     if(related==null||related<0) related=0;
-    var key=directorPersonKey(r.name)||
+    var key=directorPersonKey(directorField(r,["name","姓名","名稱"]))||
       ("序"+(r.order!=null?r.order:(seq++)));
     var val=held+related;
     if(byName[key]==null||val>byName[key]) byName[key]=val;
+    if(diag) diag.countedRows++;
   });
   var keys=Object.keys(byName);
   if(!keys.length) return null;
@@ -17263,14 +17316,18 @@ function parseDirectorJSON(text){
   if(looksExtra)
     throw new Error("這看起來是補充資料檔（每檔有財報明細／融資券／外資持股），請改到「補充資料庫」欄位匯入");
   var names=root["名稱"]||{};
+  var diag={ stocks:codes.length, parsed:0, withRows:0, noRows:0,
+    rows:0, countedRows:0, titleExcluded:0, noShares:0 };
   var out=codes.map(function(code){
-    var h=parseDirectorHoldings(stocks[code]);
+    var h=parseDirectorHoldings(stocks[code],diag);
+    if(h) diag.parsed++;
     return { symbol:String(code).trim(), name:String(names[code]||""),
       heldShares:h?h.heldShares:null, month:h?h.month:"",
       people:h?h.people:0,
       ratio:h?null:parseDirectorRatio(stocks[code]) };
   });
-  return { generated:String(root["產生日期"]||""), items:out, invalid:0 };
+  return { generated:String(root["產生日期"]||""), items:out, invalid:0,
+    diag:diag };
 }
 function extraDbGet(symbol){
   return auxGet(EXTRA_DB_NAME,["stocks","meta"],"stocks",symbol);
@@ -17380,7 +17437,7 @@ function directorStatusText(){
     (x.latestMonth?"（資料年月 "+directorMonthText(x.latestMonth)+"）":"")+
     (x.parsedCount
       ?"・比例以持股股數÷（實收資本額÷10）計算，需股本資料庫"
-      :"（舊匯入未存持股股數，請重新匯入同一批 wpro_董監持股_XX.json，不用重跑下載）")+
+      :"（解析不到持股股數，請重新匯入同一批 wpro_董監持股_XX.json，不用重跑下載；仍為 0 時把匯入完成訊息截圖給助理看）")+
     (x.generated?"・產生日期 "+rocDateText(x.generated):"");
 }
 /* 資料庫狀態總覽：一眼分清哪個要跑程式、哪個直接匯入 */
@@ -17499,6 +17556,7 @@ function importAuxDbFiles(kind,fileList){
   var generated=(cfg.state()&&cfg.state().generated)||"";
   var startDate=(cfg.state()&&cfg.state().startDate)||"";
   var doneStocks=0, errors=[], warnings=[];
+  var diagTotal=null;
   var chain=Promise.resolve();
   files.forEach(function(file,fi){
     chain=chain.then(function(){
@@ -17515,6 +17573,12 @@ function importAuxDbFiles(kind,fileList){
       if(parsed.invalid)
         warnings.push(file.name+" 有 "+parsed.invalid+
           " 檔格式不符已略過（其餘正常匯入）");
+      if(parsed.diag){
+        if(!diagTotal) diagTotal={};
+        Object.keys(parsed.diag).forEach(function(k){
+          diagTotal[k]=(diagTotal[k]||0)+parsed.diag[k];
+        });
+      }
       var items=parsed.items;
       var inner=Promise.resolve();
       items.forEach(function(item,ii){
@@ -17558,9 +17622,18 @@ function importAuxDbFiles(kind,fileList){
       msg="匯入完成：本次處理 "+fmtNum(doneStocks)+" 檔，"+
         cfg.statusText()+"。";
       if(kind==="director"){
+        if(diagTotal)
+          msg+="解析明細：本次檔案共 "+fmtNum(diagTotal.stocks||0)+
+            " 檔，其中 "+fmtNum(diagTotal.parsed||0)+
+            " 檔解析得到董監持股股數（最新月份共 "+
+            fmtNum(diagTotal.rows||0)+" 列董監名單，計入 "+
+            fmtNum(diagTotal.countedRows||0)+" 列，非董監職稱排除 "+
+            fmtNum(diagTotal.titleExcluded||0)+" 列，缺持股股數 "+
+            fmtNum(diagTotal.noShares||0)+" 列，找不到董監名單 "+
+            fmtNum(diagTotal.noRows||0)+" 檔）。";
         msg+=state.parsedCount
           ?"董監持股高現在可納入回測：比例＝董監持股股數÷（實收資本額÷10），需同時匯入股本資料庫；董監資料是最新月份快照、無歷史日期，回測全期間套用同一比例，有前視限制。"
-          :"董監資料已匯入但解析不到董監持股股數，未納入回測，不用假數字；請確認選的是 fetch_director_v2.js 輸出的 wpro_董監持股_XX.json。";
+          :"董監資料已匯入但解析不到董監持股股數，未納入回測，不用假數字；請把這段解析明細截圖給助理看，就能判斷卡在哪一步。";
       }else if(cfg.doneNote) msg+=cfg.doneNote;
     }else{
       msg=cfg.label+"沒有匯入任何資料。";
@@ -17646,7 +17719,7 @@ function renderDirectorSummary(){
   renderAuxSummary("director","directorSummary","clearDirectorDb",
     "尚未匯入。等富邦視窗空出來跑 node fetch_director_v2.js，再把 wpro_董監持股_XX.json 全部選進來（可一次多選）。資料只存在此瀏覽器的 IndexedDB，不會上傳。",
     (ui.director&&ui.director.count&&!ui.director.parsedCount)
-      ?"舊匯入未存持股股數（富邦回傳只有股數、沒有比例欄位），請重新匯入同一批 wpro_董監持股_XX.json 即可修復，不用重跑下載。修復前董監持股高未納入回測，不用假數字。"
+      ?"目前解析不到持股股數（富邦回傳只有股數、沒有比例欄位），請重新匯入同一批 wpro_董監持股_XX.json，不用重跑下載；匯入完成訊息會列解析明細，仍為 0 時把該訊息截圖給助理看。解析成功前董監持股高未納入回測，不用假數字。"
       :"董監持股高以持股比例 10% 以上判斷：比例＝董事／監察人持股股數（同一法人重複列示只算一次，不含經理人與大股東）÷（實收資本額÷10），需同時匯入股本資料庫。董監資料是最新月份快照、沒有歷史日期，回測全期間套用同一比例，有前視限制，請斟酌解讀。");
 }
 
