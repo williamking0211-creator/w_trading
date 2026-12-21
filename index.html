@@ -2912,7 +2912,7 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   capitalImport:{busy:false,text:"",pct:null,msg:""}, capitalClearArmed:false,
   director:{status:"loading",count:0,parsedCount:0,generated:"",importedAt:null,summaries:{}},
   directorImport:{busy:false,text:"",pct:null,msg:""}, directorClearArmed:false,
-  btRunning:false, btText:"", btPct:0, siOpen:false, manualTrials:{}, startInvestMsg:null, startInvestBusy:false,
+  btRunning:false, btText:"", btPct:0, siOpen:null, manualTrials:{}, startInvestMsg:null, startInvestBusy:false,
   aiOpt:{running:false,direction:"",progress:"",results:null,note:"",fieldCheck:null,stopRequested:false,autoGoal:null}, baseOptInline:null, applyStatus:null,
   autoOptLoop:{running:false,stopRequested:false,rounds:10,progress:"",note:"",session:null,confirmApply:false,instruction:"",model:"gemini",branchTop:3},
   fixedSignal:{running:false,progress:"",note:"",error:""},
@@ -3083,11 +3083,28 @@ function computeMetrics(rows){
       }
     }
   }
-  return { rows:rows, years:years, total:total, cagr:cagr, benchCagr:benchCagr, benchTotal:benchTotal,
+  return { rows:rows, years:years, days:Math.round((d1-d0)/86400000),
+    total:total, cagr:cagr, benchCagr:benchCagr, benchTotal:benchTotal,
     maxDD:maxDD, ddSeries:ddSeries, peakIdx:peakIdx, troughIdx:troughIdx, recoverDays:recoverDays,
     vol:vol, sharpe:sharpe, daily:daily, byYear:byYear, byMonth:byMonth,
     yearsList:yearsList, upYears:upYears, monthsList:monthsList, upMonths:upMonths,
     multiple:last.value/first.value, startDate:first.date, endDate:last.date };
+}
+/* 短期間也要換算成年化（King 2026-12-21 指定）：期間不到一年
+   一樣列年化，但標明「換算年化」並同時給累計報酬與天數，讓
+   數字能對帳（例：25 天累計 +4.2% → (1.042)^(365.25/25)−1
+   ≈ +83%，不是沒更新、也不是舊期間的年化）。 */
+function metricsDays(m){
+  return m?(m.days!=null?m.days:Math.round(m.years*365.25)):0;
+}
+function metricsShort(m){ return !!(m&&m.years<1); }
+function metricsPeriodText(m){
+  if(!m) return "";
+  return metricsShort(m)?fmtNum(metricsDays(m))+" 天"
+    :"約 "+m.years.toFixed(1)+" 年";
+}
+function metricsAnnLabel(m){
+  return metricsShort(m)?"換算年化":"年化報酬";
 }
 /* 交易筆數全站統一口徑：以「配對交易」計（一買一賣配成一筆，
    持有中未賣出也算一筆）；原始買賣紀錄筆數另列 rawCount，
@@ -3464,12 +3481,18 @@ function renderSidebar(){
   else if(state.sort==="name") list.sort(function(a,b){return a.name.localeCompare(b.name,"zh-Hant");});
   else list.sort(function(a,b){return b.updatedAt-a.updatedAt;});
   document.getElementById("strategyList").innerHTML=list.map(function(st){
-    var ann=strategyAnnual(st);
-    return '<button type="button" class="strategy-item'+(st.id===state.activeId?" on":"")+'" data-strategy="'+st.id+'">'+
+    var mAnn=computeMetrics(filteredEquity(st));
+    var ann=mAnn?mAnn.cagr:null;
+    var annTip=mAnn?(metricsShort(mAnn)
+      ?"期間 "+metricsPeriodText(mAnn)+"，累計報酬 "+fmtPct(mAnn.total)+"，換算年化 "+fmtPct(ann)
+      :"期間"+metricsPeriodText(mAnn)+"，累計報酬 "+fmtPct(mAnn.total)+"，年化報酬 "+fmtPct(ann)):"";
+    return '<button type="button" class="strategy-item'+(st.id===state.activeId?" on":"")+'" data-strategy="'+st.id+'"'+
+      (annTip?' title="'+esc(annTip)+'"':"")+'>'+
       '<span><span class="sname">'+esc(st.name)+'</span><br><span class="ssub">'+esc(st.source||"富邦 API 資料庫")+
       (st.equity.length?"・"+fmtNum(st.equity.length)+" 個交易日淨值":"・尚無資料")+'</span></span>'+
       sparkline(st)+
-      '<span class="sann"><b class="'+cls(ann)+' num">'+(ann==null?"—":fmtPct(ann))+'</b><span>年化</span></span>'+
+      '<span class="sann"><b class="'+cls(ann)+' num">'+(ann==null?"—":fmtPct(ann))+'</b><span>'+
+      (mAnn&&metricsShort(mAnn)?"換算年化":"年化")+'</span></span>'+
     '</button>';
   }).join("");
   document.getElementById("mobileStrategies").innerHTML=state.strategies.map(function(st){
@@ -3990,18 +4013,26 @@ function heroHTML(st,m){
   var years1y=rows1y.length>1?Math.max(
     (parseDate(rows1y[rows1y.length-1].date)-
      parseDate(rows1y[0].date))/86400000/365.25,1/365.25):0;
-  var cagr1y=rows1y.length>20&&years1y>0?
+  /* 近一年年化只在真的有近一年資料時才列；整段不到一年時
+     上方大數字本身就是換算年化，不再重複寫「近一年年化」。 */
+  var cagr1y=rows1y.length>20&&years1y>=0.85?
     Math.pow(rows1y[rows1y.length-1].value/rows1y[0].value,
       1/years1y)-1:null;
+  var short=metricsShort(m), days=metricsDays(m);
   var yearNote=(ui.yearSel&&m.byYear[ui.yearSel]!=null)?
     ' '+ui.yearSel+' 年報酬 <b class="'+cls(m.byYear[ui.yearSel])+'">'+
     fmtPct(m.byYear[ui.yearSel])+'</b>。':"";
   var rangeLabel=fmtShortDate(m.startDate)+" – "+fmtShortDate(m.endDate);
   return '<div class="hero'+(neg?" neg":"")+'">'+
-    '<div class="label">年化報酬</div>'+
+    '<div class="label">'+(short?"換算年化（期間不到一年）":"年化報酬")+'</div>'+
     '<div class="range num">'+esc(rangeLabel)+'</div>'+
     '<div class="big '+(neg?"down":"up")+' num">'+fmtPct(m.cagr).replace("%",'<span class="pct">%</span>')+
-      (m.benchCagr!=null?'<span class="bench">- - - '+esc(st.benchName||"大盤")+' '+fmtPct(m.benchCagr)+'</span>':"")+'</div>'+
+      (m.benchCagr!=null?'<span class="bench">- - - '+esc(st.benchName||"大盤")+' '+(short?"換算年化 ":"")+fmtPct(m.benchCagr)+'</span>':"")+'</div>'+
+    (short?'<p class="sentence">這段期間 <b>'+fmtNum(days)+' 天</b>，累計報酬 <b class="'+
+      cls(m.total)+'">'+fmtPct(m.total)+'</b>，換算年化 <b class="'+cls(m.cagr)+'">'+
+      fmtPct(m.cagr)+'</b>（把這 '+fmtNum(days)+' 天的報酬按複利換算成一年；期間短，換算後數字會放大，僅供換算參考）'+
+      (m.benchTotal!=null?'。同期'+esc(st.benchName||"大盤")+'累計 <b class="'+cls(m.benchTotal)+'">'+
+        fmtPct(m.benchTotal)+'</b>，換算年化 <b class="'+cls(m.benchCagr)+'">'+fmtPct(m.benchCagr)+'</b>':"")+'。</p>':"")+
     '<p class="sentence">'+m.yearsList.length+' 個曆年中有 '+m.upYears+' 年上漲。從高點最深跌過 '+
       fmtPct(Math.abs(m.maxDD)).replace("+","")+'。'+
       (cagr1y!=null?'近一年年化 <b class="'+cls(cagr1y)+'">'+fmtPct(cagr1y)+'</b>。':"")+
@@ -4025,7 +4056,9 @@ function heroHTML(st,m){
       '<button type="button" data-scale="log" class="'+(ui.scale==="log"?"on":"")+'">對數</button>'+
     '</div></div>'+
     '<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700;color:var(--red-dark)">怎麼算的</summary>'+
-    '<p class="small muted" style="line-height:1.8">年化報酬＝（期末淨值／期初淨值）^(1／年數)−1，年數以實際天數÷365.25 計；'+(neg?'綠線':'紅線')+'是策略、灰色虛線是大盤基準，兩者都歸一到期初＝1。下方綠色區塊是回撤（離前高多遠）。近一年年化用最近約一年淨值以日曆年換算。點年度色塊看該年報酬，拖曳曲線看任一天的累計報酬與回撤。</p></details>'+
+    '<p class="small muted" style="line-height:1.8">年化報酬＝（期末淨值／期初淨值）^(1／年數)−1，年數以實際天數÷365.25 計；'+
+    (short?'這段只有 '+fmtNum(days)+' 天，換算年化＝（1＋累計報酬 '+fmtPct(m.total)+'）^(365.25÷'+fmtNum(days)+')−1＝'+fmtPct(m.cagr)+'，大盤基準同樣換算。期間越短，換算後放大越多，不代表一年真的會賺這麼多。':"")+
+    (neg?'綠線':'紅線')+'是策略、灰色虛線是大盤基準，兩者都歸一到期初＝1。下方綠色區塊是回撤（離前高多遠）。近一年年化用最近約一年淨值以日曆年換算，整段不到一年時不另列。點年度色塊看該年報酬，拖曳曲線看任一天的累計報酬與回撤。</p></details>'+
   '</div>';
 }
 
@@ -4063,11 +4096,12 @@ function checkupHTML(st,m){
     var alpha=m.benchCagr!=null? m.cagr-m.benchCagr:null;
     rows=[
       ["earn","賺多少？",
-        "年化 "+fmtPct(m.cagr)+(alpha!=null?"，超額報酬 "+fmtPct(alpha):"")+"，累計 "+m.multiple.toFixed(2)+" 倍",
+        metricsAnnLabel(m)+" "+fmtPct(m.cagr)+(alpha!=null?"，超額報酬 "+fmtPct(alpha):"")+"，累計 "+m.multiple.toFixed(2)+" 倍",
         m.cagr>=0.15?"good":(m.cagr>=0.05?"ok":"warn"),
-        "回測期間 "+fmtShortDate(m.startDate)+" 至 "+fmtShortDate(m.endDate)+"（約 "+m.years.toFixed(1)+" 年），累計報酬 "+fmtPct(m.total)+
+        "回測期間 "+fmtShortDate(m.startDate)+" 至 "+fmtShortDate(m.endDate)+"（"+metricsPeriodText(m)+"），累計報酬 "+fmtPct(m.total)+
+        (metricsShort(m)?"，換算年化 "+fmtPct(m.cagr)+"（短期間換算，僅供參考）":"")+
         (m.benchTotal!=null?"，同期"+(st.benchName||"大盤")+"累計 "+fmtPct(m.benchTotal):"（未匯入大盤序列）")+"。"+
-        '<div class="kv"><div><span>年化報酬</span><b class="'+cls(m.cagr)+'">'+fmtPct(m.cagr)+'</b></div>'+
+        '<div class="kv"><div><span>'+metricsAnnLabel(m)+'</span><b class="'+cls(m.cagr)+'">'+fmtPct(m.cagr)+'</b></div>'+
         '<div><span>累計報酬</span><b class="'+cls(m.total)+'">'+fmtPct(m.total)+'</b></div>'+
         (alpha!=null?'<div><span>超額報酬（年化）</span><b class="'+cls(alpha)+'">'+fmtPct(alpha)+'</b></div>':"")+"</div>"],
       ["fall","跌多深？",
@@ -4489,9 +4523,9 @@ function monthlyHTML(st,m){
     '<div class="md-item"><div class="k">總損益率</div><div class="v num '+cls(t.ret)+'">'+fmtPct(t.ret)+'</div></div>'+
     '<div class="md-item"><div class="k">筆數</div><div class="v num">'+fmtNum(t.count)+' 筆</div>'+
       '<div class="sub">已平倉 '+fmtNum(t.closed)+' 筆・持有中 '+fmtNum(t.open)+' 筆</div></div>'+
-    '<div class="md-item"><div class="k">年化報酬率</div><div class="v num '+cls(tradeAnn)+'">'+
+    '<div class="md-item"><div class="k">'+(m?metricsAnnLabel(m):"年化報酬")+'</div><div class="v num '+cls(tradeAnn)+'">'+
       (tradeAnn==null?"無法計算":fmtPct(tradeAnn))+'</div>'+
-      '<div class="sub">'+(m?("約 "+m.years.toFixed(2)+" 年"):"")+'</div></div>'+
+      '<div class="sub">'+(m?(metricsShort(m)?(metricsPeriodText(m)+"累計換算"):("約 "+m.years.toFixed(2)+" 年")):"")+'</div></div>'+
     '<div class="md-item"><div class="k">起始本金</div><div class="v num">'+fmtNum(Math.round(amts.capital))+' 元</div></div>'+
   '</div>';
   var rLines=[];
@@ -5348,8 +5382,10 @@ function startInvestHTML(st){
   var msg=(ui.startInvestMsg&&ui.startInvestMsg.id===st.id)
     ?'<div class="si-msg">'+ui.startInvestMsg.html+"</div>":"";
   /* 可收摺（King 指定）：預設收起只留標題與目前設定；
-     計算中、有結果訊息或設定與報告不一致時自動展開，不藏狀態 */
-  var siOpen=ui.siOpen||busy||!!msg||!!mismatch;
+     計算中、有結果訊息或設定與報告不一致時自動展開，不藏狀態。
+     但 King 自己點過收摺／展開後以他的選擇為準（siOpen 非 null），
+     結果訊息還在也不能把收摺蓋掉，否則點了沒反應。 */
+  var siOpen=(ui.siOpen!=null)?ui.siOpen:(busy||!!msg||!!mismatch);
   return '<section class="start-invest" data-si-panel aria-label="從指定日期開始投資">'+
     '<button type="button" class="si-toggle" data-si-toggle aria-expanded="'+
     (!!siOpen)+'"><h2>從指定日期開始投資</h2>'+
@@ -5407,6 +5443,7 @@ function applyStartInvest(panel){
   var date=dateInp?String(dateInp.value||"").trim():"";
   var capital=capInp?Math.round(parseFloat(capInp.value)):NaN;
   function fail(text){
+    ui.siOpen=true;
     ui.startInvestMsg={id:st.id,html:"<p><b>沒有開始：</b>"+esc(text)+"</p>"};
     renderContent(); toast(text);
   }
@@ -5427,6 +5464,7 @@ function applyStartInvest(panel){
   st.code=generatedCode(st);
   var conds=researchOf(st).conditions;
   if(!conds.length){
+    ui.siOpen=true;
     ui.startInvestMsg={id:st.id,html:"<p><b>已設定開始投資日期 "+
       esc(fmtFullDate(date))+"、資金規模 "+fmtNum(capital)+" 元。</b></p>"+
       "<p>這支策略還沒有選股條件，無法依指定日期空手建倉重跑；報告期間已照開始日期篩選，持股與交易紀錄維持原紀錄、沒有重算。先到「AI 研究」選條件跑出策略，再回來用指定日期與資金開始。</p>"};
@@ -5434,7 +5472,7 @@ function applyStartInvest(panel){
     toast("已設定開始日期與資金；這支策略沒有選股條件，未重跑");
     return;
   }
-  ui.startInvestBusy=true;
+  ui.startInvestBusy=true; ui.siOpen=true;
   ui.startInvestMsg={id:st.id,html:"<p>正在從 <b>"+esc(fmtFullDate(date))+
     "</b>、資金 <b>"+fmtNum(capital)+" 元</b>空手重跑…</p>"};
   touch(); renderAll();
@@ -15842,7 +15880,7 @@ function computeDiag(st,id,data){
         "。未納入不可解讀為已驗證。","warn");
     else if(st.backtestMeta) row("未納入條件","本次回測條件全數納入。","good");
     if(m) row("樣本長度","回測 "+fmtShortDate(m.startDate)+" 至 "+
-      fmtShortDate(m.endDate)+"，約 "+m.years.toFixed(1)+" 年、"+
+      fmtShortDate(m.endDate)+"，"+metricsPeriodText(m)+"、"+
       fmtNum(pairs.length)+" 筆配對交易（原始買賣紀錄 "+
       fmtNum((st.trades||[]).length)+" 筆）。",
       m.years>=8?"good":(m.years>=4?"warn":"bad"));
@@ -16119,7 +16157,7 @@ function computeDiag(st,id,data){
         "。投入前先確認跌到這個程度抱得住。",
         q05>-0.25?"good":(q05>-0.4?"warn":"bad"));
       row("樣本長度","回測 "+fmtShortDate(m.startDate)+" 至 "+fmtShortDate(m.endDate)+
-        "，約 "+m.years.toFixed(1)+" 年、"+m.upYears+"／"+yrsF.length+
+        "，"+metricsPeriodText(m)+"、"+m.upYears+"／"+yrsF.length+
         " 年上漲。樣本愈長、跨過愈多空頭，未來愈有參考價值。",
         m.years>=8?"good":(m.years>=4?"warn":"bad"));
     }else{ missing.push("淨值序列");
@@ -19773,9 +19811,6 @@ function bindResearch(st){
       toast(reason);
       renderContent();
     });
-  });
-  document.querySelectorAll("[data-goto-report]").forEach(function(b){
-    b.addEventListener("click",function(){ ui.tab="report"; renderTabs(); renderContent(); window.scrollTo(0,0); });
   });
   document.querySelectorAll("[data-switch-strategy]").forEach(function(b){
     b.addEventListener("click",function(){
@@ -24087,11 +24122,11 @@ function runBacktestFlow(st,opts){
         fmtNum(result.meta.tradesTotal)+" 筆"+
         (result.meta.skippedCashBuys&&firstBuys.length?
           "・現金不足跳過 "+fmtNum(result.meta.skippedCashBuys)+" 次":"")+
-        (m&&periodDays>=60?
-          "・累計報酬 <b class=\""+cls(m.total)+"\">"+fmtPct(m.total)+
-          "</b>・年化 <b class=\""+cls(m.cagr)+"\">"+fmtPct(m.cagr)+"</b>":
-          (m?"・累計報酬 <b class=\""+cls(m.total)+"\">"+fmtPct(m.total)+
-            "</b>（期間太短，不列年化）":""))+
+        /* 期間再短也換算成年化（King 指定），同時列累計與天數對帳 */
+        (m?"・累計報酬 <b class=\""+cls(m.total)+"\">"+fmtPct(m.total)+
+          "</b>・"+metricsAnnLabel(m)+" <b class=\""+cls(m.cagr)+"\">"+
+          fmtPct(m.cagr)+"</b>（"+metricsPeriodText(m)+
+          (metricsShort(m)?"累計換算，期間短、換算後數字放大，僅供參考":"")+"）":"")+
         "。報告、持股、交易紀錄與每月損益已照這個開始日期與資金更新。</p>"+
         skippedNoteHTML(split.skipped,st.params)+
         '<div class="msg-actions">'+
@@ -25207,9 +25242,6 @@ function bindLibrary(){
     if(e.key!=="Enter"&&e.key!==" ") return;
     var card=e.target.closest?e.target.closest("[data-lib-card]"):null;
     if(card&&e.target===card){ e.preventDefault(); openStrategy(card.getAttribute("data-lib-card"),"report"); }
-  });
-  document.querySelectorAll("[data-goto-report]").forEach(function(b){
-    b.addEventListener("click",function(){ goModule("report"); });
   });
 }
 
@@ -27554,7 +27586,18 @@ function bindContent(st){
   if(isPhase3Tab(ui.tab)) bindPhase3();
   document.querySelectorAll("[data-si-toggle]").forEach(function(b){
     b.addEventListener("click",function(){
-      ui.siOpen=!ui.siOpen; renderContent();
+      /* 照目前畫面顯示的展開狀態反轉；自動展開（有結果訊息）時
+         第一下就要真的收起來，不能只翻內部旗標。 */
+      ui.siOpen=!(b.getAttribute("aria-expanded")==="true");
+      renderContent();
+    });
+  });
+  /* 看完整報告：每一頁都要有反應（報告／持股頁先前沒綁，點了沒反應）。
+     統一在這裡綁：收起指定日期區塊、切到報告頁並回到最上方，
+     就算已經在報告頁也看得出變化。 */
+  document.querySelectorAll("[data-goto-report]").forEach(function(b){
+    b.addEventListener("click",function(){
+      ui.siOpen=false; goModule("report");
     });
   });
   document.querySelectorAll("[data-si-apply]").forEach(function(b){
@@ -27588,7 +27631,8 @@ function bindContent(st){
   });
   document.querySelectorAll("[data-si-goto-holdings]").forEach(function(b){
     b.addEventListener("click",function(){
-      ui.tab="holdings"; renderTabs(); renderContent(); window.scrollTo(0,0);
+      ui.siOpen=false; ui.tab="holdings";
+      renderTabs(); renderContent(); window.scrollTo(0,0);
     });
   });
   document.querySelectorAll("[data-open-import]").forEach(function(b){
