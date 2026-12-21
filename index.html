@@ -1278,6 +1278,7 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 .cash-check.ok{background:#eef7f1;color:#14532d}
 .cash-check.bad{background:#fdf0f0;color:#8c1d18;font-weight:700}
 .cash-check.warn{background:#fdf6e9;color:#7a5a12}
+.pair-main .dt.cash-bad{color:#8c1d18;font-weight:700}
 .pair-main .nt{color:var(--faint);font-size:12.5px;margin-top:2px;line-height:1.5}
 .pair-right{text-align:right;white-space:nowrap}
 .pair-right .ret{font-weight:800;font-size:18px}
@@ -2351,9 +2352,21 @@ function cashCheckForStrategy(st,pairs){
   var meta=(st&&st.backtestMeta)||null;
   var capital=(meta&&meta.capital>0)?meta.capital
     :((st&&st.params&&st.params.capital>0)?st.params.capital:1000000);
-  if(meta&&meta.cashCheck)
+  if(meta&&meta.cashCheck){
+    /* 不只信引擎摘要：保存的交易紀錄完整時，再依紀錄逐筆
+       重算現金帳複核（起始本金→賣出入帳→買進扣款，未賣出
+       持股不算可用資金）。兩邊不一致就以重算為準列未通過，
+       並指出第一筆買不起的買進（日期／股票／需多少／當時
+       剩餘現金），讓 King 直接查那一筆。 */
+    var trunc2=!!(meta.tradesStored!=null&&meta.tradesTotal!=null&&
+      meta.tradesStored<meta.tradesTotal);
+    var ledger2=(!trunc2&&st.trades&&st.trades.length)
+      ?cashLedgerCheck(st.trades,capital,costsOfRecord(st)):null;
     return {source:"engine",capital:capital,check:meta.cashCheck,
-      ok:!(meta.cashCheck.violations>0)};
+      ledger:ledger2,truncated:trunc2,
+      ok:!(meta.cashCheck.violations>0)&&
+        !(ledger2&&ledger2.violations.length>0)};
+  }
   if(!meta&&st&&st.oos)
     return {source:"oos",capital:capital,ok:null};
   if(!meta&&st&&st.seedId){
@@ -2381,12 +2394,27 @@ function cashCheckText(st,pairs){
       ?"最大一筆買進 "+fmtNum(Math.round(c.maxBuyAmount))+
        " 元（含買進成本），買進前剩餘現金 "+
        fmtNum(Math.round(c.maxBuyCashBefore))+" 元":"";
+    if(r.ledger&&r.ledger.violations.length){
+      var lv=r.ledger.violations[0];
+      return {ok:false,text:"現金檢查未通過（依交易紀錄逐筆重算）："+
+        lv.date+" 買進 "+(lv.name||lv.symbol)+" "+lv.symbol+
+        " 需 "+fmtNum(Math.round(lv.amount))+
+        " 元（含買進成本），當時可用資金（剩餘現金，未賣出"+
+        "持股不算）只有 "+fmtNum(Math.round(lv.cashBefore))+
+        " 元，買不起"+
+        (r.ledger.violations.length>1?"（共 "+
+          fmtNum(r.ledger.violations.length)+" 筆超額）":"")+
+        "。這份回測不可信，請重跑回測；重跑時買進前會先檢查"+
+        "當時剩餘現金，現金不足就跳過、不借錢。"}; }
     if(!r.ok)
       return {ok:false,text:"現金檢查未通過：有 "+
         fmtNum(c.violations)+" 筆買進超過買進前剩餘現金，"+
         "這份回測不可信，請重跑。"};
     return {ok:true,text:"現金檢查通過：共 "+fmtNum(c.buys)+
       " 次買進，每次買進金額（含成本）都沒有超過買進前剩餘現金"+
+      (r.ledger?"（已依交易紀錄逐筆重算現金帳複核一致，"+
+        "未賣出持股不算可用資金；每一列都顯示買進金額與"+
+        "買進前／後剩餘現金，可逐筆查）":"")+
       (maxTxt?"；"+maxTxt:"")+
       (c.skippedCashBuys?"；現金不足跳過 "+
         fmtNum(c.skippedCashBuys)+" 次":"")+"。"+
@@ -5030,12 +5058,28 @@ function tradesHTML(st){
       (x.buyAmount!=null?"・買入金額 "+
         fmtNum(Math.round(x.buyAmount))+" 元":"")+
       cashTitle+(costLine?"・"+costLine:"");
-    /* 買入金額超過起始本金的那幾列直接顯示買進前剩餘現金，
-       不用猜錢從哪裡來（先前賣出獲利回到現金池累積） */
-    var cashNote=(x.buyCashBefore!=null&&x.buyAmount!=null&&
-        x.buyAmount>amountBasis(st).capital)
-      ?'<div class="dt num">買進前剩餘現金 '+
-        fmtNum(Math.round(x.buyCashBefore))+' 元</div>':"";
+    /* 每一列直接顯示當時可用資金（King 查台光電那筆）：
+       買進金額（含成本）、買進前剩餘現金、買進後剩餘，
+       買得起買不起一眼看得出，不用猜錢從哪裡來；未賣出
+       持股不算可用資金。舊紀錄沒有買進前現金就明說無法
+       驗證，不假裝買得起。 */
+    var buySpend=(x.buyAmount!=null)
+      ?x.buyAmount*(1+((costsOfRecord(st)||{}).buy||0)):null;
+    var cashNote="";
+    if(buySpend!=null&&x.buyCashBefore!=null){
+      var afford=buySpend<=x.buyCashBefore+1;
+      cashNote='<div class="dt num'+(afford?"":" cash-bad")+'">'+
+        '買進 '+fmtNum(Math.round(buySpend))+' 元（含成本）・'+
+        '買進前剩餘現金 '+fmtNum(Math.round(x.buyCashBefore))+' 元'+
+        (x.buyCashAfter!=null?'・買進後剩 '+
+          fmtNum(Math.round(x.buyCashAfter))+' 元':"")+
+        (afford?"":"・超過當時剩餘現金，買不起")+'</div>';
+    }else if(buySpend!=null){
+      cashNote='<div class="dt num">買進 '+
+        fmtNum(Math.round(buySpend))+
+        ' 元（含成本）・舊紀錄無買進前剩餘現金，無法驗證'+
+        '當時買得起，請重跑回測</div>';
+    }
     var amtHtml=x.pnl!=null
       ?'<div class="amt num '+cls(x.pnl)+'" title="'+
         esc(costTitleText(x,!x.sellDate)||
@@ -5949,6 +5993,10 @@ function spTradeHeadHTML(focus,lastC,lastDateStr){
     (focus.buyPrice!=null?" "+fmtPrice(focus.buyPrice):"")+
     (focus.buyAmount!=null?"・買入金額 "+
       fmtNum(Math.round(focus.buyAmount))+" 元":"")+
+    (focus.buyCashBefore!=null?"・買進前剩餘現金 "+
+      fmtNum(Math.round(focus.buyCashBefore))+" 元"+
+      (focus.buyCashAfter!=null?"・買進後剩 "+
+        fmtNum(Math.round(focus.buyCashAfter))+" 元":""):"")+
     " → "+(focus.sellDate
       ?fmtShortDate(focus.sellDate)+" 賣出"+
         (focus.sellPrice!=null?" "+fmtPrice(focus.sellPrice):"")
@@ -8430,7 +8478,7 @@ function runFixedSignalBacktest(st){
     if(c.id==="insider") snapshotWarnings.push("董監持股快照");
   });
   fs.running=true;
-  fs.progress="固定參數回測：已鎖定目前版本，載入全市場資料中…";
+  fs.progress="固定參數回測：已鎖定目前版本，確認全市場資料（已載入就直接沿用，不重新載入）…";
   renderContent();
   return loadUniverseForOpt(need,function(msg){
     fs.progress="固定參數回測："+msg;
@@ -10180,7 +10228,60 @@ function optParamCandidates(opts){
     historyN:history.filter(function(e){
       return e.y!=null&&isFinite(e.y); }).length};
 }
+/* 全市場資料只載入一次（King 定版）：條件組合優化一輪
+   24 組跑完自動接下一輪時，沿用已載入的全市場資料，
+   不重新從資料庫載入、走勢圖也不關掉重開。資料留在
+   記憶體共用（回測引擎只讀不改），只有重新匯入任一
+   資料庫（匯入時間或檔數改變）才重新載入；後來需要
+   更多欄位（例如多要籌碼面）時，以聯集補載一次。 */
+var optUniverseCache={stamp:null,need:null,uni:null,promise:null};
+var optEvalCache={stamp:null,map:{}};
+function optDbStamp(){
+  function part(db,atKey){
+    db=db||{};
+    return (db.count||0)+"@"+(db[atKey]||db.importedAt||
+      db.updatedAt||"");
+  }
+  return [part(ui.priceDb,"updatedAt"),part(ui.chip),
+    part(ui.hist),part(ui.extra),part(ui.capital),
+    part(ui.director)].join("|");
+}
+function optEvalCacheMap(){
+  var stamp=optDbStamp();
+  if(optEvalCache.stamp!==stamp)
+    optEvalCache={stamp:stamp,map:{}};
+  if(Object.keys(optEvalCache.map).length>600)
+    optEvalCache.map={};
+  return optEvalCache.map;
+}
 function loadUniverseForOpt(need,onProgress){
+  need=need||{};
+  var keys2=["chip","hist","extra","capital","director"];
+  var stamp=optDbStamp(), c=optUniverseCache;
+  function covers(have){
+    return !!have&&keys2.every(function(k){
+      return !need[k]||have[k]; });
+  }
+  if(c.stamp===stamp&&covers(c.need)){
+    if(c.uni) return Promise.resolve(c.uni);
+    if(c.promise) return c.promise;
+  }
+  var loadNeed={};
+  keys2.forEach(function(k){
+    loadNeed[k]=!!(need[k]||
+      (c.stamp===stamp&&c.need&&c.need[k]));
+  });
+  var p=loadUniverseForOptFresh(loadNeed,onProgress);
+  optUniverseCache={stamp:stamp,need:loadNeed,uni:null,promise:p};
+  p.then(function(uni){
+    if(optUniverseCache.promise===p) optUniverseCache.uni=uni;
+  },function(){
+    if(optUniverseCache.promise===p)
+      optUniverseCache={stamp:null,need:null,uni:null,promise:null};
+  });
+  return p;
+}
+function loadUniverseForOptFresh(need,onProgress){
   var summaries=(ui.priceDb&&ui.priceDb.summaries)||{};
   return priceDbKeys().then(function(keys){
     var stocks=[], bySymbol={}, chain=Promise.resolve(), done=0;
@@ -10207,7 +10308,7 @@ function loadUniverseForOpt(need,onProgress){
           return Promise.all(loads).then(function(){
             stocks.push(slim); bySymbol[sym]=slim;
             if(done%100===0){
-              var loadMsg="載入全市場資料中，已載入 "+
+              var loadMsg="載入全市場資料中（整趟只載入這一次），已載入 "+
                 fmtNum(done)+"／"+fmtNum(keys.length)+" 檔…";
               if(onProgress) onProgress(loadMsg);
               else ui.aiOpt.progress="條件組合優化："+loadMsg;
@@ -10326,6 +10427,9 @@ function runAiOptimization(st,direction,opts){
   }
   function round(){
     var p;
+    /* 同一趟第幾輪：下一輪接續時不關閉、不重新載入資料、
+       線圖累積一直跑（King 定版），Once 靠這個分辨。 */
+    opts._roundNo=goal.roundsDone+1;
     try{ p=runAiOptimizationOnce(st,direction,opts); }
     catch(e){ finishAuto("自動優化沒有跑成："+
       ((e&&e.message)||"未知錯誤")+
@@ -10335,6 +10439,12 @@ function runAiOptimization(st,direction,opts){
     return p.then(function(){
       goal.roundsDone++;
       var res=ui.aiOpt.results;
+      if(res&&res.roundFailed){
+        var failNote=res.roundFailed; delete res.roundFailed;
+        finishAuto("先停下："+failNote+
+          "這一趟累積的線圖與已試組合都保留著，處理好後再按"+
+          "「開始條件組合優化」會接續試沒試過的組合，不重複。");
+        return; }
       if(!res||!res.rows||!res.rows.length){
         finishAuto(""); return; }
       var bench=aiOptBenchCagr(res), best=aiOptBestCagr(res);
@@ -10420,15 +10530,18 @@ function runAiOptimization(st,direction,opts){
           "也可以換個方向或調整固定條件再跑。");
         return;
       }
-      ui.aiOpt.note="條件組合優化進行中：已跑完 "+
-        goal.roundsDone+" 輪，目前最佳年化 "+fmtPct(best)+
+      ui.aiOpt.note="條件組合優化同一趟進行中：已跑完 "+
+        goal.roundsDone+" 輪（"+triedTxt+"），目前最佳年化 "+
+        fmtPct(best)+
         "，同期 0050 年化（"+period+"）"+fmtPct(bench)+
         "，門檻 "+fmtPct(goal.goalCagr)+
         "（開始時目前最佳與 0050 較高者），還差 "+
         ((goal.goalCagr-best)*100).toFixed(1)+
-        " 個百分點；不用再按，正在自動接著跑下一輪（每輪 "+
-        "24 組新組合），超過門檻就自動停。想停按「停止"+
-        "優化」，停下後再按接續、不重複已試。";
+        " 個百分點；不用再按，正在自動接著跑第 "+
+        (goal.roundsDone+1)+" 輪（每輪 24 組新組合，試過的"+
+        "不重跑）。全市場資料只載入一次，輪與輪之間不重新"+
+        "載入、不關閉，線圖累積一直跑；超過門檻就自動停。"+
+        "想停按「停止優化」，停下後再按接續、不重複已試。";
       renderContent();
       return tick().then(round);
     }).catch(function(e){
@@ -10495,21 +10608,32 @@ function runAiOptimizationOnce(st,direction,opts){
     capital:goal.capital||baseParams.capital,
     feeRate:goal.feeRate, feeDiscount:goal.feeDiscount,
     taxRate:goal.taxRate, slippage:goal.slippage });
+  /* 同一趟接續下一輪時，就算這一輪中途出錯也保留累積
+     線圖與結果，不清掉（King 定版：線圖一直跑、不關閉）。 */
+  var continuingEarly=!!(ui.aiOpt.autoGoal&&opts._roundNo>1&&
+    ui.aiOpt.results&&ui.aiOpt.results.rows&&
+    ui.aiOpt.results.rows.length);
   if(!baseConds.length){
     ui.aiOpt.note="還沒有基準條件：先在上方選條件，再按「開始條件組合優化」；方向欄寫波段／趨勢／籌碼等只引導挑組合，不用先套用任何一版。";
-    ui.aiOpt.results=null; renderContent();
+    if(!continuingEarly) ui.aiOpt.results=null;
+    else ui.aiOpt.results.roundFailed=ui.aiOpt.note;
+    renderContent();
     return Promise.resolve();
   }
   if(!ui.priceDb||!ui.priceDb.count){
     ui.aiOpt.note="尚未匯入股價資料庫，條件組合優化無法真跑，不會假裝有結果。先匯入股價資料庫再跑。";
-    ui.aiOpt.results=null; renderContent();
+    if(!continuingEarly) ui.aiOpt.results=null;
+    else ui.aiOpt.results.roundFailed=ui.aiOpt.note;
+    renderContent();
     return Promise.resolve();
   }
   var split=splitCfgOf(goal);
   var splitErr=splitErrorOf(goal,baseParams.start,baseParams.end);
   if(splitErr){
     ui.aiOpt.note=splitErr;
-    ui.aiOpt.results=null; renderContent();
+    if(!continuingEarly) ui.aiOpt.results=null;
+    else ui.aiOpt.results.roundFailed=ui.aiOpt.note;
+    renderContent();
     return Promise.resolve();
   }
   function evalParams(p){
@@ -10521,7 +10645,9 @@ function runAiOptimizationOnce(st,direction,opts){
       baseSplit.skipped.map(function(x){
         return condLabel(x.cond,baseParams)+"（"+x.reason+"）";
       }).join("；")+"。匯入對應資料庫或移除該條件後再按。";
-    ui.aiOpt.results=null; renderContent();
+    if(!continuingEarly) ui.aiOpt.results=null;
+    else ui.aiOpt.results.roundFailed=ui.aiOpt.note;
+    renderContent();
     return Promise.resolve();
   }
   /* King 定版：原本條件整組固定（條件與參數都不動、不優化
@@ -10538,8 +10664,21 @@ function runAiOptimizationOnce(st,direction,opts){
   var runNo=bucket.runCount;
   save();
   var fieldCheck=aiOptFieldCheck(baseConds.concat(CONDITIONS));
-  ui.aiOpt.running=true; ui.aiOpt.note="";
-  ui.aiOpt.results={direction:baseFixedFlow
+  /* 同一趟接續下一輪（King 定版）：不關閉、不清空線圖、
+     不重新載入資料。上一輪的結果與線圖先留著，新一輪的
+     組合累積接在同一份 rows 後面，線圖一直跑；新結果
+     物件等資料就緒（沿用已載入的，幾乎立刻）才換上，
+     中間畫面不會閃掉或重開。 */
+  var continuing=continuingEarly;
+  var prevResults=continuing?ui.aiOpt.results:null;
+  ui.aiOpt.running=true;
+  ui.aiOpt.note=continuing
+    ?"同一趟條件組合優化接續中：上一輪 24 組已跑完，還沒"+
+     "超過門檻，自動接著跑第 "+opts._roundNo+" 輪新組合"+
+     "（試過的不重跑）；全市場資料只載入一次，不重新載入，"+
+     "線圖累積一直跑、不關閉。"
+    :"";
+  var newResults={direction:baseFixedFlow
       ?"固定基礎條件組合優化（研究對話選完那組，不用先套用）"
       :(direction||"（用目前條件）"),
     baseFixedFlow:baseFixedFlow,
@@ -10547,21 +10686,31 @@ function runAiOptimizationOnce(st,direction,opts){
     baseParams:baseFixedFlow?Object.assign({},baseParams):null,
     preset:usePreset,candidate:useCandidate,goal:Object.assign({},goal),
     split:split,validation:null,dupSkipped:[],
-    fieldCheck:fieldCheck,rows:[],runNo:runNo,
+    fieldCheck:fieldCheck,
+    rows:continuing?prevResults.rows:[],runNo:runNo,
+    roundNo:opts._roundNo||1,
     prevBestCagr:prevBestCagr,triedBefore:bucket.tried.length,
     thresholdCagr:prevBestCagr,exhausted:false,
     directionBiasLabel:dirBias.label,
     goalCagr:(ui.aiOpt.autoGoal?ui.aiOpt.autoGoal.goalCagr:null),
     startBestCagr:(ui.aiOpt.autoGoal
       ?ui.aiOpt.autoGoal.startBestCagr:null)};
-  ui.aiOpt.progress="條件組合優化第 1 步：確認資料欄位可用…";
+  if(!continuing) ui.aiOpt.results=newResults;
+  ui.aiOpt.progress=continuing
+    ?"條件組合優化同一趟進行中：第 "+opts._roundNo+
+     " 輪接續，沿用已載入的全市場資料（不重新載入），"+
+     "線圖累積一直跑…"
+    :"條件組合優化第 1 步：確認資料欄位可用，載入全市場"+
+     "資料（整趟只載入這一次）…";
   renderContent();
   var need={chip:false,hist:false,extra:false,capital:false,director:false};
   baseConds.concat(CONDITIONS).forEach(function(c){
     var sup=condSupport(c.id);
     if(sup.ok&&need[sup.kind]!=null) need[sup.kind]=true;
   });
-  var cache={},optUni=null,currentBest=null;
+  /* 已算過的同一組條件沿用結果（資料未變就不重跑），
+     基準版每一輪都一樣，不再每輪重跑一遍。 */
+  var cache=optEvalCacheMap(),optUni=null,currentBest=null;
   var thresholdCagr=prevBestCagr,skippedTriedTotal=0;
   var newTriedCount=0,improved=false,dupSkipped=[];
   var hybridSources={};
@@ -10579,6 +10728,14 @@ function runAiOptimizationOnce(st,direction,opts){
       params:v.params,status:"done",note:"",metrics:null,
       avgHoldings:null,avgEligible:null,avgHoldDays:null,best:false,
       _sig:cfgSignature(cfg)};
+    /* 接續下一輪時基準版已在累積的線圖裡：沿用那一列，
+       不重跑、不在圖上多疊一條一模一樣的線。 */
+    if(isBase){
+      var existRow=null;
+      ui.aiOpt.results.rows.forEach(function(r){
+        if(!existRow&&r._sig===row._sig) existRow=r; });
+      if(existRow) return Promise.resolve(existRow);
+    }
     ui.aiOpt.results.rows.push(row);
     if(!cfg.used.length){
       row.status="skipped";
@@ -10601,7 +10758,11 @@ function runAiOptimizationOnce(st,direction,opts){
       if(hit.status==="notrade"){
         row.status="notrade";
         row.note=(row.note?row.note+"；":"")+(hit.note||"無交易");
-      }else
+      }else if(hit.fromRun!=null&&hit.fromRun!==runNo)
+        row.note=(row.note?row.note+"；":"")+
+          "與先前已算過的同一組條件相同，資料未變，沿用"+
+          "結果不重跑";
+      else
         row.note=(row.note?row.note+"；":"")+"與前面組合有效條件相同，結果相同";
       renderContent(); return Promise.resolve(row);
     }
@@ -10643,7 +10804,7 @@ function runAiOptimizationOnce(st,direction,opts){
         avgHoldings:row.avgHoldings,
         avgEligible:row.avgEligible,avgHoldDays:row.avgHoldDays,
         status:row.status,tradesTotal:row.tradesTotal,
-        note:row.note};
+        note:row.note,fromRun:runNo};
       renderContent();
       if(isBase&&row.status==="notrade"&&optUni){
         ui.aiOpt.progress="基準版無交易，正在逐條件檢查哪個條件最卡…";
@@ -10665,11 +10826,23 @@ function runAiOptimizationOnce(st,direction,opts){
   }
   return loadUniverseForOpt(need).then(function(uni){
     optUni=uni;
-    ui.aiOpt.progress="第 "+runNo+" 次自動優化：先跑目前基準版"+
-      (prevBestCagr!=null
-        ?"，再以上次最佳年化 "+fmtPct(prevBestCagr)+
-          " 為門檻配對新條件組合"
-        :"，再把其他條件組合加進來")+"…";
+    if(continuing){
+      /* 資料沿用已載入的、沒有重新載入；換上累積結果，
+         字卡下方展開區也指到同一份，線圖不關閉。 */
+      ui.aiOpt.results=newResults;
+      if(opts.onResults) opts.onResults(newResults);
+    }
+    ui.aiOpt.progress=continuing
+      ?"條件組合優化同一趟進行中：第 "+opts._roundNo+
+       " 輪接續跑新組合（資料只載入一次、線圖累積一直跑）"+
+       (prevBestCagr!=null
+         ?"，目前最佳年化 "+fmtPct(prevBestCagr)+
+           "，目標高於它":"")+"…"
+      :"先跑目前基準版"+
+       (prevBestCagr!=null
+         ?"，再以上次最佳年化 "+fmtPct(prevBestCagr)+
+           " 為門檻配對新條件組合"
+         :"，再把其他條件組合加進來")+"…";
     renderContent();
     return evalRow({group:"第一版",
       name:prevBest?"目前基準版（原條件固定）":"基準版（原條件固定）",
@@ -10683,7 +10856,9 @@ function runAiOptimizationOnce(st,direction,opts){
         {t:"c",ids:[]});
       save();
       function pushPrevBestRow(){
-        ui.aiOpt.results.rows.push({
+        /* 接續下一輪時這一列已在累積結果裡，不重複疊列；
+           基礎與門檻照樣設定。 */
+        if(!continuing) ui.aiOpt.results.rows.push({
           group:"上次最佳版",
           name:"本輪基礎・門檻（上次跑出，不重跑）",
           conditions:prevBest.conditions,params:prevBest.params,
@@ -10809,10 +10984,16 @@ function runAiOptimizationOnce(st,direction,opts){
           doneInPhase++; donePairs++;
           hybridSources[cand._source]=
             (hybridSources[cand._source]||0)+1;
-          ui.aiOpt.progress="條件組合優化：第 "+runNo+
-            " 次自動優化・第 "+phase+"／3 批，正在跑第 "+
-            donePairs+"／"+totalTarget+" 組新條件組合（"+
-            cand.name+"）"+
+          ui.aiOpt.progress="條件組合優化"+
+            (ui.aiOpt.autoGoal
+              ?"同一趟進行中：第 "+(opts._roundNo||1)+" 輪・第 "+
+               phase+"／3 批，本輪第 "+donePairs+"／"+
+               totalTarget+" 組新條件組合（累計已試 "+
+               bucket.tried.length+" 組，試過的不重跑；資料只"+
+               "載入一次，線圖累積一直跑）"
+              :"只跑一輪：第 "+phase+"／3 批，正在跑第 "+
+               donePairs+"／"+totalTarget+" 組新條件組合")+
+            "（"+cand.name+"）"+
             (thresholdCagr!=null
               ?"，目前最佳年化 "+fmtPct(thresholdCagr)+
                 "，目標高於它":"")+
@@ -10830,7 +11011,7 @@ function runAiOptimizationOnce(st,direction,opts){
             "，全市場真跑中…";
           renderContent();
           return evalRow({
-            group:"第"+runNo+"次排列組合・第"+phase+"批",
+            group:(ui.aiOpt.autoGoal?"第"+(opts._roundNo||1)+"輪":"本輪")+"排列組合・第"+phase+"批",
             name:cand.name,conditions:cand.conditions,
             params:cand.params},false)
           .then(function(row){
@@ -10888,7 +11069,7 @@ function runAiOptimizationOnce(st,direction,opts){
     var baseRow=ui.aiOpt.results.rows[0];
     if(baseRow&&baseRow.status==="done"&&baseRow.metrics){
       ui.aiOpt.results.rows.forEach(function(row,i){
-        if(i===0||row.status!=="done"||!row.metrics) return;
+        if(i===0||row.sameAsBase||row.status!=="done"||!row.metrics) return;
         if(row.metrics.cagr===baseRow.metrics.cagr&&
            row.metrics.sharpe===baseRow.metrics.sharpe&&
            row.metrics.maxDD===baseRow.metrics.maxDD&&
@@ -10912,6 +11093,8 @@ function runAiOptimizationOnce(st,direction,opts){
       row.stability=score;
       if(score>bestScore){ bestScore=score; bestIdx=i; }
     });
+    /* 累積多輪時先清掉上一輪的最穩標記，只留這一輪選出的 */
+    ui.aiOpt.results.rows.forEach(function(row){ row.best=false; });
     if(bestIdx>=0) ui.aiOpt.results.rows[bestIdx].best=true;
     var topIdx=-1;
     ui.aiOpt.results.rows.forEach(function(row,i){
@@ -10937,7 +11120,10 @@ function runAiOptimizationOnce(st,direction,opts){
           fmtPct(ui.aiOpt.results.benchCagr):"")+
       (ui.aiOpt.results.goalCagr!=null
         ?"；門檻 "+fmtPct(ui.aiOpt.results.goalCagr)+
-          "（開始時目前最佳與 0050 較高者）":"")+"。";
+          "（開始時目前最佳與 0050 較高者）":"")+
+      (ui.aiOpt.autoGoal
+        ?"；全市場資料整趟只載入一次，線圖累積一直跑、"+
+         "不關閉重開":"")+"。";
     var note=pairNote+(bestIdx<0
       ?(ui.aiOpt.results.rows.some(function(x){return x.status==="notrade";})
         ?"全部組合都無交易、跑不出資料：不是年化 0% 的成績，而是沒有股票同時符合全部條件（或現金不足買滿設定股數）。請先放寬原本固定條件再跑。"
@@ -10986,6 +11172,7 @@ function runAiOptimizationOnce(st,direction,opts){
     ui.aiOpt.running=false; ui.aiOpt.progress="";
     ui.aiOpt.note="條件組合優化沒有跑成："+((e&&e.message)||"未知錯誤")+
       "。既有策略資料沒有被改動。";
+    if(ui.aiOpt.results) ui.aiOpt.results.roundFailed=ui.aiOpt.note;
     renderContent();
   });
 }
@@ -12627,7 +12814,7 @@ function runAutoOptLoop(st,rounds,opts){
   save();
   loop.running=true; loop.stopRequested=false;
   loop.progress="讓 AI 自動優化（第 "+session.runNo+
-    " 次）：確認資料欄位可用，載入全市場資料中…";
+    " 次）：確認資料欄位可用與全市場資料（已載入就直接沿用，不重新載入）…";
   renderContent();
   var need={chip:false,hist:false,extra:false,capital:false,director:false};
   origConds.concat(CONDITIONS).forEach(function(c){
@@ -13557,13 +13744,14 @@ function aiOptLiveChartHTML(res,running){
       fmtFullDate(baseRows[baseRows.length-1].date);
   var prevBest=rows.filter(function(r){return r.fromMemory;})[0];
   var note=(running
-    ?'每跑完一組新條件組合就更新：紫虛線是最近試跑的一組，'+
+    ?'線圖累積一直跑：每跑完一組新條件組合就更新，跑完一輪'+
+     '24 組直接接下一輪、不關閉重開；紫虛線是最近試跑的一組，'+
      '年化贏過目前最佳才變成藍線；沒贏就捨棄、藍線不動。'
-    :'藍線是本輪年化最高的一組，紫虛線是最後試跑的一組。')+
+    :'藍線是這一趟年化最高的一組，紫虛線是最後試跑的一組。')+
     (prevBest&&prevBest.metrics
-      ?'上次最佳版（年化 '+fmtPct(prevBest.metrics.cagr)+
-       '）是上次結果、本輪沒有重跑，所以不畫線，它是本輪'+
-       '要高於的門檻。':"");
+      ?'開始這一趟前的最佳版（年化 '+fmtPct(prevBest.metrics.cagr)+
+       '）是先前結果、這一趟沒有重跑，所以不畫線，它是'+
+       '要高於的門檻基礎。':"");
   var doneN=0,notradeN=0,skipN=0;
   rows.forEach(function(row){
     if(row.fromMemory) return;
@@ -13572,7 +13760,7 @@ function aiOptLiveChartHTML(res,running){
     else if(row.status==="skipped") skipN++;
   });
   var summary='<p class="small" style="margin:8px 0 0" role="status">'+
-    '已跑完 <b>'+(doneN+notradeN+skipN)+' 組</b>（跑出結果 '+
+    '這一趟累計已跑完 <b>'+(doneN+notradeN+skipN)+' 組</b>（跑出結果 '+
     doneN+' 組'+(notradeN?'・無交易 '+notradeN+' 組':"")+
     (skipN?'・跳過 '+skipN+' 組':"")+'）'+
     (best.metrics&&best.metrics.cagr!=null
@@ -15977,7 +16165,7 @@ function runOptTry(st){
   if(!ui.priceDb||!ui.priceDb.count){
     t.error="尚未匯入股價資料庫，無法真跑試算，不假裝有結果。先匯入股價資料庫再試。";
     renderContent();return;}
-  t.running=true;t.error="";t.result=null;t.progress="自己試一版：載入全市場資料中…";
+  t.running=true;t.error="";t.result=null;t.progress="自己試一版：確認全市場資料（已載入就直接沿用，不重新載入）…";
   renderContent();
   var need={chip:false,hist:false,extra:false,capital:false,director:false};
   conds.forEach(function(c){var sup=condSupport(c.id);
@@ -17145,12 +17333,12 @@ function baseOptInlineHTML(st,source,trialId,msgTs){
     if(pm&&+pm[2]>0) pct=Math.min(100,Math.round(+pm[1]/+pm[2]*100));
     else if(rows.length) pct=Math.min(96,Math.round(rows.length/26*100));
   }
-  var body='<p>固定基礎：<b>'+(a.itemsHTML||esc(a.fixedText||""))+'</b>。不用先套用，報告維持先前結果；AI 把其他條件組合加進來逐批真回測，門檻是開始時目前最佳與同期 0050 較高者，超過才自動停（可按停止優化，停下後再按接續、不重複已試）。方向欄寫波段／趨勢／籌碼等會引導挑組合。滿意才按下方字卡的套用。</p>';
+  var body='<p>固定基礎：<b>'+(a.itemsHTML||esc(a.fixedText||""))+'</b>。不用先套用，報告維持先前結果；AI 把其他條件組合加進來逐批真回測，每輪 24 組自動接下一輪；全市場資料整趟只載入一次，不重新載入、不關閉，線圖累積一直跑。門檻是開始時目前最佳與同期 0050 較高者，超過才自動停（可按停止優化，停下後再按接續、不重複已試）。方向欄寫波段／趨勢／籌碼等會引導挑組合。滿意才按下方字卡的套用。</p>';
   if(a.errorHTML) body+=a.errorHTML;
   if(running)
     body+='<div role="status"><b>'+esc(ao.progress||"全市場真跑中…")+'</b>'+
-      '<div class="small muted">已跑完 '+rows.length+' 組，下方即時走勢圖跟著更新'+
-      '（紫虛線最近試跑、藍線目前最佳）；'+
+      '<div class="small muted">這一趟累計已跑完 '+rows.length+' 組，下方線圖累積一直跑、不關閉重開'+
+      '（紫虛線最近試跑、藍線目前最佳；進度條是本輪 24 組的進度）；'+
       '網頁要開著跑，關掉或重新整理就停止。跑完這一區會自動展開結果，'+
       '看完可以收摺起來。</div>'+
       (pct!=null?'<div class="progress-track"><div class="progress-fill" style="width:'+
@@ -17185,7 +17373,7 @@ function baseOptStatusHTML(st){
   if(baseOptInlinePlaced(st)) return "";
   var ao=ui.aiOpt||{}, res=ao.results;
   if(!res||!res.baseFixedFlow) return "";
-  if(ao.running)
+  if(ao.running||ao.autoGoal)
     return '<div class="base-opt-status" role="status">'+
       '<b>條件組合優化進行中（就在這一頁，不跳「AI 優化」頁籤）</b>'+
       '<div>'+esc(ao.progress||"全市場真跑中…")+'</div>'+
@@ -17352,9 +17540,9 @@ function aiOptPanelHTML(st){
   var tableHTML=inlineActive?"":aiOptResultsHTML(st,res,ao.running||!!ao.autoGoal);
   return '<section class="fund-panel" id="aiOptPanel" aria-label="條件組合優化">'+
     '<div class="gemini-head"><h3>條件組合優化</h3>'+
-    '<span class="gemini-status'+(ao.running?" on":"")+'">'+
-    (ao.running?"貝氏＋遺傳真跑中…":"原條件固定，貝氏＋遺傳挑其他條件")+'</span></div>'+
-    '<p><b>條件組合優化</b>：原本條件整組固定，AI 把其他條件以不同子集加進來逐組真回測，按一次自動一輪一輪接著跑（每輪 24 組）。<b>門檻取開始時目前最佳年化與同期 0050 年化較高的一個</b>，超過才自動停；本身已高於 0050 時要找到比目前最佳更高才停，停下後再按門檻改以新最佳為準接續找更高（可隨時停止，試過的組合不重跑）。<b>給方向不用先套用</b>：在下方方向欄寫波段／趨勢／成長／籌碼／價值等，或直接寫條件名（例如「不要低波動」），AI 就優先往那個方向挑組合，不會換掉目前最佳的基礎、也不會改動目前策略與報告；只有明寫「成長股波段正式版」或「未命名1最佳候選」才換成該預設版基準。連續 10 輪沒有新最佳或跑滿 50 輪會先停下明說，可再按接續。</p>'+
+    '<span class="gemini-status'+((ao.running||ao.autoGoal)?" on":"")+'">'+
+    ((ao.running||ao.autoGoal)?"貝氏＋遺傳真跑中…（同一趟接續，不重新載入）":"原條件固定，貝氏＋遺傳挑其他條件")+'</span></div>'+
+    '<p><b>條件組合優化</b>：原本條件整組固定，AI 把其他條件以不同子集加進來逐組真回測，按一次自動一輪一輪接著跑（每輪 24 組）；<b>全市場資料整趟只載入一次</b>，跑完一輪直接接下一輪，不重新載入、不關閉，<b>線圖累積一直跑</b>（已試組合都記住、不重跑）。<b>門檻取開始時目前最佳年化與同期 0050 年化較高的一個</b>，超過才自動停；本身已高於 0050 時要找到比目前最佳更高才停，停下後再按門檻改以新最佳為準接續找更高（可隨時停止，試過的組合不重跑）。<b>給方向不用先套用</b>：在下方方向欄寫波段／趨勢／成長／籌碼／價值等，或直接寫條件名（例如「不要低波動」），AI 就優先往那個方向挑組合，不會換掉目前最佳的基礎、也不會改動目前策略與報告；只有明寫「成長股波段正式版」或「未命名1最佳候選」才換成該預設版基準。連續 10 輪沒有新最佳或跑滿 50 輪會先停下明說，可再按接續。</p>'+
     (res&&res.baseFixedFlow&&res.baseConds
       ?'<p class="small"><b>固定基礎'+(ao.running?"進行中":"（最近一次）")+'：</b>'+
        esc(freqSwap(res.baseParams&&res.baseParams.rebalance))+'、'+
@@ -17402,10 +17590,10 @@ function aiOptPanelHTML(st){
     quickGenHTML(st,"data-followup")+
     (inlineActive
       ?'<p class="small" style="margin:10px 0 0"><b>這次固定基礎自動優化的狀況與結果在你按的那張字卡下面</b>（'+
-       (ao.running?"進行中，進度在那裡即時更新":"已跑完並展開")+
+       ((ao.running||ao.autoGoal)?"進行中，進度在那裡即時更新":"已跑完並展開")+
        '，看完可以收摺起來），這裡不重複顯示。</p>'+
        '<div class="gemini-actions"><button type="button" class="btn primary" '+
-       'data-goto-base-opt-inline="1">回到字卡下面看'+(ao.running?"進度":"結果")+'</button></div>'
+       'data-goto-base-opt-inline="1">回到字卡下面看'+((ao.running||ao.autoGoal)?"進度":"結果")+'</button></div>'
       :(ao.progress?'<p class="small" style="margin:10px 0 0">'+esc(ao.progress)+'</p>':"")+
        (ao.note?'<p class="small" style="margin:10px 0 0">'+esc(ao.note)+'</p>':""))+
     fieldHTML+tableHTML+'</section>';
