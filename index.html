@@ -5529,12 +5529,31 @@ function rulesBarHTML(st){
 
 /* ---------- 從指定日期開始投資（King 指定） ----------
    資金規模和模擬不同、要從指定日期開始用這個策略時，在這裡
-   填開始投資日期＋資金規模，按下就空手重跑：開始日（非交易日
+   填開始投資日期＋資金規模。按下「用這個日期與資金開始」先把
+   策略複製成「實際＋原名稱」（King 指定：實際資金跟單用複製的
+   那支，原本的模擬策略完全不動），在複製的那支空手重跑；已是
+   實際策略時直接在這支重跑、不重複複製。開始日（非交易日
    用下一個交易日）先依條件建倉，現金＝資金規模，每訊號買
    設定股數（含成本），現金不足跳過、不借錢，賣出款回現金池；
    之後照原策略換股／出場。指標可用開始日以前資料算（暖身），
    但開始日之前不買股、不偷看未來。設定同步寫回策略參數與
    研究目標（AI 優化進階參數／研究目標同一組數字）。 */
+function isActualStrategy(st){ return !!(st&&st.isActual); }
+function actualCopyOf(st){
+  var copy=JSON.parse(JSON.stringify(st));
+  copy.id=uid();
+  copy.name=uniqueStrategyName("實際"+st.name);
+  copy.updatedAt=Date.now();
+  delete copy.seedId; delete copy.exampleId;
+  if(copy.oos){ delete copy.oos;
+    copy.params=Object.assign({},defaultParams(),copy.params,
+      {feeRate:0.1425,feeDiscount:6,taxRate:0.3,slippage:0.05});
+    copy.source="由樣本外驗證範例複製（已解除鎖定，可切換整張／零股）"; }
+  copy.isActual=true;
+  copy.actualFromId=st.id;
+  copy.actualFromName=st.name;
+  return copy;
+}
 function startInvestHTML(st){
   var p=st.params, meta=st.backtestMeta;
   var latest=(ui.priceDb&&ui.priceDb.last)?intToDateStr(ui.priceDb.last):"";
@@ -5548,6 +5567,9 @@ function startInvestHTML(st){
     (p.start?esc(fmtFullDate(p.start)):"未指定（用資料第一天）")+
     "</b>・資金規模 <b>"+fmtNum(capital)+" 元</b>（約 "+
     fmtMoney(capital)+" 元）";
+  if(isActualStrategy(st))
+    nowLine+="；這支是實際跟單策略"+(st.actualFromName?
+      "（複製自「"+esc(st.actualFromName)+"」，原模擬策略保留不動）":"");
   if(meta&&meta.periodStart)
     nowLine+="；目前報告結果："+esc(fmtFullDate(meta.periodStart))+
       " 至 "+esc(fmtFullDate(meta.periodEnd))+"・持股 "+
@@ -5569,7 +5591,9 @@ function startInvestHTML(st){
     '<span class="si-chev">'+(siOpen?"收摺 ▴":"展開 ▾")+'</span></button>'+
     (siOpen?
     '<div class="si-head" style="margin-top:6px">'+
-    '<span class="si-sub">資金規模和模擬不同時，填你的開始日期與資金，按下就用這個策略空手重跑，持股、交易紀錄、每月損益全部照新資金重算。</span></div>'+
+    '<span class="si-sub">'+(isActualStrategy(st)?
+      "這支已是實際跟單策略：填你的開始日期與資金，按下直接在這支空手重跑、不會再複製，原模擬策略不會被動到。持股、交易紀錄、每月損益全部照新資金重算。":
+      "用實際資金跟單時，填你的開始日期與資金，按下會先把這支策略複製成「實際"+esc(st.name)+"」，在複製的那支空手重跑；原本的模擬策略完全不動。持股、交易紀錄、每月損益全部照新資金重算。")+'</span></div>'+
     '<div class="si-grid">'+
     '<div class="field"><label>開始投資日期</label>'+
     '<input type="date" data-si-date value="'+esc(dateVal)+'"'+
@@ -5590,9 +5614,9 @@ function startInvestHTML(st){
     '</div></div>'+
     '<div class="field"><label aria-hidden="true">&nbsp;</label>'+
     '<button type="button" class="btn primary si-apply" data-si-apply'+
-    (busy||st.oos?" disabled":"")+'>'+
+    (busy?" disabled":"")+'>'+
     (busy?"計算中…":"用這個日期與資金開始")+'</button>'+
-    '<div class="help">'+(st.oos?"樣本外驗證策略參數已鎖定，先複製成一般策略再改開始日期與資金。":
+    '<div class="help">'+(st.oos?"這支是樣本外驗證範例，按下會複製成「實際"+esc(st.name)+"」並解除鎖定，在複製的那支開始，原範例不動。":
       unitPhraseOf(p)+"（"+(unitModeOf(p)==="odd"?"零股":"整張")+"），資金太小買不起整張的高價股會跳過。")+'</div>'+
     '</div></div>'+
     '<div class="si-now">'+nowLine+'</div>'+
@@ -5603,13 +5627,15 @@ function startInvestHTML(st){
     msg+
     '<div class="si-help">算法：開始日之前不買股（指標用開始日以前的資料暖身，不偷看未來）；開始日當天（非交易日用下一個交易日）先依條件與原本選股順序建倉，之後照原策略'+
     (p.rebalance==="daily"?"逐日檢查訊號遞補":"換股與出場")+
-    '；賣出款回到現金池，之後買進一樣先檢查當時剩餘現金。重跑會覆蓋這支策略目前的報告、持股與交易紀錄（條件與其他參數不變）。</div>'
+    '；賣出款回到現金池，之後買進一樣先檢查當時剩餘現金。'+
+    (isActualStrategy(st)?
+      "重跑只更新這支實際策略的報告、持股與交易紀錄，原模擬策略不動（條件與其他參數不變）。":
+      "按下先複製成「實際"+esc(st.name)+"」再重跑，報告、持股與交易紀錄只更新在複製的那支，原本的模擬策略完全不動（條件與其他參數照原策略帶過去）。")+'</div>'
     :"")+
     '</section>';
 }
 function applyStartInvest(panel){
   var st=active();
-  if(st.oos){ toast("樣本外驗證策略參數已鎖定，先複製成一般策略再改"); return; }
   if(ui.startInvestBusy||ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
       ui.autoOptLoop.running||ui.fixedSignal.running){
     toast("回測或 AI 自動優化正在計算中，等它完成後再開始"); return;
@@ -5634,6 +5660,23 @@ function applyStartInvest(panel){
   if(st.params.end&&date>st.params.end)
     return fail("開始日期晚於目前回測結束日期 "+fmtFullDate(st.params.end)+
       "，先到 AI 優化進階參數把結束日期放寬或留空。");
+  /* 實際資金跟單（King 指定）：驗證都通過才複製，複製成
+     「實際＋原名稱」並切過去，之後所有改動與重跑只發生在
+     複製的那支，原模擬策略完全不動；已是實際策略就直接在
+     這支重跑，不重複複製成「實際實際…」。 */
+  var origin=st, copied=false;
+  if(!isActualStrategy(st)){
+    st=actualCopyOf(st);
+    state.strategies.push(st);
+    state.activeId=st.id;
+    ui.monthFilter=null; ui.tradePage=1; ui.hoverIdx=null;
+    copied=true;
+  }
+  var copyNote=copied
+    ?"<p><b>已複製成「"+esc(st.name)+"」</b>，在這支實際策略上用你的日期與資金開始；原策略「"+
+      esc(origin.name)+"」保留原模擬狀況、完全沒有被改動。</p>"
+    :"<p>這支已是實際跟單策略，直接在這支重跑、不重複複製"+
+      (origin.actualFromName?"；原模擬策略「"+esc(origin.actualFromName)+"」不動":"")+"。</p>";
   st.params.start=date;
   st.params.capital=capital;
   var goal=goalOf(st); goal.start=date; goal.capital=capital;
@@ -5644,31 +5687,34 @@ function applyStartInvest(panel){
   var conds=researchOf(st).conditions;
   if(!conds.length){
     ui.siOpen=true;
-    ui.startInvestMsg={id:st.id,html:"<p><b>已設定開始投資日期 "+
+    ui.startInvestMsg={id:st.id,html:copyNote+"<p><b>已設定開始投資日期 "+
       esc(fmtFullDate(date))+"、資金規模 "+fmtNum(capital)+" 元。</b></p>"+
       (goalRes?goalDirectionMsgHTML(st,goalRes)
         :"<p>這支策略還沒有選股條件，無法依指定日期空手建倉重跑；報告期間已照開始日期篩選，持股與交易紀錄維持原紀錄、沒有重算。先到「AI 研究」研究方向寫下條件按儲存，或挑條件跑出策略，再回來用指定日期與資金開始。</p>")};
     touch(); renderAll();
     toast(goalRes&&goalRes.unparsed
       ?"研究方向解析不出條件，未重跑，原因寫在上方區塊"
-      :"已設定開始日期與資金；這支策略沒有選股條件，未重跑");
+      :(copied?"已複製成「"+st.name+"」並設定開始日期與資金；沒有選股條件，未重跑，原模擬策略不動"
+        :"已設定開始日期與資金；這支策略沒有選股條件，未重跑"));
     return;
   }
   var goalNote=(goalRes&&!goalRes.unparsed)
     ?goalDirectionMsgHTML(st,goalRes):"";
   ui.startInvestBusy=true; ui.siOpen=true;
-  ui.startInvestMsg={id:st.id,html:goalNote+"<p>正在從 <b>"+esc(fmtFullDate(date))+
+  ui.startInvestMsg={id:st.id,html:copyNote+goalNote+"<p>正在從 <b>"+esc(fmtFullDate(date))+
     "</b>、資金 <b>"+fmtNum(capital)+" 元</b>空手重跑…</p>"};
   touch(); renderAll();
   runBacktestFlow(st,{startInvest:true}).then(function(html){
     ui.startInvestBusy=false;
-    html=goalNote+html;
+    html=copyNote+goalNote+html;
     ui.startInvestMsg={id:st.id,html:html};
     pushChat(st,"bot",null,html);
     touch(); renderAll();
     var meta=st.backtestMeta;
     if(meta&&String(meta.start||"")===date&&Math.round(meta.capital||0)===capital)
-      toast("已從 "+fmtFullDate(date)+"、資金 "+fmtNum(capital)+" 元開始，報告與持股已更新");
+      toast(copied
+        ?"已複製成「"+st.name+"」，從 "+fmtFullDate(date)+"、資金 "+fmtNum(capital)+" 元開始；原模擬策略不動"
+        :"已從 "+fmtFullDate(date)+"、資金 "+fmtNum(capital)+" 元開始，報告與持股已更新");
     else
       toast("這次沒有跑成，原因寫在上方區塊與 AI 研究對話");
   });
