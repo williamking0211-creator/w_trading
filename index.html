@@ -1729,6 +1729,19 @@ tr.applied-row td{background:#e9f7ef}
 .opt-live-chart{margin-top:14px;border:1px solid var(--line-soft);border-radius:14px;background:#fff;padding:12px 14px 10px}
 .opt-live-chart h4{font-size:15px;margin:0 0 4px}
 .opt-live-chart .live-note{font-size:12.5px;color:var(--muted);line-height:1.65;margin:4px 0 0}
+/* 圖例（King 2026-12-21 定版）：每一列固定三欄——線樣、說明、
+   右邊固定寬的倍數／年化欄。倍數與「年化＋報酬率」一律靠右
+   對齊在同一條右緣，不跟著說明長短跑位；每列至少兩行高，
+   最近試跑的說明變長變短時，下面的列也不會上下跳。 */
+.live-legend{display:flex;flex-direction:column;gap:6px;margin:8px 0 4px}
+.live-legend-row{display:grid;grid-template-columns:26px minmax(0,1fr) 7.2em;column-gap:8px;align-items:start;min-height:3.1em}
+.live-legend-line{display:block;margin-top:.65em}
+.live-legend-label{min-width:0;line-height:1.55;overflow-wrap:anywhere}
+.live-legend-metrics{text-align:right;line-height:1.55;white-space:nowrap;font-variant-numeric:tabular-nums}
+.live-legend-metrics>span{display:block;text-align:right}
+@media(max-width:560px){
+  .live-legend-row{grid-template-columns:22px minmax(0,1fr) 6.8em;column-gap:6px}
+}
 .fixed-signal h4{font-size:17px;margin:14px 0 6px}
 .fixed-signal-rules{margin:10px 0;padding-left:20px;color:#3c423c;font-size:14px;line-height:1.75}
 .fixed-signal-rules li{margin:4px 0}
@@ -18063,21 +18076,25 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText){
       return xOf(p.date).toFixed(1)+","+yOf(p.value).toFixed(1);
     }).join(" ");
   }
+  /* 圖例固定版面（King 2026-12-21）：倍數與年化報酬率固定在
+     右欄靠右對齊，不再接在說明後面被長說明擠到下一行跳位。 */
   var legend=lines.slice().reverse().map(function(l){
-    return '<span style="display:inline-flex;align-items:center;'+
-      'gap:6px;margin-right:16px"><span style="display:inline-block;'+
-      'width:26px;border-top:3px '+(l.dash?"dashed":"solid")+" "+
-      l.color+'"></span><b>'+esc(l.label)+'</b> '+
-      l.mult.toFixed(2)+' 倍'+
-      (l.cagr!=null?'・年化 <span class="'+cls(l.cagr)+'">'+
-        fmtPct(l.cagr)+'</span>':"")+'</span>';
+    return '<div class="live-legend-row">'+
+      '<span class="live-legend-line" style="border-top:3px '+
+      (l.dash?"dashed":"solid")+" "+l.color+'"></span>'+
+      '<b class="live-legend-label">'+esc(l.label)+'</b>'+
+      '<span class="live-legend-metrics"><span>'+
+      l.mult.toFixed(2)+' 倍</span>'+
+      (l.cagr!=null?'<span>年化 <span class="'+cls(l.cagr)+'">'+
+        fmtPct(l.cagr)+'</span></span>':"")+
+      '</span></div>';
   }).join("");
   return '<div class="opt-live-chart" aria-label="即時走勢圖">'+
     '<h4>'+esc(title)+'</h4>'+
     '<p class="live-note">'+note+
     '座標：橫軸是日期（左舊右新），縱軸是累計淨值倍數（起點＝1 倍，2× 就是本金變 2 倍）；各線同起點正規化比走勢，圖例倍數是期間累計倍數；'+
     esc(periodText)+'。紅漲綠跌。</p>'+
-    '<div class="small" style="margin:6px 0 2px">'+legend+'</div>'+
+    '<div class="small live-legend">'+legend+'</div>'+
     '<svg viewBox="0 0 '+W+' '+H+'" role="img" '+
     'aria-label="目前最佳版、基準版、最近試跑與 0050 淨值走勢：橫軸日期，縱軸累計淨值倍數（起點等於 1 倍）" '+
     'style="width:100%;height:auto;display:block">'+
