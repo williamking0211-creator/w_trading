@@ -1425,6 +1425,10 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 .auto-opt-warn b{color:#8a6d1f}
 .auto-opt-progress{margin-top:14px;font-size:14px;line-height:1.7}
 .auto-opt-progress .progress-track{margin-top:8px}
+/* 研究對話原地條件排列組合狀態（King 定版：不跳到 AI 優化頁籤） */
+.base-opt-status{border:1px solid #c9d8f2;background:#f2f6fd;border-radius:14px;padding:14px 16px;margin-bottom:14px;font-size:14px;line-height:1.75;color:#26324a}
+.base-opt-status .progress-track{margin-top:8px}
+.base-opt-status .msg-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .auto-opt h4{margin:18px 0 8px;font-size:15.5px}
 .auto-opt-apply{margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .wf-latest-panel{margin-top:14px}
@@ -7423,18 +7427,9 @@ function aiHTML(st){
   if(roundsOpts.indexOf(loop.rounds||10)<0) roundsOpts.push(loop.rounds);
   var hero='<section class="opt-hero" aria-label="讓 AI 自動優化">'+
     '<h2>讓 AI 自動優化</h2>'+
-    '<p class="opt-lead">AI 連續做 '+(loop.rounds||10)+' 回合：條件整組固定不增不減，AI 把條件下的參數重新排列組合（可同時換多個參數）逐回合真回測；你輸入固定的參數不改，持股／出場／換股維持原本設定。每次按都配對沒試過的新參數組合，以上次最佳年化為門檻，高於它才留下成為新最佳。最佳版鎖定後跑驗證期對照，進行中上方即時走勢圖會跟著更新。網頁要開著跑，關掉或重新整理就停止；可隨時按停止。</p>'+
+    '<p class="opt-lead"><b>這一頁跑的是條件下的參數排列組合</b>（不是條件排列組合）：AI 連續做 '+(loop.rounds||10)+' 回合，條件整組固定不增不減，AI 把條件下的參數重新排列組合（可同時換多個參數）逐回合真回測；你輸入固定的參數不改，持股／出場／換股維持原本設定。每次按都配對沒試過的新參數組合，以上次最佳年化為門檻，高於它才留下成為新最佳。最佳版鎖定後跑驗證期對照，進行中上方即時走勢圖會跟著更新。網頁要開著跑，關掉或重新整理就停止；可隨時按停止。條件排列組合（原條件固定、和其他條件排列組合）在「AI 研究」上方那一區；研究對話按「以這組為固定基礎，直接做 AI 優化」連的是那邊，就在 AI 研究原地開始，不會跳來這一頁。</p>'+
     '<p class="opt-sub">目前策略「'+esc(st.name)+'」'+
     (conds.length?'，條件：'+esc(conds.map(function(c){return condLabel(c,p);}).join("、"))+'。'+esc(fixedBlankSummaryText(conds,p)):'，還沒有選股條件，先到「AI 研究」選條件（例如「突破高點」）再開始。')+'</p>'+
-    (session&&session.baseFixedFlow&&session.baseConds
-      ?'<p class="opt-sub"><b>固定基礎流程'+(loop.running?"進行中":"（最近一次）")+'：</b>'+
-       '基準是選完直接帶進來的那組（不用先套用）：'+
-       esc(freqSwap(session.baseParams&&session.baseParams.rebalance))+'、'+
-       esc(session.baseConds.map(function(c){
-         return condLabel(c,session.baseParams); }).join("、"))+
-       '。這組條件整組固定不可增減、換股方式鎖定，AI 只把條件下的參數重新排列組合（你輸入固定的參數不改）；'+
-       '策略與報告維持先前結果，套用最佳版才覆蓋。</p>'
-      :"")+
     '<div class="opt-instruct-label">每回合交代 AI（選填・研究目標）</div>'+
     '<div class="opt-instruct">'+
     '<textarea id="optInstruction" rows="3" placeholder="留空就由 AI 自己挑；寫了就是研究目標，每回合 Gemini 都照這個目標提案。例如：突破天數往短一點試、排序月數不要超過 6 個月。" aria-label="每回合交代 AI"'+(loop.running?" disabled":"")+'>'+esc(loop.instruction||"")+'</textarea>'+
@@ -8556,7 +8551,7 @@ function fixedBlankSummaryText(conds,params){
   var parts=[];
   var baseConds=conds.filter(function(c){ return c&&c.baseFixed; });
   if(baseConds.length) parts.push(
-    "固定基礎條件（條件不可增減，AI 只排列組合條件下的參數；你輸入固定的參數不改）："+
+    "固定基礎條件（不可拿掉；你輸入固定的參數不改）："+
     baseConds.map(function(c){ return condLabel(c,params); }).join("、"));
   parts.push(fx.length
     ?"固定因子（AI 不可改變）："+fx.map(function(e){
@@ -8632,9 +8627,9 @@ function candidateFixedViolation(candidate,baseConds,baseParams){
     return "改了已鎖定的換股方式（獨立條件）「"+
       freqSwap(baseParams.rebalance)+"」";
   var conds=candidate.conditions||[], params=candidate.params||{};
-  /* 固定基礎條件（King 定版）：選完直接以該組做 AI 優化時，
-     整組條件都是基礎，AI 不可拿掉任何一個（無參數的也一樣）；
-     參數排列組合只動空白參數，固定因子由下方檢查擋下改值。 */
+  /* 固定基礎條件（King 定版）：選完直接以該組做條件排列組合時，
+     整組條件都是基礎，AI 只能加其他條件、不可拿掉任何一個
+     （無參數的也一樣）；固定因子由下方檢查擋下改值。 */
   var baseList=baseConds||[];
   for(var bi=0;bi<baseList.length;bi++){
     if(baseList[bi]&&baseList[bi].baseFixed&&
@@ -8689,10 +8684,11 @@ function restoreFixedOnCandidate(candidate,baseConds,baseParams){
   return candidate;
 }
 /* 選完直接以該組做 AI 優化（King 定版）：不用先一鍵套用，
-   整組選好的條件就是固定基礎——每個條件標 baseFixed、條件
-   不可增減、換股方式鎖定；AI 優化改的是條件下的參數重新
-   排列組合，所以參數不整組固定，只有使用者自己輸入固定的
-   參數（c.fixed）維持不改。回傳複本，不動原策略。 */
+   整組選好的條件就是固定基礎——每個條件標 baseFixed 不可
+   拿掉、換股方式鎖定；接的是 AI 研究的條件排列組合：原
+   條件與參數整組固定，AI 把其他所有有資料的條件排列組合
+   加進來逐批真回測，不跳到「AI 優化」頁籤（那頁跑的是
+   條件下的參數排列組合，是另一種）。回傳複本，不動原策略。 */
 function fixBaseConditions(conds,params){
   var outConds=(conds||[]).map(function(c){
     var cc=cloneOneCond(c);
@@ -9050,7 +9046,7 @@ function startSkyRotation(){
   }
   skyState.raf=requestAnimationFrame(tick);
 }
-/* ---------- 成長股波段/* ---------- 成長股波段預設＋AI 優化流程＋資料品質檢查 ----------
+/* ---------- 成長股波段/* ---------- 成長股波段預設＋條件排列組合＋資料品質檢查 ----------
    流程（照 FinLab AI 優化邏輯）：給研究方向 → 先確認資料欄位
    可用 → 建第一版回測 → 依序比較變體（持股檔數、換股頻率、
    趨勢與流動性門檻、風險控管出場方式）→ 以年化／夏普／
@@ -9647,7 +9643,7 @@ function loadUniverseForOpt(need,onProgress){
               var loadMsg="載入全市場資料中，已載入 "+
                 fmtNum(done)+"／"+fmtNum(keys.length)+" 檔…";
               if(onProgress) onProgress(loadMsg);
-              else ui.aiOpt.progress="AI 優化流程："+loadMsg;
+              else ui.aiOpt.progress="條件排列組合："+loadMsg;
               renderContent();
               return tick();
             }
@@ -9663,19 +9659,28 @@ function loadUniverseForOpt(need,onProgress){
     });
   });
 }
-function runAiOptimization(st,direction){
+function runAiOptimization(st,direction,opts){
+  opts=opts||{};
   if(ui.aiOpt.running||ui.btRunning||ui.autoOptLoop.running||
       ui.fixedSignal.running){
     toast("回測或 AI 優化進行中，先等它完成"); return Promise.resolve();
   }
   direction=String(direction||"").trim();
-  ui.aiOpt.direction=direction;
+  /* 固定基礎流程（King 定版）：研究對話選完的那組直接當基準，
+     不用先套用、不看研究方向關鍵字換預設版；留在 AI 研究
+     原地跑條件排列組合，不跳「AI 優化」頁籤。 */
+  var baseFixedFlow=!!opts.baseConditions;
+  if(!baseFixedFlow) ui.aiOpt.direction=direction;
   var goal=goalOf(st);
-  if(direction) goal.direction=direction;
-  var useCandidate=/未命名|最佳候選/.test(direction);
-  var usePreset=useCandidate||/成長|波段/.test(direction);
+  if(direction&&!baseFixedFlow) goal.direction=direction;
+  var useCandidate=!baseFixedFlow&&/未命名|最佳候選/.test(direction);
+  var usePreset=useCandidate||
+    (!baseFixedFlow&&/成長|波段/.test(direction));
   var baseConds, baseParams;
-  if(useCandidate){
+  if(baseFixedFlow){
+    baseConds=cloneCondList(opts.baseConditions);
+    baseParams=Object.assign({},opts.baseParams||st.params);
+  }else if(useCandidate){
     baseConds=candidatePresetConditions();
     baseParams=Object.assign({},st.params,candidatePresetParams());
   }else if(usePreset){
@@ -9687,8 +9692,10 @@ function runAiOptimization(st,direction){
   }
   /* 用預設版當基準時，使用者已輸入固定的參數仍是固定因子：
      同條件的固定值帶進基準版，變體不可改掉 */
-  /* 預設版的每月換股不可蓋掉已鎖定的換股方式（獨立條件） */
-  if(rebalanceLockedOf(st.params)){
+  /* 預設版的每月換股不可蓋掉已鎖定的換股方式（獨立條件）；
+     固定基礎流程用那組自己的換股方式（已鎖定），不被目前
+     策略的換股方式蓋掉。 */
+  if(!baseFixedFlow&&rebalanceLockedOf(st.params)){
     baseParams.rebalance=st.params.rebalance;
     baseParams.rebalanceLocked=true;
   }
@@ -9704,12 +9711,12 @@ function runAiOptimization(st,direction){
     feeRate:goal.feeRate, feeDiscount:goal.feeDiscount,
     taxRate:goal.taxRate, slippage:goal.slippage });
   if(!baseConds.length){
-    ui.aiOpt.note="還沒有基準條件：先在上方選條件，或輸入含「成長股波段」的研究方向，或按「成長股波段正式版」一鍵套用，再跑 AI 優化流程。";
+    ui.aiOpt.note="還沒有基準條件：先在上方選條件，或輸入含「成長股波段」的研究方向，或按「成長股波段正式版」一鍵套用，再跑條件排列組合。";
     ui.aiOpt.results=null; renderContent();
     return Promise.resolve();
   }
   if(!ui.priceDb||!ui.priceDb.count){
-    ui.aiOpt.note="尚未匯入股價資料庫，AI 優化流程無法真跑，不會假裝有結果。先匯入股價資料庫再跑。";
+    ui.aiOpt.note="尚未匯入股價資料庫，條件排列組合無法真跑，不會假裝有結果。先匯入股價資料庫再跑。";
     ui.aiOpt.results=null; renderContent();
     return Promise.resolve();
   }
@@ -9747,13 +9754,18 @@ function runAiOptimization(st,direction){
   save();
   var fieldCheck=aiOptFieldCheck(baseConds.concat(CONDITIONS));
   ui.aiOpt.running=true; ui.aiOpt.note="";
-  ui.aiOpt.results={direction:direction||"（用目前條件）",
+  ui.aiOpt.results={direction:baseFixedFlow
+      ?"固定基礎條件排列組合（研究對話選完那組，不用先套用）"
+      :(direction||"（用目前條件）"),
+    baseFixedFlow:baseFixedFlow,
+    baseConds:baseFixedFlow?cloneCondList(baseConds):null,
+    baseParams:baseFixedFlow?Object.assign({},baseParams):null,
     preset:usePreset,candidate:useCandidate,goal:Object.assign({},goal),
     split:split,validation:null,dupSkipped:[],
     fieldCheck:fieldCheck,rows:[],runNo:runNo,
     prevBestCagr:prevBestCagr,triedBefore:bucket.tried.length,
     thresholdCagr:prevBestCagr,exhausted:false};
-  ui.aiOpt.progress="AI 優化流程第 1 步：確認資料欄位可用…";
+  ui.aiOpt.progress="條件排列組合第 1 步：確認資料欄位可用…";
   renderContent();
   var need={chip:false,hist:false,extra:false,capital:false,director:false};
   baseConds.concat(CONDITIONS).forEach(function(c){
@@ -9944,7 +9956,7 @@ function runAiOptimization(st,direction){
         gen.candidates.forEach(function(cand){
           chain=chain.then(function(){
             donePairs++;
-            ui.aiOpt.progress="AI 優化流程：第 "+runNo+
+            ui.aiOpt.progress="條件排列組合：第 "+runNo+
               " 次自動優化・第 "+phase+"／3 批，正在跑第 "+
               donePairs+"／"+totalTarget+" 組新條件組合（"+
               cand.name+"）"+
@@ -10114,7 +10126,7 @@ function runAiOptimization(st,direction){
     renderContent();
   }).catch(function(e){
     ui.aiOpt.running=false; ui.aiOpt.progress="";
-    ui.aiOpt.note="AI 優化流程沒有跑成："+((e&&e.message)||"未知錯誤")+
+    ui.aiOpt.note="條件排列組合沒有跑成："+((e&&e.message)||"未知錯誤")+
       "。既有策略資料沒有被改動。";
     renderContent();
   });
@@ -12958,7 +12970,7 @@ function autoOptCardHTML(st){
   return '<section class="auto-opt-card auto-opt" aria-label="讓 AI 自動優化">'+
     '<div class="auto-opt-head"><div>'+
     '<div class="auto-opt-title">'+sparkle+'讓 AI 自動優化</div>'+
-    '<p class="auto-opt-desc">AI 連續做 '+(loop.rounds||10)+' 回合：條件整組固定不增不減，'+(loop.model==="gemini"?"Gemini 每回合看前回合結果、把條件下的參數重新排列組合":"本機引擎把條件下的參數重新排列組合")+'，每次按都配對沒試過的新參數組合，真回測年化高於上次最佳才留下成為新最佳；最佳版鎖定後跑驗證期對照，進行中即時走勢圖會跟著更新，明細在下方紀錄。隨時可以停止；網頁要開著跑，關掉就停止；無金鑰或額度用完自動退回本機引擎並明說。交代文字與模型在「AI 優化」頁籤總覽設定，這裡也能直接開始；優化完按「一鍵套用最佳版並回測」直接代入跑回測跳報告。</p>'+
+    '<p class="auto-opt-desc"><b>這一區跑的是條件下的參數排列組合</b>（和上方條件排列組合是兩種）：AI 連續做 '+(loop.rounds||10)+' 回合，條件整組固定不增不減，'+(loop.model==="gemini"?"Gemini 每回合看前回合結果、把條件下的參數重新排列組合":"本機引擎把條件下的參數重新排列組合")+'，每次按都配對沒試過的新參數組合，真回測年化高於上次最佳才留下成為新最佳；最佳版鎖定後跑驗證期對照，進行中即時走勢圖會跟著更新，明細在下方紀錄。隨時可以停止；網頁要開著跑，關掉就停止；無金鑰或額度用完自動退回本機引擎並明說。交代文字與模型在「AI 優化」頁籤總覽設定，這裡也能直接開始；優化完按「一鍵套用最佳版並回測」直接代入跑回測跳報告。</p>'+
     '<p class="auto-opt-desc"><b>參數規則：</b>空白不輸入的條件參數交給 AI 尋優；有輸入的是固定因子，AI 不可改變。'+
     esc(fixedBlankSummaryText(researchOf(st).conditions,st.params))+'</p>'+
     '</div>'+
@@ -15919,10 +15931,16 @@ function optMemoryStatusHTML(st){
   try{
     var goal=goalOf(st);
     var direction=String((ui.aiOpt&&ui.aiOpt.direction)||"");
-    var useCandidate=/未命名|最佳候選/.test(direction);
-    var usePreset=useCandidate||/成長|波段/.test(direction);
+    var res=ui.aiOpt&&ui.aiOpt.results;
+    var baseFixedFlow=!!(res&&res.baseFixedFlow&&res.baseConds);
+    var useCandidate=!baseFixedFlow&&/未命名|最佳候選/.test(direction);
+    var usePreset=useCandidate||
+      (!baseFixedFlow&&/成長|波段/.test(direction));
     var baseConds,baseParams;
-    if(useCandidate){
+    if(baseFixedFlow){
+      baseConds=cloneCondList(res.baseConds);
+      baseParams=Object.assign({},res.baseParams||st.params);
+    }else if(useCandidate){
       baseConds=candidatePresetConditions();
       baseParams=Object.assign({},st.params,candidatePresetParams());
     }else if(usePreset){
@@ -15933,7 +15951,7 @@ function optMemoryStatusHTML(st){
       baseParams=Object.assign({},st.params);
     }
     if(!baseConds.length) return "";
-    if(rebalanceLockedOf(st.params)){
+    if(!baseFixedFlow&&rebalanceLockedOf(st.params)){
       baseParams.rebalance=st.params.rebalance;
       baseParams.rebalanceLocked=true;
     }
@@ -15944,9 +15962,9 @@ function optMemoryStatusHTML(st){
       enforceFixedEffective(baseConds,baseParams);
     }
     baseParams=Object.assign({},baseParams,{
-      start:goal.start||st.params.start||"",
-      end:goal.end||st.params.end||"",
-      capital:goal.capital||st.params.capital,
+      start:goal.start||baseParams.start||"",
+      end:goal.end||baseParams.end||"",
+      capital:goal.capital||baseParams.capital,
       feeRate:goal.feeRate,feeDiscount:goal.feeDiscount,
       taxRate:goal.taxRate,slippage:goal.slippage});
     var key=optMemoryContextKey(baseConds,baseParams,goal,
@@ -15964,6 +15982,32 @@ function optMemoryStatusHTML(st){
         fmtPct(best.metrics.cagr)
         :'；目前還沒有最佳組合紀錄')+'。</p>';
   }catch(e){ return ""; }
+}
+/* 研究對話原地狀態：固定基礎條件排列組合在這一頁跑，
+   進度直接顯示在研究對話上方，不用跳到「AI 優化」頁籤；
+   完整比較表在上方「條件排列組合」區塊。 */
+function baseOptStatusHTML(st){
+  var ao=ui.aiOpt||{}, res=ao.results;
+  if(!res||!res.baseFixedFlow) return "";
+  if(ao.running)
+    return '<div class="base-opt-status" role="status">'+
+      '<b>條件排列組合進行中（就在這一頁，不跳「AI 優化」頁籤）</b>'+
+      '<div>'+esc(ao.progress||"全市場真跑中…")+'</div>'+
+      '<div class="small muted">固定基礎那組不可拿掉，AI 把其他'+
+      '有資料的條件排列組合加進來；已跑出 '+
+      ((res.rows&&res.rows.length)||0)+' 列，完整進度與比較表在'+
+      '上方「條件排列組合」區塊。網頁要開著跑，關掉就停止。</div>'+
+      '<div class="msg-actions"><button type="button" class="btn" '+
+      'data-goto-ai-opt-panel="1">看條件排列組合進度（本頁上方）</button>'+
+      '</div></div>';
+  if(res.rows&&res.rows.length)
+    return '<div class="base-opt-status" role="status">'+
+      '<b>條件排列組合已跑完（固定基礎那組）</b>'+
+      '<div>'+esc(ao.note||"結果在上方條件組合比較表。")+'</div>'+
+      '<div class="msg-actions"><button type="button" class="btn primary" '+
+      'data-goto-ai-opt-panel="1">看條件組合比較表（本頁上方）</button>'+
+      '</div></div>';
+  return "";
 }
 function aiOptPanelHTML(st){
   var ao=ui.aiOpt||{};
@@ -16057,11 +16101,18 @@ function aiOptPanelHTML(st){
             .filter(function(v){return !!v;})
           :null):"");
   }
-  return '<section class="fund-panel" aria-label="AI 優化流程">'+
-    '<div class="gemini-head"><h3>AI 優化流程</h3>'+
+  return '<section class="fund-panel" id="aiOptPanel" aria-label="條件排列組合">'+
+    '<div class="gemini-head"><h3>條件排列組合</h3>'+
     '<span class="gemini-status'+(ao.running?" on":"")+'">'+
     (ao.running?"排列組合真跑中…":"原條件固定，排列組合其他條件")+'</span></div>'+
-    '<p>原本條件整組固定（條件與參數都不動、不優化參數、不改持股／出場／換股），AI 把其他所有有資料的條件以不同子集排列組合加進來，逐批真回測（每按一次跑 24 組新組合，分 3 批；批與批之間以目前最佳組合為基礎再往上配對）'+
+    '<p><b>這裡是 AI 研究的條件排列組合</b>：原本條件整組固定（條件與參數都不動、不優化參數、不改持股／出場／換股），AI 把其他所有有資料的條件以不同子集排列組合加進來，逐批真回測（每按一次跑 24 組新組合，分 3 批；批與批之間以目前最佳組合為基礎再往上配對）。「AI 優化」頁籤跑的是另一種——條件整組不增減、只把條件下的參數重新排列組合；研究對話按「以這組為固定基礎，直接做 AI 優化」連的是這裡的條件排列組合，就在這一頁開始，不跳過去'+
+    (res&&res.baseFixedFlow&&res.baseConds
+      ?'。<b>固定基礎'+(ao.running?"進行中":"（最近一次）")+'：</b>'+
+       esc(freqSwap(res.baseParams&&res.baseParams.rebalance))+'、'+
+       esc(res.baseConds.map(function(c){
+         return condLabel(c,res.baseParams); }).join("、"))+
+       '（研究對話選完那組，不用先套用；這組不可拿掉，報告維持先前結果，套用定稿才覆蓋）'
+      :"")+
     (splitCfgOf(goalOf(st))
       ?'（訓練／驗證切分已開，切分日 '+fmtFullDate(splitCfgOf(goalOf(st)).date)+
         '：組合只跑訓練期挑最佳，鎖定後才跑驗證期對照）':"")+
@@ -16101,7 +16152,7 @@ function dataQualityHTML(){
     ["流動性與滑價","滑價已計入",
      "回測以訊號日收盤價成交，滑價依參數計入買賣成本（買賣各一次）；但低流動性與漲跌停無法成交仍未計。用「流動性前 50%」（60 日平均成交值）或「成交量足夠」門檻可降低實際成交困難，但不能消除。"],
     ["參數穩定性","看其他組合",
-     "不要只挑單一最佳參數：用 AI 優化流程看持股檔數、換股頻率、門檻與出場方式的其他組合表現是否接近，接近才算穩定；研究紀律是訓練期選參數、驗證期樣本外驗證，不偷看答案。W Pro 已內建切分（研究目標可設切分日，預設訓練 2015–2020、驗證 2021 起）：AI 優化只用訓練期挑最佳版、鎖定後才跑驗證期對照，報告標明兩段年化／夏普／最大回撤。"],
+     "不要只挑單一最佳參數：用條件排列組合看持股檔數、換股頻率、門檻與出場方式的其他組合表現是否接近，接近才算穩定；研究紀律是訓練期選參數、驗證期樣本外驗證，不偷看答案。W Pro 已內建切分（研究目標可設切分日，預設訓練 2015–2020、驗證 2021 起）：AI 優化只用訓練期挑最佳版、鎖定後才跑驗證期對照，報告標明兩段年化／夏普／最大回撤。"],
     ["交易成本","已計入",
      "成本跟參數一致：買＝手續費率×折扣＋滑價、賣再加證交稅（預設參數買 0.1355%／賣 0.4355%），已計入淨值，持股與交易紀錄同一口徑；換股越頻繁、持股越少，成本影響越大，比較變體時要一起看。"]
   ];
@@ -16169,7 +16220,7 @@ function goalPanelHTML(st){
   return '<section class="fund-panel" aria-label="研究目標">'+
     '<div class="gemini-head"><h3>研究目標</h3>'+
     '<span class="gemini-status">可控因子・自動優化的邊界</span></div>'+
-    '<p>這裡全部由你控制，也是自動優化不能越過的邊界：變體只在回測起訖、持股上限、成本與滑價之內比較，選版時依目標年化與可接受回撤評分。預設是固定參數回測：條件與參數先定好，從回測開始連續跑到最後一天，不分訓練／驗證、每個訊號只用當天以前資料、有訊號就買賣、不回改訊號。訓練／驗證切分改為可選（預設關、切分日 2021-01-01）；開啟時 AI 優化只用訓練期挑最佳版、鎖定後才跑驗證期對照（驗證期切分日空手重算、不帶訓練期持股延續），不偷看驗證選參數。注意 AI 自動優化本身會看回測結果挑版，不算固定參數；要固定參數就先定好條件參數、直接跑回測或「固定參數回測」，不要先尋優再挑。改完按「儲存研究目標」套用到參數與 AI 優化流程。</p>'+
+    '<p>這裡全部由你控制，也是自動優化不能越過的邊界：變體只在回測起訖、持股上限、成本與滑價之內比較，選版時依目標年化與可接受回撤評分。預設是固定參數回測：條件與參數先定好，從回測開始連續跑到最後一天，不分訓練／驗證、每個訊號只用當天以前資料、有訊號就買賣、不回改訊號。訓練／驗證切分改為可選（預設關、切分日 2021-01-01）；開啟時 AI 優化只用訓練期挑最佳版、鎖定後才跑驗證期對照（驗證期切分日空手重算、不帶訓練期持股延續），不偷看驗證選參數。注意 AI 自動優化本身會看回測結果挑版，不算固定參數；要固定參數就先定好條件參數、直接跑回測或「固定參數回測」，不要先尋優再挑。改完按「儲存研究目標」套用到參數與條件排列組合。</p>'+
     '<div class="goal-grid">'+
     '<div class="field wide"><label for="goal-direction">研究方向</label>'+
     '<input id="goal-direction" data-goal="direction" type="text" value="'+esc(g.direction)+
@@ -16218,7 +16269,7 @@ function goalPanelHTML(st){
     '</div>'+
     '<div class="gemini-actions" style="margin-top:14px">'+
     '<button type="button" class="btn primary" id="saveGoal">儲存研究目標</button>'+
-    '<span class="small muted">儲存後同步回測起訖、起始本金、手續費率／折扣／證交稅、滑價與選股方式到策略參數（成本口徑：買＝手續費×折扣＋滑價，賣再加證交稅）；研究方向會帶入上方「AI 優化流程」的試出最好設定。</span></div>'+
+    '<span class="small muted">儲存後同步回測起訖、起始本金、手續費率／折扣／證交稅、滑價與選股方式到策略參數（成本口徑：買＝手續費×折扣＋滑價，賣再加證交稅）；研究方向會帶入上方「條件排列組合」的試出最好設定。</span></div>'+
     '<div class="factor-grid">'+
     '<div class="factor-card"><h4>可控因子（你決定）</h4><ul>'+
     '<li>研究方向與研究問題</li><li>研究目標全部參數（起訖、訓練／驗證切分日、評分、目標年化、可接受回撤、基準、資金、成本、滑價、持股上限、選股方式）</li>'+
@@ -16437,7 +16488,7 @@ function researchHTML(st){
       '<button type="button" class="btn danger" id="clearGeminiKey"'+(hasKey?"":" disabled")+'>清除金鑰</button>'+
       '<span class="small muted">清除後立刻回到本機指令解析器。</span>'+
     '</div></section>';
-  /* 研究對話快捷選項與上方 AI 優化流程共用同一組 AI 生成結果
+  /* 研究對話快捷選項與上方條件排列組合共用同一組 AI 生成結果
      （含波段與趨勢），不再寫死固定幾項 */
   var chips=quickGenHTML(st,"data-chip");
   /* 配置照 FinLab chat：左黑卡星圖、右條件欄；
@@ -16482,6 +16533,7 @@ function researchHTML(st){
       !!(ui.geminiBusy||ui.geminiDetecting||ui.geminiModelNotice))+
     '<section class="chat-wrap"><div class="chat-head"><h3>研究對話</h3>'+
     '<span class="small muted">最新訊息在最上面，舊訊息在下面・'+(hasKey?"Gemini 自然語言對話・失敗自動退回本機解析":"本機指令解析・填入金鑰後啟用 Gemini")+'</span></div>'+
+    baseOptStatusHTML(st)+
     '<div class="chat-log" id="chatLog">'+chat+'</div>'+
     chips+
     '<form class="composer" id="chatForm">'+
@@ -16901,13 +16953,13 @@ function localReplyHTML(st,text){
   if(parsed.action==="growthPreset"){
     applyGrowthPreset(st);
     return '<p>已套用「<b>成長股波段正式版</b>」：流動性門檻（前70%・60日平均成交值）、收盤 &gt;10 元、營收年增 &gt;20%、稅後淨利成長 &gt;0（需歷史基本面，未匯入會明說未納入）、站上均線（60日）、依平均營收年增排序（近3月）取前 20 檔、"+unitPhraseOf(st.params)+"、"+freqSwap(st.params.rebalance)+"（換股方式已鎖定，套預設版不跳掉）、無固定停損、無大盤濾網。</p>'+
-      '<p class="small muted">下一步：按下方回測按鈕看單版結果，或到上方「AI 優化流程」按「試出最好設定（自動優化）」，原本條件固定、把其他條件排列組合逐批真回測，年化高於上次最佳才留下，再定稿。</p>'+
+      '<p class="small muted">下一步：按下方回測按鈕看單版結果，或到上方「條件排列組合」按「試出最好設定（自動優化）」，原本條件固定、把其他條件排列組合逐批真回測，年化高於上次最佳才留下，再定稿。</p>'+
       chatBacktestBtnHTML(st);
   }
   if(parsed.action==="candidatePreset"){
     applyCandidatePreset(st);
     return '<p>已套用「<b>未命名1最佳候選</b>」：四碼普通股（排除 00／91 開頭）、流動性門檻（前50%・60日平均成交值）、收盤 &gt;10 元、營收年增 &gt;20%、營業利益成長 &gt;0（需補充資料庫，未匯入會明說未納入）、雙均線趨勢（20＋60日）、依營收年增排序取前 20 檔、"+unitPhraseOf(st.params)+"、"+freqSwap(st.params.rebalance)+"（換股方式已鎖定，套預設版不跳掉）、跌破均線出場（60日）、無固定停損。</p>'+
-      '<p class="small muted">下一步：按下方回測按鈕看單版結果，或到上方「AI 優化流程」比較變體再定稿。</p>'+
+      '<p class="small muted">下一步：按下方回測按鈕看單版結果，或到上方「條件排列組合」比較變體再定稿。</p>'+
       chatBacktestBtnHTML(st);
   }
   if(parsed.action==="clear"){
@@ -17560,7 +17612,7 @@ function bindResearch(st){
         conditions:row.conditions.slice(0,MAX_CONDITIONS),
         params:row.params,
         label:"變體定稿（"+row.group+"・"+row.name+"）",
-        source:"AI 優化流程變體定稿一鍵套用（"+row.group+"・"+row.name+"）"});
+        source:"條件排列組合變體定稿一鍵套用（"+row.group+"・"+row.name+"）"});
     });
   });
   var clearBtn=document.getElementById("clearConditions");
@@ -21210,23 +21262,26 @@ document.addEventListener("click",function(e){
   applyManualTrial(b.getAttribute("data-manual-apply"));
 });
 /* 選完不用套用，直接以該組為固定基礎做 AI 優化（King 定版）：
-   整組條件固定不增減、換股方式鎖定，AI 只把這組條件下的
-   參數重新排列組合（輸入固定的參數不改）；策略與報告不先
-   被覆蓋，優化完由 King 自己選套用最佳版才寫入。試跑組
-   保留著，之後想一鍵套用原組也還按得下去。 */
+   連的是 AI 研究的條件排列組合（runAiOptimization），就在
+   這一頁原地開始，不跳到「AI 優化」頁籤（那頁跑的是條件
+   下的參數排列組合，是另一種）。整組條件與參數固定不可
+   拿掉、換股方式鎖定，AI 把其他所有有資料的條件排列組合
+   加進來逐批真回測；策略與報告不先被覆蓋，跑完由 King
+   自己選套用定稿才寫入。試跑組保留著，之後想一鍵套用
+   原組也還按得下去。 */
 function startBaseOptFlow(st,conds,params){
   if(ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running||
       ui.fixedSignal.running){
     toast("回測或 AI 優化進行中，先等它完成"); return;
   }
   if(!conds||!conds.length){
-    toast("還沒有選條件，先選條件再以該組做 AI 優化"); return;
+    toast("還沒有選條件，先選條件再以該組做條件排列組合"); return;
   }
   var fixed=fixBaseConditions(cloneJSON(conds),cloneJSON(params||{}));
   var items=condDiffListHTML([],{},fixed.conditions,fixed.params);
   if(!ui.priceDb||!ui.priceDb.count){
-    pushChat(st,"bot",null,'<p><b>以這組為固定基礎做 AI 優化</b>：'+
-      '<b>'+items+'</b>。尚未匯入股價資料庫，AI 優化無法真跑，'+
+    pushChat(st,"bot",null,'<p><b>以這組為固定基礎做條件排列組合</b>：'+
+      '<b>'+items+'</b>。尚未匯入股價資料庫，條件排列組合無法真跑，'+
       '不會假裝有結果；這組沒有先套用，報告維持先前結果。'+
       '匯入股價資料庫後再按一次即可。</p>'+
       '<div class="msg-actions"><button type="button" class="btn primary" '+
@@ -21236,8 +21291,8 @@ function startBaseOptFlow(st,conds,params){
   }
   var split=splitConditions(fixed.conditions);
   if(split.skipped.length){
-    pushChat(st,"bot",null,'<p><b>以這組為固定基礎做 AI 優化</b>：'+
-      '<b>'+items+'</b>。這組有條件缺資料，無法完整真跑，先不優化'+
+    pushChat(st,"bot",null,'<p><b>以這組為固定基礎做條件排列組合</b>：'+
+      '<b>'+items+'</b>。這組有條件缺資料，無法完整真跑，先不排列組合'+
       '以免拿少了條件的版本冒充原組：'+
       split.skipped.map(function(x){
         return esc(condLabel(x.cond,fixed.params))+
@@ -21246,27 +21301,50 @@ function startBaseOptFlow(st,conds,params){
     st.updatedAt=Date.now(); save(); renderAll(); scrollResearchChat();
     return;
   }
-  var rounds=ui.autoOptLoop.rounds||10;
   pushChat(st,"bot",null,'<p><b>以這組為固定基礎，直接做 AI 優化</b>'+
-    '（不用先一鍵套用）：<b>'+items+'</b>。'+
-    '這組條件整組固定不可增減、換股方式鎖定，AI 只把條件下'+
-    '的參數重新排列組合（你輸入固定的參數不改，持股／出場'+
-    '維持原本設定）。'+
+    '（不用先一鍵套用）：<b>'+items+'</b>。</p>'+
+    '<p>已在「AI 研究」這一頁原地開始<b>條件排列組合</b>，'+
+    '不跳到「AI 優化」頁籤（那頁跑的是條件下的參數排列組合，'+
+    '是另一種）。這組條件與參數整組固定不可拿掉、換股方式鎖定，'+
+    'AI 把其他所有有資料的條件以不同子集排列組合加進來逐批'+
+    '真回測（24 組新組合，分 3 批），不優化參數、不改持股／'+
+    '出場／換股；年化高於上次最佳才算新最佳。'+
     '報告、持股與交易紀錄維持先前結果，沒有被這組覆蓋；'+
-    '優化跑 '+rounds+' 回合，完後在「AI 優化」看最佳版，'+
-    '你選套用才寫入。</p>');
+    '進度在研究對話上方與上方「條件排列組合」區塊，'+
+    '跑完結果回覆在這裡，你選套用定稿才寫入。</p>'+
+    '<div class="msg-actions"><button type="button" class="btn" '+
+    'data-goto-ai-opt-panel="1">看條件排列組合進度（本頁上方）</button></div>');
   st.updatedAt=Date.now(); save();
   state.activeId=st.id;
-  ui.tab="ai"; ui.optSub="overview";
-  renderAll(); window.scrollTo(0,0);
-  runAutoOptLoop(st,rounds,{
-    instruction:ui.autoOptLoop.instruction,
-    model:ui.autoOptLoop.model,
-    branchTop:ui.autoOptLoop.branchTop,
+  /* 留在 AI 研究原地跑：不切頁籤、不捲回頂部 */
+  renderAll(); scrollResearchChat();
+  toast("已在這一頁開始條件排列組合，不跳到 AI 優化頁籤");
+  var done=runAiOptimization(st,"",{
     baseConditions:fixed.conditions,
-    baseParams:fixed.params,
-    baseFixedFlow:true,
-    prioritizeDirs:["條件增減","組合搭配"]});
+    baseParams:fixed.params});
+  if(done&&done.then) done.then(function(){
+    var ao=ui.aiOpt||{}, res=ao.results;
+    var top=null;
+    if(res&&res.rows) res.rows.forEach(function(row){
+      if(row.sameAsBase||row.status!=="done"||!row.metrics) return;
+      if(!top||row.metrics.cagr>top.metrics.cagr) top=row;
+    });
+    pushChat(st,"bot",null,'<p><b>條件排列組合跑完了</b>'+
+      '（固定基礎：<b>'+items+'</b>，沒有跳到「AI 優化」頁籤）。'+
+      (top?'本輪最高年化是「'+esc(top.group)+'・'+esc(top.name)+
+        '」年化 <b>'+fmtPct(top.metrics.cagr)+'</b>、夏普 '+
+        (top.metrics.sharpe==null?"—":top.metrics.sharpe.toFixed(2))+
+        '、最大回撤 '+fmtPct(top.metrics.maxDD)+'；全部條件：<b>'+
+        esc(appliedCondsText(top.conditions,top.params))+'</b>。':"")+
+      esc(ao.note||"")+'</p>'+
+      '<p class="small muted">報告、持股與交易紀錄仍是先前結果，'+
+      '沒有被自動覆蓋；要採用哪一組，到上方「條件排列組合」'+
+      '比較表按該列「一鍵套用定稿並回測」，或選波段／趨勢版。</p>'+
+      '<div class="msg-actions"><button type="button" class="btn primary" '+
+      'data-goto-ai-opt-panel="1">看條件組合比較表（本頁上方）</button></div>');
+    st.updatedAt=Date.now(); save(); renderAll();
+    toast("條件排列組合跑完了，結果在研究對話與上方比較表");
+  });
 }
 function startBaseOptFromTrial(trialId){
   var trial=(ui.manualTrials||{})[trialId]||null;
@@ -21300,6 +21378,15 @@ document.addEventListener("click",function(e){
     e.stopPropagation();
     var st=active();
     startBaseOptFlow(st,researchOf(st).conditions,st.params);
+    return;
+  }
+  /* 看本頁上方的條件排列組合區塊：只捲動同一頁，不切頁籤 */
+  var g=e.target.closest("[data-goto-ai-opt-panel]");
+  if(g&&!g.disabled){
+    e.stopPropagation();
+    var panel=document.getElementById("aiOptPanel");
+    if(panel) panel.scrollIntoView({behavior:"smooth",block:"start"});
+    else toast("條件排列組合區塊在 AI 研究這一頁上方");
   }
 });
 function runBacktestFlow(st,opts){
@@ -21632,8 +21719,10 @@ function runBacktestFlow(st,opts){
         '。年化好看但綜合評分沒贏，是因為評分同時看夏普與最大回撤；'+
         '你要用這組條件，按下方「一鍵套用這次條件」就直接套用並更新報告，不用重新選條件。'+
         '也可以不用先套用，直接按「以這組為固定基礎，直接做 AI 優化」：'+
-        '這組條件整組固定不可增減、換股方式鎖定，AI 只把條件下的參數重新排列組合，'+
-        '報告維持先前結果，優化完你選套用最佳版才覆蓋。'+
+        '連的是 AI 研究的條件排列組合，就在這一頁原地開始、不跳到「AI 優化」頁籤'+
+        '（那頁跑的是條件下的參數排列組合，是另一種）；這組條件與參數整組固定不可拿掉、'+
+        '換股方式鎖定，AI 把其他所有有資料的條件排列組合加進來逐批真回測，'+
+        '報告維持先前結果，跑完你選套用定稿才覆蓋。'+
         '下次跑出綜合評分比先前好的結果會直接自動套用並跳視窗通知。</p>'+
         '<div class="msg-actions"><button type="button" class="btn primary" data-manual-apply="'+trialId+'">一鍵套用這次條件</button>'+
         '<button type="button" class="btn" data-manual-base-opt="'+trialId+'">以這組為固定基礎，直接做 AI 優化</button>'+
