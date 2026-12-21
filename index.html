@@ -10796,7 +10796,7 @@ function aiHTML(st){
     :"")+
     '<div class="opt-instruct-label">每回合交代 AI（選填・研究目標）</div>'+
     '<div class="opt-instruct">'+
-    '<textarea id="optInstruction" rows="3" placeholder="留空就由 AI 自己挑；寫了就是研究目標，每回合 Gemini 都照這個目標提案。例如：突破天數往短一點試、排序月數不要超過 6 個月。" aria-label="每回合交代 AI"'+(loop.running?" disabled":"")+'>'+esc(loop.instruction||"")+'</textarea>'+
+    '<textarea id="optInstruction" rows="3" placeholder="留空就由 AI 自己挑；寫了就是研究目標。寫數字限制會真的套上，例如：單筆最多只能賠8%（＝單檔停損固定 8%，原版基準與每組候選都套、套用後寫入進階參數）；突破天數往短一點試。" aria-label="每回合交代 AI"'+(loop.running?" disabled":"")+'>'+esc(loop.instruction||"")+'</textarea>'+
     '<div class="opt-controls">'+
     '<select class="opt-pill" id="optModel" aria-label="AI 模型"'+(loop.running?" disabled":"")+'>'+
       '<option value="local"'+(loop.model!=="gemini"?" selected":"")+'>✦ 本機貝氏＋遺傳引擎</option>'+
@@ -10835,7 +10835,7 @@ function aiHTML(st){
     (ui.optRulesOpen
       ?'<div class="opt-rules-body"><ul>'+
         '<li>條件整組固定：自動優化不增減條件，只用貝氏＋遺傳混合引擎挑條件下的參數組合（可同時換多個參數）；你輸入固定的參數不改，持股／出場／換股維持原本設定。套用最佳版後整組條件與參數寫回策略；要改條件本身，自己在「AI 研究」條件格調整（那邊的「條件組合優化」才是條件組合優化）。</li>'+
-        '<li>「每回合交代 AI」就是研究目標：留空由 AI 自己挑方向，寫了每回合都照這個目標提案；例如「不要多加買進條件」就不新增條件、「只換選股用的資料」只動排序／門檻／資料期間、「不要改出場」跳過出場方向、「只調天數」只試期間參數、「降低回撤」改回撤優先評分。解析出的硬限制會寫在對話紀錄裡。</li>'+
+        '<li>「每回合交代 AI」就是研究目標：留空由 AI 自己挑方向，寫了每回合都照這個目標提案；例如「不要多加買進條件」就不新增條件、「只換選股用的資料」只動排序／門檻／資料期間、「不要改出場」跳過出場方向、「只調天數」只試期間參數、「降低回撤」改回撤優先評分、「單筆最多只能賠8%」會真的把單檔停損固定 8%（原版基準與每一組候選都先套上、AI 不可拿掉，套用最佳版寫入進階參數「單檔停損 8%」）。解析出的硬限制會寫在對話紀錄裡。</li>'+
         '<li>接著以目前策略為原版真回測當基準，再連續跑 '+(loop.rounds||10)+' 回合（可選 10／30／50／100／300 回合）。條件整組固定不增不減，AI 只挑每個條件底下的參數（天數、月數、門檻等空白參數）組合：本機引擎是貝氏＋遺傳混合（貝氏依過去每組年化分成好／差兩群推測哪些檔位像好組合，遺傳把好組合交叉、變異到相鄰檔位，少量隨機探索；歷史不足 6 組先探索與變異累積，之後每 8 組約貝氏 4、遺傳 3、探索 1）；選 Gemini 且有金鑰時由 Gemini 提案參數組合、結果一樣記進歷史，每回合 '+(loop.branchTop||3)+' 組（上方「調整」可改組數）。績效由本機引擎真跑，不由 Gemini 編。</li>'+
         '<li>試過的參數組合與年化會記住（跟著策略存檔保存，上限 600 組），是貝氏推測與遺傳族群的依據；每次按自動優化都配對沒試過的新參數組合，不會每次都一樣，回合紀錄標明來源（貝氏推測／遺傳演化／隨機探索／Gemini 提案）；每一回合都以上次最佳版為基礎，年化報酬高於目前最佳才留下成為新最佳並存為下次基礎，沒高於就捨棄並明說。綜合評分（夏普／最大回撤／平均持有）只作參考顯示。</li>'+
         '<li>失敗換方向照 FinLab 規則：一個方向連續 6 次執行失敗、或同一個錯誤出現 3 次，就換下一個方向不再研究它；連續 5 個方向都沒有成功的回測才停止。執行失敗指提案無法解析、提案與已試組合重複、條件缺資料或回測跑不出來；成功回測但沒進步不算失敗。</li>'+
@@ -12721,7 +12721,7 @@ function optHybridGenome(opts){
    累積，不拿舊數字冒充門檻。 */
 function optMemoryContextKey(baseConds,baseParams,goal,split,mode){
   goal=goal||defaultGoal(); baseParams=baseParams||{};
-  return optHashText(JSON.stringify({
+  var ctx={
     v:3,mode:mode||"condition-combination-calendar-cagr",
     conds:(baseConds||[]).map(function(c){return c.id;}).sort(),
     fixed:condFixedEntries(baseConds||[]).map(function(e){
@@ -12744,7 +12744,12 @@ function optMemoryContextKey(baseConds,baseParams,goal,split,mode){
           ui.extra?ui.extra.last:null,
           ui.capital?ui.capital.count:0,
           ui.director?ui.director.parsedCount:0]
-  }));
+  };
+  /* 停損不同（例如交代單筆最多賠 8%）的年化不可比：
+     分開記憶格，不拿無停損的舊最佳版當門檻或基礎；
+     停損為 0 時不加欄位，舊記憶格不被無故重置。 */
+  if(baseParams.stopLoss) ctx.stopLoss=+baseParams.stopLoss;
+  return optHashText(JSON.stringify(ctx));
 }
 function optMemoryBucket(st,key,create){
   if(!st.optMemory||typeof st.optMemory!=="object"||
@@ -14691,6 +14696,8 @@ function exitModeLabel(params){
   else if(p.stopLoss) base="停損 "+p.stopLoss+"%";
   else if(p.takeProfit) base="停利 "+p.takeProfit+"%";
   else base="無固定出場（只靠換股）";
+  if(p.stopLoss&&base.indexOf("停損 "+p.stopLoss+"%")<0)
+    base+="＋停損 "+p.stopLoss+"%";
   var tm=timeStopParts(p);
   return tm.length?base+"＋"+tm.join("＋"):base;
 }
@@ -15520,8 +15527,34 @@ function runVariantOnUniverse(st,uni,conditions,params,cache){
    留空＝AI 自己挑全部方向；寫了限制就照限制跑，解析結果寫進
    對話紀錄讓使用者看得懂 AI 被交代了什麼。 */
 function parseOptInstruction(text){
-  var t=String(text||"");
-  var res={noAdd:false,noRemove:false,noHoldings:false,daysOnly:false,allowed:null,blocked:[],notes:[],mode:null};
+  var t=String(text||"").replace(/[０-９]/g,function(ch){
+    return String.fromCharCode(ch.charCodeAt(0)-0xFEE0);
+  }).replace(/％/g,"%").replace(/．/g,".");
+  var res={noAdd:false,noRemove:false,noHoldings:false,daysOnly:false,allowed:null,blocked:[],notes:[],mode:null,fixedParams:null};
+  /* 數字型硬限制（King 2026-12-21 更正）：交代欄寫「改單筆
+     最多只能賠8%」是明確指令，不是只給 Gemini 參考的目標。
+     以前只解析方向限制、沒把這句翻成參數，參數組合模式又把
+     出場鎖回原設定（無停損），所以 AI 找出的最佳版沒有停損。
+     現在解析成固定參數：原版基準與每一組候選都套單檔停損
+     8%，AI 不可拿掉或改掉，套用最佳版寫入進階參數。
+     「關鍵K停損低點下1%」是關鍵K出場、不是單筆虧損上限，
+     不可誤抓成一般停損。 */
+  var stopM=t.match(/(?:單筆|單檔|每筆|每一筆|每檔)[^，。；\d]{0,16}?(?:賠|虧損|虧|損失)[^，。；\d]{0,8}?(\d+(?:\.\d+)?)\s*%/)
+    ||t.match(/(?:最多|最大|上限|不可超過|不能超過)[^，。；\d]{0,10}?(?:賠|虧損|虧|損失)[^，。；\d]{0,8}?(\d+(?:\.\d+)?)\s*%/);
+  if(!stopM&&!/關鍵\s*[kK]/.test(t))
+    stopM=t.match(/停損[^，。；\d]{0,8}?(\d+(?:\.\d+)?)\s*%/);
+  if(stopM){
+    var stopV=Math.min(50,Math.max(0.1,parseFloat(stopM[1])));
+    if(isFinite(stopV)&&stopV>0){
+      res.fixedParams={stopLoss:stopV};
+      res.notes.push("硬限制：單筆最多賠 "+stopV+
+        "%＝單檔停損固定 "+stopV+
+        "%（收盤跌到進場價下方 "+stopV+
+        "% 觸發停損出場）；原版基準與每一組候選都先套上，"+
+        "AI 不可拿掉或改掉，套用最佳版會寫入進階參數「單檔停損 "+
+        stopV+"%」");
+    }
+  }
   if(/不要多加|不要加[^，。]*條件|不加[^，。]*條件|不要新增[^，。]*條件|只換選股用的資料|只換[^，。]*資料|不要多加買進/.test(t)){
     res.noAdd=true;
     res.notes.push("不新增買進條件（只在現有條件上調天數／門檻／排序）");
@@ -15533,7 +15566,10 @@ function parseOptInstruction(text){
   if(/不要拿掉|不要移除|不要刪|保留[^，。]*條件/.test(t)){
     res.noRemove=true; res.notes.push("不拿掉現有條件");
   }
-  if(/不要改出場|不動出場|出場不變|不要動停損|不要改停損/.test(t)){
+  /* 明確寫了停損數字時以數字為準（先套上、之後不改）；
+     只寫「不要改停損」沒給數字才照舊擋出場方向。 */
+  if(/不要改出場|不動出場|出場不變/.test(t)||
+     (!res.fixedParams&&/不要動停損|不要改停損/.test(t))){
     res.blocked.push("出場方式","停損停利","移動停利","長抱低報酬改善"); res.notes.push("不改出場方式／停損停利／移動停利／長抱低報酬改善（時損）");
   }
   if(/只試時損|只研究時損|只看時損|只試慢牛|只研究慢牛|只看慢牛|只試長抱|只研究長抱|只看長抱|只試資金周轉|只研究資金周轉/.test(t)){
@@ -15611,6 +15647,14 @@ function optCandidateAllowed(candidate,base,restrictions){
     var cp=candidate.params||{}, bp=base.params||{};
     if((cp.holdingsCount||0)!==(bp.holdingsCount||0)) return false;
   }
+  /* 交代的數字型硬限制：候選停損不是交代值就擋下，
+     不讓任何方向（停損停利／出場方式／組合搭配）把
+     「單筆最多賠 8%」改掉或拿掉。 */
+  if(restrictions.fixedParams&&
+     restrictions.fixedParams.stopLoss!=null&&
+     +(candidate.params&&candidate.params.stopLoss||0)!==
+       +restrictions.fixedParams.stopLoss)
+    return false;
   return true;
 }
 /* ---------- Gemini 逐回合提案＋FinLab 失敗換方向規則 ----------
@@ -16019,6 +16063,13 @@ function sanitizeGeminiProposal(text,baseVersion,restrictions,goal,session){
     var vr=params.volRatioMin;
     params.volRatioMin=params.volRatioMax; params.volRatioMax=vr;
   }
+  /* 交代硬限制優先於 Gemini 提案：停損拉回交代值，
+     不讓提案把「單筆最多賠 8%」改掉。 */
+  if(restrictions.fixedParams&&
+     restrictions.fixedParams.stopLoss!=null){
+    params.stopLoss=+restrictions.fixedParams.stopLoss;
+    provided.stopLoss=params.stopLoss;
+  }
   delete params.positionPct; delete params.oddLot; /* 舊權重參數停用 */
   /* 換股已鎖定（獨立條件）：Gemini 提案改了也拉回鎖定值，
      不讓 AI 把不定期跳成固定換股，也不浪費這一回合 */
@@ -16118,6 +16169,17 @@ function runAutoOptLoop(st,rounds,opts){
     capital:goal.capital||(baseParamsIn||st.params).capital||1000000,
     feeRate:goal.feeRate,feeDiscount:goal.feeDiscount,
     taxRate:goal.taxRate,slippage:goal.slippage});
+  /* 交代硬限制先套到原版基準：基準與候選同口徑比較，
+     最佳版（哪怕沒贏過基準）也含停損 8%，套用才寫得進去。
+     策略目前還不是這個停損時，基準版本身就是可套用的改進。 */
+  var constraintChanged=false;
+  if(restrictions.fixedParams&&
+     restrictions.fixedParams.stopLoss!=null){
+    constraintChanged=
+      +((baseParamsIn||st.params).stopLoss||0)!==
+        +restrictions.fixedParams.stopLoss;
+    origParams.stopLoss=+restrictions.fixedParams.stopLoss;
+  }
   var cappedNote="";
   if((origParams.holdingsCount||10)>cap){
     cappedNote="原版持股 "+origParams.holdingsCount+
@@ -16150,6 +16212,8 @@ function runAutoOptLoop(st,rounds,opts){
     original:null,best:null,roundsLog:[],catPointer:0,catAttempts:{},
     instruction:instruction,model:model,branchTop:branchTop,onlyDirection:opts.onlyDirection||null,currentCategory:null,
     baseFixedFlow:!!opts.baseFixedFlow,paramMode:paramMode,
+    fixedParams:restrictions.fixedParams||null,
+    constraintChanged:constraintChanged,
     runNo:null,prevBestCagr:null,bestFromMemory:false,
     triedBefore:bucket.tried.length,
     baseConds:opts.baseFixedFlow?cloneCondList(origConds):null,
@@ -16226,6 +16290,11 @@ function runAutoOptLoop(st,rounds,opts){
   bucket.runCount=(bucket.runCount||0)+1;
   session.runNo=bucket.runCount;
   prevBest=optMemoryBestVersion(bucket,origConds,origParams,goal);
+  if(prevBest&&restrictions.fixedParams&&
+     restrictions.fixedParams.stopLoss!=null&&
+     +(prevBest.params.stopLoss||0)!==
+       +restrictions.fixedParams.stopLoss)
+    prevBest=null; /* 舊最佳版沒含交代停損，不可當基礎或門檻 */
   if(paramMode&&prevBest){
     var origIdSet={};
     origConds.forEach(function(c){ origIdSet[c.id]=true; });
@@ -16602,6 +16671,11 @@ function runAutoOptLoop(st,rounds,opts){
                 if(evaluated.length>=evalCap) return null;
                 if(candidate.conditions.length>MAX_CONDITIONS) return null;
                 if((candidate.params.holdingsCount||10)>cap) return null;
+                if(restrictions.fixedParams&&
+                   restrictions.fixedParams.stopLoss!=null&&
+                   +(candidate.params.stopLoss||0)!==
+                     +restrictions.fixedParams.stopLoss)
+                  return null; /* 硬限制防線：不合交代停損不回測 */
                 var cfg=btConfig(st,{conditions:candidate.conditions,
                   params:evalParams(candidate.params)});
                 var sig=cfgSignature(cfg);
@@ -16764,7 +16838,15 @@ function runAutoOptLoop(st,rounds,opts){
               fmtPct(session.best.metrics.cagr)+
               " 的新參數組合，最佳仍是上次最佳版，可一鍵套用；再按一次貝氏＋遺傳引擎會接著挑沒試過的參數組合（累計已試 "+
               bucket.tried.length+" 組），不會重跑舊組合。"
-            :"沒有參數組合贏過原版，原版仍是最佳版，不需套用；再按一次會排列組合下一批沒試過的參數。"));
+            :(session.constraintChanged
+              ?"沒有參數組合贏過含停損 "+
+                session.fixedParams.stopLoss+
+                "% 的原版基準；基準版已含你交代的單筆最多賠 "+
+                session.fixedParams.stopLoss+
+                "%（策略目前尚未寫入），按「一鍵套用最佳版並回測」可把單檔停損 "+
+                session.fixedParams.stopLoss+
+                "% 寫入進階參數；再按一次會排列組合下一批沒試過的參數。"
+              :"沒有參數組合贏過原版，原版仍是最佳版，不需套用；再按一次會排列組合下一批沒試過的參數。")));
     }else if(session.stopped){
       summary="已停止：完成 "+session.completedRounds+"／"+rounds+
         " 回合，保留目前最佳版（"+(session.best?session.best.label:"無")+
@@ -16783,7 +16865,15 @@ function runAutoOptLoop(st,rounds,opts){
             ?"本輪沒有跑出高於上次最佳 "+
               fmtPct(session.best.metrics.cagr)+
               " 的新組合，最佳仍是上次最佳版，可一鍵套用；再按一次會接著排列組合沒試過的條件，不會重跑舊組合。"
-            :"沒有參數組合贏過原版，原版仍是最佳版，不需套用；再按一次會排列組合下一批沒試過的參數。"));
+            :(session.constraintChanged
+              ?"沒有參數組合贏過含停損 "+
+                session.fixedParams.stopLoss+
+                "% 的原版基準；基準版已含你交代的單筆最多賠 "+
+                session.fixedParams.stopLoss+
+                "%（策略目前尚未寫入），按「一鍵套用最佳版並回測」可把單檔停損 "+
+                session.fixedParams.stopLoss+
+                "% 寫入進階參數；再按一次會排列組合下一批沒試過的參數。"
+              :"沒有參數組合贏過原版，原版仍是最佳版，不需套用；再按一次會排列組合下一批沒試過的參數。")));
     }
     if(goal.avoidOverfit)
       summary+=splitCfg
@@ -16890,7 +16980,8 @@ function applyAutoOptBest(mode){
   mode=mode||"overwrite";
   var loop=ui.autoOptLoop, session=loop.session;
   if(!session||!session.best||
-     !(session.keptCount||session.bestFromMemory)) return;
+     !(session.keptCount||session.bestFromMemory||
+       session.constraintChanged)) return;
   if(ui.btRunning||loop.running||session.applyingBacktest){
     toast("回測或自動優化進行中，先等它完成"); return;
   }
@@ -17294,12 +17385,18 @@ function autoOptApplyHTML(session){
       '<button type="button" class="btn" id="gotoAppliedReport">看報告（舊結果）</button>'+
       '</div></div>';
   }
-  if(session.keptCount>0||session.bestFromMemory){
+  if(session.keptCount>0||session.bestFromMemory||
+     session.constraintChanged){
     var busy=ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal);
     if(loop.confirmApply)
       return '<div class="auto-opt-confirm" role="alertdialog" '+
         'aria-label="確認一鍵套用最佳版並回測"><b>一鍵套用最佳版並回測？</b><br>'+
-        '最佳版（'+esc(b.label)+'）：'+esc(versionSummaryText(b))+'<br>'+
+        '最佳版（'+esc(b.label)+'）：'+esc(versionSummaryText(b))+
+        (session.fixedParams&&session.fixedParams.stopLoss!=null
+          ?'<br><b>含你交代的硬限制：單檔停損 '+
+            session.fixedParams.stopLoss+
+            '%（單筆最多賠 '+session.fixedParams.stopLoss+
+            '%），套用後寫入進階參數。</b>':"")+'<br>'+
         (session.split?'訓練期':'')+'年化 <b class="'+cls(b.metrics.cagr)+'">'+fmtPct(b.metrics.cagr)+
         '</b>，原版 '+fmtPct(session.original.metrics.cagr)+'。'+
         (session.split&&session.validation&&
@@ -17345,7 +17442,11 @@ function autoOptApplyHTML(session){
        不要只寫「最佳版就是原版」讓人以為沒東西可套。 */
     var g=ui.optGlobalBest;
     if(g&&g.original&&g.strategyId===session.strategyId&&
-       g.label!==session.best.label)
+       g.label!==session.best.label&&
+       !(session.fixedParams&&
+         session.fixedParams.stopLoss!=null&&
+         +(g.params&&g.params.stopLoss||0)!==
+           +session.fixedParams.stopLoss))
       return '<div class="auto-opt-apply">'+
         '<button type="button" class="btn primary" data-apply-global-best>一鍵套用最佳版並回測</button>'+
         '<span class="small muted">這一輪沒有贏過原版；先前研究留下的最佳版「'+
@@ -17423,7 +17524,14 @@ function autoOptParamTableHTML(session){
       (diff?"</b>":"")+'</td></tr>';
   }).join("");
   return '<h4>最佳組合完整參數表（原版 vs 最佳版，共改 '+changed+' 項）</h4>'+
-    '<p class="small muted" style="margin:0 0 8px">進階參數全部列出；標「已改」的是 AI 這次搭配調整過的項目，其餘維持原版。套用最佳版會把整組參數一起寫入策略。</p>'+
+    '<p class="small muted" style="margin:0 0 8px">進階參數全部列出；標「已改」的是 AI 這次搭配調整過的項目，其餘維持原版。套用最佳版會把整組參數一起寫入策略。'+
+    (session.fixedParams&&session.fixedParams.stopLoss!=null
+      ?'單檔停損已依你的交代固定 '+
+        session.fixedParams.stopLoss+
+        '%：原版基準與最佳版同為 '+
+        session.fixedParams.stopLoss+
+        '%，所以該列不標「已改」，但套用後進階參數「單檔停損」就是 '+
+        session.fixedParams.stopLoss+'%。':"")+'</p>'+
     '<div class="fund-table-wrap"><table class="fund-table param-compare-table">'+
     '<colgroup><col style="width:27%"><col style="width:36.5%">'+
     '<col style="width:36.5%"></colgroup><thead><tr>'+
@@ -18497,6 +18605,13 @@ function optBestHTML(st){
   /* 先前最佳版只認同一策略的，切策略不把別人的最佳版當目前最好。 */
   var globalBest=(ui.optGlobalBest&&ui.optGlobalBest.strategyId===st.id)
     ?ui.optGlobalBest:null;
+  /* 這一輪有交代停損硬限制時，先前無停損的舊最佳版不可
+     冒充這一輪的「目前最好」。 */
+  if(globalBest&&session&&session.fixedParams&&
+     session.fixedParams.stopLoss!=null&&
+     +(globalBest.params&&globalBest.params.stopLoss||0)!==
+       +session.fixedParams.stopLoss)
+    globalBest=null;
   if(globalBest&&(!best||globalBest.score>(best.score||-Infinity)))best=globalBest;
   var experiments=session?(session.roundsLog||[]).length:0;
   if(!best){
@@ -21634,6 +21749,10 @@ function parseCommand(raw){
   v=num(/漲(?:到|幅)?\s*\+?(\d+(?:\.\d+)?)\s*%\s*(?:後)?(?:啟動|開始)/);
   if(v!=null) out.params.trailingArm=v;
   v=num(/停損\s*(\d+(?:\.\d+)?)\s*%/); if(v!=null&&!keyCandle) out.params.stopLoss=v;
+  /* 「單筆最多只能賠8%」＝單檔停損 8%，聊天與研究方向
+     都要真的填入參數，不可只存文字。 */
+  v=num(/(?:單筆|單檔|每筆|每一筆|每檔)[^0-9%]{0,16}(?:賠|虧損|虧|損失)[^0-9%]{0,8}(\d+(?:\.\d+)?)\s*%/);
+  if(v!=null&&!keyCandle) out.params.stopLoss=v;
   /* 時損寫法：時損365天報酬低於10%／持有超過180天賺不到5%出場／
      最長持有730天／慢牛365天報酬不超過15%回落10%／取消時損 */
   if(/取消時損|不要時損|拿掉時損/.test(t)){
