@@ -1436,6 +1436,56 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 .base-opt-status{border:1px solid #c9d8f2;background:#f2f6fd;border-radius:14px;padding:14px 16px;margin-bottom:14px;font-size:14px;line-height:1.75;color:#26324a}
 .base-opt-status .progress-track{margin-top:8px}
 .base-opt-status .msg-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+/* 固定基礎自動優化：狀況與結果就出現在按的那張字卡正下方
+   （King 定版），跑完自動展開，看完點標題列或收摺鈕收起來 */
+.base-opt-inline{border:2px solid #9db9e8;background:#f2f6fd;border-radius:16px;
+  color:#26324a;font-size:14.5px;line-height:1.75;overflow:hidden;scroll-margin-top:76px}
+.chat-log .base-opt-inline{align-self:flex-start;width:88%;max-width:88%}
+.builder .base-opt-inline{width:100%}
+.base-opt-inline>summary{cursor:pointer;list-style:none;display:flex;align-items:center;
+  gap:10px;flex-wrap:wrap;padding:14px 16px;min-height:54px;font-weight:800;font-size:16px}
+.base-opt-inline>summary::-webkit-details-marker{display:none}
+.base-opt-inline>summary:hover{background:#e8f0fd}
+.base-opt-inline>summary:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}
+.base-opt-inline .boi-status{font-size:12.5px;font-weight:800;border-radius:999px;
+  padding:2px 11px;background:#dbeafe;color:#1d4ed8;white-space:nowrap}
+.base-opt-inline .boi-status.done{background:var(--green-soft);color:var(--green-dark)}
+.base-opt-inline .boi-status.error{background:#fdf6e9;color:#8a6d1f}
+.base-opt-inline .boi-hint{font-size:12.5px;font-weight:600;color:#5b6b82}
+.base-opt-inline .boi-chev{margin-left:auto;color:#5b6b82;transition:transform .2s;flex:none}
+.base-opt-inline[open] .boi-chev{transform:rotate(180deg)}
+.base-opt-inline-body{padding:2px 16px 16px;border-top:1px solid #d3e2f8}
+.base-opt-inline-body p{margin:8px 0}
+.base-opt-inline-body .msg-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.base-opt-inline-body .best-cagr-card{margin-top:12px}
+.base-opt-inline-body .progress-track{background:#dbeafe}
+/* 套用狀態動態圖示（King 定版）：像跑參數一樣，套用回測中
+   按鈕與狀態列都有轉圈圖示＋進度條即時更新，跑完變勾勾 */
+.apply-spinner{display:inline-block;width:16px;height:16px;border-radius:50%;
+  border:2.5px solid rgba(37,99,235,.25);border-top-color:#2563eb;
+  animation:apply-spin .7s linear infinite;vertical-align:-3px;flex:none}
+.btn.primary .apply-spinner,.bc-apply .apply-spinner{
+  border-color:rgba(255,255,255,.35);border-top-color:#fff}
+@keyframes apply-spin{to{transform:rotate(360deg)}}
+.apply-status{display:flex;gap:12px;align-items:flex-start;
+  border:1.5px solid #9db9e8;background:#eef4fd;border-radius:14px;
+  padding:13px 15px;margin:12px 0;color:#26324a;font-size:14.5px;line-height:1.7}
+.apply-status .apply-spinner{width:22px;height:22px;border-width:3px;margin-top:2px}
+.apply-status .as-icon{font-size:20px;line-height:1.2;flex:none}
+.apply-status .as-main{flex:1;min-width:0}
+.apply-status.done{border-color:#9fd3b8;background:var(--green-soft);color:#14532d}
+.apply-status.error,.apply-status.notapplied{border-color:#f0d9a8;background:#fdf6e9;color:#5c4a1f}
+.apply-status .progress-track{background:#dbeafe;margin-top:8px}
+.apply-status .progress-fill{background:linear-gradient(90deg,#2563eb,#60a5fa,#2563eb);
+  background-size:200% 100%;animation:apply-flow 1.2s linear infinite}
+@keyframes apply-flow{to{background-position:-200% 0}}
+tr.applying-row td{background:#eef4fd}
+tr.applied-row td{background:#e9f7ef}
+.btn.applying,.bc-apply.applying{opacity:.85;cursor:wait}
+@media (prefers-reduced-motion:reduce){
+  .apply-spinner,.apply-status .progress-fill{animation:none}}
+@media(max-width:680px){.chat-log .base-opt-inline{width:96%;max-width:96%}
+  .base-opt-inline>summary{padding:13px 14px}.base-opt-inline-body{padding:2px 13px 14px}}
 .auto-opt h4{margin:18px 0 8px;font-size:15.5px}
 .auto-opt-apply{margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .wf-latest-panel{margin-top:14px}
@@ -2580,7 +2630,7 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   director:{status:"loading",count:0,parsedCount:0,generated:"",importedAt:null,summaries:{}},
   directorImport:{busy:false,text:"",pct:null,msg:""}, directorClearArmed:false,
   btRunning:false, btText:"", btPct:0, manualTrials:{},
-  aiOpt:{running:false,direction:"",progress:"",results:null,note:"",fieldCheck:null},
+  aiOpt:{running:false,direction:"",progress:"",results:null,note:"",fieldCheck:null}, baseOptInline:null, applyStatus:null,
   autoOptLoop:{running:false,stopRequested:false,rounds:10,progress:"",note:"",session:null,confirmApply:false,instruction:"",model:"gemini",branchTop:3},
   fixedSignal:{running:false,progress:"",note:"",error:""},
   optSub:"overview", optRulesOpen:false, optBranchOpen:false, optAdvOpen:false, optFailedOpen:true,
@@ -9677,7 +9727,7 @@ function runAiOptimization(st,direction,opts){
      不用先套用、不看研究方向關鍵字換預設版；留在 AI 研究
      原地跑條件排列組合，不跳「AI 優化」頁籤。 */
   var baseFixedFlow=!!opts.baseConditions;
-  if(!baseFixedFlow) ui.aiOpt.direction=direction;
+  if(!baseFixedFlow){ ui.aiOpt.direction=direction; ui.baseOptInline=null; }
   var goal=goalOf(st);
   if(direction&&!baseFixedFlow) goal.direction=direction;
   var useCandidate=!baseFixedFlow&&/未命名|最佳候選/.test(direction);
@@ -12641,7 +12691,8 @@ function autoOptApplyHTML(session){
     var appliedName=session.appliedStrategyName||session.strategyName;
     if(session.applyingBacktest)
       return '<div class="auto-opt-apply"><p class="small" style="margin:0">'+
-        '<b>最佳版已代入「'+esc(appliedName)+'」，正在自動跑回測…</b>'+
+        applySpinnerHTML()+
+        '<b>最佳版已代入「'+esc(appliedName)+'」，套用回測中…</b>'+
         '完成後跳報告頁顯示結果，請保持網頁開著。</p>'+
         '<div id="btProgressWrap" style="margin-top:10px">'+
         '<div class="small muted" id="btProgressText">'+
@@ -15990,10 +16041,192 @@ function optMemoryStatusHTML(st){
         :'；目前還沒有最佳組合紀錄')+'。</p>';
   }catch(e){ return ""; }
 }
-/* 研究對話原地狀態：固定基礎條件排列組合在這一頁跑，
-   進度直接顯示在研究對話上方，不用跳到「AI 優化」頁籤；
-   完整比較表在上方「條件排列組合」區塊。 */
+/* 固定基礎自動優化字卡下方展開區（King 定版）：在圖一字卡
+   按「以這組為固定基礎，自動優化」後，跑出來的狀況（進度）
+   和結果（最高年化字卡＋條件組合比較表）就出現在這張字卡
+   的正下方，不跳頁籤、不跑到上方區塊、也不另外冒一則新
+   訊息到對話最上面。進行中展開看進度，跑完自動展開結果，
+   看完點標題列或「收摺這區」收起來；收摺狀態記在
+   ui.baseOptInline，重繪（進度更新）不會自己又展開，
+   只有跑完那一刻會展開一次。錨點記住是從哪張卡按的：
+   研究對話試跑字卡（chat＋trialId）、條件格下方試跑結果卡
+   （trial＋trialId）、條件格「以目前整組為固定基礎」按鈕
+   （current）、研究對話其他字卡的同名按鈕（chat-current＋
+   訊息時間），只出現在按的那一處，不重複。 */
+function baseOptInlineActive(st){
+  var a=ui.baseOptInline;
+  return !!(a&&st&&a.strategyId===st.id);
+}
+/* 錨點字卡還在畫面上嗎：試跑卡被新試跑取代、或對話訊息被
+   擠掉時，字卡下方展開區無處可放，上方「條件排列組合」
+   面板要改回顯示完整結果，不能把結果藏起來。 */
+function baseOptInlinePlaced(st){
+  var a=ui.baseOptInline;
+  if(!baseOptInlineActive(st)) return false;
+  if(a.source==="current") return true;
+  if(a.source==="trial")
+    return !!(ui.lastTrial&&ui.lastTrial.strategyId===st.id&&
+      ui.lastTrial.trialId===a.trialId);
+  var chat=researchOf(st).chat||[];
+  return chat.some(function(m){
+    if(m.role!=="bot") return false;
+    if(a.source==="chat")
+      return String(m.html||"").indexOf(
+        'data-manual-base-opt="'+a.trialId+'"')>=0;
+    if(a.source==="chat-current")
+      return String(m.ts)===String(a.msgTs)&&
+        String(m.html||"").indexOf("data-base-opt-current")>=0;
+    return false;
+  });
+}
+/* 套用狀態（King 定版）：按「套用這一組並回測」後像跑參數
+   一樣用動態圖示顯示狀態——該列按鈕轉圈＋「套用回測中…」、
+   結果上方狀態列轉圈＋進度條跟著回測進度走，跑完變
+   「✓ 已套用」，沒跑成明說並可再試。狀態記在 ui.applyStatus，
+   對準是哪一列／哪一版，不會整表一起轉。 */
+function applySpinnerHTML(){
+  return '<span class="apply-spinner" aria-hidden="true"></span> ';
+}
+function applyStatusCurrent(st){
+  var a=ui.applyStatus;
+  if(!a||!st||a.strategyId!==st.id) return null;
+  if((a.phase==="done"||a.phase==="notapplied")&&a.condsText&&
+      a.condsText!==appliedCondsText(researchOf(st).conditions,st.params))
+    return null; /* 條件已改掉，舊的套用狀態標記不再成立 */
+  return a;
+}
+function applyStatusHTML(st){
+  var a=applyStatusCurrent(st);
+  if(!a) return "";
+  var pct=Math.round((ui.btPct||0)*100);
+  if(a.phase==="running")
+    return '<div class="apply-status" role="status" aria-live="polite">'+
+      applySpinnerHTML()+
+      '<div class="as-main"><b>套用回測中…</b>正在套用「'+
+      esc(a.label||"這一組")+'」'+
+      (a.condsText?'（'+esc(a.condsText)+'）':"")+
+      '，條件已填入條件格，正在跑回測，完成後跳報告頁。'+
+      '<div class="small apply-status-text"><span class="apply-status-msg">'+
+      esc(ui.btText||"準備回測…")+'</span>'+
+      ' <span class="apply-status-pct">'+pct+'%</span></div>'+
+      '<div class="progress-track"><div class="progress-fill '+
+      'apply-status-fill" style="width:'+pct+'%"></div></div>'+
+      '</div></div>';
+  if(a.phase==="done")
+    return '<div class="apply-status done" role="status">'+
+      '<span class="as-icon" aria-hidden="true">✓</span>'+
+      '<div class="as-main"><b>已套用「'+esc(a.label||"這一組")+'」</b>'+
+      (a.msg?esc(a.msg):"並回測完成，報告、持股與交易紀錄已更新為這一版。")+
+      '</div></div>';
+  if(a.phase==="notapplied")
+    return '<div class="apply-status notapplied" role="status">'+
+      '<span class="as-icon" aria-hidden="true">○</span>'+
+      '<div class="as-main"><b>未套用「'+esc(a.label||"這一組")+
+      '」（未贏先前，維持先前結果）</b>'+
+      esc(a.msg||"綜合評分沒有贏先前，報告維持先前結果。")+
+      '</div></div>';
+  return '<div class="apply-status error" role="alert">'+
+    '<span class="as-icon" aria-hidden="true">⚠</span>'+
+    '<div class="as-main"><b>已套用「'+esc(a.label||"這一組")+
+    '」的條件，但回測沒有跑成。</b>'+
+    esc(a.msg||"報告仍是套用前的舊結果，不要當成這一版績效。")+
+    '</div></div>';
+}
+function applyRowPhase(st,res,idx){
+  var a=applyStatusCurrent(st);
+  if(!a||a.kind!=="ai-row"||a.resultsRef!==res||a.idx!==idx)
+    return null;
+  return a.phase;
+}
+function aiApplyBtnHTML(st,res,idx,text,clsName,style){
+  var phase=applyRowPhase(st,res,idx);
+  var a=applyStatusCurrent(st);
+  var busy=ui.btRunning||ui.aiOpt.running||ui.autoOptLoop.running||
+    ui.fixedSignal.running;
+  var label=text, dis=busy, cls=clsName;
+  if(phase==="running"){
+    label=applySpinnerHTML()+"套用回測中…"; dis=true; cls+=" applying";
+  }else if(phase==="done"){
+    label="✓ 已套用這一組"; dis=true;
+  }else if(phase==="error"&&!busy){
+    label="⚠ 再試一次套用並回測";
+  }
+  return '<button type="button" class="'+cls+'" data-ai-apply="'+idx+'"'+
+    (style?' style="'+style+'"':"")+(dis?" disabled":"")+
+    (phase==="running"?' aria-live="polite"':"")+'>'+label+'</button>';
+}
+function baseOptInlineHTML(st,source,trialId,msgTs){
+  var a=ui.baseOptInline;
+  if(!a||a.strategyId!==st.id||a.source!==source) return "";
+  if((source==="chat"||source==="trial")&&
+      (!trialId||a.trialId!==trialId)) return "";
+  if(source==="chat-current"&&
+      (!msgTs||String(a.msgTs)!==String(msgTs))) return "";
+  var ao=ui.aiOpt||{};
+  var res=a.resultsRef||null;
+  var isCurrent=!!(res&&ao.results===res);
+  var running=!!(a.phase==="running"&&ao.running&&isCurrent);
+  var phase=running?"running":a.phase;
+  var rows=(res&&res.rows)||[];
+  var note=a.finalNote||(isCurrent?ao.note:"")||"";
+  var applying=applyStatusCurrent(st);
+  var isApplying=!!(applying&&applying.phase==="running");
+  var status=isApplying?"套用回測中"
+    :(phase==="running"?"進行中"
+    :(phase==="done"?"已跑完":"沒有跑成"));
+  var title=phase==="running"
+    ?"自動優化進行中（就在這張字卡下面）"
+    :(phase==="done"?"自動優化結果（跑完已展開，看完可收摺）"
+      :"自動優化沒有跑成（原因在下面）");
+  var pct=null;
+  if(running){
+    var pm=String(ao.progress||"").match(/第\s*(\d+)\s*／\s*(\d+)\s*組/);
+    if(pm&&+pm[2]>0) pct=Math.min(100,Math.round(+pm[1]/+pm[2]*100));
+    else if(rows.length) pct=Math.min(96,Math.round(rows.length/26*100));
+  }
+  var body='<p>固定基礎：<b>'+(a.itemsHTML||esc(a.fixedText||""))+'</b>。'+
+    '這組條件與參數整組固定不可拿掉、換股方式鎖定，AI 把其他'+
+    '所有有資料的條件以不同子集排列組合加進來逐批真回測'+
+    '（24 組新組合，分 3 批），不優化參數、不改持股／出場／'+
+    '換股；年化高於上次最佳才算新最佳。報告、持股與交易'+
+    '紀錄維持先前結果，沒有被覆蓋；覺得報酬率可以了，按'+
+    '結果列「套用這一組並回測」才寫入，還想調整就按該列'+
+    '「帶回條件格再調整（不套用）」，再加固定條件後再按一次優化。</p>';
+  if(a.errorHTML) body+=a.errorHTML;
+  if(running)
+    body+='<div role="status"><b>'+esc(ao.progress||"全市場真跑中…")+'</b>'+
+      '<div class="small muted">已跑出 '+rows.length+' 列，下方比較表即時更新；'+
+      '網頁要開著跑，關掉或重新整理就停止。跑完這一區會自動展開結果，'+
+      '看完可以收摺起來。</div>'+
+      (pct!=null?'<div class="progress-track"><div class="progress-fill" style="width:'+
+        pct+'%"></div></div>':"")+'</div>';
+  if(!running&&note)
+    body+='<p>'+esc(note)+'</p>';
+  if(rows.length)
+    body+=aiOptResultsHTML(st,res,running);
+  body+='<div class="msg-actions">'+
+    '<button type="button" class="btn" data-base-opt-collapse="1">收摺這區</button>'+
+    '<span class="small muted">收摺後點上方標題列即可再展開，結果不會消失。</span></div>';
+  return '<details class="base-opt-inline" id="baseOptInline"'+
+    (a.open?" open":"")+' aria-label="自動優化狀況與結果（字卡下方）">'+
+    '<summary><span>'+title+'</span>'+
+    '<span class="boi-status'+(phase==="done"&&!isApplying?" done":(phase==="error"?" error":""))+'">'+
+    (isApplying?applySpinnerHTML():"")+status+
+    (isApplying?' <span class="apply-status-pct">'+
+      Math.round((ui.btPct||0)*100)+'%</span>':"")+'</span>'+
+    '<span class="boi-hint">點這列收摺／展開</span>'+
+    '<span class="boi-chev" aria-hidden="true">▾</span></summary>'+
+    '<div class="base-opt-inline-body">'+body+'</div></details>';
+}
+function scrollBaseOptInline(){
+  var el=document.getElementById("baseOptInline");
+  if(el) el.scrollIntoView({behavior:"smooth",block:"start"});
+}
+/* 研究對話原地狀態（舊路徑備援）：從字卡按的固定基礎自動
+   優化改顯示在字卡正下方展開區，這裡不再重複；只有沒有
+   字卡錨點的舊紀錄才用這條狀態列。 */
 function baseOptStatusHTML(st){
+  if(baseOptInlinePlaced(st)) return "";
   var ao=ui.aiOpt||{}, res=ao.results;
   if(!res||!res.baseFixedFlow) return "";
   if(ao.running)
@@ -16003,16 +16236,16 @@ function baseOptStatusHTML(st){
       '<div class="small muted">固定基礎那組不可拿掉，AI 把其他'+
       '有資料的條件排列組合加進來；已跑出 '+
       ((res.rows&&res.rows.length)||0)+' 列，完整進度與比較表在'+
-      '上方「條件排列組合」區塊。網頁要開著跑，關掉就停止。</div>'+
+      '「條件排列組合」區塊。網頁要開著跑，關掉就停止。</div>'+
       '<div class="msg-actions"><button type="button" class="btn" '+
-      'data-goto-ai-opt-panel="1">看條件排列組合進度（本頁上方）</button>'+
+      'data-goto-ai-opt-panel="1">看條件排列組合進度</button>'+
       '</div></div>';
   if(res.rows&&res.rows.length)
     return '<div class="base-opt-status" role="status">'+
       '<b>條件排列組合已跑完（固定基礎那組）</b>'+
-      '<div>'+esc(ao.note||"結果在上方條件組合比較表。")+'</div>'+
+      '<div>'+esc(ao.note||"結果在條件組合比較表。")+'</div>'+
       '<div class="msg-actions"><button type="button" class="btn primary" '+
-      'data-goto-ai-opt-panel="1">看條件組合比較表（本頁上方）</button>'+
+      'data-goto-ai-opt-panel="1">看條件組合比較表</button>'+
       '</div></div>';
   return "";
 }
@@ -16042,9 +16275,10 @@ function trialResultHTML(st){
        '），下面數字是上一組試跑的；改好後按「先試跑這一組」跑新的一版，'+
        '或直接以目前整組為固定基礎按自動優化。'
       :'條件還留在上方格子裡：可以再加條件重新試跑，'+
-       '或以這組為固定基礎按自動優化，讓 AI 組合其他條件；'+
-       '加了新想法（固定條件）後再按一次優化也可以。'+
-       '覺得報酬率可以了，再按「套用這一組」。')+
+       '或以這組為固定基礎按自動優化，讓 AI 組合其他條件，'+
+       '跑出來的狀況與結果就出現在這張卡下面，跑完自動展開、'+
+       '看完可以收摺起來；加了新想法（固定條件）後再按一次'+
+       '優化也可以。覺得報酬率可以了，再按「套用這一組」。')+
     '</div>'+
     '<div class="metric-row">'+
     '<div class="metric-cell"><div class="k">年化報酬（試跑・'+esc(t.cmpLabel||"全期間")+'）</div><div class="v num '+cls(m.cagr)+'">'+fmtPct(m.cagr)+'</div></div>'+
@@ -16052,16 +16286,28 @@ function trialResultHTML(st){
     '<div class="metric-cell"><div class="k">最大回撤（試跑）</div><div class="v num '+cls(m.maxDD)+'">'+fmtPct(m.maxDD)+'</div></div>'+
     '<div class="metric-cell"><div class="k">波動率（試跑）</div><div class="v num">'+fmtPct(m.vol).replace("+","")+'</div></div></div>'+
     '<div class="msg-actions">'+
-    '<button type="button" class="btn primary" data-manual-apply="'+t.trialId+'"'+(busy?" disabled":"")+'>套用這一組</button>'+
+    (function(){
+      var a=ui.applyStatus;
+      var ph=(a&&a.kind==="manual"&&a.trialId===t.trialId)?a.phase:null;
+      if(ph==="running")
+        return '<button type="button" class="btn primary applying" disabled '+
+          'aria-live="polite">'+applySpinnerHTML()+'套用回測中…</button>';
+      if(ph==="done")
+        return '<button type="button" class="btn primary" disabled>✓ 已套用這一組</button>';
+      return '<button type="button" class="btn primary" data-manual-apply="'+
+        t.trialId+'"'+(busy?" disabled":"")+'>'+
+        (ph==="error"?"⚠ 再試一次套用":"套用這一組")+'</button>';
+    })()+
     '<button type="button" class="btn" data-manual-base-opt="'+t.trialId+'"'+(busy?" disabled":"")+'>以這組為固定基礎，自動優化</button>'+
     '<button type="button" class="btn" data-goto-cond-grid="1">繼續加條件</button>'+
     '<button type="button" class="btn" data-goto-report="1">看完整報告（先前結果）</button>'+
-    '</div></section>';
+    '</div></section>'+
+    baseOptInlineHTML(st,"trial",t.trialId);
 }
-function aiOptPanelHTML(st){
-  var ao=ui.aiOpt||{};
-  var fieldHTML="";
-  var res=ao.results;
+/* 條件排列組合結果（最高年化字卡＋波段／趨勢並列＋比較表）：
+   上方「條件排列組合」面板與字卡下方展開區共用同一份，
+   res 可傳字卡那次的結果物件，之後再跑別的優化也不會串掉。 */
+function aiOptResultsHTML(st,res,running){
   var tableHTML="";
   if(res&&res.rows&&res.rows.length){
     /* 最高年化報酬單獨選出來（和綜合評分選出的最穩版本分開）：
@@ -16073,7 +16319,7 @@ function aiOptPanelHTML(st){
       if(topIdx<0||row.metrics.cagr>res.rows[topIdx].metrics.cagr) topIdx=i;
     });
     var topCard="";
-    if(topIdx>=0&&!ao.running){
+    if(topIdx>=0&&!running){
       var top=res.rows[topIdx], tm=top.metrics;
       var stableRow=res.rows.filter(function(x){return x.best;})[0];
       topCard='<div class="best-cagr-card" aria-label="最高年化報酬">'+
@@ -16091,11 +16337,12 @@ function aiOptPanelHTML(st){
             fmtPct(stableRow.metrics.cagr)+'、最大回撤 '+fmtPct(stableRow.metrics.maxDD)+
             '），定稿前請對照下方條件組合比較表與回撤，不要只挑單一尖峰。':""))+
         '</div></div>'+
-        '<button type="button" class="bc-apply" data-ai-apply="'+topIdx+'">套用最高年化版並回測</button>'+
-        '<button type="button" class="btn" data-ai-tobuilder="'+topIdx+'">帶回條件格再調整（不套用）</button></div>';
+        aiApplyBtnHTML(st,res,topIdx,"套用最高年化版並回測","bc-apply")+
+        '<button type="button" class="btn" data-ai-tobuilder="'+topIdx+'"'+
+        (ui.btRunning?" disabled":"")+'>帶回條件格再調整（不套用）</button></div>';
     }
     var stylePick="";
-    if(!ao.running){
+    if(!running){
       var styleGoal=goalOf(st);
       stylePick=stylePickHTML(res.rows.map(function(row,i){
         return {conditions:row.conditions,params:row.params,
@@ -16103,19 +16350,27 @@ function aiOptPanelHTML(st){
           avgHoldDays:row.avgHoldDays,
           score:row.metrics?aiOptScore(row.metrics,row.avgHoldDays,styleGoal):null,
           label:"編號 "+(i+1)+"・"+row.group+"・"+row.name,
-          applyHTML:'<button type="button" class="btn primary" data-ai-apply="'+i+'">套用這一版並回測</button> '+
-            '<button type="button" class="btn" data-ai-tobuilder="'+i+'">帶回條件格再調整（不套用）</button>'};
+          applyHTML:aiApplyBtnHTML(st,res,i,"套用這一版並回測","btn primary")+' '+
+            '<button type="button" class="btn" data-ai-tobuilder="'+i+'"'+
+            (ui.btRunning?" disabled":"")+'>帶回條件格再調整（不套用）</button>'};
       }),res.split?"訓練期":"全期間");
     }
     var body=res.rows.map(function(row,i){
       var m=row.metrics;
-      return '<tr'+(row.best?' style="background:#fdf6e9"':"")+'>'+
+      var rowPhase=applyRowPhase(st,res,i);
+      return '<tr'+(rowPhase==="running"?' class="applying-row"'
+          :(rowPhase==="done"?' class="applied-row"'
+          :(row.best?' style="background:#fdf6e9"':"")))+'>'+
         '<td class="num"><b>'+(i+1)+'</b></td>'+
         '<td class="l"><b>'+esc(row.group)+'</b><br>'+esc(row.name)+
         (row.best?' <span class="cond-badge wait">最穩版本</span>':"")+
         (i===topIdx?' <span class="cond-badge none" style="background:#fdf4f4;color:var(--red-dark)">最高年化</span>':"")+
         (row.sameAsBase?' <span class="cond-badge wait">與基準版相同</span>':"")+
         (row.status==="notrade"?' <span class="cond-badge wait">無交易</span>':"")+
+        (rowPhase==="running"?' <span class="cond-badge blank">'+
+          applySpinnerHTML()+'套用回測中</span>'
+          :(rowPhase==="done"?' <span class="cond-badge ok">✓ 已套用</span>'
+          :(rowPhase==="error"?' <span class="cond-badge wait">⚠ 套用未完成</span>':"")))+
         '<br><span class="small muted">全部條件：'+
         esc(appliedCondsText(row.conditions,row.params))+
         '（套用後依序填入上方條件格）</span>'+
@@ -16126,12 +16381,17 @@ function aiOptPanelHTML(st){
         '<td class="num '+(m?cls(m.maxDD):"")+'">'+(m?fmtPct(m.maxDD,2):"—")+'</td>'+
         '<td class="num">'+(row.avgHoldDays!=null?Math.round(row.avgHoldDays)+" 天":"—")+'</td>'+
         '<td>'+((row.status==="done"||row.status==="notrade")
-          ?'<button type="button" class="btn'+(row.best?" primary":"")+
-            '" data-ai-apply="'+i+'" style="padding:4px 12px">套用這一組並回測</button> '+
-            '<button type="button" class="btn" data-ai-tobuilder="'+i+'" style="padding:4px 12px">帶回條件格再調整（不套用）</button>'
+          ?aiApplyBtnHTML(st,res,i,"套用這一組並回測",
+              "btn"+(row.best?" primary":""),"padding:4px 12px")+' '+
+            '<button type="button" class="btn" data-ai-tobuilder="'+i+
+            '" style="padding:4px 12px"'+(ui.btRunning?" disabled":"")+
+            '>帶回條件格再調整（不套用）</button>'
           :'<span class="small muted">已跳過</span>')+'</td></tr>';
     }).join("");
-    tableHTML=topCard+stylePick+'<h4 style="margin:16px 0 6px">條件組合比較表（研究方向：'+
+    var applyBanner=(applyStatusCurrent(st)&&
+      ui.applyStatus.kind==="ai-row"&&ui.applyStatus.resultsRef===res)
+      ?applyStatusHTML(st):"";
+    tableHTML=applyBanner+topCard+stylePick+'<h4 style="margin:16px 0 6px">條件組合比較表（研究方向：'+
       esc(res.direction)+(res.candidate?"，基準為未命名1最佳候選":(res.preset?"，基準為成長股波段正式版":""))+
       (res.split?'・只用訓練期比較':"")+'）</h4>'+
       (res.dupSkipped&&res.dupSkipped.length
@@ -16153,11 +16413,22 @@ function aiOptPanelHTML(st){
             .filter(function(v){return !!v;})
           :null):"");
   }
+  return tableHTML;
+}
+function aiOptPanelHTML(st){
+  var ao=ui.aiOpt||{};
+  var fieldHTML="";
+  var res=ao.results;
+  /* 這次是從字卡按的固定基礎自動優化：狀況與結果只出現在
+     那張字卡下面（跑完展開、可收摺），這裡不重複顯示，
+     只留指引按鈕帶回字卡下方展開區。 */
+  var inlineActive=baseOptInlinePlaced(st);
+  var tableHTML=inlineActive?"":aiOptResultsHTML(st,res,ao.running);
   return '<section class="fund-panel" id="aiOptPanel" aria-label="條件排列組合">'+
     '<div class="gemini-head"><h3>條件排列組合</h3>'+
     '<span class="gemini-status'+(ao.running?" on":"")+'">'+
     (ao.running?"排列組合真跑中…":"原條件固定，排列組合其他條件")+'</span></div>'+
-    '<p><b>這裡是 AI 研究的條件排列組合</b>：原本條件整組固定（條件與參數都不動、不優化參數、不改持股／出場／換股），AI 把其他所有有資料的條件以不同子集排列組合加進來，逐批真回測（每按一次跑 24 組新組合，分 3 批；批與批之間以目前最佳組合為基礎再往上配對）。「AI 優化」頁籤跑的是另一種——條件整組不增減、只把條件下的參數重新排列組合；研究對話按「以這組為固定基礎，直接做 AI 優化」連的是這裡的條件排列組合，就在這一頁開始，不跳過去'+
+    '<p><b>這裡是 AI 研究的條件排列組合</b>：原本條件整組固定（條件與參數都不動、不優化參數、不改持股／出場／換股），AI 把其他所有有資料的條件以不同子集排列組合加進來，逐批真回測（每按一次跑 24 組新組合，分 3 批；批與批之間以目前最佳組合為基礎再往上配對）。「AI 優化」頁籤跑的是另一種——條件整組不增減、只把條件下的參數重新排列組合；研究對話按「以這組為固定基礎，直接做 AI 優化」連的是這裡的條件排列組合，就在這一頁開始，不跳過去，跑出來的狀況與結果出現在你按的那張字卡下面，跑完自動展開、看完可以收摺起來'+
     (res&&res.baseFixedFlow&&res.baseConds
       ?'。<b>固定基礎'+(ao.running?"進行中":"（最近一次）")+'：</b>'+
        esc(freqSwap(res.baseParams&&res.baseParams.rebalance))+'、'+
@@ -16179,16 +16450,35 @@ function aiOptPanelHTML(st){
     '<button type="button" class="btn primary" id="runAiOpt"'+
     (ao.running||ui.btRunning||ui.autoOptLoop.running?" disabled":"")+'>'+
     (ao.running?"AI 優化真跑中…":"試出最好設定（自動優化）")+'</button>'+
-    '<button type="button" class="btn" id="applyGrowthPreset"'+
-    (ao.running||ui.btRunning||ui.autoOptLoop.running?" disabled":"")+
-    ' aria-label="一鍵套用成長股波段正式版並跑回測">成長股波段正式版（一鍵套用）</button>'+
-    '<button type="button" class="btn" id="applyCandidatePreset"'+
-    (ao.running||ui.btRunning||ui.autoOptLoop.running?" disabled":"")+
-    ' aria-label="一鍵套用未命名1最佳候選並跑回測">未命名1最佳候選（一鍵套用）</button>'+
+    (function(){
+      var a=applyStatusCurrent(st);
+      function presetBtn(id,key,label){
+        var ph=(a&&a.kind==="preset"&&a.key===key)?a.phase:null;
+        var dis=ao.running||ui.btRunning||ui.autoOptLoop.running;
+        var txt=label+"（一鍵套用）", cls="btn";
+        if(ph==="running"){ txt=applySpinnerHTML()+"套用回測中…"; dis=true; cls+=" applying"; }
+        else if(ph==="done"){ txt="✓ 已套用"+label; dis=true; }
+        else if(ph==="notapplied"&&!dis){
+          txt="○ 未套用（未贏先前），再按一次套用"+label; }
+        else if(ph==="error"&&!dis){ txt="⚠ 再試一次套用"+label; }
+        return '<button type="button" class="'+cls+'" id="'+id+'"'+
+          (dis?" disabled":"")+' aria-label="一鍵套用'+label+'並跑回測">'+txt+'</button>';
+      }
+      return presetBtn("applyGrowthPreset","growth","成長股波段正式版")+
+        presetBtn("applyCandidatePreset","candidate","未命名1最佳候選");
+    })()+
     '<span class="small muted">一鍵套用會把條件與參數填入上方條件欄，已匯入股價資料庫就直接跑回測（比先前好直接套用，較差留一鍵套用按鈕）；營業利益成長需補充資料庫、稅後淨利成長需歷史基本面，未匯入會明說未納入。下方快捷選項由 AI 依目前策略自動生成（含波段與趨勢），不是固定幾項；按「AI 重新生成快捷選項」換一組。</span></div>'+
+    ((applyStatusCurrent(st)&&ui.applyStatus.kind==="preset")
+      ?applyStatusHTML(st):"")+
     quickGenHTML(st,"data-followup")+
-    (ao.progress?'<p class="small" style="margin:10px 0 0">'+esc(ao.progress)+'</p>':"")+
-    (ao.note?'<p class="small" style="margin:10px 0 0">'+esc(ao.note)+'</p>':"")+
+    (inlineActive
+      ?'<p class="small" style="margin:10px 0 0"><b>這次固定基礎自動優化的狀況與結果在你按的那張字卡下面</b>（'+
+       (ao.running?"進行中，進度在那裡即時更新":"已跑完並展開")+
+       '，看完可以收摺起來），這裡不重複顯示。</p>'+
+       '<div class="gemini-actions"><button type="button" class="btn primary" '+
+       'data-goto-base-opt-inline="1">回到字卡下面看'+(ao.running?"進度":"結果")+'</button></div>'
+      :(ao.progress?'<p class="small" style="margin:10px 0 0">'+esc(ao.progress)+'</p>':"")+
+       (ao.note?'<p class="small" style="margin:10px 0 0">'+esc(ao.note)+'</p>':""))+
     fieldHTML+tableHTML+'</section>';
 }
 function dataQualityHTML(){
@@ -16492,6 +16782,14 @@ function researchHTML(st){
     var html=String(m.html||"").replace(
       /<button type="button" class="btn primary" data-manual-apply="([^"]+)">(一鍵套用這次條件|套用這一組)<\/button>/g,
       function(all,trialId,label){
+        var a=ui.applyStatus;
+        if(a&&a.kind==="manual"&&a.trialId===trialId){
+          if(a.phase==="running")
+            return '<button type="button" class="btn primary applying" disabled '+
+              'aria-live="polite">'+applySpinnerHTML()+'套用回測中…</button>';
+          if(a.phase==="done")
+            return '<button type="button" class="btn primary" disabled>✓ 已套用這一組</button>';
+        }
         return manualTrialLive(st,trialId)?all:
           '<button type="button" class="btn" disabled>'+label+'（已過期，請重新試跑）</button>';
       }).replace(
@@ -16500,8 +16798,24 @@ function researchHTML(st){
         return manualTrialLive(st,trialId)?all:
           '<button type="button" class="btn" disabled>以這組為固定基礎，'+label+'（已過期，請重新試跑）</button>';
       });
-    return '<div class="msg bot"><div class="msg-time">回覆時間：'+
-      esc(fmtMsgTime(m.ts))+'</div>'+html+'</div>';
+    /* 從這張字卡按自動優化：狀況與結果就接在這張字卡正下方
+       展開（King 定版），不另外冒新訊息到最上面。試跑字卡
+       用 trialId 對錨，其他字卡的同名按鈕用訊息時間對錨。 */
+    var inline="";
+    var anchor=ui.baseOptInline;
+    if(anchor&&anchor.strategyId===st.id){
+      if(anchor.source==="chat"&&anchor.trialId&&
+          String(m.html||"").indexOf(
+            'data-manual-base-opt="'+anchor.trialId+'"')>=0)
+        inline=baseOptInlineHTML(st,"chat",anchor.trialId);
+      else if(anchor.source==="chat-current"&&
+          String(anchor.msgTs)===String(m.ts)&&
+          String(m.html||"").indexOf("data-base-opt-current")>=0)
+        inline=baseOptInlineHTML(st,"chat-current",null,m.ts);
+    }
+    return '<div class="msg bot" data-chat-ts="'+esc(m.ts||"")+
+      '"><div class="msg-time">回覆時間：'+
+      esc(fmtMsgTime(m.ts))+'</div>'+html+'</div>'+inline;
   }).join("");
   var hasKey=!!getGeminiKey(), model=getGeminiModel();
   var modelList=(ui.geminiModels&&ui.geminiModels.length)?ui.geminiModels:GEMINI_PRESET_MODELS;
@@ -16576,7 +16890,9 @@ function researchHTML(st){
       '① 選好條件，按「先試跑這一組」跑出一版報酬率，<b>還不套用</b>，'+
       '報告維持先前結果；② 看完數字可以再加條件重新試跑，'+
       '或按「以目前整組為固定基礎，自動優化」，你選的條件全部固定、'+
-      'AI 去組合其他條件（條件排列組合）；③ 優化結果可以帶回條件格、'+
+      'AI 去組合其他條件（條件排列組合），跑出來的狀況與結果就'+
+      '出現在你按的那張字卡下面，跑完自動展開、看完可以收摺'+
+      '起來；③ 優化結果可以帶回條件格、'+
       '再加你想固定的條件、再按一次優化；④ 覺得報酬率可以了，'+
       '再按「套用」才寫入策略與報告。</div>'+
       '<button type="button" class="builder-cta'+(ready?" ready":"")+'" id="applyConditions" '+(ready&&!ui.btRunning&&!ui.aiOpt.running&&!ui.autoOptLoop.running?"":"disabled")+'>'+
@@ -16584,6 +16900,7 @@ function researchHTML(st){
       '<button type="button" class="btn" data-base-opt-current="1" style="width:100%;justify-content:center;padding:13px 14px"'+
         (ready&&!ui.btRunning&&!ui.aiOpt.running&&!ui.autoOptLoop.running?"":" disabled")+'>'+
         '以目前整組為固定基礎，自動優化（AI 組合其他條件）</button>'+
+      baseOptInlineHTML(st,"current")+
       trialResultHTML(st)+
     '</div></section>'+
     foldHTML("builderx","條件參數與其他操作","參數規則・資料支援・建立新策略・清除條件，要用到再打開",builderExtra)+
@@ -17578,6 +17895,11 @@ function bindResearch(st){
     var conds=r.conditions.map(function(c){
       return condLabel(c,st.params); }).join("、");
     var hasDb=!!(ui.priceDb&&ui.priceDb.count);
+    ui.applyStatus={strategyId:st.id,kind:"preset",
+      key:isGrowth?"growth":"candidate",label:name,
+      condsText:appliedCondsText(r.conditions,st.params),
+      phase:hasDb?"running":"done",
+      msg:hasDb?"":"已全部填入條件格，尚未匯入股價資料庫所以尚未回測。"};
     pushChat(st,"bot",null,'<p>已一鍵套用「<b>'+name+'</b>」：'+
       esc(conds)+'，'+freqSwap(st.params.rebalance)+'（換股方式已鎖定，不跳掉）、持股上限 '+(st.params.holdingsCount||20)+
       ' 檔、'+unitPhraseOf(st.params)+'。條件與參數已填入上方條件欄。</p>'+
@@ -17679,7 +18001,9 @@ function bindResearch(st){
       applyVersionOneClick({strategyId:st.id,
         conditions:row.conditions.slice(0,MAX_CONDITIONS),
         params:row.params,
-        label:"變體定稿（"+row.group+"・"+row.name+"）",
+        label:"編號 "+(idx+1)+"・"+row.group+"・"+row.name,
+        applyMeta:{kind:"ai-row",idx:idx,
+          resultsRef:ui.aiOpt.results},
         source:"條件排列組合變體定稿一鍵套用（"+row.group+"・"+row.name+"）"});
     });
   });
@@ -20909,6 +21233,12 @@ function setBtProgress(text,pct){
   if(wrap) wrap.style.display=ui.btRunning?"block":"none";
   if(t) t.textContent=ui.btText;
   if(bar) bar.style.width=Math.round(ui.btPct*100)+"%";
+  document.querySelectorAll(".apply-status-msg").forEach(function(el){
+    el.textContent=ui.btText||"準備回測…"; });
+  document.querySelectorAll(".apply-status-pct").forEach(function(el){
+    el.textContent=Math.round((ui.btPct||0)*100)+"%"; });
+  document.querySelectorAll(".apply-status-fill").forEach(function(el){
+    el.style.width=Math.round((ui.btPct||0)*100)+"%"; });
 }
 /* ---------- 一鍵套用任一版本（年化比原版好的結果處共用） ----------
    King 定版：所有年化比原本好的結果處都要有一鍵套用，含手改、
@@ -20942,15 +21272,30 @@ function versionApplyBtnHTML(strategyId,version,label,source,text,clsName){
   ui.versionApply[key]={strategyId:strategyId,
     conditions:cloneCondList(version.conditions),
     params:Object.assign({},version.params||{}),
-    label:label||"",source:source||""};
+    label:label||"",source:source||"",applyKey:key};
   var busy=ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running||
     ui.fixedSignal.running;
-  return '<button type="button" class="'+(clsName||"btn primary")+
-    '" data-version-apply="'+key+'"'+(busy?" disabled":"")+
+  var a=ui.applyStatus;
+  var phase=(a&&a.kind==="version"&&a.key===key&&
+    a.strategyId===strategyId)?a.phase:null;
+  if(phase==="done"&&a.condsText&&a.condsText!==
+      appliedCondsText(version.conditions,version.params))
+    phase=null;
+  var btnText=esc(text||"一鍵套用這版並回測"), dis=busy;
+  var cls=clsName||"btn primary";
+  if(phase==="running"){
+    btnText=applySpinnerHTML()+"套用回測中…"; dis=true; cls+=" applying";
+  }else if(phase==="done"){
+    btnText="✓ 已套用這一版"; dis=true;
+  }else if(phase==="error"&&!busy){
+    btnText="⚠ 再試一次套用並回測";
+  }
+  return '<button type="button" class="'+cls+
+    '" data-version-apply="'+key+'"'+(dis?" disabled":"")+
     ' title="一鍵套用這一版（'+
     esc(appliedCondsText(version.conditions,version.params))+
     '）：全部條件依序填入上方條件格，覆蓋目前策略的條件與參數，自動跑回測並跳報告頁">'+
-    esc(text||"一鍵套用這版並回測")+'</button>';
+    btnText+'</button>';
 }
 function applyVersionOneClick(entry){
   if(!entry) return;
@@ -20990,6 +21335,14 @@ function applyVersionOneClick(entry){
   state.activeId=st.id;
   st.updatedAt=Date.now(); save();
   var condsText=appliedCondsText(researchOf(st).conditions,st.params);
+  var meta=entry.applyMeta||{};
+  ui.applyStatus={strategyId:st.id,
+    kind:meta.kind||"version",idx:(meta.idx==null?null:meta.idx),
+    resultsRef:meta.resultsRef||null,key:entry.applyKey||null,
+    label:entry.label||"這一版",condsText:condsText,
+    phase:(!ui.priceDb||!ui.priceDb.count)?"done":"running",
+    msg:(!ui.priceDb||!ui.priceDb.count)
+      ?"已全部填入條件格，尚未匯入股價資料庫所以尚未回測。":""};
   if(!ui.priceDb||!ui.priceDb.count){
     pushChat(st,"bot",null,'<p><b>已一鍵套用「'+
       esc(entry.label||"這一版")+'」</b>，'+esc(condsText)+
@@ -21007,6 +21360,7 @@ function applyVersionOneClick(entry){
   runBacktestFlow(st).then(function(html){
     st.updatedAt=Date.now(); save();
     if(html.indexOf("回測完成")>=0){
+      if(ui.applyStatus) ui.applyStatus.phase="done";
       pushChat(st,"bot",null,'<p><b>已一鍵套用「'+
         esc(entry.label||"這一版")+'」並回測完成</b>，'+esc(condsText)+
         '，已全部填入「AI 研究」上方條件格。'+(rebNote?esc(rebNote):"")+'報告、持股與'+
@@ -21019,6 +21373,9 @@ function applyVersionOneClick(entry){
       renderAll(); window.scrollTo(0,0);
       toast("已一鍵套用並回測完成，看報告");
     }else{
+      if(ui.applyStatus){ ui.applyStatus.phase="error";
+        ui.applyStatus.msg="報告仍是套用前的舊結果，不要當成這一版績效；"+
+          "原因在研究對話，可再按一次套用重跑。"; }
       pushChat(st,"bot",null,'<p>已一鍵套用「'+
         esc(entry.label||"這一版")+'」的條件與參數（'+esc(condsText)+
         '，已全部填入上方條件格），但回測沒有跑成，'+
@@ -21027,6 +21384,9 @@ function applyVersionOneClick(entry){
       toast("已套用，但回測沒有跑成，原因在研究對話");
     }
   }).catch(function(e){
+    if(ui.applyStatus){ ui.applyStatus.phase="error";
+      ui.applyStatus.msg="回測沒有跑成："+((e&&e.message)||"未知錯誤")+
+        "。報告仍是套用前的舊結果，可再按一次套用重跑。"; }
     toast("已套用，但回測沒有跑成："+((e&&e.message)||"未知錯誤"));
     renderAll();
   });
@@ -21304,6 +21664,10 @@ function applyManualTrial(trialId){
     captureAppliedSnapshot(st,trial.metrics,
       trial.result.meta.avgHoldDays);
     delete ui.manualTrials[trialId];
+    ui.applyStatus={strategyId:st.id,kind:"manual",trialId:trialId,
+      label:"這次手改條件",
+      condsText:appliedCondsText(researchOf(st).conditions,st.params),
+      phase:"done",msg:"報告、持股與交易紀錄已更新為這次結果。"};
     if(ui.lastTrial&&ui.lastTrial.trialId===trialId) ui.lastTrial=null;
     ui.hoverIdx=null; ui.monthFilter=null; ui.tradePage=1;
     pushChat(st,"bot",null,'<p><b>已一鍵套用這次手改條件</b>（'+
@@ -21334,6 +21698,11 @@ function applyManualTrial(trialId){
     st.pendingManualTrials=st.pendingManualTrials.filter(
       function(t){ return !t||t.id!==trialId; });
   var pendText=appliedCondsText(researchOf(st).conditions,st.params);
+  ui.applyStatus={strategyId:st.id,kind:"manual",trialId:trialId,
+    label:"這次手改條件",condsText:pendText,
+    phase:(!ui.priceDb||!ui.priceDb.count)?"done":"running",
+    msg:(!ui.priceDb||!ui.priceDb.count)
+      ?"已全部填入條件格，尚未匯入股價資料庫所以尚未回測。":""};
   if(!ui.priceDb||!ui.priceDb.count){
     pushChat(st,"bot",null,'<p><b>已一鍵套用這次手改條件</b>（'+
       esc(pendText)+'，已全部填入上方條件格）。尚未匯入股價資料庫，'+
@@ -21353,15 +21722,20 @@ function applyManualTrial(trialId){
     pushChat(st,"bot",null,html);
     st.updatedAt=Date.now(); save();
     if(html.indexOf("回測完成")>=0){
+      if(ui.applyStatus) ui.applyStatus.phase="done";
       ui.tab="report"; ui.monthFilter=null; ui.tradePage=1;
       ui.hoverIdx=null;
       renderAll(); window.scrollTo(0,0);
       toast("已一鍵套用並回測完成，看報告");
     }else{
+      if(ui.applyStatus){ ui.applyStatus.phase="error";
+        ui.applyStatus.msg="報告仍是套用前的舊結果，原因在研究對話。"; }
       renderAll();
       toast("已套用條件，但回測沒有跑成，原因在研究對話");
     }
   }).catch(function(e){
+    if(ui.applyStatus){ ui.applyStatus.phase="error";
+      ui.applyStatus.msg="回測沒有跑成："+((e&&e.message)||"未知錯誤")+"。"; }
     toast("已套用條件，但回測沒有跑成："+((e&&e.message)||"未知錯誤"));
     renderAll();
   });
@@ -21380,8 +21754,9 @@ document.addEventListener("click",function(e){
    拿掉、換股方式鎖定，AI 把其他所有有資料的條件排列組合
    加進來逐批真回測；策略與報告不先被覆蓋，跑完由 King
    自己選套用定稿才寫入。試跑組保留著，之後想一鍵套用
-   原組也還按得下去。 */
-function startBaseOptFlow(st,conds,params){
+   原組也還按得下去。跑出來的狀況與結果出現在按的那張
+   字卡正下方，跑完自動展開，看完可以收摺起來。 */
+function startBaseOptFlow(st,conds,params,anchorOpts){
   if(ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running||
       ui.fixedSignal.running){
     toast("回測或 AI 優化進行中，先等它完成"); return;
@@ -21391,75 +21766,88 @@ function startBaseOptFlow(st,conds,params){
   }
   var fixed=fixBaseConditions(cloneJSON(conds),cloneJSON(params||{}));
   var items=condDiffListHTML([],{},fixed.conditions,fixed.params);
+  /* 錨點：記住是從哪張字卡／哪顆按鈕按的，狀況與結果就
+     出現在那張字卡正下方展開（King 定版），不再另外冒一則
+     新訊息到研究對話最上面，也不再叫 King 去上方區塊找。 */
+  anchorOpts=anchorOpts||{};
+  var anchor={strategyId:st.id,
+    source:anchorOpts.source||"current",
+    trialId:anchorOpts.trialId||null,
+    msgTs:anchorOpts.msgTs||null,
+    open:true,phase:"running",itemsHTML:items,
+    fixedText:appliedCondsText(fixed.conditions,fixed.params),
+    errorHTML:"",finalNote:"",resultsRef:null,
+    startedAt:Date.now(),finishedAt:null};
+  ui.baseOptInline=anchor;
+  state.activeId=st.id;
+  ui.tab="research";
+  function showInline(msg){
+    renderAll(); scrollBaseOptInline();
+    if(msg) toast(msg);
+  }
   if(!ui.priceDb||!ui.priceDb.count){
-    pushChat(st,"bot",null,'<p><b>以這組為固定基礎做條件排列組合</b>：'+
-      '<b>'+items+'</b>。尚未匯入股價資料庫，條件排列組合無法真跑，'+
+    anchor.phase="error";
+    anchor.errorHTML='<p><b>尚未匯入股價資料庫，條件排列組合無法真跑</b>，'+
       '不會假裝有結果；這組沒有先套用，報告維持先前結果。'+
-      '匯入股價資料庫後再按一次即可。</p>'+
+      '匯入股價資料庫後，在這張字卡再按一次「以這組為固定基礎，'+
+      '自動優化」即可，狀況與結果一樣出現在這張字卡下面。</p>'+
       '<div class="msg-actions"><button type="button" class="btn primary" '+
-      'data-open-import="prices">匯入股價資料庫</button></div>');
-    st.updatedAt=Date.now(); save(); renderAll(); scrollResearchChat();
+      'data-open-import="prices">匯入股價資料庫</button></div>';
+    showInline("尚未匯入股價資料庫，原因已展開在字卡下面");
     return;
   }
   var split=splitConditions(fixed.conditions);
   if(split.skipped.length){
-    pushChat(st,"bot",null,'<p><b>以這組為固定基礎做條件排列組合</b>：'+
-      '<b>'+items+'</b>。這組有條件缺資料，無法完整真跑，先不排列組合'+
+    anchor.phase="error";
+    anchor.errorHTML='<p><b>這組有條件缺資料，無法完整真跑</b>，先不排列組合'+
       '以免拿少了條件的版本冒充原組：'+
       split.skipped.map(function(x){
         return esc(condLabel(x.cond,fixed.params))+
           "（"+esc(x.reason)+"）"; }).join("；")+
-      '。匯入對應資料庫後再按一次；這組沒有先套用，報告維持先前結果。</p>');
-    st.updatedAt=Date.now(); save(); renderAll(); scrollResearchChat();
+      '。匯入對應資料庫後，在這張字卡再按一次；這組沒有先套用，'+
+      '報告維持先前結果。</p>';
+    showInline("有條件缺資料，原因已展開在字卡下面");
     return;
   }
-  pushChat(st,"bot",null,'<p><b>以這組為固定基礎，直接做 AI 優化</b>'+
-    '（不用先一鍵套用）：<b>'+items+'</b>。</p>'+
-    '<p>已在「AI 研究」這一頁原地開始<b>條件排列組合</b>，'+
-    '不跳到「AI 優化」頁籤（那頁跑的是條件下的參數排列組合，'+
-    '是另一種）。這組條件與參數整組固定不可拿掉、換股方式鎖定，'+
-    'AI 把其他所有有資料的條件以不同子集排列組合加進來逐批'+
-    '真回測（24 組新組合，分 3 批），不優化參數、不改持股／'+
-    '出場／換股；年化高於上次最佳才算新最佳。'+
-    '報告、持股與交易紀錄維持先前結果，沒有被這組覆蓋；'+
-    '進度在研究對話上方與上方「條件排列組合」區塊，'+
-    '跑完結果回覆在這裡，你選套用定稿才寫入。</p>'+
-    '<div class="msg-actions"><button type="button" class="btn" '+
-    'data-goto-ai-opt-panel="1">看條件排列組合進度（本頁上方）</button></div>');
-  st.updatedAt=Date.now(); save();
-  state.activeId=st.id;
-  /* 留在 AI 研究原地跑：不切頁籤、不捲回頂部 */
-  renderAll(); scrollResearchChat();
-  toast("已在這一頁開始條件排列組合，不跳到 AI 優化頁籤");
+  /* 留在 AI 研究原地跑：不切頁籤、不跳「AI 優化」頁籤；
+     先在字卡下面展開進度區，再開始真跑。 */
+  showInline("已在這張字卡下面開始自動優化，跑完會展開結果");
   var done=runAiOptimization(st,"",{
     baseConditions:fixed.conditions,
     baseParams:fixed.params});
-  if(done&&done.then) done.then(function(){
-    var ao=ui.aiOpt||{}, res=ao.results;
-    var top=null;
-    if(res&&res.rows) res.rows.forEach(function(row){
-      if(row.sameAsBase||row.status!=="done"||!row.metrics) return;
-      if(!top||row.metrics.cagr>top.metrics.cagr) top=row;
-    });
-    pushChat(st,"bot",null,'<p><b>條件排列組合跑完了</b>'+
-      '（固定基礎：<b>'+items+'</b>，沒有跳到「AI 優化」頁籤）。'+
-      (top?'本輪最高年化是「'+esc(top.group)+'・'+esc(top.name)+
-        '」年化 <b>'+fmtPct(top.metrics.cagr)+'</b>、夏普 '+
-        (top.metrics.sharpe==null?"—":top.metrics.sharpe.toFixed(2))+
-        '、最大回撤 '+fmtPct(top.metrics.maxDD)+'；全部條件：<b>'+
-        esc(appliedCondsText(top.conditions,top.params))+'</b>。':"")+
-      esc(ao.note||"")+'</p>'+
-      '<p class="small muted">報告、持股與交易紀錄仍是先前結果，'+
-      '沒有被自動覆蓋；覺得報酬率可以了，到上方「條件排列組合」'+
-      '比較表按該列「套用這一組並回測」；還想調整，按該列'+
-      '「帶回條件格再調整（不套用）」，再加固定條件後再按一次優化。</p>'+
-      '<div class="msg-actions"><button type="button" class="btn primary" '+
-      'data-goto-ai-opt-panel="1">看條件組合比較表（本頁上方）</button></div>');
-    st.updatedAt=Date.now(); save(); renderAll();
-    toast("條件排列組合跑完了，結果在研究對話與上方比較表");
+  anchor.resultsRef=ui.aiOpt.results||null;
+  renderAll();
+  function finishInline(){
+    var ao=ui.aiOpt||{};
+    var res=anchor.resultsRef||ao.results;
+    anchor.resultsRef=res||null;
+    anchor.finalNote=ao.note||"";
+    anchor.phase=(res&&res.rows&&res.rows.length)?"done":"error";
+    anchor.finishedAt=Date.now();
+    /* 跑完後展開（King 定版）：就算進行中收摺起來看別的，
+       跑完這一刻也自動展開結果；之後看完再收摺就不會
+       被進度重繪自己打開。 */
+    anchor.open=true;
+    if(ui.tab==="research"&&active().id===st.id){
+      renderAll(); scrollBaseOptInline();
+    }else{
+      renderAll();
+    }
+    toast(anchor.phase==="done"
+      ?"自動優化跑完了，結果已在字卡下面展開，看完可收摺"
+      :"自動優化沒有跑成，原因已在字卡下面展開");
+  }
+  if(done&&done.then) done.then(finishInline).catch(function(e){
+    anchor.finalNote="條件排列組合沒有跑成："+
+      ((e&&e.message)||"未知錯誤")+"。既有策略資料沒有被改動。";
+    anchor.phase="error"; anchor.open=true;
+    anchor.finishedAt=Date.now();
+    renderAll(); scrollBaseOptInline();
+    toast("自動優化沒有跑成，原因已在字卡下面展開");
   });
+  else finishInline();
 }
-function startBaseOptFromTrial(trialId){
+function startBaseOptFromTrial(trialId,anchorOpts){
   var trial=(ui.manualTrials||{})[trialId]||null;
   var st=null, pendSaved=null;
   state.strategies.forEach(function(s){
@@ -21476,24 +21864,53 @@ function startBaseOptFromTrial(trialId){
     return;
   }
   var src=trial||pendSaved;
-  startBaseOptFlow(st,src.conditions,src.params);
+  anchorOpts=anchorOpts||{};
+  anchorOpts.trialId=trialId;
+  startBaseOptFlow(st,src.conditions,src.params,anchorOpts);
 }
 document.addEventListener("click",function(e){
   if(!e.target.closest) return;
+  var sum=e.target.closest(".base-opt-inline>summary");
+  if(sum&&ui.baseOptInline)
+    ui.baseOptInline.open=!ui.baseOptInline.open;
   var b=e.target.closest("[data-manual-base-opt]");
   if(b&&!b.disabled){
     e.stopPropagation();
-    startBaseOptFromTrial(b.getAttribute("data-manual-base-opt"));
+    var msgEl=b.closest(".msg");
+    startBaseOptFromTrial(b.getAttribute("data-manual-base-opt"),{
+      source:b.closest(".trial-result")?"trial"
+        :(msgEl?"chat":"trial"),
+      msgTs:msgEl?msgEl.getAttribute("data-chat-ts"):null});
     return;
   }
   var c=e.target.closest("[data-base-opt-current]");
   if(c&&!c.disabled){
     e.stopPropagation();
     var st=active();
-    startBaseOptFlow(st,researchOf(st).conditions,st.params);
+    var cMsg=c.closest(".msg");
+    startBaseOptFlow(st,researchOf(st).conditions,st.params,{
+      source:cMsg?"chat-current":"current",
+      msgTs:cMsg?cMsg.getAttribute("data-chat-ts"):null});
     return;
   }
-  /* 看本頁上方的條件排列組合區塊：只捲動同一頁，不切頁籤 */
+  /* 字卡下方展開區：收摺鈕收起來、指引鈕帶回並展開 */
+  var col=e.target.closest("[data-base-opt-collapse]");
+  if(col&&!col.disabled){
+    e.stopPropagation();
+    if(ui.baseOptInline) ui.baseOptInline.open=false;
+    renderContent(); scrollBaseOptInline();
+    return;
+  }
+  var goInline=e.target.closest("[data-goto-base-opt-inline]");
+  if(goInline&&!goInline.disabled){
+    e.stopPropagation();
+    if(ui.baseOptInline) ui.baseOptInline.open=true;
+    if(ui.tab!=="research"){ ui.tab="research"; renderAll(); }
+    else renderContent();
+    scrollBaseOptInline();
+    return;
+  }
+  /* 繼續加條件：捲回條件格，只捲動同一頁，不切頁籤 */
   var cg=e.target.closest("[data-goto-cond-grid]");
   if(cg&&!cg.disabled){
     e.stopPropagation();
@@ -21510,11 +21927,19 @@ document.addEventListener("click",function(e){
   var g=e.target.closest("[data-goto-ai-opt-panel]");
   if(g&&!g.disabled){
     e.stopPropagation();
+    if(ui.baseOptInline&&document.getElementById("baseOptInline")){
+      ui.baseOptInline.open=true; renderContent();
+      scrollBaseOptInline(); return;
+    }
     var panel=document.getElementById("aiOptPanel");
     if(panel) panel.scrollIntoView({behavior:"smooth",block:"start"});
-    else toast("條件排列組合區塊在 AI 研究這一頁上方");
+    else toast("條件排列組合區塊在 AI 研究這一頁");
   }
 });
+document.addEventListener("toggle",function(e){
+  if(e.target&&e.target.id==="baseOptInline"&&ui.baseOptInline)
+    ui.baseOptInline.open=!!e.target.open;
+},true);
 function runBacktestFlow(st,opts){
   opts=opts||{};
   var manual=!!opts.manual;
@@ -21864,7 +22289,9 @@ function runBacktestFlow(st,opts){
         '<b>自動優化</b>按「以這組為固定基礎，自動優化」，這組條件與參數整組固定不可拿掉、'+
         '換股方式鎖定，AI 把其他所有有資料的條件排列組合加進來逐批真回測'+
         '（條件排列組合，就在這一頁原地開始，不跳到「AI 優化」頁籤，'+
-        '那頁跑的是條件下的參數排列組合）；優化結果可以帶回條件格、'+
+        '那頁跑的是條件下的參數排列組合；跑出來的狀況與結果就'+
+        '出現在這張字卡下面，跑完自動展開、看完可以收摺起來）；'+
+        '優化結果可以帶回條件格、'+
         '再加你想固定的條件、再按一次優化。'+
         '<b>覺得報酬率可以了</b>，再按「套用這一組」才寫入策略與報告。</p>'+
         '<div class="msg-actions"><button type="button" class="btn primary" data-manual-apply="'+trialId+'">套用這一組</button>'+
@@ -21952,6 +22379,21 @@ function maybeRunPendingBacktest(after){
   if(!target){ if(after) after(); return; }
   if(after) after(); /* 先顯示「準備跑回測」訊息與進度區 */
   runBacktestFlow(target,{manual:pend.manual,trialOnly:pend.trialOnly}).then(function(html){
+    if(ui.applyStatus&&ui.applyStatus.kind==="preset"&&
+        ui.applyStatus.phase==="running"&&
+        ui.applyStatus.strategyId===target.id){
+      if(html.indexOf("尚未自動套用")>=0){
+        ui.applyStatus.phase="notapplied";
+        ui.applyStatus.msg="條件已填入條件格，但綜合評分沒有贏先前，"+
+          "沒有寫入報告，報告維持先前結果；想用這一版按結果字卡"+
+          "「套用這一組」，或再按一次一鍵套用重跑。";
+      }else if(html.indexOf("回測完成")>=0){
+        ui.applyStatus.phase="done"; ui.applyStatus.msg="";
+      }else{
+        ui.applyStatus.phase="error";
+        ui.applyStatus.msg="回測沒有跑成，原因在研究對話。";
+      }
+    }
     pushChat(chat||target,"bot",null,html);
     touch();
     if(after) after();
