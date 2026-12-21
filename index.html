@@ -621,7 +621,7 @@ textarea.new-code-area{min-height:220px}
 /* ---------- AI 研究（條件組合器＋聊天指令） ---------- */
 /* 星圖頁照 FinLab chat 配置：左黑卡（標題＋球體星空＋拖曳提示＋
    市場標示）、右條件欄（空位卡＋換股列、類別頁籤、條件說明、
-   兩欄條件按鈕、大膠囊按鈕），下方範例卡與聊天框。 */
+   兩欄條件按鈕、大膠囊按鈕），下方聊天框，範例卡在整頁最下面。 */
 .research-hero{display:grid;grid-template-columns:minmax(340px,5fr) minmax(0,7fr);gap:24px;margin-top:6px;align-items:start;width:100%}
 .idea-panel{
   background:#0a0c0b;color:#f4f5f4;border-radius:22px;padding:26px 24px 18px;position:relative;overflow:hidden;min-height:542px;
@@ -5419,7 +5419,7 @@ function openStockPanel(sym,name,focus){
       spInstSectionHTML(chip,extra)+
       '<p class="sp-note">資料來源：本頁已匯入的股價／歷史基本面／'+
       '基本面快照／籌碼／補充資料庫，皆為匯入當下快照，非即時行情；'+
-      '更新資料後重新點開即顯示新值。買賣日期、持有區間陰影與箭頭'+
+      '更新資料後重新點開即顯示新值。買賣日期、持有區間陰影、箭頭與紅賺綠賠虛線'+
       '畫在本頁「買賣標記」圖；TradingView 為次要分頁，台股嵌入常不可用，原因見該分頁說明。</p>'+
       '</div>';
     hydrateStockLogos(panel);
@@ -5600,7 +5600,9 @@ function spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,chartStats){
   var html="";
   if(chartStats){
     html+='<p class="sp-note">圖上藍色陰影是本筆持有區間，'+
-      '箭頭標幾月幾號買進、幾月幾號賣出；其他筆只留小箭頭，點下方清單切換本筆。'+
+      '箭頭標幾月幾號買進、幾月幾號賣出，買進價到賣出價之間加虛線連起來，'+
+      '紅色是賺錢、綠色是賠錢，持有中的虛線連到現價；'+
+      '其他筆是小箭頭加淡虛線，點下方清單切換本筆。'+
       '這檔共 '+fmtNum(pairs.length)+' 筆配對交易，圖內顯示 '+
       fmtNum(chartStats.inside)+' 筆'+
       (chartStats.outside>0?'，另有 '+fmtNum(chartStats.outside)+
@@ -5609,10 +5611,10 @@ function spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,chartStats){
         ' 筆缺買入日無法標記':"")+'。</p>';
   }else if(stockPanelState.chartMode==="tv"){
     html+='<p class="sp-note">TradingView 嵌入圖畫不了本策略的買賣標記，'+
-      '持有陰影與買賣箭頭請看「買賣標記」圖；點下方任一筆會切回標記圖並對準該筆交易。</p>';
+      '持有陰影、買賣箭頭與紅賺綠賠虛線請看「買賣標記」圖；點下方任一筆會切回標記圖並對準該筆交易。</p>';
   }else{
     html+='<p class="sp-note">匯入股價資料庫後，「買賣標記」圖會以藍色陰影標持有區間、'+
-      '箭頭標買進與賣出日期，並可移動查詢；點下方任一筆可先選定要看的那筆交易。</p>';
+      '箭頭標買進與賣出日期，買進價到賣出價之間加紅賺綠賠虛線，並可移動查詢；點下方任一筆可先選定要看的那筆交易。</p>';
   }
   var recent=pairs.slice(-10).reverse();
   html+='<div class="sp-trade-list" aria-label="這檔的買賣配對清單">'+
@@ -5789,8 +5791,10 @@ function spPriceSectionHTML(price){
     }
     return lo;
   }
-  /* 買賣標記照 FinLab：本筆持有區間藍色陰影＋買賣箭頭只標日期，
-     其他筆只留小箭頭；不畫連接虛線、不在圖上塞價格 */
+  /* 買賣標記：本筆持有區間藍色陰影＋買賣箭頭只標日期，
+     其他筆只留小箭頭；買進價到賣出價（持有中到現價）加一條
+     虛線連起來，賺錢紅色、賠錢綠色（King 指定），不在圖上塞價格。
+     顏色先看淨損益金額、沒有再看報酬率，都沒有看買賣價差 */
   var marks=[], outside=0, incomplete=0;
   tinfo.pairs.forEach(function(x){
     if(!x.buyDate){ incomplete++; return; }
@@ -5801,8 +5805,11 @@ function spPriceSectionHTML(price){
     var bp=x.buyPrice!=null?x.buyPrice:bars[bi].c;
     var sp=x.sellPrice!=null?x.sellPrice:lastC;
     var r=spPairRet(x,lastC);
+    var pnl=spPairPnl(x,lastC);
+    var sign=pnl!=null?pnl:(r!=null?r:(bp>0&&sp>0?sp-bp:null));
     marks.push({pair:x,focus:x===focus,bi:bi,si:si,bp:bp,sp:sp,ret:r,
-      color:spPairColor(r,x,lastC)});
+      color:(sign==null||sign===0)?"#8a8f8a"
+        :(sign>0?"#E5484D":"#0E9F6E")});
   });
   marks.sort(function(a,b){ return (a.focus?1:0)-(b.focus?1:0); });
   var min=Infinity,max=-Infinity,maxV=0;
@@ -5815,6 +5822,11 @@ function spPriceSectionHTML(price){
     });
     if(b.v>maxV) maxV=b.v;
   });
+  /* 買賣虛線的起訖價也要在圖內，買賣價超出 K 線範圍時一併納入縱軸 */
+  marks.forEach(function(m){
+    if(isFinite(m.bp)&&m.bp>0){ min=Math.min(min,m.bp); max=Math.max(max,m.bp); }
+    if(isFinite(m.sp)&&m.sp>0){ min=Math.min(min,m.sp); max=Math.max(max,m.sp); }
+  });
   var pad=(max-min)*0.04||max*0.02||1; min-=pad; max+=pad;
   var W=364,H=242,plotL=4,plotR=308,plotT=26,plotB=158,volT=176,volB=210;
   var step=(plotR-plotL)/bars.length;
@@ -5823,7 +5835,7 @@ function spPriceSectionHTML(price){
   function Y(v){ return plotT+(max-v)/(max-min)*(plotB-plotT); }
   function dec(v){ return v<10?2:(v<100?1:0); }
   var svg='<svg class="sp-chart" viewBox="0 0 '+W+' '+H+'" role="img" '+
-    'aria-label="互動 K 線圖：橫軸日期，右側縱軸股價（元），下方柱子成交量（紅漲綠跌，藍色陰影為本筆持有區間，箭頭標買進與賣出日期，可移動查詢、放大縮小）">'+
+    'aria-label="互動 K 線圖：橫軸日期，右側縱軸股價（元），下方柱子成交量（紅漲綠跌，藍色陰影為本筆持有區間，箭頭標買進與賣出日期，買進價到賣出價之間有虛線，紅色賺錢、綠色賠錢，持有中虛線連到現價，可移動查詢、放大縮小）">'+
     '<text x="'+(W-2)+'" y="13" font-size="10.5" font-weight="700" fill="#555b55" '+
     'text-anchor="end">縱軸：股價（元）</text>';
   for(var g=0;g<=4;g++){
@@ -5925,6 +5937,24 @@ function spPriceSectionHTML(price){
         fmtNum(m.sp,2)+" 元":"持有中，現價 "+fmtNum(m.sp,2)+" 元")+
       (m.ret!=null?"，報酬 "+fmtPct(m.ret,1):"")+
       (spPnlText(m.pair,lastC)?"，"+spPnlText(m.pair,lastC):"");
+    /* 買進價→賣出價虛線（持有中連到現價）：紅賺綠賠，
+       本筆粗而實、其他筆細而淡；兩端小圓點標買賣價位置 */
+    if(isFinite(m.bp)&&m.bp>0&&isFinite(m.sp)&&m.sp>0){
+      var ly1=Y(m.bp),ly2=Y(m.sp);
+      svg+='<line x1="'+x1.toFixed(1)+'" y1="'+ly1.toFixed(1)+
+        '" x2="'+x2.toFixed(1)+'" y2="'+ly2.toFixed(1)+
+        '" stroke="'+m.color+'" stroke-width="'+(m.focus?"2.4":"1.5")+
+        '" stroke-dasharray="6 4" stroke-linecap="round" opacity="'+
+        (m.focus?"0.95":"0.55")+'"><title>'+esc(title)+'</title></line>'+
+        '<circle cx="'+x1.toFixed(1)+'" cy="'+ly1.toFixed(1)+'" r="'+
+        (m.focus?"3.2":"2.2")+'" fill="'+m.color+
+        '" stroke="#fff" stroke-width="1.2" opacity="'+
+        (m.focus?"1":"0.6")+'"/>'+
+        '<circle cx="'+x2.toFixed(1)+'" cy="'+ly2.toFixed(1)+'" r="'+
+        (m.focus?"3.2":"2.2")+'" fill="'+m.color+
+        '" stroke="#fff" stroke-width="1.2" opacity="'+
+        (m.focus?"1":"0.6")+'"/>';
+    }
     svg+='<g opacity="'+(m.focus?1:0.4)+'"><title>'+esc(title)+'</title>'+
       buyArrow(x1,bars[m.bi],m.focus?1:0.65);
     if(m.pair.sellDate) svg+=sellArrow(x2,bars[m.si],m.focus?1:0.65);
@@ -14448,10 +14478,12 @@ function aiOptPanelHTML(st){
     (ao.running||ui.btRunning||ui.autoOptLoop.running?" disabled":"")+'>'+
     (ao.running?"AI 優化真跑中…":"試出最好設定（自動優化）")+'</button>'+
     '<button type="button" class="btn" id="applyGrowthPreset"'+
-    (ao.running?" disabled":"")+'>成長股波段正式版（一鍵套用）</button>'+
+    (ao.running||ui.btRunning||ui.autoOptLoop.running?" disabled":"")+
+    ' aria-label="一鍵套用成長股波段正式版並跑回測">成長股波段正式版（一鍵套用）</button>'+
     '<button type="button" class="btn" id="applyCandidatePreset"'+
-    (ao.running?" disabled":"")+'>未命名1最佳候選（一鍵套用）</button>'+
-    '<span class="small muted">預設只填條件與參數，不會自動跑回測；營業利益成長需補充資料庫、稅後淨利成長需歷史基本面，未匯入會明說未納入。定稿後可再用下方對話調整，或按「往下延伸」繼續比較下一輪變體。</span></div>'+
+    (ao.running||ui.btRunning||ui.autoOptLoop.running?" disabled":"")+
+    ' aria-label="一鍵套用未命名1最佳候選並跑回測">未命名1最佳候選（一鍵套用）</button>'+
+    '<span class="small muted">一鍵套用會把條件與參數填入上方條件欄，已匯入股價資料庫就直接跑回測（比先前好直接套用，較差留一鍵套用按鈕）；營業利益成長需補充資料庫、稅後淨利成長需歷史基本面，未匯入會明說未納入。定稿後可再用下方對話調整，或按「往下延伸」繼續比較下一輪變體。</span></div>'+
     '<div class="chip-row" style="margin-top:10px">'+
     ["往下延伸：再比較一輪變體","持股改 15 檔","換股改每季","加跌破均線出場"].map(function(t){
       return '<button type="button" data-followup="'+esc(t)+'">'+esc(t)+'</button>';
@@ -14633,7 +14665,7 @@ function researchHTML(st){
     return '<button type="button" class="cond-btn'+(picked?" picked":"")+(sup.kind==="none"?" no-src":"")+'" data-cond="'+c.id+'" aria-pressed="'+(picked?"true":"false")+'" aria-label="'+esc(c.name+(summary?"（目前參數："+summary+"）":""))+(picked?"，已勾選，再點一次取消勾選":"，點選加入條件")+'">'+
       '<svg class="cond-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+c.icon+'"/></svg>'+
       '<span>'+esc(c.name)+(summary?'（'+esc(summary)+'）':"")+
-      '<small>'+c.cats.join("・")+(picked?"・已勾選・參數輸入在上方，再點一次取消":"")+'</small>'+
+      '<small>'+c.cats.join("・")+(picked?"・已勾選・參數輸入在下方，再點一次取消":"")+'</small>'+
       '<span class="cond-badge '+badgeCls+'">'+sup.label+'</span></span>'+
       '<span class="cond-check" aria-hidden="true">✓</span></button>';
   }).join("");
@@ -14647,11 +14679,11 @@ function researchHTML(st){
   var sel=ui.researchSel?condById(ui.researchSel):null;
   var selCond=null;
   if(sel) r.conditions.forEach(function(x){ if(x.id===sel.id) selCond=x; });
-  var desc=sel?('<b>'+esc(condLabel(selCond||{id:sel.id},p))+'：</b>'+esc(sel.desc)+' <b>（'+esc(condSupport(sel.id).label)+(condSupport(sel.id).ok?"，回測會納入計算":(condSupport(sel.id).kind==="none"?"，選了回測會明說未納入":"，匯入後回測才納入"))+'）</b>'+""):"挑一個條件，它的意思會顯示在這裡。再點一次同一條件取消勾選，星圖恢復；手動參數在條件卡上方「手動輸入參數」輸入。最多選 "+MAX_CONDITIONS+" 個（目前 "+r.conditions.length+"/"+MAX_CONDITIONS+"）。";
-  /* 手動輸入參數位置（King 指定補回）：已選條件全部列出，
-     每個條件的天數／門檻輸入框直接顯示在條件卡上方，
-     不用再點上方條件格才找得到。共用參數（例如外資／投信
-     買超共用累計天數）只顯示一次。 */
+  var desc=sel?('<b>'+esc(condLabel(selCond||{id:sel.id},p))+'：</b>'+esc(sel.desc)+' <b>（'+esc(condSupport(sel.id).label)+(condSupport(sel.id).ok?"，回測會納入計算":(condSupport(sel.id).kind==="none"?"，選了回測會明說未納入":"，匯入後回測才納入"))+'）</b>'+""):"挑一個條件，它的意思會顯示在這裡。再點一次同一條件取消勾選，星圖恢復；手動參數在條件清單下方「手動輸入參數」輸入。最多選 "+MAX_CONDITIONS+" 個（目前 "+r.conditions.length+"/"+MAX_CONDITIONS+"）。";
+  /* 手動輸入參數位置（King 指定）：面板放在條件清單下方、
+     跑回測按鈕上方。已選條件全部列出，每個條件的天數／
+     門檻輸入框直接顯示，不用再點上方條件格才找得到。
+     共用參數（例如外資／投信買超共用累計天數）只顯示一次。 */
   var paramPanel="";
   if(r.conditions.length){
     var shownKeys={}, anySpecs=false;
@@ -14702,7 +14734,7 @@ function researchHTML(st){
   }else{
     paramPanel='<div class="cond-param-panel" aria-label="手動輸入參數">'+
       '<h4>手動輸入參數</h4>'+
-      '<div class="small muted">先點下方條件卡選條件，選了之後每個條件的天數／門檻手動輸入框會直接出現在這裡。</div></div>';
+      '<div class="small muted">先點上方條件卡選條件，選了之後每個條件的天數／門檻手動輸入框會直接出現在這裡（條件清單下方）。</div></div>';
   }
   var freqs=[["daily","不定期（逐日訊號）"],["weekly","每週"],["monthly","每月"],["quarterly","每季"]].map(function(f){
     return '<button type="button" data-freq="'+f[0]+'" class="'+(p.rebalance===f[0]?"on":"")+'">'+f[1]+'</button>';
@@ -14765,9 +14797,10 @@ function researchHTML(st){
     "成長股波段","毛利率高 負債比低 大型股",
     "月增>20% 量比0.8到2","20檔 每月換股 資金300萬","跑回測","說明現版策略","指令說明"]
     .map(function(t){return '<button type="button" data-chip="'+esc(t)+'">'+esc(t)+'</button>';}).join("");
-  /* 配置照 FinLab chat：左黑卡星圖、右條件欄；下方範例卡；
+  /* 配置照 FinLab chat：左黑卡星圖、右條件欄；
      W Pro 多出的功能（參數規則、資料支援、其他操作、AI 優化等）
-     折在範例卡下方，要用到再打開，不擠星圖頁版面 */
+     折在星圖下方，要用到再打開，不擠星圖頁版面。
+     已有策略範例（King 指定）放在整頁最下面，研究對話之後。 */
   var builderExtra='<div class="cond-support-line"><b>參數規則：</b>七類條件只選條件、參數空白不輸入，AI 自動優化會找最適參數；有輸入的參數是固定因子，AI 尋優不可改變。'+
     (r.conditions.length?esc(fixedBlankSummaryText(r.conditions,p)):"尚未選條件。")+'</div>'+
     supportLine+paramChipsHTML(st)+
@@ -14789,13 +14822,10 @@ function researchHTML(st){
       '<div class="freq-row"><span class="freq-label">換股</span><div class="freq-seg">'+freqs+'</div></div></div>'+
       '<div class="cat-tabs" role="tablist" aria-label="條件類別">'+catTabs+'</div>'+
       '<div class="cond-desc"><span class="dash" aria-hidden="true"></span><span>'+desc+'</span></div>'+
-      paramPanel+'<div class="cond-grid">'+condBtns+'</div>'+
+      '<div class="cond-grid">'+condBtns+'</div>'+paramPanel+
       '<button type="button" class="builder-cta'+(ready?" ready":"")+'" id="applyConditions" '+(ready&&!ui.btRunning&&!ui.autoOptLoop.running?"":"disabled")+'>'+
         (ui.btRunning?"回測計算中…":(ready?(ui.priceDb&&ui.priceDb.count?"用股價資料庫跑回測（結果可一鍵套用）":"套用條件（尚未匯入股價資料庫）"):"先選一個條件"))+'</button>'+
     '</div></section>'+
-    '<section class="block" style="margin-top:26px"><div class="examples-head">'+
-    '<h3>✓ 已有策略範例</h3><span class="small muted">年化／夏普／最大回撤由各策略淨值即時計算，點卡片切換策略</span></div>'+
-    '<div class="example-grid">'+examples+'</div></section>'+
     foldHTML("builderx","條件參數與其他操作","參數規則・資料支援・建立新策略・清除條件，要用到再打開",builderExtra)+
     aiOptPanelHTML(st)+
     foldHTML("gen","生成入口與流程","描述想法讓AI生成／把想法整理成規則，要用到再打開",genEntryHTML(st))+
@@ -14815,7 +14845,11 @@ function researchHTML(st){
       '<textarea id="chatInput" rows="2" placeholder="輸入研究問題或策略需求，例如：突破高點 營收年增&gt;20% 月增&gt;0 停損12%" aria-label="研究問題或策略需求">'+esc(ui.chatDraft||"")+'</textarea>'+
       '<div class="composer-foot"><span class="hint">Enter 送出・Shift+Enter 換行'+(hasKey?"・由 Gemini 回覆":"")+'</span>'+
       '<button type="submit" class="send-btn" aria-label="送出指令"'+(ui.geminiBusy?" disabled":"")+'><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>'+
-    '</form></section>';
+    '</form></section>'+
+    /* 已有策略範例（King 指定）：整頁最下面，研究對話之後 */
+    '<section class="block" style="margin-top:26px"><div class="examples-head">'+
+    '<h3>✓ 已有策略範例</h3><span class="small muted">年化／夏普／最大回撤由各策略淨值即時計算，點卡片切換策略</span></div>'+
+    '<div class="example-grid">'+examples+'</div></section>';
 }
 /* ---------- 指令解析 ---------- */
 function parseCommand(raw){
@@ -15626,15 +15660,53 @@ function bindResearch(st){
   if(createBtn) createBtn.addEventListener("click",function(){
     handleCommand(st,"建立新策略",function(){ renderAll(); scrollChat(); });
   });
+  /* 白色兩個一鍵套用（King 回報按了沒用）：舊版只把條件填進
+     上方條件欄、畫面停在原地不動，看起來像沒反應。改成真一鍵：
+     填條件與參數＋研究對話留訊息＋已匯入股價庫就直接跑回測
+     （手改口徑：比先前好直接套用跳窗，較差留一鍵套用按鈕）；
+     沒匯入股價庫就捲回上方條件欄，讓填入的條件直接看得到。 */
+  function applyPresetAndBacktest(isGrowth){
+    if(ui.btRunning||ui.autoOptLoop.running||ui.aiOpt.running){
+      toast("回測或 AI 自動優化進行中，等完成或停止後再一鍵套用");
+      return;
+    }
+    if(isGrowth) applyGrowthPreset(st); else applyCandidatePreset(st);
+    ui.researchSel=null;
+    var name=isGrowth?"成長股波段正式版":"未命名1最佳候選";
+    var conds=r.conditions.map(function(c){
+      return condLabel(c,st.params); }).join("、");
+    var hasDb=!!(ui.priceDb&&ui.priceDb.count);
+    pushChat(st,"bot",null,'<p>已一鍵套用「<b>'+name+'</b>」：'+
+      esc(conds)+'，每月換股、持股上限 '+(st.params.holdingsCount||20)+
+      ' 檔、'+unitPhraseOf(st.params)+'。條件與參數已填入上方條件欄。</p>'+
+      (hasDb
+        ?'<p>正在用股價資料庫跑回測：比先前好就直接套用到「'+
+          esc(st.name)+'」並跳視窗通知；較差不自動覆蓋、報告維持先前結果，'+
+          '但結果會留「一鍵套用這次條件」按鈕，想用按一下就套用。</p>'
+        :'<p>尚未匯入股價資料庫，這次先填條件與參數、不跑回測，'+
+          '不會拿既有淨值冒充；匯入後按「用股價資料庫跑回測」即可真跑。</p>'));
+    touch();
+    if(hasDb){
+      queueBacktest(st,st,{manual:true});
+      maybeRunPendingBacktest(function(){ renderAll(); scrollChat(); });
+      toast("已套用"+name+"，正在跑回測");
+    }else{
+      renderContent();
+      var builder=document.querySelector(".research-hero .builder");
+      if(builder){
+        builder.style.scrollMarginTop="76px";
+        builder.scrollIntoView({behavior:"smooth",block:"start"});
+      }
+      toast("已套用"+name+"，條件已填入上方");
+    }
+  }
   var presetBtn=document.getElementById("applyGrowthPreset");
   if(presetBtn) presetBtn.addEventListener("click",function(){
-    applyGrowthPreset(st); touch(); renderContent();
-    toast("已套用成長股波段正式版");
+    applyPresetAndBacktest(true);
   });
   var candBtn=document.getElementById("applyCandidatePreset");
   if(candBtn) candBtn.addEventListener("click",function(){
-    applyCandidatePreset(st); touch(); renderContent();
-    toast("已套用未命名1最佳候選");
+    applyPresetAndBacktest(false);
   });
   document.querySelectorAll("[data-gen-mode]").forEach(function(b){
     b.addEventListener("click",function(){
