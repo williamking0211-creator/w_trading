@@ -1349,6 +1349,25 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 }
 .hold-head .trade-sort{border-radius:20px}
 .pair-right .amt .amt-label{font-weight:500;color:var(--muted);font-size:12.5px}
+/* 現價紅漲綠跌（King 指定）：漲紅字、跌綠字、平盤灰字；
+   漲停紅底白字、跌停綠底白字，旁邊附當日漲跌 % */
+.hold-price{display:inline-block;padding:1px 8px;border-radius:7px;
+  font-weight:800;white-space:nowrap;line-height:1.5}
+.hold-price.up{color:var(--red-dark);background:var(--red-soft)}
+.hold-price.down{color:var(--green-dark);background:var(--green-soft)}
+.hold-price.flat{color:var(--muted);background:#eef0ee}
+.hold-price.limit-up{background:#d92d20;color:#fff}
+.hold-price.limit-down{background:#07875c;color:#fff}
+.hold-price .hold-daychg{font-weight:700;margin-left:5px}
+.hold-price .hold-limit-tag{font-weight:800;margin-left:5px}
+.pair-right .px .px-label{color:var(--faint);font-size:12px;font-weight:600;margin-right:3px}
+/* 股票資訊欄大現價同一套紅漲綠跌／漲跌停底色 */
+.sp-price-wrap{display:inline-flex;align-items:baseline;gap:10px;flex-wrap:wrap;
+  border-radius:12px;padding:2px 10px;margin-left:-10px}
+.sp-price-wrap.limit-up{background:#d92d20}
+.sp-price-wrap.limit-down{background:#07875c}
+.sp-price-wrap.limit-up .sp-price,.sp-price-wrap.limit-up .sp-chg,
+.sp-price-wrap.limit-down .sp-price,.sp-price-wrap.limit-down .sp-chg{color:#fff}
 @media(max-width:760px){.pair-right .amt{font-size:13px;white-space:normal;line-height:1.4}
 .pair-right .amt .wan{display:block}}
 
@@ -6609,10 +6628,14 @@ function spPriceSectionHTML(price){
     var n0=price.dates.length;
     var prevC=n0>1?price.c[n0-2]:null;
     var chg0=prevC?lastC/prevC-1:null;
-    priceRow='<div class="sp-price-row"><span class="sp-price num">'+
+    var spLim=(typeof dayLimitCls==="function")?dayLimitCls(chg0):"";
+    priceRow='<div class="sp-price-row"><span class="sp-price-wrap '+
+      spLim+'"><span class="sp-price num '+cls(chg0)+'">'+
       fmtNum(lastC,2)+'</span>'+
       (chg0!=null?'<span class="sp-chg num '+cls(chg0)+'">'+
-        fmtPct(chg0,2)+'</span>':"")+
+        fmtPct(chg0,2)+
+        (spLim==="limit-up"?" 漲停":(spLim==="limit-down"?" 跌停":""))+
+        '</span>':"")+'</span>'+
       '<span class="sp-asof">'+spDateText(price.dates[n0-1])+' 收盤'+
       (price.v[n0-1]>0?'・成交量 '+fmtNum(Math.round(price.v[n0-1]/1000))+' 張':"")+
       '（本機資料庫）</span></div>';
@@ -7397,6 +7420,32 @@ var aq=ui.apiQuotes&&ui.apiQuotes[h.symbol];
 if(aq&&aq.close>0&&(!priceDate||aq.date>priceDate||(aq.realtime&&aq.date===priceDate))){
 price=aq.close; priceDate=aq.date;
 }
+/* 當日漲跌（現價紅漲綠跌用）：優先用富邦參考價（除權息日
+   漲跌停以參考價為準），其次昨收；都沒有就不編數字。
+   漲跌停判定與持股地圖同一門檻：|漲跌|>=9.5%（台股 10% 限幅、
+   跳動單位取整後實際約 9.5%–10%）。 */
+var dayChg=null, prevClose=null;
+if(price!=null&&priceDate){
+  if(aq&&aq.date===priceDate){
+    var ref=(aq.referencePrice>0)?aq.referencePrice
+      :((aq.prevClose>0)?aq.prevClose:null);
+    if(ref){ prevClose=ref; dayChg=price/ref-1; }
+    else if(aq.changePercent!=null&&isFinite(aq.changePercent)
+      &&price===aq.close) dayChg=aq.changePercent/100;
+  }
+  if(dayChg==null&&hist&&hist.dates&&hist.dates.length){
+    var hi=hist.dates.indexOf(ymdIntFromStr(priceDate));
+    if(hi>0&&hist.c[hi-1]>0){
+      prevClose=hist.c[hi-1]; dayChg=price/prevClose-1;
+    }
+  }
+  if(dayChg==null&&aq&&aq.date===priceDate&&aq.rows&&aq.rows.length>1){
+    var aLast=aq.rows[aq.rows.length-1], aPrev=aq.rows[aq.rows.length-2];
+    if(aLast.d===ymdIntFromStr(priceDate)&&aPrev.c>0){
+      prevClose=aPrev.c; dayChg=price/aPrev.c-1;
+    }
+  }
+}
 /* King 定版：回測每一次買進就是 1,000 股，持股也照 1,000 股算
    市值與損益（舊版放大股數的紀錄同樣換成 1,000 股顯示） */
 var effQty=recordSharesOf(st);
@@ -7426,7 +7475,7 @@ sellCostAmt:un?un.sellCost:null,costAmt:un?un.costAmt:null,
 buyFee:un?un.buyFee:null,buySlip:un?un.buySlip:null,
 sellFee:un?un.sellFee:null,sellTax:un?un.sellTax:null,
 sellSlip:un?un.sellSlip:null,
-price:price,priceDate:priceDate,
+price:price,priceDate:priceDate,dayChg:dayChg,prevClose:prevClose,
 entryDate:entryDate,entryPrice:entryPrice,derived:derived,
 continued:continued,lastRebDate:lastRebDate,lastRebPrice:lastRebPrice,
 industry:holdIndustry(h.symbol),
@@ -7590,6 +7639,24 @@ if(period==="d1") return [0.001,0.005,0.01,0.02,0.03,0.05,0.07];
 if(period==="cum") return [0.005,0.02,0.05,0.10,0.20,0.40,0.70];
 if(period==="d5"||period==="d20") return [0.003,0.01,0.02,0.04,0.06,0.09,0.12];
 return [0.005,0.02,0.05,0.10,0.15,0.25,0.40];
+}
+/* 現價膠囊：紅漲綠跌＋當日漲跌 %；漲停紅底白字、跌停綠底白字。
+   dayChg 為 null（無昨收／參考價）時只顯示價格、不編漲跌。 */
+function dayLimitCls(dayChg){
+if(dayChg==null||!isFinite(dayChg)) return "";
+if(dayChg>=0.095) return "limit-up";
+if(dayChg<=-0.095) return "limit-down";
+return "";
+}
+function holdPriceHTML(price,dayChg){
+var txt=price!=null?fmtNum(price,2):"—";
+if(dayChg==null||!isFinite(dayChg)) return esc(txt);
+var lim=dayLimitCls(dayChg);
+var tone=lim||(dayChg>0?"up":(dayChg<0?"down":"flat"));
+var tag=lim==="limit-up"?' <span class="hold-limit-tag">漲停</span>'
+  :(lim==="limit-down"?' <span class="hold-limit-tag">跌停</span>':"");
+return '<span class="hold-price '+tone+'">'+esc(txt)+
+'<span class="hold-daychg">'+fmtPct(dayChg,2)+'</span>'+tag+'</span>';
 }
 function holdRetColor(ret,period){
 if(ret==null||!isFinite(ret)) return {bg:"#eef0ee",fg:"#6f756f",level:-1};
@@ -7920,8 +7987,8 @@ return '<div class="api-panel" id="apiPanel" aria-label="連 API 更新資料教
 '<h4>方法一：富邦即時行情（盤中即時更新持股，推薦）</h4>'+
 '<p>公開網頁不能直接登入你的富邦帳戶，所以即時行情這樣接：<b>你的電腦跑一支小程式（橋接）登入富邦</b>，這一頁再連你的電腦拿即時價。金鑰與憑證只在你電腦輸入，不進網頁、不進 GitHub，只查行情、不下單。</p>'+
 '<ol>'+
-'<li>按下面藍色大按鈕下載橋接程式 <b>v2</b>（舊版 v1 有錯誤、不要再用），把檔案移到 <code>C:\\Wpro</code>。</li>'+
-'<li>在 <code>C:\\Wpro</code> 開啟 PowerShell，貼上 <code>node WPro_富邦即時橋接_v2.js</code> 按 Enter，照畫面輸入登入 ID、API 金鑰、憑證檔路徑、憑證密碼（輸入不會顯示）。</li>'+
+'<li>按下面藍色大按鈕下載橋接程式 <b>v3</b>（v3 多傳參考價／昨收，現價漲跌與漲跌停判定更準；舊版 v2 也能連、漲跌改用昨收計算），把檔案移到 <code>C:\\Wpro</code>。</li>'+
+'<li>在 <code>C:\\Wpro</code> 開啟 PowerShell，貼上 <code>node WPro_富邦即時橋接_v3.js</code> 按 Enter，照畫面輸入登入 ID、API 金鑰、憑證檔路徑、憑證密碼（輸入不會顯示）。</li>'+
 '<li>登入成功後，黑色視窗會顯示<b>8 碼配對碼</b>。回到這一頁，把配對碼填到下方欄位，按「連富邦即時行情」。</li>'+
 '<li>連上後目前持股 '+nHold+' 檔＋0050 的即時價每 3 秒更新一次，地圖色塊、總市值、未實現損益一起動。盤中不要關閉黑色視窗；收盤後在黑色視窗按 Ctrl+C 結束即可。</li>'+
 '</ol>'+
@@ -8056,19 +8123,19 @@ renderContent(); updateSourceUI();
 }
 /* ---------- 富邦即時行情（本機橋接） ----------
    公開靜態頁不能登入富邦帳戶：King 電腦跑橋接程式
-   （WPro_富邦即時橋接_v2.js）登入富邦訂閱即時成交，
+   （WPro_富邦即時橋接_v3.js）登入富邦訂閱即時成交，
    這一頁連 127.0.0.1:8765 拿即時價，配對碼防其他網站亂連。
    即時價只放頁面記憶體不存檔，重整回到收盤價；
    地圖／市值／未實現損益走同一套 buildHoldRows 與 holdHist。 */
 function rtBridgeScript(){
 return [
-"// W Pro 交易系統 — 富邦即時行情橋接程式 v2（Node.js 版）",
+"// W Pro 交易系統 — 富邦即時行情橋接程式 v3（Node.js 版）",
 "// 在你自己的電腦執行：登入富邦 API 訂閱即時成交價，",
 "// 再把即時價提供給同一台電腦開啟的 W Pro 網頁。",
 "// 只查詢行情、不下單。金鑰與憑證密碼執行時輸入（不顯示、不寫入任何檔案）。",
 "//",
 "// 用法（在 C:\\Wpro 資料夾開啟 PowerShell）：",
-"//   node WPro_富邦即時橋接_v2.js",
+"//   node WPro_富邦即時橋接_v3.js",
 "// 登入成功後畫面會顯示 8 碼配對碼，回到 W Pro 持股頁",
 "// 「連 API 更新」輸入配對碼，按「連富邦即時行情」。",
 "// 盤中不要關閉這個視窗；收盤後按 Ctrl+C 結束。",
@@ -8132,6 +8199,18 @@ return [
 "  }",
 "  return null;",
 "}",
+"// v3：同時帶參考價／昨收／漲跌幅，網頁現價紅漲綠跌與漲跌停判定用",
+"function extractQuote(resp) {",
+"  const q = (resp && resp.data) || resp || {};",
+"  const num = (v) => { const n = Number(v); return n > 0 ? n : null; };",
+"  const cp = Number(q.changePercent);",
+"  return {",
+"    price: extractPrice(resp),",
+"    referencePrice: num(q.referencePrice),",
+"    previousClose: num(q.previousClose),",
+"    changePercent: isFinite(cp) && q.changePercent != null ? cp : null,",
+"  };",
+"}",
 "",
 "if (process.argv.includes(\"--selftest\")) {",
 "  const cases = [",
@@ -8142,6 +8221,9 @@ return [
 "    [extractPrice({ closePrice: 88.5 }), 88.5],",
 "    [extractPrice({ data: {} }), null],",
 "    [extractPrice(null), null],",
+"    [extractQuote({ data: { lastPrice: 4695, referencePrice: 4585, previousClose: 4585, changePercent: 2.4 } }).referencePrice, 4585],",
+"    [extractQuote({ data: { lastPrice: 4695, changePercent: 2.4 } }).changePercent, 2.4],",
+"    [extractQuote(null).price, null],",
 "    // v1 錯誤回歸測試：正確名稱 webSocketClient 必須取得 stock",
 "    [(() => { const md = { webSocketClient: { stock: \"OK\" } };",
 "      const c = md.webSocketClient || md.websocketClient || md.websocket_client;",
@@ -8188,7 +8270,7 @@ return [
 "    if (!quotes[symbol]) {",
 "      let h = 0;",
 "      for (const ch of symbol) h = (h * 31 + ch.charCodeAt(0)) % 900;",
-"      quotes[symbol] = { price: 100 + h, bid: null, ask: null, volume: null, time: Date.now() };",
+"      quotes[symbol] = { price: 100 + h, referencePrice: 100 + h, previousClose: 100 + h, bid: null, ask: null, volume: null, time: Date.now() };",
 "    }",
 "    return;",
 "  }",
@@ -8201,9 +8283,14 @@ return [
 "        log(\"第一筆即時報價原始回傳（核對欄位用）：\" +",
 "          JSON.stringify(resp).slice(0, 600));",
 "      }",
-"      const p = extractPrice(resp);",
-"      if (p && !quotes[symbol]) {",
-"        quotes[symbol] = { price: p, bid: null, ask: null, volume: null, time: Date.now() };",
+"      const eq = extractQuote(resp);",
+"      if (eq.price || eq.referencePrice || eq.previousClose) {",
+"        const cur = quotes[symbol] || { price: null, bid: null, ask: null, volume: null, time: Date.now() };",
+"        if (!cur.price && eq.price) cur.price = eq.price;",
+"        if (eq.referencePrice) cur.referencePrice = eq.referencePrice;",
+"        if (eq.previousClose) cur.previousClose = eq.previousClose;",
+"        if (eq.changePercent != null) cur.changePercent = eq.changePercent;",
+"        quotes[symbol] = cur;",
 "      }",
 "    })",
 "    .catch((e) => log(symbol + \" 即時報價查詢失敗：\" + (e && e.message ? e.message : e)));",
@@ -8237,13 +8324,13 @@ return [
 "    if (d.isTrial) return; // 試撮價不是成交價，不顯示",
 "    const p = Number(d.price);",
 "    if (d.symbol && p > 0) {",
-"      quotes[d.symbol] = {",
+"      quotes[d.symbol] = Object.assign({}, quotes[d.symbol], {",
 "        price: p,",
 "        bid: Number(d.bid) > 0 ? Number(d.bid) : null,",
 "        ask: Number(d.ask) > 0 ? Number(d.ask) : null,",
 "        volume: Number(d.size || d.volume) > 0 ? Number(d.size || d.volume) : null,",
 "        time: Date.now(),",
-"      };",
+"      });",
 "    }",
 "    return;",
 "  }",
@@ -8295,7 +8382,7 @@ return [
 "    }",
 "    failCount = 0;",
 "    if (req.method === \"GET\" && req.url === \"/ping\") {",
-"      send(200, { ok: true, version: \"v2\", connected: wsConnected, mock: MOCK });",
+"      send(200, { ok: true, version: \"v3\", connected: wsConnected, mock: MOCK });",
 "      return;",
 "    }",
 "    if (req.method === \"GET\" && req.url === \"/quotes\") {",
@@ -8328,7 +8415,7 @@ return [
 "  server.listen(PORT, \"127.0.0.1\", () => {",
 "    console.log(\"\");",
 "    console.log(\"========================================\");",
-"    console.log(\"  W Pro 富邦即時橋接已啟動（v2）\");",
+"    console.log(\"  W Pro 富邦即時橋接已啟動（v3）\");",
 "    console.log(\"  配對碼：\" + CODE.slice(0, 4) + \"-\" + CODE.slice(4));",
 "    console.log(\"  回到 W Pro 持股頁「連 API 更新」，\");",
 "    console.log(\"  輸入配對碼後按「連富邦即時行情」。\");",
@@ -8339,7 +8426,7 @@ return [
 "}",
 "",
 "(async () => {",
-"  console.log(\"WPro_富邦即時橋接_v2（只查詢行情、不下單）\");",
+"  console.log(\"WPro_富邦即時橋接_v3（只查詢行情、不下單）\");",
 "  if (MOCK) {",
 "    console.log(\"模擬模式：不登入富邦，即時價是假的，只供測試網頁連線。\");",
 "    wsConnected = true;",
@@ -8414,10 +8501,10 @@ var blob=new Blob(["\ufeff"+rtBridgeScript()],
 {type:"text/plain;charset=utf-8"});
 var a=document.createElement("a");
 a.href=URL.createObjectURL(blob);
-a.download="WPro_富邦即時橋接_v2.js";
+a.download="WPro_富邦即時橋接_v3.js";
 document.body.appendChild(a); a.click(); a.remove();
 setTimeout(function(){ URL.revokeObjectURL(a.href); },2000);
-ui.rtMsg="橋接程式已下載。把它移到 C:\\Wpro，在 PowerShell 貼上 node WPro_富邦即時橋接_v2.js 執行，登入後把黑色視窗的配對碼填回來。";
+ui.rtMsg="橋接程式 v3 已下載。把它移到 C:\\Wpro，在 PowerShell 貼上 node WPro_富邦即時橋接_v3.js 執行，登入後把黑色視窗的配對碼填回來。";
 ui.rtMsgErr=false;
 toast("富邦即時橋接程式已下載");
 renderContent();
@@ -8455,12 +8542,21 @@ var q=quotes[sym], price=q?+q.price:0;
 if(!(price>0)) return;
 count++;
 var prev=ui.apiQuotes[sym];
-if(prev&&prev.realtime&&prev.date===today&&prev.close===price) return;
+var refP=(q.referencePrice>0)?+q.referencePrice:null;
+var prevP=(q.previousClose>0)?+q.previousClose:null;
+var chgP=(q.changePercent!=null&&isFinite(+q.changePercent))
+?+q.changePercent:null;
+if(prev&&prev.realtime&&prev.date===today&&prev.close===price
+&&(prev.referencePrice||null)===refP
+&&(prev.prevClose||null)===prevP) return;
 var rows=(prev&&prev.rows)?prev.rows.filter(function(r){ return r.d!==todayInt; }):[];
 rows.push({d:todayInt,c:price});
 rows.sort(function(a,b){ return a.d-b.d; });
 ui.apiQuotes[sym]={date:today,close:price,rows:rows.slice(-40),
-source:"富邦即時行情",realtime:true};
+source:"富邦即時行情",realtime:true,
+referencePrice:refP||(prev&&prev.date===today?prev.referencePrice:null),
+prevClose:prevP||(prev&&prev.date===today?prev.prevClose:null),
+changePercent:chgP};
 var hist=ui.holdHist&&ui.holdHist[sym];
 if(hist&&hist.dates&&hist.dates.length){
 if(hist.dates[hist.dates.length-1]===todayInt)
@@ -8715,38 +8811,42 @@ function dTxt(date){ return fmtShortDate(date); }
    總成本、交易成本、市值移到滑鼠提示，不刪資料。 */
 var body=shown.map(function(r,ri){
 var h=r.h, line2, title2="";
-var priceTxt=r.price!=null?fmtNum(r.price,2):"—";
+var priceTxt=holdPriceHTML(r.price,r.dayChg);
 var daysTxt=r.holdDays!=null?"・持股 "+r.holdDays+" 天":"・天數未提供";
 if(r.continued&&r.lastRebDate&&r.lastRebPrice!=null){
 if(r.entryDate&&r.entryPrice!=null){
-line2=dTxt(r.entryDate)+" 進場 "+fmtPrice(r.entryPrice)+
-"・現價 "+priceTxt+daysTxt;
+line2=esc(dTxt(r.entryDate)+" 進場 "+fmtPrice(r.entryPrice))+
+"・現價 "+priceTxt+esc(daysTxt);
 title2="進場 "+r.entryDate+"・最近換股重算 "+r.lastRebDate+" "+
 fmtNum(r.lastRebPrice,2)+
 (r.periodPct!=null?"・本期"+fmtPct(r.periodPct,2):"")+
 "・右側累計盈虧以進場價計，本期以重算價計";
 }else{
-line2=dTxt(r.lastRebDate)+" 重算 "+fmtNum(r.lastRebPrice,2)+
-"・現價 "+priceTxt+daysTxt;
+line2=esc(dTxt(r.lastRebDate)+" 重算 "+fmtNum(r.lastRebPrice,2))+
+"・現價 "+priceTxt+esc(daysTxt);
 title2="續抱・最近換股重算 "+r.lastRebDate+
 (r.periodPct!=null?"・本期"+fmtPct(r.periodPct,2):"");
 }
 }else if(r.entryDate&&r.entryPrice!=null){
 var sig=h.signalDate||(st.backtestMeta?r.entryDate:null);
-line2=dTxt(r.entryDate)+" 進場 "+fmtPrice(r.entryPrice)+
-(sig&&sig!==r.entryDate?"・訊號日 "+dTxt(sig):"")+
-"・現價 "+priceTxt+daysTxt;
+line2=esc(dTxt(r.entryDate)+" 進場 "+fmtPrice(r.entryPrice)+
+(sig&&sig!==r.entryDate?"・訊號日 "+dTxt(sig):""))+
+"・現價 "+priceTxt+esc(daysTxt);
 title2="進場 "+r.entryDate+(sig?"・訊號日 "+sig:"・訊號日未提供")+
 "・累計盈虧以進場價為基準";
 }else if(r.entryDate){
-line2=dTxt(r.entryDate)+" 進場・現價 "+priceTxt+daysTxt;
+line2=esc(dTxt(r.entryDate)+" 進場")+"・現價 "+priceTxt+esc(daysTxt);
 title2="進場 "+r.entryDate+"，進場價未提供，盈虧無法計算";
 }else{
-line2=(h.cost!=null?"成本價 "+fmtNum(h.cost,2)+"・":"")+
-"現價 "+priceTxt+daysTxt;
+line2=esc(h.cost!=null?"成本價 "+fmtNum(h.cost,2)+"・":"")+
+"現價 "+priceTxt+esc(daysTxt);
 title2="匯入持股沒有進場日／訊號日，盈虧以成本價為基準";
 }
 if(r.priceDate) title2+="・現價為 "+r.priceDate+" 收盤";
+if(r.dayChg!=null) title2+="・當日漲跌 "+fmtPct(r.dayChg,2)+
+(r.prevClose!=null?"（以昨收／參考價 "+fmtNum(r.prevClose,2)+" 計）":"")+
+(dayLimitCls(r.dayChg)==="limit-up"?"・漲停"
+:(dayLimitCls(r.dayChg)==="limit-down"?"・跌停":""));
 if(r.derived) title2+="・進場資訊由交易紀錄推算";
 if(r.holdDays!=null) title2+="・持股 "+r.holdDays+" 天（進場日至"+
 (r.holdAsOf||"現價日")+(r.holdAsOf===dateStr(new Date())?"，算到今天":"")+
@@ -8772,10 +8872,11 @@ return '<div class="pair-row" data-stock-sym="'+esc(h.symbol)+'" data-stock-name
 '<div class="pair-main"><div><span class="nm">'+esc(h.name||h.symbol)+'</span>'+
 '<span class="sym num">'+esc(h.symbol)+'</span>'+
 (r.continued?'<span class="hold-tag">續抱</span>':"")+'</div>'+
-'<div class="dt num" title="'+esc(title2)+'">'+esc(line2)+'</div></div>'+
+'<div class="dt num" title="'+esc(title2)+'">'+line2+'</div></div>'+
 '<div class="pair-right"><div class="ret num '+cls(r.cumPct)+'">'+
 (r.cumPct!=null?fmtPct(r.cumPct,2):"—")+'</div>'+amtHtml+
-'<div class="px num">'+fmtPct(r.weight,1).replace("+","")+'</div></div></div>';
+'<div class="px num" title="比重：這檔市值占總資產的比例（含現金；無現金資料時占持股市值合計）"><span class="px-label">比重</span>'+
+fmtPct(r.weight,1).replace("+","")+'</div></div></div>';
 }).join("");
 var sortPills=[["pnl","盈虧"],["gain","收益金額"],["weight","比重"],["entry","進場"],["days","持股天數"],["name","名稱"],["price","現價"]]
 .map(function(o){
