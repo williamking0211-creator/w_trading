@@ -6471,25 +6471,61 @@ function syncErrorText(e){
     return "網路連線失敗，確認這台裝置的網路後再試一次。";
   return msg;
 }
-function ghSyncHttpError(status){
-  var msg;
-  if(status===401)
+function ghSyncHttpError(status,detail,retryAfter){
+  /* GitHub 回覆的真正原因要翻成白話說出來（King 2026-12-21：
+     只寫「狀態 422」看不出為什麼被拒）。detail 是 GitHub
+     回覆原文，只用來判斷原因，不直接丟英文給 King 猜。 */
+  var d=String(detail||"").toLowerCase(), msg;
+  if(/spammed|abuse|secondary rate|rate limit/.test(d))
+    msg="GitHub 暫時限制連續上傳（狀態 "+status+
+      "），程式已自動等候重試仍被拒；請等幾分鐘再按上傳，"+
+      "不要連續重按，越按限制越久。";
+  else if(/protected branch|ruleset|pull request|required status|changes must be made/.test(d))
+    msg="私有倉庫的分支保護擋下直接上傳（狀態 "+status+
+      "）；請到該倉庫設定取消分支保護／規則集，"+
+      "或改用沒有保護的私有倉庫。";
+  else if(/sha.*(wasn't supplied|does not match|not supplied)|expected sha|not a fast forward/.test(d))
+    msg="倉庫裡的檔案剛被另一台裝置更新（版本不一致，狀態 "+
+      status+"），請重新按上傳，程式會重新讀取最新版再傳。";
+  else if(/too large|file size|payload|blob is too big|exceeds/.test(d))
+    msg="單份資料太大被 GitHub 拒絕（狀態 "+status+
+      "）；程式已改成分份一次提交，請重新按上傳。";
+  else if(/empty repository|repository is empty/.test(d))
+    msg="私有倉庫還是空的（狀態 "+status+
+      "），程式會先建立第一個檔案再上傳；若一直失敗，"+
+      "請確認權杖有這個倉庫的寫入權限。";
+  else if(/reference does not exist|branch.*not found|not found/.test(d)&&status===422)
+    msg="倉庫分支不存在或已被改名（狀態 422），"+
+      "確認私有倉庫的預設分支後再試。";
+  else if(status===401)
     msg="權杖不正確或已過期，請重新產生只限該私有倉庫的權杖再填入。";
   else if(status===403)
     msg="權杖權限不足，或 GitHub 暫時限制連線；"+
-      "確認權杖有存取這個私有倉庫且 Contents 權限正確，稍後再試。";
+      "確認權杖有存取這個私有倉庫、Contents 是 Read and write，稍後再試。";
   else if(status===404)
     msg="找不到倉庫或資料檔；確認帳號、倉庫名稱正確，"+
       "且權杖有存取這個私有倉庫。";
   else if(status===409)
     msg="資料庫剛被另一台裝置更新（版本衝突），稍後重新檢查再同步。";
   else if(status===422)
-    msg="GitHub 拒絕這次同步（狀態 422），確認倉庫可寫入後再試。";
+    msg="GitHub 拒絕這次同步（狀態 422）。請確認：權杖只限"+
+      "這個私有倉庫且 Contents 是 Read and write、倉庫沒有"+
+      "分支保護，然後再按一次上傳。";
   else if(status>=500)
     msg="GitHub 伺服器暫時異常（狀態 "+status+"），稍後再試。";
   else
     msg="GitHub 連線失敗（狀態 "+status+"）。";
-  var err=new Error(msg); err.status=status; return err;
+  var err=new Error(msg); err.status=status;
+  err.detail=String(detail||"");
+  err.retryAfter=retryAfter||0;
+  return err;
+}
+function ghSyncErrorDetail(json,text){
+  if(json&&(json.message||json.errors))
+    return String(json.message||"")+" "+
+      (Array.isArray(json.errors)?json.errors.map(function(x){
+        return (x&&x.message)||JSON.stringify(x); }).join(" "):"");
+  return String(text||"").slice(0,300);
 }
 function ghSyncFetch(path,opts){
   opts=opts||{};
@@ -6501,21 +6537,20 @@ function ghSyncFetch(path,opts){
       "Content-Type":"application/json" },
     body:opts.body?JSON.stringify(opts.body):undefined
   }).then(function(res){
-    if(opts.rawBytes)
+    var retryAfter=parseInt(res.headers.get("Retry-After")||"0",10)||0;
+    if(opts.rawBytes&&res.ok)
       return res.arrayBuffer().then(function(buf){
-        if(!res.ok) throw ghSyncHttpError(res.status);
         return new Uint8Array(buf);
       });
-    if(opts.rawText)
-      return res.text().then(function(text){
-        if(!res.ok) throw ghSyncHttpError(res.status);
-        return text;
-      });
-    return res.json().catch(function(){ return null; })
-      .then(function(json){
-        if(!res.ok) throw ghSyncHttpError(res.status);
-        return json;
-      });
+    return res.text().then(function(text){
+      var json=null;
+      try{ json=text?JSON.parse(text):null; }catch(e){}
+      if(!res.ok)
+        throw ghSyncHttpError(res.status,
+          ghSyncErrorDetail(json,text),retryAfter);
+      if(opts.rawText) return text;
+      return json;
+    });
   });
 }
 function syncRepoPath(){
@@ -6523,13 +6558,24 @@ function syncRepoPath(){
   return "/repos/"+encodeURIComponent(c.owner)+"/"+
     encodeURIComponent(c.repo);
 }
-function verifyPrivateRepo(){
+function verifyPrivateRepo(forWrite){
   return ghSyncFetch(syncRepoPath()).then(function(repo){
     if(!repo||repo.private!==true)
       throw new Error("這個倉庫不是私人倉庫，已擋下同步。"+
         "共用資料庫不能放公開倉庫，請改用 Private 私有倉庫。");
+    /* 上傳前先確認權杖真的能寫：permissions.push 就是
+       Contents 寫入權限，只讀權杖在這裡就明說，不等傳到
+       一半才被 GitHub 拒絕。下載不檢查，唯讀權杖可下載。 */
+    if(forWrite&&repo.permissions&&repo.permissions.push===false)
+      throw new Error("這把權杖對這個私有倉庫只有讀取權限，"+
+        "不能上傳。請到 GitHub 權杖設定把 Contents 改成 "+
+        "Read and write（只選這個私有倉庫），再重新上傳。");
     return repo;
   });
+}
+function syncBranchPath(branch){
+  return String(branch||"main").split("/")
+    .map(encodeURIComponent).join("/");
 }
 
 /* ---------- 資料庫同步（King 指定：手機用電腦匯入的同一組） ----------
@@ -6551,6 +6597,43 @@ function verifyPrivateRepo(){
    不會跟著同步。 */
 var DB_SYNC_MANIFEST="wpro-db-manifest.json";
 var DB_SYNC_STATE_KEY="wpro_db_sync_state_v1";
+/* 上傳失敗後半小時內不自動重傳（King 2026-12-21 回報
+   狀態 422：舊版每分鐘自動檢查、失敗就整組重傳，越傳
+   越被 GitHub 限制）。手動按上傳、重新儲存設定、或本機
+   又匯入新資料（時間變了）就立刻再試，不被等候擋住。 */
+var DB_SYNC_FAIL_KEY="wpro_db_sync_fail_v1";
+function dbSyncFailure(){
+  try{
+    var raw=localStorage.getItem(DB_SYNC_FAIL_KEY);
+    return raw?JSON.parse(raw):null;
+  }catch(e){ return null; }
+}
+function setDbSyncFailure(direction,stamp,version){
+  try{
+    localStorage.setItem(DB_SYNC_FAIL_KEY,JSON.stringify({
+      direction:direction,stamp:stamp||0,version:version||"",
+      at:Date.now()}));
+  }catch(e){}
+}
+function clearDbSyncFailure(direction){
+  try{
+    if(!direction){ localStorage.removeItem(DB_SYNC_FAIL_KEY); return; }
+    var f=dbSyncFailure();
+    if(f&&f.direction===direction)
+      localStorage.removeItem(DB_SYNC_FAIL_KEY);
+  }catch(e){}
+}
+function dbSyncAutoBackoff(decision,local,manifest){
+  var f=dbSyncFailure();
+  if(!f||!f.at) return false;
+  var age=Date.now()-f.at;
+  if(decision==="upload"&&f.direction==="upload")
+    return age<30*60*1000&&f.stamp===(local.stamp||0);
+  if(decision==="download"&&f.direction==="download")
+    return age<10*60*1000&&
+      f.version===((manifest&&manifest.dbVersion)||"");
+  return false;
+}
 function dbSyncList(){
   return [
     {key:"price",label:"股價資料庫",name:"wpro_price_db_v1"},
@@ -6850,16 +6933,158 @@ function dbSyncGunzip(bytes,gzip){
     .pipeThrough(new DecompressionStream("gzip"));
   return new Response(stream).text();
 }
-function ghPutRepoFile(file,bytes,message){
+function dbSyncWait(ms){
+  return new Promise(function(resolve){ setTimeout(resolve,ms); });
+}
+/* 被 GitHub 暫時限制（連續上傳）或伺服器暫時異常時，
+   自動等候重試，不直接整組失敗；版本不一致、權限不足
+   這類等了也不會好的錯誤不重試，立刻明說原因。 */
+function ghSyncRetryable(e){
+  if(!e) return false;
+  if(e.status===429||e.status>=500) return true;
+  if(e.status===403||e.status===422)
+    return /spammed|abuse|secondary rate|rate limit/i
+      .test(String(e.detail||""));
+  return /failed to fetch|network|load failed/i
+    .test(String(e.message||""));
+}
+function ghSyncWithRetry(label,fn){
+  var delays=[2000,5000,12000];
+  function attempt(i){
+    return fn().catch(function(e){
+      if(i>=delays.length||!ghSyncRetryable(e)) throw e;
+      var waitMs=Math.min(60000,Math.max(delays[i],
+        (e.retryAfter||0)*1000));
+      dbSyncSetMsg(label+"被 GitHub 暫時限制，等候 "+
+        Math.round(waitMs/1000)+" 秒自動重試（第 "+(i+1)+
+        " 次）…");
+      return dbSyncWait(waitMs).then(function(){
+        return attempt(i+1); });
+    });
+  }
+  return attempt(0);
+}
+function ghPutRepoFile(file,bytes,message,branch){
   var path=syncRepoPath()+"/contents/"+encodeURIComponent(file);
-  return ghSyncFetch(path).catch(function(e){
-    if(e&&e.status===404) return null;
-    throw e;
-  }).then(function(existing){
-    var body={message:message,content:dbSyncBytesToB64(bytes)};
-    if(existing&&existing.sha) body.sha=existing.sha;
-    return ghSyncFetch(path,{method:"PUT",body:body});
+  function attempt(i){
+    return ghSyncFetch(path).catch(function(e){
+      if(e&&e.status===404) return null;
+      throw e;
+    }).then(function(existing){
+      var body={message:message,content:dbSyncBytesToB64(bytes)};
+      if(branch) body.branch=branch;
+      if(existing&&existing.sha) body.sha=existing.sha;
+      return ghSyncFetch(path,{method:"PUT",body:body});
+    }).catch(function(e){
+      /* 檔案剛被另一台更新（版本識別碼對不上）就重新讀
+         最新版再寫，不直接失敗。 */
+      if(i<2&&(e.status===409||e.status===422)&&
+         /sha|fast forward/i.test(String(e.detail||"")))
+        return dbSyncWait(1200).then(function(){
+          return attempt(i+1); });
+      e.file=file; e.fileBytes=bytes.length;
+      throw e;
+    });
+  }
+  return attempt(0);
+}
+/* 整組一次提交（King 2026-12-21 回報狀態 422 的修法）：
+   舊版每一份資料都用逐檔上傳建立一個新版本，單份壓縮後
+   超過 GitHub 逐檔上限就被拒（422），上百份連續提交也
+   容易被當連續上傳限制。新版每一份先上傳成資料物件，
+   最後整組（全部新分份＋清單）一次提交切換：中途失敗
+   舊清單不動、手機不會看到半套，提交次數從上百次變
+   一次。未變更沿用的舊分份留在倉庫裡，不用重傳。 */
+function ghCreateDbBlob(file,bytes){
+  return ghSyncWithRetry("上傳"+file,function(){
+    return ghSyncFetch(syncRepoPath()+"/git/blobs",{
+      method:"POST",
+      body:{content:dbSyncBytesToB64(bytes),encoding:"base64"}});
+  }).then(function(blob){
+    if(!blob||!blob.sha)
+      throw new Error("GitHub 沒有回傳上傳編號，請重新按上傳。");
+    return blob.sha;
+  }).catch(function(e){
+    e.file=file; e.fileBytes=bytes.length; throw e;
   });
+}
+function ghEnsureRepoInitialized(branch){
+  var refPath=syncRepoPath()+"/git/ref/heads/"+
+    syncBranchPath(branch);
+  return ghSyncFetch(refPath).then(function(){ return true; })
+  .catch(function(e){
+    if(!e||(e.status!==404&&e.status!==409)) throw e;
+    /* 空倉庫還沒有任何分支：先放一份說明檔建立分支，
+       之後整組一次提交才能進行。 */
+    dbSyncSetMsg("私有倉庫還是空的，正在建立第一個檔案…");
+    return ghPutRepoFile("wpro-db-sync-readme.txt",
+      new TextEncoder().encode(
+        "W Pro 共用資料庫\n"+
+        "這是私人倉庫的資料庫同步區：電腦匯入的股價、籌碼、"+
+        "歷史基本面等資料庫分份放在這裡，手機開 W Pro 會"+
+        "自動下載同一組。策略操作不在這裡，各裝置獨立。\n"),
+      "W Pro 資料庫同步：建立同步區",branch)
+    .then(function(){ return true; });
+  });
+}
+function ghCommitDbSyncFiles(entries,message,branch){
+  var refPath=syncRepoPath()+"/git/ref/heads/"+
+    syncBranchPath(branch);
+  function attempt(i){
+    return ghSyncFetch(refPath).then(function(ref){
+      var headSha=ref&&ref.object&&ref.object.sha;
+      if(!headSha)
+        throw new Error("讀不到私有倉庫目前版本，請重新按上傳。");
+      return ghSyncFetch(syncRepoPath()+"/git/commits/"+headSha)
+      .then(function(commit){
+        var baseTree=commit&&commit.tree&&commit.tree.sha;
+        /* 分批建目錄（每批 100 份），份數多也不會一次
+           送太大被拒；每一批接在上一批目錄上。 */
+        var treeChain=Promise.resolve(baseTree);
+        for(var k=0;k<entries.length;k+=100){
+          (function(batch){
+            treeChain=treeChain.then(function(prevTree){
+              return ghSyncWithRetry("整理資料庫清單",function(){
+                return ghSyncFetch(syncRepoPath()+"/git/trees",{
+                  method:"POST",
+                  body:{base_tree:prevTree,tree:batch.map(
+                    function(en){
+                      return {path:en.path,mode:"100644",
+                        type:"blob",sha:en.sha}; })}});
+              }).then(function(tree){ return tree.sha; });
+            });
+          })(entries.slice(k,k+100));
+        }
+        return treeChain.then(function(treeSha){
+          return ghSyncWithRetry("提交資料庫",function(){
+            return ghSyncFetch(syncRepoPath()+"/git/commits",{
+              method:"POST",
+              body:{message:message,tree:treeSha,
+                parents:[headSha]}});
+          });
+        }).then(function(newCommit){
+          return ghSyncWithRetry("切換資料庫版本",function(){
+            return ghSyncFetch(syncRepoPath()+"/git/refs/heads/"+
+              syncBranchPath(branch),{
+              method:"PATCH",
+              body:{sha:newCommit.sha,force:false}});
+          });
+        });
+      });
+    }).catch(function(e){
+      /* 另一台剛好同時更新：重新讀最新版，把同一組分份
+         接上去再提交一次，不用整組重傳。 */
+      if(i<2&&(e.status===409||e.status===422)&&
+         /fast forward|sha|reference/i
+           .test(String(e.detail||""))){
+        dbSyncSetMsg("倉庫剛被另一台裝置更新，正在接上最新版重新提交…");
+        return dbSyncWait(1500).then(function(){
+          return attempt(i+1); });
+      }
+      throw e;
+    });
+  }
+  return attempt(0);
 }
 function ghGetRepoFileBytes(file){
   return ghSyncFetch(syncRepoPath()+"/contents/"+
@@ -6919,7 +7144,7 @@ function dbSyncSetMsg(msg,err,kind){
   if(el){ el.textContent=msg;
     el.className="api-status "+(err?"err":"ok"); }
 }
-function dbSyncUploadStore(info,store,entry,dbVersion){
+function dbSyncUploadStore(info,store,entry,dbVersion,session){
   return dbSyncOpen(info.name,[store]).then(function(db){
     return dbSyncStoreKeys(db,store).then(function(keys){
       var chunk=[], chunkSize=0, idx=0;
@@ -6933,10 +7158,12 @@ function dbSyncUploadStore(info,store,entry,dbVersion){
         return dbSyncGzip(text).then(function(packed){
           dbSyncSetMsg("正在上傳"+info.label+"分份 "+
             (entry.parts.length+1)+"（已處理 "+
-            fmtNum(idx)+"／"+fmtNum(keys.length)+" 筆）…");
-          return ghPutRepoFile(file,packed.bytes,
-            "W Pro 資料庫同步 "+info.label+" "+file)
-          .then(function(){
+            fmtNum(idx)+"／"+fmtNum(keys.length)+" 筆，約 "+
+            (packed.bytes.length/1048576).toFixed(1)+
+            " MB）…");
+          return ghCreateDbBlob(file,packed.bytes)
+          .then(function(blobSha){
+            session.entries.push({path:file,sha:blobSha});
             entry.parts.push({file:file,store:store,
               count:records.length,gzip:packed.gzip,
               bytes:packed.bytes.length});
@@ -6971,13 +7198,18 @@ function uploadDatabasesToPrivate(opts){
     return Promise.resolve(false);
   }
   ui.dbSyncBusy=true;
+  if(!opts.auto) clearDbSyncFailure("upload");
   var local=dbSyncLocalInfo();
   dbSyncSetMsg(opts.auto
     ?"偵測到這台有匯入的資料庫，正在自動上傳到私有倉庫，手機之後會自動下載同一組…"
     :"正在讀取這台已匯入的資料庫…");
   if(opts.auto) toast("正在自動上傳資料庫到私有倉庫");
-  return verifyPrivateRepo().then(function(){
-    return fetchDbSyncManifest().catch(function(){ return null; });
+  var session={branch:"main",entries:[]};
+  return verifyPrivateRepo(true).then(function(repo){
+    session.branch=(repo&&repo.default_branch)||"main";
+    return ghEnsureRepoInitialized(session.branch);
+  }).then(function(){
+    return fetchDbSyncManifest();
   }).then(function(prevManifest){
     /* 分份檔名帶本次版本：上傳中途失敗時舊清單仍指向舊分份，
        不會新舊混合；全部上傳完才換清單，一次切換。
@@ -7031,7 +7263,7 @@ function uploadDatabasesToPrivate(opts){
           var storeChain=Promise.resolve();
           stores.forEach(function(st){
             storeChain=storeChain.then(function(){
-              return dbSyncUploadStore(info,st,entry,dbVersion);
+              return dbSyncUploadStore(info,st,entry,dbVersion,session);
             });
           });
           return storeChain.then(function(){
@@ -7048,15 +7280,21 @@ function uploadDatabasesToPrivate(opts){
       if(!manifest.databases.length)
         throw new Error("這台還沒有匯入任何資料庫，" +
           "先在電腦匯入股價資料庫等資料，再上傳給手機。");
-      dbSyncSetMsg("正在上傳資料庫清單（共 "+
+      dbSyncSetMsg("正在把整組資料庫一次提交到私有倉庫（共 "+
         manifest.totalParts+" 份）…");
       manifest.reusedCount=reusedCount;
-      return ghPutRepoFile(DB_SYNC_MANIFEST,
-        new TextEncoder().encode(JSON.stringify(manifest)),
-        "W Pro 資料庫同步清單 "+manifest.uploadedAt)
-      .then(function(){ return manifest; });
+      return ghCreateDbBlob(DB_SYNC_MANIFEST,
+        new TextEncoder().encode(JSON.stringify(manifest)))
+      .then(function(manifestSha){
+        session.entries.push({path:DB_SYNC_MANIFEST,
+          sha:manifestSha});
+        return ghCommitDbSyncFiles(session.entries,
+          "W Pro 資料庫同步 "+manifest.uploadedAt,
+          session.branch);
+      }).then(function(){ return manifest; });
     });
   }).then(function(manifest){
+    clearDbSyncFailure("upload");
     setDbSyncState({dbVersion:manifest.dbVersion,
       uploadedAt:manifest.uploadedAt,direction:"upload"});
     ui.dbSyncRemote={uploadedAt:manifest.uploadedAt,
@@ -7078,8 +7316,13 @@ function uploadDatabasesToPrivate(opts){
     toast("資料庫已上傳，手機會自動下載同一組");
     return true;
   }).catch(function(e){
+    setDbSyncFailure("upload",local.stamp,"");
     dbSyncSetMsg("資料庫上傳失敗："+syncErrorText(e)+
-      "。下次開頁會再自動檢查上傳，也可以按「把這台的資料庫上傳到私有倉庫」重試。",true);
+      (e&&e.file?"（失敗在檔案 "+e.file+"，約 "+
+        ((e.fileBytes||0)/1048576).toFixed(1)+" MB）":"")+
+      "。舊資料庫清單沒有被換掉，手機不會下載到半套；"+
+      "半小時內不會自動重傳（避免被 GitHub 限制），"+
+      "修好設定或等幾分鐘後，按「把這台的資料庫上傳到私有倉庫」立刻重試。",true);
     return false;
   }).then(function(ok){
     ui.dbSyncBusy=false; renderContent(); return ok;
@@ -7169,6 +7412,7 @@ function downloadDatabasesFromPrivate(opts){
     return Promise.resolve(false);
   }
   ui.dbSyncBusy=true;
+  if(!opts.auto) clearDbSyncFailure("download");
   dbSyncSetMsg(opts.auto
     ?"偵測到私有倉庫有電腦匯入的資料庫，正在自動下載到這台…"
     :"正在讀取私有倉庫的資料庫清單…");
@@ -7220,6 +7464,7 @@ function downloadDatabasesFromPrivate(opts){
     if(typeof loadFundDb==="function")
       reloads.push(loadFundDb());
     return Promise.all(reloads).then(function(){
+      clearDbSyncFailure("download");
       setDbSyncState({dbVersion:manifest.dbVersion,
         uploadedAt:manifest.uploadedAt,direction:"download"});
       ui.dbSyncRemote={uploadedAt:manifest.uploadedAt,
@@ -7248,8 +7493,10 @@ function downloadDatabasesFromPrivate(opts){
       return true;
     });
   }).catch(function(e){
+    setDbSyncFailure("download",0,
+      (ui.dbSyncRemote&&ui.dbSyncRemote.dbVersion)||"");
     dbSyncSetMsg("資料庫下載失敗："+syncErrorText(e)+
-      "。下次開頁會再自動檢查下載，也可以按「從私有倉庫下載資料庫到這台」重試。",true);
+      "。十分鐘內不會自動重抓，可以按「從私有倉庫下載資料庫到這台」立刻重試。",true);
     return false;
   }).then(function(ok){
     ui.dbSyncBusy=false; renderContent(); return ok;
@@ -7280,6 +7527,8 @@ function autoDbSyncCheck(reason){
           stockCount:d.stockCount,recordCount:d.recordCount}; })
     }:null;
     var decision=dbSyncDecision(manifest,local,dbSyncState());
+    if(dbSyncAutoBackoff(decision,local,manifest))
+      return false;
     if(decision==="upload")
       return uploadDatabasesToPrivate({auto:true});
     if(decision==="download")
@@ -7428,6 +7677,7 @@ function saveSyncSettingsFromPanel(){
     ui.syncMsg="先貼上權杖（只限該私有倉庫、Contents 讀寫）。";
     ui.syncMsgErr=true; renderContent(); return false;
   }
+  clearDbSyncFailure();
   return true;
 }
 document.addEventListener("click",function(e){
@@ -7563,12 +7813,13 @@ function holdAvatarHTML(name,symbol){
 }
 var stockLogoCache={};
 var LOGO_OPTIN_KEY="wpro_logo_optin_v1";
-/* 預設開啟：沒存過設定、或存的是開啟，一律載入公司標誌；
-   只有 King 明確按過「關閉公司標誌」（存 "0"）才不載入。
-   讀不到儲存空間時也預設開啟，不可退回只顯示首字。 */
+/* 預設關閉（隱私）：公司標誌由外部圖庫載入，會把顯示中
+   的股票代號送到該圖庫；只有 King 明確按「載入公司標誌」
+   （存 "1"）才載入，沒按過就只顯示股名首字徽章，
+   不自動送出任何持股代號。 */
 function stockLogoOptedIn(){
-  try{ return localStorage.getItem(LOGO_OPTIN_KEY)!=="0"; }
-  catch(e){ return true; }
+  try{ return localStorage.getItem(LOGO_OPTIN_KEY)==="1"; }
+  catch(e){ return false; }
 }
 function setStockLogoOptIn(on){
   try{
@@ -10623,7 +10874,7 @@ var mapSection='<section class="block">'+assetSummary+
 '<span style="margin-left:auto;display:inline-flex;gap:8px;flex-wrap:wrap">'+
 '<button type="button" class="hm-share" id="logoOptBtn" aria-pressed="'+
 (stockLogoOptedIn()?"true":"false")+
-'" title="公司標誌預設直接由外部圖庫載入，會把顯示中的股票代號送到該圖庫；按此可關閉，關閉後只顯示股名首字徽章，不送出任何代號">'+
+'" title="公司標誌預設關閉，不送出任何股票代號，只顯示股名首字徽章；按「載入公司標誌」才會把顯示中的股票代號送到外部圖庫抓標誌">'+
 (stockLogoOptedIn()?"關閉公司標誌":"載入公司標誌")+'</button>'+
 '<button type="button" class="hm-share" id="apiToggleBtn" aria-expanded="'+
 (!!ui.apiPanelOpen)+'">連 API 更新</button>'+
@@ -15788,9 +16039,13 @@ function parseOptInstruction(text){
      封頂），「停損8%」是價格跌幅停損；兩者都固定進回測。
      「關鍵K停損低點下1%」是關鍵K出場、不是單筆虧損上限，
      不可誤抓成一般停損。 */
-  var stopM=t.match(/(?:單筆|單檔|每筆|每一筆|每檔|每一檔|每支|每一支|單支|每股|每一股)(?:股票)?[^。；\d]{0,20}?(?:賠|虧損|虧|損失)[^，。；\d]{0,10}?(\d+(?:\.\d+)?)\s*%/)
-    ||t.match(/(?:最多|最大|上限|不可超過|不能超過|不超過)[^，。；\d]{0,10}?(?:賠|虧損|虧|損失)[^，。；\d]{0,10}?(\d+(?:\.\d+)?)\s*%/)
-    ||t.match(/(?:賠|虧損|虧|損失)(?:超過|不超過|不可超過|不能超過|最多|最大)[^，。；\d]{0,10}?(\d+(?:\.\d+)?)\s*%/)
+  /* 「單筆股票最多的虧損不可以超過當初買進價的8%」
+     （King 2026-12-21 原句）也要解析：虧損後面隔著
+     「不可以超過當初買進價的」共 11 個字，舊版只容許
+     10 個字、又不認「不可以超過」，整句被當解析不到。 */
+  var stopM=t.match(/(?:單筆|單檔|每筆|每一筆|每檔|每一檔|每支|每一支|單支|每股|每一股|一檔|一筆|一支)(?:股票|個股|交易)?[^。；\d]{0,24}?(?:賠|虧損|虧|損失)[^，。；\d]{0,24}?(\d+(?:\.\d+)?)\s*%/)
+    ||t.match(/(?:最多|最大|上限|不可超過|不可以超過|不能超過|不得超過|不超過)[^，。；\d]{0,16}?(?:賠|虧損|虧|損失)[^，。；\d]{0,24}?(\d+(?:\.\d+)?)\s*%/)
+    ||t.match(/(?:賠|虧損|虧|損失)(?:不可以超過|不可超過|不能超過|不得超過|不超過|不可以大於|不可大於|不能大於|不得大於|不超過|超過|最多|最大|上限|控制在)[^，。；\d]{0,24}?(\d+(?:\.\d+)?)\s*%/)
     ||t.match(/(?:跌破|跌到|跌超過|下跌超過)[^，。；\d]{0,8}?(?:買進價|買進股價|進場價|成本價)?[^，。；\d]{0,4}?(\d+(?:\.\d+)?)\s*%[^，。；]{0,6}?(?:出場|賣出|停損)/);
   var plainStopM=null;
   if(!stopM&&!/關鍵\s*[kK]/.test(t))
@@ -16050,12 +16305,47 @@ function parseOptInstruction(text){
   }else if(/最穩|夏普優先|穩一點/.test(t)){
     res.mode="最穩優先"; res.notes.push("評分改最穩優先（夏普−|回撤|）");
   }
+  /* 部分解析不到也要說出來（King 2026-12-21：「解析不到
+     為什麼沒有說出來」）：寫了某類百分比但沒變成硬條件，
+     就逐項警告，不讓人以為有套上。 */
+  res.unparsedWarnings=[];
+  function warnUnparsed(cond,msg){ if(cond) res.unparsedWarnings.push(msg); }
+  warnUnparsed(/(?:賠|虧損|虧|損失)[^。；]{0,30}?\d+(?:\.\d+)?\s*%/.test(t)&&
+    fixed.stopLoss==null&&!/不設停損|不要停損|取消停損|無停損/.test(t),
+    "你寫了單筆虧損百分比，但這一句解析不到，不會套上停損；"+
+    "請改寫成「單筆最多賠8%」這種寫法再開始。");
+  warnUnparsed(/(?:^|[^動])停利[^。；]{0,20}?\d+(?:\.\d+)?\s*%/.test(t)&&
+    fixed.takeProfit==null&&!/不設停利|不要停利|取消停利/.test(t),
+    "你寫了停利百分比，但這一句解析不到，不會套上停利；"+
+    "請改寫成「停利15%」這種寫法再開始。");
+  warnUnparsed(/(?:最大回撤|回撤|回檔)[^。；]{0,20}?\d+(?:\.\d+)?\s*%/.test(t)&&
+    res.maxDDCap==null,
+    "你寫了回撤百分比，但這一句解析不到，不會當留版門檻；"+
+    "請改寫成「回撤不能超過30%」這種寫法再開始。");
+  warnUnparsed(/年化[^。；]{0,20}?\d+(?:\.\d+)?\s*%/.test(t)&&
+    res.minCagr==null,
+    "你寫了年化百分比，但這一句解析不到，不會當目標門檻；"+
+    "請改寫成「年化至少20%」這種寫法再開始。");
+  warnUnparsed(/勝率[^。；]{0,20}?\d+(?:\.\d+)?\s*%/.test(t)&&
+    res.minWinRate==null,
+    "你寫了勝率百分比，但這一句解析不到，不會當留版門檻；"+
+    "請改寫成「勝率至少50%」這種寫法再開始。");
+  warnUnparsed(/(?:持股|持有)[^。；]{0,12}?\d{1,3}\s*檔/.test(t)&&
+    fixed.holdingsCount==null,
+    "你寫了持股檔數，但這一句解析不到，不會固定檔數；"+
+    "請改寫成「持股20檔」這種寫法再開始。");
+  warnUnparsed(/持有[^。；]{0,12}?\d{1,4}\s*天/.test(t)&&
+    fixed.maxHoldDays==null&&fixed.timeStopDays==null,
+    "你寫了持有天數，但這一句解析不到，不會套上；"+
+    "請改寫成「最多持有180天」這種寫法再開始。");
+  if(res.unparsedWarnings.length) res.unparsedPartial=true;
   if(t.trim()&&!res.notes.length&&!res.allowed&&!res.blocked.length&&
      !res.prioritize&&!res.mode){
     res.unparsed=true;
-    res.notes.push("這句沒有解析出可執行的硬條件，本機引擎不會假裝有套；"+
-      "選 Gemini 時會把原文交給 Gemini 每回合提案時參考。"+
-      "可寫成例如：「單筆最多賠8%」「停利15%」「持股20檔」"+
+    res.notes.push("解析不到：這句話沒有變成任何硬條件，"+
+      "按開始也不會套進回測，跑出來的結果不符合這句交代。"+
+      "請改寫成範例寫法，或清空交代欄再開始。"+
+      "範例：「單筆最多賠8%」「停利15%」「持股20檔」"+
       "「每週換股」「最多持有180天」「回撤不能超過30%」"+
       "「年化至少20%」「勝率至少50%」「加營收年增」「不要量比區間」");
   }
@@ -16117,10 +16407,20 @@ function instructionPreviewHTML(text){
     '寫了條件會先解析給你看，確認有套上再按開始；例如「單筆最多賠8%、持股20檔、每週換股」。</span>';
   var r=parseOptInstruction(t);
   if(r.unparsed)
-    return '<span class="small" style="color:#b45309"><b>⚠ 這句還沒解析出硬條件，'+
-      '按開始不會假裝有套。</b>'+esc(r.notes.join("；"))+'</span>';
-  return '<span class="small"><b>會套上回測的條件：</b>'+
-    esc(r.notes.join("；"))+'</span>';
+    return '<div role="alert" style="background:#fef2f2;'+
+      'border:1px solid #fca5a5;border-radius:10px;'+
+      'padding:10px 12px;color:#991b1b;font-size:15px;'+
+      'line-height:1.6"><b>⚠ 解析不到，這句不會套進回測。</b>'+
+      esc(r.notes.join("；"))+'</div>';
+  var warn=(r.unparsedWarnings&&r.unparsedWarnings.length)
+    ?'<div role="alert" style="background:#fef2f2;'+
+      'border:1px solid #fca5a5;border-radius:10px;'+
+      'padding:10px 12px;color:#991b1b;font-size:15px;'+
+      'line-height:1.6;margin-top:8px"><b>⚠ 有一句解析不到，'+
+      '不會套上：</b>'+esc(r.unparsedWarnings.join("；"))+'</div>'
+    :"";
+  return '<span class="small"><b>✓ 已解析，會套上回測的條件：</b>'+
+    esc(r.notes.join("；"))+'</span>'+warn;
 }
 /* 候選是否過交代門檻（回撤上限／勝率門檻）；回傳違反說明 */
 function instructionGateViolation(metrics,restrictions){
@@ -16650,6 +16950,25 @@ function runAutoOptLoop(st,rounds,opts){
   loop.instruction=instruction; loop.model=model; loop.branchTop=branchTop;
   if(opts.onlyDirection)loop.rounds=loop.rounds;
   var restrictions=parseOptInstruction(instruction);
+  /* 解析不到就先擋下明說（King 2026-12-21）：不讓人跑完
+     才發現交代沒套上、最佳版不符合條件。改寫或清空後
+     正常開始；確定要照原條件跑、不套這句，再按一次開始
+     才放行，結果卡也會標明沒有套上交代。 */
+  if(!opts.onlyDirection&&instruction.trim()&&
+     (restrictions.unparsed||restrictions.unparsedPartial)&&
+     loop.unparsedConfirmText!==instruction){
+    loop.unparsedConfirmText=instruction;
+    loop.note="沒有開始：交代欄解析不到，跑了也不符合你寫的條件。"+
+      ((restrictions.unparsedWarnings||[]).join("；")||
+       restrictions.notes.join("；"))+
+      " 請照欄位下方紅色說明改寫，或清空交代欄；"+
+      "若確定要照原條件跑、不套這句，再按一次「開始自動優化」。";
+    toast("交代欄解析不到，沒有開始；請看欄位下方紅色說明");
+    renderContent();
+    return Promise.resolve();
+  }
+  if(loop.unparsedConfirmText===instruction)
+    loop.unparsedConfirmText="";
   /* 固定基礎流程（King 定版）：選完不用先套用，直接把該組
      條件與參數帶進來當原版基準；策略本身不被覆蓋，優化完
      由 King 自己選套用最佳版才寫入。 */
@@ -19140,6 +19459,31 @@ function optLuckText(version,st){
   ui.optLuckCache={key:key,val:val};
   return val;
 }
+/* 最佳版卡明說有沒有符合交代（King 2026-12-21 問圖二
+   有沒有符合圖一條件）：解析不到的那一輪，卡上直接寫
+   沒有套上、不符合；有套上的寫出硬條件數值。 */
+function instructionComplianceHTML(session){
+  if(!session||!String(session.instruction||"").trim()) return "";
+  var r=session.restrictions||
+    parseOptInstruction(session.instruction);
+  if(r.unparsed||r.unparsedPartial)
+    return '<div role="alert" style="background:#fef2f2;'+
+      'border:1px solid #fca5a5;border-radius:10px;'+
+      'padding:10px 12px;color:#991b1b;font-size:15px;'+
+      'line-height:1.6;margin-bottom:12px"><b>⚠ 這一組沒有套上'+
+      '你的交代，不符合你寫的條件。</b>交代欄「'+
+      esc(session.instruction)+'」解析不到，所以下方參數照原設定跑'+
+      '（例如單筆虧損上限可能是不設）。改寫交代欄、看到下方出現'+
+      '「✓ 已解析」後重新開始，解析成功才會真的套上。</div>';
+  if(session.fixedParams)
+    return '<div style="background:#f0fdf4;border:1px solid #86efac;'+
+      'border-radius:10px;padding:10px 12px;color:#166534;'+
+      'font-size:15px;line-height:1.6;margin-bottom:12px">'+
+      '<b>✓ 已套上你的交代硬條件：</b>'+
+      esc(fixedParamsText(session.fixedParams))+
+      '；下方條件與參數就是照這個跑的。</div>';
+  return "";
+}
 function optBestHTML(st){
   var session=ui.autoOptLoop.session;
   var m=computeMetrics(filteredEquity(st));
@@ -19173,6 +19517,7 @@ function optBestHTML(st){
     '<div class="fin-best-head"><h3>目前最好</h3>'+
     '<button type="button" class="opt-link" id="optViewAll">看全部 '+experiments+' 次實驗 ›</button></div>'+
     '<div class="fin-card fin-best">'+
+    instructionComplianceHTML(session)+
     '<div class="fin-best-name"><b>'+esc(bestImproved?best.label:st.name)+'</b>'+
     '<span class="fin-using">★ '+(inUse?"正在用":(bestImproved?"最佳版（未套用）":"原版"))+'</span>'+
     (bestImproved?'<span class="fin-tag kept">↗ 有進步</span>':"")+
