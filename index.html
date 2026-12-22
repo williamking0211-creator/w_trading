@@ -2577,7 +2577,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-03">2026.12.23-03</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-04">2026.12.23-04</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2609,7 +2609,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-03">2026.12.23-03</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-04">2026.12.23-04</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -13169,7 +13169,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-03";
+var APP_VERSION="2026.12.23-04";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -19343,7 +19343,7 @@ function runAiOptimizationOnce(st,direction,opts){
                 (ui.aiOpt.results.keepFloorCagr!=null
                   ?fmtPct(ui.aiOpt.results.keepFloorCagr):"—")+
                 " 較高者）：低於或等於門檻算無效搜尋，"+
-                "不登記最佳、不 KEEP；無交易同樣無效；"+
+                "不換 KEEP（藍線照這次最佳換）；無交易同樣無效；"+
                 "前幾年累計倍數不到同期 0050 一半、且剩餘期間"+
                 "每年翻倍（需年化超過 +100%）也追不上門檻的組，"+
                 "每年檢查點提早結束標無效，還追得上的照常跑完":"")+
@@ -19372,9 +19372,11 @@ function runAiOptimizationOnce(st,direction,opts){
                不登記為最佳（試過仍記錄、不重跑）。 */
             var gateV=instructionGateViolation(row.metrics,
               dirRestrictions);
+            if(gateV) row.gated=true;
             /* 無效標記：無交易、提早結束、或年化低於或等於
                有效門檻，都是無效搜尋；可作搜尋踏腳石幫
-               引擎往上爬，但不登記最佳、不顯示為有效成果 */
+               引擎往上爬，但不換 KEEP；藍線照這次最佳
+               即時換（King 2026-12-23 更正） */
             if(row.status==="done"&&row.metrics&&
                 validThresholdCagr!=null&&
                 row.metrics.cagr<=validThresholdCagr+1e-9)
@@ -19468,8 +19470,8 @@ function runAiOptimizationOnce(st,direction,opts){
                   ?"無效搜尋：年化 "+fmtPct(row.metrics.cagr)+
                    " 低於或等於有效門檻 "+
                    fmtPct(validThresholdCagr)+
-                   "（目前使用／KEEP 較高者），不登記最佳、"+
-                   "不 KEEP；學習仍記錄這個方向避免重挑。"
+                   "（目前使用／KEEP 較高者），不換 KEEP；"+
+                   "藍線只看這次最佳。學習仍記錄這個方向避免重挑。"
                   :"")+
                 "年化未高於目前最佳 "+fmtPct(wasThreshold)+
                 (pressStartBest!=null&&
@@ -19565,7 +19567,7 @@ function runAiOptimizationOnce(st,direction,opts){
           "（目前使用／KEEP 較高者），本輪無效 "+
           invalidCount+" 組（其中無交易 "+noTradeCount+
           " 組、0050 落後提早結束 "+benchLagCount+
-          " 組），無效組不登記最佳、不 KEEP，"+
+          " 組），無效組不換 KEEP，"+
           "學習已記錄方向避免重挑":"")+
       (ui.aiOpt.results.foundBetter
         ?"；已找到比原本更高的，最高年化 "+
@@ -22109,7 +22111,7 @@ function runAutoOptLoop(st,rounds,opts){
     goal:Object.assign({},goal),totalRounds:rounds,
     completedRounds:0,keptCount:0,stopped:false,finished:false,
     applied:false,error:"",fieldCheck:fieldCheck,
-    original:null,best:null,roundsLog:[],runHighCagr:null,
+    original:null,best:null,runBest:null,roundsLog:[],runHighCagr:null,
     catPointer:0,catAttempts:{},
     instruction:instruction,model:model,branchTop:branchTop,onlyDirection:opts.onlyDirection||null,currentCategory:null,
     baseFixedFlow:!!opts.baseFixedFlow,paramMode:paramMode,
@@ -22315,6 +22317,9 @@ function runAutoOptLoop(st,rounds,opts){
           equityLite:base.equityLite,
           score:baseScore,label:"原版"};
         session.liveTrial=null;
+        /* 藍線起點＝這次先跑的原版基準（King 2026-12-23）：
+           之後任一組年化高於藍線就立刻換藍線。 */
+        session.runBest=Object.assign({},session.original);
         /* 目前高起點＝這次先跑的原版基準年化（King
            2026-12-23）；之後每一組跑出更高就換掉。 */
         session.runHighCagr=(base.metrics&&
@@ -22355,7 +22360,7 @@ function runAutoOptLoop(st,rounds,opts){
         /* 統一紅框門檻（King 2026-12-22）：目前使用中
            （報告、同期間才算）、KEEP（同條件組且口徑可比）、
            上次最佳、原版取最高；顯示與替換判定用同一數字，
-           超過紅框才換新最佳。 */
+           超過紅框才換 KEEP／套用最佳版；藍線是這次最佳、與紅框分開。 */
         var inUseCagr=comparableInUseCagr(st,base.metrics,splitCfg);
         var keepCagr=null;
         var keepNow=aiOptKeepOf(st);
@@ -22382,8 +22387,8 @@ function runAutoOptLoop(st,rounds,opts){
            thr0.cagr>session.best.metrics.cagr+1e-9)
           loop.note=(loop.note?loop.note+" ":"")+
             "紅框門檻年化 "+fmtPct(thr0.cagr)+"（"+thr0.label+
-            "）比這次最佳 "+fmtPct(session.best.metrics.cagr)+
-            " 高，跑出來的年化要超過紅框才替換，沒超過就不換。";
+            "）比目前最佳版（套用組） "+fmtPct(session.best.metrics.cagr)+
+            " 高，跑出來的年化要超過紅框才換 KEEP／套用最佳版；藍線照這次最佳即時換。";
         save();
         if(cappedNote) loop.note=cappedNote;
         renderContent();
@@ -22718,9 +22723,39 @@ function runAutoOptLoop(st,rounds,opts){
                   if(res.status==="done"&&res.metrics&&
                      res.metrics.cagr!=null&&
                      isFinite(res.metrics.cagr)&&
+                     !instructionGateViolation(res.metrics,
+                       restrictions)&&
                      (session.runHighCagr==null||
                       res.metrics.cagr>session.runHighCagr))
                     session.runHighCagr=res.metrics.cagr;
+                  /* 藍線即時替換（King 2026-12-23 更正）：
+                     這一組年化高於目前藍線（這次最佳），
+                     立刻把藍線換成這一組、圖例年化與目前
+                     高同步，不等超過紅框 KEEP 門檻；違反
+                     交代硬門檻的組不當藍線。KEEP／套用
+                     最佳版仍要超過紅框才換，與藍線分開。 */
+                  if(res.status==="done"&&res.metrics&&
+                     res.metrics.cagr!=null&&
+                     isFinite(res.metrics.cagr)&&
+                     res.equityLite&&res.equityLite.length>=2&&
+                     !instructionGateViolation(res.metrics,
+                       restrictions)&&
+                     (!session.runBest||!session.runBest.metrics||
+                      session.runBest.metrics.cagr==null||
+                      res.metrics.cagr>
+                        session.runBest.metrics.cagr+1e-9)){
+                    session.runBest={
+                      conditions:cloneCondList(candidate.conditions),
+                      params:Object.assign({},candidate.params),
+                      metrics:res.metrics,
+                      avgHoldDays:res.avgHoldDays,
+                      equityLite:res.equityLite,
+                      label:"第 "+roundNo+" 回合・"+
+                        candidate.name};
+                    if(session.runHighCagr==null||
+                       res.metrics.cagr>session.runHighCagr)
+                      session.runHighCagr=res.metrics.cagr;
+                  }
                   renderContent();
                 });
               });
@@ -22829,9 +22864,9 @@ function runAutoOptLoop(st,rounds,opts){
                        " 高於這次最佳 "+fmtPct(bestBefore.metrics.cagr)+
                        "，但還沒超過紅框門檻 "+fmtPct(thrGate)+
                        "（"+(session.thresholdLabel||"目前最高")+
-                       "），所以不替換；這一組已記錄不重跑，繼續找超過紅框的組合。"
+                       "），藍線已換成這次最佳這一組，但不換 KEEP／套用最佳版；繼續找超過紅框的組合。"
                       :"年化 "+fmtPct(top.result.metrics.cagr)+
-                      " 沒有高於這次最佳 "+
+                      " 沒有高於目前最佳版（套用組） "+
                       fmtPct(bestBefore.metrics.cagr)+
                       (top.score>bestBefore.score
                         ?"（綜合評分雖較好，但依報酬門檻不換最佳版）":"")+
@@ -22892,7 +22927,7 @@ function runAutoOptLoop(st,rounds,opts){
       summary+=" 紅框門檻年化 "+fmtPct(session.thresholdCagr)+
         "（"+(session.thresholdLabel||"目前最高")+
         "）仍比這次最佳 "+fmtPct(session.best.metrics.cagr)+
-        " 高，所以沒有替換；要超過紅框才換。";
+        " 高，所以沒有換 KEEP／套用最佳版；藍線是這次跑出的最高。";
     if(goal.avoidOverfit)
       summary+=splitCfg
         ?" 避免過度最佳化已開啟：選版只看訓練期，驗證期鎖定後才跑；但反覆看著驗證期改版重跑會污染驗證期，建議紙上前向驗證，不要直接當定版。"
@@ -23211,8 +23246,10 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
   /* 黃框定版（King 2026-12-22）：圖上方說明只留目前正在
      回測的區間，線圖累積／座標／圖例長說明全拿掉；圖例
      「回測中」與右邊年化固定欄位不變（倍數已拿掉）。
-     紅框門檻比藍線高時多一行明說要超過哪個數字才替換，
-     紫線超過藍線但沒超過紅框就不換。 */
+     紅框門檻是替換 KEEP 的門檻，與藍線分開（King
+     2026-12-23 更正）：藍線＝這次尋優目前最佳，紫線
+     年化高於藍線就立刻換成藍線；沒超過紅框只是不換
+     KEEP，不可擋藍線替換。 */
   var visNote=running
     ?'<p class="live-note" id="optVisibilityNote" role="status">'+
      esc(optVisibilityNoteText())+'</p>'+
@@ -23227,7 +23264,7 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
     isFinite(threshold.cagr))
     ?'<p class="live-note"><b>紅框門檻：年化 '+
      fmtPct(threshold.cagr)+'</b>（'+esc(threshold.label||"目前最高")+
-     '），回測中年化超過紅框才替換；沒超過就不換。</p>'
+     '），超過紅框才換 KEEP；藍線是這次最佳，紫線高於藍線就換藍線。</p>'
     :"";
   return '<div class="opt-live-chart" aria-label="即時走勢圖">'+
     '<h4>'+esc(title)+'</h4>'+
@@ -23279,15 +23316,22 @@ function autoOptLiveChartHTML(){
   if(!session||session.strategyId!==st.id||!session.original||
      !session.original.equityLite||session.original.equityLite.length<2)
     return "";
-  var orig=session.original, best=session.best||orig;
+  var orig=session.original;
+  /* 藍線＝這次尋優目前最佳（King 2026-12-23 更正）：
+     任一組年化高於目前藍線就立刻換成藍線，不等超過
+     紅框 KEEP 門檻；session.best／KEEP 是套用組，
+     與藍線分開，沒超過紅框不換 KEEP。 */
+  var best=session.runBest||orig;
   var trial=session.liveTrial;
   var specs=[{rows:orig.equityLite,bench:true,color:"#9aa39a",
     dash:true,kind:"bench",label:"灰虛線：0050（同期）",
     cagr:benchCagrFromEquity(orig.equityLite)}];
-  if(best!==orig&&best.label!=="原版")
-    specs.push({rows:orig.equityLite,color:"#e07b00",dash:false,
-      kind:"base",label:"橘線：原版",
-      cagr:orig.metrics?orig.metrics.cagr:null});
+  /* 橘線＝原版（報告已套用原本條件，King 2026-12-23
+     補充）：固定不變、圖例年化固定，尋優全程常駐；
+     藍線還沒換掉時與橘線重合，圖例兩列都在。 */
+  specs.push({rows:orig.equityLite,color:"#e07b00",dash:false,
+    kind:"base",label:"橘線：原版",
+    cagr:orig.metrics?orig.metrics.cagr:null});
   if(trial&&trial.equityLite&&trial.equityLite!==best.equityLite)
     specs.push({rows:trial.equityLite,color:"#8b5cf6",dash:true,
       kind:"trial",label:"回測中",
@@ -23310,25 +23354,20 @@ function autoOptLiveChartHTML(){
       label:session.thresholdLabel||"目前最高"}
     :(best.metrics&&best.metrics.cagr!=null
       ?{cagr:best.metrics.cagr,label:"這次最佳版"}:null);
-  /* 目前高（King 2026-12-23）：這次尋優跑過的最高年化。
-     原版基準與每一組試跑都算（每跑完一組就記進
-     session.runHighCagr，回合還沒結束也即時更新）；
-     上次最佳／KEEP／紅框門檻不是這次跑出來的，不算。
-     後面跑出更高，圖例「回測中」右邊即時換成新的目前高。 */
+  /* 目前高（King 2026-12-23）：這次尋優跑過的最高年化，
+     與藍線同步（每跑完一組就記進 session.runHighCagr，
+     回合還沒結束也即時更新；違反交代硬門檻的組不算，
+     不會變藍線也不算目前高）；上次最佳／KEEP／紅框
+     門檻不是這次跑出來的，不算。後面跑出更高，圖例
+     「回測中」右邊即時換成新的目前高。 */
   var runHighCagr=null;
   function considerRunHigh(v){
     if(v!=null&&isFinite(v)&&
        (runHighCagr==null||v>runHighCagr)) runHighCagr=v;
   }
   considerRunHigh(session.runHighCagr);
+  considerRunHigh(best.metrics?best.metrics.cagr:null);
   considerRunHigh(orig.metrics?orig.metrics.cagr:null);
-  (session.roundsLog||[]).forEach(function(log){
-    (log.subResults||[]).forEach(function(sub){
-      if(sub.status==="done"&&sub.metrics)
-        considerRunHigh(sub.metrics.cagr);
-    });
-  });
-  considerRunHigh(trial&&trial.metrics?trial.metrics.cagr:null);
   return liveEquityChartHTML(
     '即時走勢圖（AI 自動優化'+(loop.running?'進行中':'本次結果')+'）',
     "",specs,baseRows,periodText,loop.running,thr,
@@ -23337,7 +23376,8 @@ function autoOptLiveChartHTML(){
 }
 /* 條件組合優化即時走勢圖（King 定版）：不要清單，要和
    「AI 優化」一樣的會跑折線圖。每跑完一組新條件組合就
-   重畫：藍線目前最佳（年化最高）、橘線基準版（固定基礎）、
+   重畫：藍線這次最佳（年化最高）、橘線原版（報告已套用
+   原本條件，固定不變、圖例年化固定）、
    紫虛線最近試跑的那一組、灰虛線 0050，同起點正規化。
    上次最佳版存有淨值線就畫它自己的線；舊紀錄沒線時
    開始尋優會重跑一次補齊，補不到就不畫藍線、只在
@@ -23385,10 +23425,14 @@ function aiOptLiveChartHTML(res,running,noProgressId){
   }
   var bestIdx=-1;
   rows.forEach(function(row,i){
-    /* 藍線＝門檻那組自己的線：上次最佳版有淨值線就納入
-       比較（King 2026-12-22 查修）；未過有效門檻的無效組
-       不當藍線，免得紫線超過藍線卻沒超過紅框還以為該換。 */
-    if(row.sameAsBase||row.invalid) return;
+    /* 藍線＝這次尋優目前最佳（King 2026-12-23 更正）：
+       這一趟跑出的每一組都比，含低於紅框 KEEP 門檻
+       標無效的組——無效只是不換 KEEP，不可擋藍線；
+       任一組年化高於目前藍線，藍線立刻換成那一組、
+       圖例年化與目前高同步。上次最佳（fromMemory）
+       不是這次跑出來的，不當藍線；違反交代硬門檻
+       （gated）與基準版同結果（sameAsBase）不當藍線。 */
+    if(row.fromMemory||row.sameAsBase||row.gated) return;
     if(row.status!=="done"||!row.metrics||row.metrics.cagr==null||
        !row.equityLite||row.equityLite.length<2) return;
     if(bestIdx<0||row.metrics.cagr>
@@ -23397,7 +23441,7 @@ function aiOptLiveChartHTML(res,running,noProgressId){
   if(bestIdx<0) bestIdx=baseIdx;
   var trialIdx=-1;
   rows.forEach(function(row,i){
-    if(i===bestIdx||i===baseIdx||row.fromMemory) return;
+    if(i===baseIdx||row.fromMemory) return;
     /* 紫虛線＝最近試跑的一組：提早結束／跳過但有淨值序列
        也要畫（版次 -37），不可只剩文字沒有曲線 */
     if(row.equityLite&&row.equityLite.length>=2) trialIdx=i;
@@ -23407,11 +23451,16 @@ function aiOptLiveChartHTML(res,running,noProgressId){
   if(benchCagr==null) benchCagr=benchCagrFromEquity(base.equityLite);
   var specs=[{rows:base.equityLite,bench:true,color:"#9aa39a",
     dash:true,kind:"bench",label:"灰虛線：0050（同期）",cagr:benchCagr}];
-  if(bestIdx!==baseIdx)
+  /* 橘線＝原版（報告已套用原本條件，King 2026-12-23
+     補充）：固定不變、圖例年化固定，尋優全程常駐；
+     藍線還沒換掉時與橘線重合，圖例兩列都在。 */
+  if(!base.fromMemory)
     specs.push({rows:base.equityLite,color:"#e07b00",dash:false,
-      kind:"base",label:"橘線：基準版",
+      kind:"base",label:"橘線：原版",
       cagr:base.metrics?base.metrics.cagr:null});
-  if(trialIdx>=0){
+  /* 最近一組就是新藍線時紫線與藍線重合，不另外畫紫線，
+     圖例「回測中」列由共用函式補上、目前高不消失。 */
+  if(trialIdx>=0&&trialIdx!==bestIdx){
     var tr=rows[trialIdx];
     specs.push({rows:tr.equityLite,color:"#8b5cf6",dash:true,
       kind:"trial",label:"回測中",
@@ -23437,7 +23486,7 @@ function aiOptLiveChartHTML(res,running,noProgressId){
     '這一趟累計已跑完 <b>'+(doneN+notradeN+skipN)+' 組</b>（跑出結果 '+
     doneN+' 組'+(notradeN?'・無交易 '+notradeN+' 組':"")+
     (skipN?'・跳過 '+skipN+' 組':"")+
-    '）。各線年化看圖例，跑出來的年化超過紅框門檻才替換。</p>';
+    '）。各線年化看圖例；紫線高於藍線就換藍線，超過紅框才換 KEEP。</p>';
   var thrCagr=(res.validThresholdCagr!=null)
     ?res.validThresholdCagr
     :(res.goalCagr!=null?res.goalCagr
@@ -23450,11 +23499,11 @@ function aiOptLiveChartHTML(res,running,noProgressId){
   var runHighCagr=null,lastTrialCagr=null;
   rows.forEach(function(row,i){
     if(row.fromMemory) return;
-    if(row.status==="done"&&row.metrics&&
+    if(!row.gated&&row.status==="done"&&row.metrics&&
        row.metrics.cagr!=null&&isFinite(row.metrics.cagr)&&
        (runHighCagr==null||row.metrics.cagr>runHighCagr))
       runHighCagr=row.metrics.cagr;
-    if(i!==baseIdx)
+    if(i!==baseIdx&&!row.fromMemory)
       lastTrialCagr=(row.metrics&&row.metrics.cagr!=null)
         ?row.metrics.cagr:null;
   });
@@ -24850,9 +24899,9 @@ function optBestHTML(st){
     '<span class="fin-threshold-num num '+
     cls(thr?thr.cagr:best.metrics.cagr)+'">'+
     fmtPct(thr?thr.cagr:best.metrics.cagr)+'</span>'+
-    '<span class="fin-threshold-note">跑出來的年化要<b>超過紅框</b>才替換，沒超過就不換；這次最佳與原版的年化只看上方圖例，不重複顯示。</span>'+
+    '<span class="fin-threshold-note">跑出來的年化要<b>超過紅框</b>才換 KEEP／套用最佳版，沒超過就不換；藍線是這次最佳，紫線高於藍線就換藍線。</span>'+
     (thrIsBest?""
-      :'<span class="fin-small-nums">下方條件與參數是這次最佳這一組（年化看圖例藍線）。</span>')+
+      :'<span class="fin-small-nums">下方條件與參數是目前最佳版（套用組）這一組；藍線是這次尋優最高，兩者分開。</span>')+
     bestVersionDetailHTML(best,researchOf(st).conditions,st.params)+
     (bestImproved&&!inUse
       ?'<div class="best-version-note">這一組尚未套用：報告與交易紀錄仍是先前結果（所以還看得到舊的單筆損益）；按下方「一鍵套用最佳版並回測」後，報告才會換成這一組，停損與單筆淨賠上限也照上方參數重跑。</div>'
@@ -27406,16 +27455,16 @@ function aiOptResultsHTML(st,res,running){
         fmtPct(gm.cagr)+'</b> 高，才會替換這一組'+
         (thr.kind==="keep"||thr.kind==="top"
           ?"、更新 KEEP":"、算新最佳")+
-        "；沒比紅框高就不換，門檻還是這一組。"+
+        "；沒比紅框高就不換 KEEP，門檻還是這一組。藍線是這次最佳，紫線高於藍線就換藍線。"+
         (candBest&&thr.kind!=="top"&&
          candBest.metrics.cagr<=gm.cagr+1e-9
-          ?"這次目前跑到的最高還沒比紅框高（年化看圖例），所以還沒替換。"
+          ?"這次目前跑到的最高還沒比紅框高（年化看圖例），所以還沒換 KEEP；藍線是這次最高。"
           :"")+'</div>'+
         bestVersionDetailHTML(thr.row)+
         '<div class="best-version-note">'+thrNote+'</div>'+
         (baseRow&&thr.kind!=="base"&&
          baseRow.metrics.cagr<gm.cagr-1e-9
-          ?'<div class="bc-base-line">基準版（你目前選的條件）不是門檻，只是這次尋優的起點，年化看圖例橘線；要比的是上面紅框。</div>'
+          ?'<div class="bc-base-line">橘線是原版（報告已套用原本條件），固定不變、不是門檻；要比的是上面紅框，藍線是這次最佳。</div>'
           :"")+
         '</div>'+
         '<div class="bc-main"><div class="bc-name">'+
