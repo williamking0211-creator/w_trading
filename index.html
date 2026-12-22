@@ -2514,7 +2514,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-30">2026.12.22-30</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-31">2026.12.22-31</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2546,7 +2546,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-30">2026.12.22-30</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-31">2026.12.22-31</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -3321,7 +3321,16 @@ function defaultParams(){
     turtleEntryDays:20, turtleExitDays:10,
     sarStep:0.02, sarMax:0.2,
     srDays:20, srBufferPct:1,
-    adamDays:20, adamBufferPct:1, adamInitStopPct:8 };
+    adamDays:20, adamBufferPct:1, adamInitStopPct:8,
+    /* 出場條件專屬參數（2026-12-22 King 指定：停損停利改到
+       條件區「停損/利」頁籤選條件卡）：每種出場條件有自己的
+       參數欄位，多個出場條件同時選時參數不互相覆蓋；
+       任一先觸發就出場。以下只是預設值，空白交給 AI
+       尋優、輸入數字固定。 */
+    exFixedStop:8, exFixedTake:12, exBeStop:8,
+    exTrailInitStop:8, exTrailArm:18, exTrailStop:20,
+    exMaDays:5, exTimeDays:20, exTimeReturn:0,
+    exPartialStop:8, exRrStop:8, exNetCapPct:8 };
 }
 /* 時損三件套的白話標籤（參數摘要／規則列／版本摘要共用） */
 function timeStopParts(p){
@@ -3346,7 +3355,8 @@ function originalSortLabel(conds,params){
   if(ids.indexOf("sortRevYoy3m")>=0) return "依平均營收年增排序";
   if(ids.indexOf("sortRevYoy")>=0) return "依營收年增排序";
   if(ids.length&&ids.every(function(id){
-      return id==="lowVol"||id==="volRatio"; }))
+      return id==="lowVol"||id==="volRatio"||isExitCondId(id); })&&
+     ids.some(function(id){ return id==="lowVol"||id==="volRatio"; }))
     return "依波動率由低到高";
   return "依近 "+(p.rankDays||126)+" 日漲幅由高到低";
 }
@@ -4869,15 +4879,23 @@ function uniqueStrategyName(base){
   while(names[base+" "+i]) i++;
   return base+" "+i;
 }
-function paramSummaryText(p){
+function paramSummaryText(p,conds){
   var parts=["持股 "+p.holdingsCount+" 檔",freqSwap(p.rebalance)+""];
-  if(p.exitModel) parts.push("停損停利模型："+exitModelNameOf(p));
-  if(p.stopLoss) parts.push("停損 "+p.stopLoss+"%");
-  if(p.stopLossNetCap) parts.push("單筆淨賠上限 "+p.stopLossNetCap+"%");
-  if(p.trailingStop) parts.push("移動停利 "+p.trailingStop+"%"+
-    (p.trailingArm?"（漲到 +"+p.trailingArm+"% 後啟動）":""));
-  if(p.exitBelowQuarter) parts.push("跌破"+(p.exitMaDays&&p.exitMaDays!==60?p.exitMaDays+"日均線":"季線")+"出場");
-  timeStopParts(p).forEach(function(x){ parts.push(x); });
+  var exConds=exitCondsOf(conds);
+  if(exConds.length){
+    parts.push("出場條件："+exConds.map(function(c){
+      return condLabel(c,p); }).join("＋")+
+      (exConds.length>1?"（任一先觸發就出場）":""));
+    if(p.exitModel) parts.push("停損停利模型："+exitModelNameOf(p));
+  }else{
+    if(p.exitModel) parts.push("停損停利模型："+exitModelNameOf(p));
+    if(p.stopLoss) parts.push("停損 "+p.stopLoss+"%");
+    if(p.stopLossNetCap) parts.push("單筆淨賠上限 "+p.stopLossNetCap+"%");
+    if(p.trailingStop) parts.push("移動停利 "+p.trailingStop+"%"+
+      (p.trailingArm?"（漲到 +"+p.trailingArm+"% 後啟動）":""));
+    if(p.exitBelowQuarter) parts.push("跌破"+(p.exitMaDays&&p.exitMaDays!==60?p.exitMaDays+"日均線":"季線")+"出場");
+    timeStopParts(p).forEach(function(x){ parts.push(x); });
+  }
   parts.push(unitPhraseOf(p)+(unitModeOf(p)==="odd"?"（零股）":"（整張）"));
   return parts.join("・");
 }
@@ -4910,7 +4928,7 @@ function pickItemHTML(attrs,name,desc,conds,params,ann){
     '<span class="main"><span class="pname">'+esc(name)+'</span>'+
     (desc?'<span class="pdesc" style="display:block">'+esc(desc)+'</span>':"")+
     '<span class="tag-row" style="display:flex;margin-top:8px">'+condChipsHTML(conds,params)+'</span>'+
-    '<span class="pmeta" style="display:block">'+esc(paramSummaryText(params))+'</span></span>'+
+    '<span class="pmeta" style="display:block">'+esc(paramSummaryText(params,conds))+'</span></span>'+
     '<span class="pright">'+
       (ann!=null?'<span class="pann num '+cls(ann)+'">'+fmtPct(ann)+
         '<span class="pann-label">年化</span></span>':"")+
@@ -5933,7 +5951,8 @@ function monthlyHTML(st,m){
       var p=st.params||{};
       var noExit=!p.stopLoss&&!p.takeProfit&&!p.trailingStop&&
         !p.exitBelowQuarter&&!p.timeStopDays&&!p.maxHoldDays&&
-        !p.exitModel;
+        !p.exitModel&&
+        !exitCondsOf(researchOf(st).conditions).length;
       reconNote+='<p class="small" style="font-weight:700">'+
         '為什麼損益全擠在當月：這組從 '+
         esc(amts.monthsList[0])+' 到現在一筆都沒有賣出，'+
@@ -12723,7 +12742,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.22-30";
+var APP_VERSION="2026.12.22-31";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -14100,11 +14119,79 @@ function codeHTML(st){
    在本機解析，把條件填入空位與參數、建立／更新策略，
    指標一律用頁面既有淨值序列（種子或匯入資料）即時計算，
    不產生新條件的假績效。 */
-var COND_CATS=["熱門","價值","成長","獲利","動能","籌碼","風險"];
+var COND_CATS=["熱門","價值","成長","獲利","動能","籌碼","風險","停損/利"];
 var MAX_CONDITIONS=10; /* 條件空位上限：UI 空位、計數、本機解析器、Gemini 填入、程式頁籤與自動優化條件增減共用 */
+/* ---------- 停損停利出場條件（2026-12-22 King 指定） ----------
+   20 種停損停利模型改放條件區「停損/利」頁籤做條件卡：
+   使用者點選加入條件清單（占 10 個名額），參數在下方
+   「手動輸入參數」調整（空白交給 AI 尋優、輸入數字
+   固定、AI 不可拿掉使用者選的條件）；AI 條件組合尋優
+   把這些出場條件納入候選池可組合加入。引擎依選到的
+   出場條件真執行，多個同時選時任一先觸發就出場。
+   出場條件不篩選買進股票（關鍵K／確認K 會改變進場
+   時機除外），要搭配買進條件。舊停損停利選單已整合
+   移除，只留一鍵比較；舊策略用選單套過的模型會自動
+   搬成條件卡，不兩處不一致。 */
+var EXIT_COND_MODEL={
+  exFixed:"fixed", exBreakeven:"breakeven", exTrailing:"trailing",
+  exMaExit:"maExit", exTimeStop:"timeStop", exPartial:"partial",
+  exNetCap:"netCap", exConfirmK:"confirmK",
+  exRiskReward:"riskReward", exSwing:"swing", exAtr:"atr",
+  exChandelier:"chandelier", exBollinger:"bollinger",
+  exRsiExit:"rsiExit", exMacd:"macd", exTurtle:"turtle",
+  exSar:"sar", exSr:"sr", exAdam:"adam", keyCandle:"keyCandle"};
+var EXIT_MODEL_COND={};
+Object.keys(EXIT_COND_MODEL).forEach(function(cid){
+  EXIT_MODEL_COND[EXIT_COND_MODEL[cid]]=cid; });
+function isExitCondId(id){ return !!EXIT_COND_MODEL[id]&&id!=="keyCandle"; }
+function exitCondsOf(conds){
+  return (conds||[]).filter(function(c){ return isExitCondId(c.id); });
+}
+/* 舊選單模型搬成條件卡：參數翻成出場條件專屬欄位，
+   舊出場參數清掉避免疊加。條件已選滿 10 個搬不進去
+   時保留舊模型，引擎照樣執行，畫面明說。 */
+function migrateLegacyExitModel(st){
+  var p=st&&st.params; if(!p||!p.exitModel) return;
+  var conds=st.research&&st.research.conditions;
+  if(!Array.isArray(conds)) return;
+  var cid=EXIT_MODEL_COND[p.exitModel];
+  if(!cid){ p.exitModel=""; return; }
+  var present=conds.some(function(c){ return c.id===cid; });
+  if(!present){
+    if(conds.length>=MAX_CONDITIONS) return; /* 滿了保留舊模型 */
+    if(cid==="exFixed"){
+      p.exFixedStop=p.stopLoss>0?p.stopLoss:8;
+      p.exFixedTake=p.takeProfit>0?p.takeProfit:12;
+    }else if(cid==="exBreakeven") p.exBeStop=p.stopLoss>0?p.stopLoss:8;
+    else if(cid==="exTrailing"){
+      p.exTrailInitStop=p.stopLoss>0?p.stopLoss:8;
+      p.exTrailArm=p.trailingArm>0?p.trailingArm:18;
+      p.exTrailStop=p.trailingStop>0?p.trailingStop:20;
+    }else if(cid==="exMaExit") p.exMaDays=p.exitMaDays>0?p.exitMaDays:5;
+    else if(cid==="exTimeStop"){
+      p.exTimeDays=p.timeStopDays>0?p.timeStopDays:20;
+      p.exTimeReturn=p.timeStopReturn!=null?p.timeStopReturn:0;
+    }else if(cid==="exPartial") p.exPartialStop=p.stopLoss>0?p.stopLoss:8;
+    else if(cid==="exNetCap")
+      p.exNetCapPct=p.stopLossNetCap>0?p.stopLossNetCap:8;
+    else if(cid==="exRiskReward") p.exRrStop=p.stopLoss>0?p.stopLoss:8;
+    conds.push({id:cid});
+  }
+  p.exitModel="";
+  p.stopLoss=0; p.takeProfit=0; p.trailingStop=0; p.trailingArm=0;
+  p.stopLossNetCap=0; p.timeStopDays=0; p.exitBelowQuarter=false;
+}
+/* 選了出場條件後出場以條件為準：清掉舊出場參數，
+   不讓舊停損／停利在畫面與引擎另外疊加。 */
+function clearLegacyExitParams(p){
+  if(!p) return;
+  p.exitModel=""; p.stopLoss=0; p.takeProfit=0;
+  p.trailingStop=0; p.trailingArm=0; p.stopLossNetCap=0;
+  p.timeStopDays=0; p.exitBelowQuarter=false;
+}
 var CONDITIONS=[
  {id:"breakout", name:"突破高點", cats:["熱門","動能"], desc:"股價突破近 N 個交易日的最高收盤價，代表買盤強到創下新高，常是趨勢啟動的訊號。天數是參數（預設 20 日），點已加入的條件可改，或讓 AI 自動優化比較選出最佳天數。", icon:"M3 19l5-6 4 3 6-8M14 8h4v4"},
- {id:"keyCandle", name:"關鍵K突破", cats:["熱門","動能"], desc:"收盤首次站上均線（預設 20 日均線，前一交易日收盤在均線下或等於、當日收盤站上）那根 K 為關鍵K；之後幾日內（預設 5 個交易日）收盤突破關鍵K最高價進場買多。停損價＝關鍵K最低價下方（預設低 1%），收盤跌破停損價出場；停利沿短均線（預設 5 日均線），收盤跌破出場。天數與百分比都是參數可調，股價庫有開高低收可直接回測，逐日檢查訊號。", icon:"M4 20V10M9 20V6M14 20V12M19 20V4M3 14h18"},
+ {id:"keyCandle", name:"關鍵K突破", cats:["熱門","動能","停損/利"], desc:"收盤首次站上均線（預設 20 日均線，前一交易日收盤在均線下或等於、當日收盤站上）那根 K 為關鍵K；之後幾日內（預設 5 個交易日）收盤突破關鍵K最高價進場買多。停損價＝關鍵K最低價下方（預設低 1%），收盤跌破停損價出場；停利沿短均線（預設 5 日均線），收盤跌破出場。天數與百分比都是參數可調，股價庫有開高低收可直接回測，逐日檢查訊號。", icon:"M4 20V10M9 20V6M14 20V12M19 20V4M3 14h18"},
  {id:"revYoy", name:"營收年增", cats:["熱門","成長"], desc:"最新已公布單月營收比去年同月成長，代表生意正在變大；要留意合併造成的一次性跳升不算真成長。", icon:"M4 20V10M10 20V4M16 20v-8M22 20H2"},
  {id:"revNewHigh", name:"營收創新高", cats:["熱門","成長"], desc:"最新已公布單月營收創近 N 個月新高（預設 12 個月，月數是參數可調；資料庫只有月營收歷史，不含更早期間）。", icon:"M4 20V14M9 20V10M14 20V7M19 20V4"},
  {id:"revStreak", name:"營收連續成長", cats:["成長"], desc:"連續 N 個月營收年增都為正（預設 3 個月，月數是參數可調），代表成長不是單月曇花一現。", icon:"M3 18l5-4 4 2 6-6M14 10h4v4"},
@@ -14145,7 +14232,30 @@ var CONDITIONS=[
  {id:"liquidityTop70", name:"流動性門檻（寬）", cats:["風險","動能"], desc:"近 N 個交易日平均成交值（收盤價×成交量近似）在全市場前 P%（預設 60 日、前 70%，天數與比例都是參數可調），只排除最冷門的股票。股價庫可直接回測，門檻每個訊號日以全市場百分位計算。", icon:"M4 20v-4M9 20V8M14 20v-9M19 20V5"},
  {id:"netGrowth", name:"稅後淨利成長", cats:["成長","獲利"], desc:"近 N 季稅後淨利合計比前 N 季合計成長（預設四季，季數是參數可調；前段合計須為正），代表最終獲利真的在往上走。需匯入歷史基本面資料庫，未匯入會明說未納入；財報公布日以季底＋45 天、年報＋90 天估計，防偷看未來。", icon:"M3 17l6-6 4 4 8-8M15 7h6v6"},
  {id:"sortRevYoy3m", name:"依平均營收年增排序", cats:["成長","熱門"], desc:"排序取股模式：符合其他條件者依近 N 個已公布月份的平均營收年增率由高到低排序（預設近 3 月，月數是參數可調），取前 N 檔（持股檔數），每訊號依買賣單位設定買進（整張 1,000 股／零股自訂股數），比單月年增更平滑、不易被單月跳升騙。需匯入歷史基本面資料庫，未匯入會明說未納入；月營收次月 11 日後才可用，防偷看未來。", icon:"M4 6h16M4 12h13M4 18h9"},
- {id:"lowDebt", name:"負債比低", cats:["獲利","風險"], desc:"最近一季總負債占總資產不到門檻（預設 50%，門檻是參數可調），借錢比例低，景氣反轉時比較不會被利息與還款壓垮。需匯入補充資料庫才能回測；財報依公布期限估可用日，訊號日到了才用該季。", icon:"M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6l7-3z"}
+ {id:"lowDebt", name:"負債比低", cats:["獲利","風險"], desc:"最近一季總負債占總資產不到門檻（預設 50%，門檻是參數可調），借錢比例低，景氣反轉時比較不會被利息與還款壓垮。需匯入補充資料庫才能回測；財報依公布期限估可用日，訊號日到了才用該季。", icon:"M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6l7-3z"},
+ /* 停損停利出場條件（停損/利頁籤）：不篩選買進股票，要搭配
+    買進條件；可多選，任一先觸發就出場。參數在條件清單
+    下方「手動輸入參數」調整，空白交給 AI 尋優、輸入
+    數字固定；AI 條件組合尋優也會把這些條件納入組合。 */
+ {id:"exFixed", name:"固定停損停利", cats:["停損/利"], desc:"出場條件：停損 8%、停利 12%（參數可調）。停損盤中最低價觸發、跳空開盤跌破以開盤價出場；停利收盤漲到停利價出場。不篩選買進股票，要搭配買進條件；可與其他出場條件多選，任一先觸發就出場。", icon:"M12 3v18M5 8h14M5 16h14"},
+ {id:"exBreakeven", name:"保本移動", cats:["停損/利"], desc:"出場條件：先用初始停損保護；收盤漲到進場價 +5% 後（參數可調），停損移到買進價，之後盤中跌到買進價就出場、跳空開盤低於買進價以開盤價出場。啟動看已確認收盤，不用同一根 K 的高低點猜先後。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M4 18l6-6 4 3 6-8M4 21h16"},
+ {id:"exTrailing", name:"移動停利", cats:["停損/利"], desc:"出場條件：先用初始停損保護；漲到 +18% 後啟動（參數可調），之後自持有期收盤高點回跌 20% 出場。啟動前靠初始停損，不是一進場就用移動停利。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 19l6-8 4 4 5-9M14 6h4v4"},
+ {id:"exMaExit", name:"均線出場", cats:["停損/利"], desc:"出場條件：收盤跌破均線出場，天數可調（預設 5 日均線）。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 16c5 0 6-6 10-6s5 3 8 3M3 20l6-5 4 3 8-7"},
+ {id:"exTimeStop", name:"時間停損", cats:["停損/利"], desc:"出場條件：持有達 20 天且報酬低於 0% 出場（天數與報酬門檻可調；日曆天、買進當天算第 1 天；出場後須等訊號重置才可再進場）。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M12 21a9 9 0 110-18 9 9 0 010 18zM12 7v5l3 3"},
+ {id:"exPartial", name:"分批停利", cats:["停損/利"], desc:"出場條件：先用初始停損保護；漲到 +10% 先賣一半（比例可調），剩餘部位自收盤高點回跌 10% 出場。賣出股數向下取整、至少 1 股；分批賣出款進現金池。一筆進場會產生兩筆出場紀錄，勝率以出場筆數計。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M4 20V10M10 20V4M16 20v-7M22 20H2"},
+ {id:"exNetCap", name:"單筆最多賠 8%", cats:["停損/利"], desc:"出場條件：含買賣成本的單筆淨賠上限 8%（既有定版）：盤中觸發出場，觸發價已把成本算進去；跳空跌停開盤賣不掉時可超過上限，交易紀錄逐筆標原因。同時設價格停損 8%，引擎取較高觸發價。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6l7-3zM9 12l2 2 4-4"},
+ {id:"exConfirmK", name:"確認K模式", cats:["停損/利"], desc:"出場條件（也會改變進場時機）：目前買進條件通過的那根 K 叫訊號K，先不買；下一根是確認K，確認K收盤站上訊號K最高價，才以確認K收盤價進場，確認失敗就不買、等下一個訊號。停損放訊號K最低價下方 1%，收盤跌破出場；收盤跌破 5 日均線出場。確認窗口、停損緩衝、出場均線可調。可與其他出場條件多選，任一先觸發就出場。", icon:"M5 20V12M5 8V4M12 20v-6M12 10V6M19 20V9M19 5V3"},
+ {id:"exRiskReward", name:"風報比模式", cats:["停損/利"], desc:"出場條件：先定停損距離（預設 8% 可調），停利距離＝停損距離 × 風報比倍數（預設 2 倍，可自行輸入）。例：停損 8%、2 倍，停利 16%。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M12 4v16M6 8l6-4 6 4M4 14a3 3 0 006 0M14 14a3 3 0 006 0"},
+ {id:"exSwing", name:"前高／前低模式", cats:["停損/利"], desc:"出場條件：以進場前 20 日最高價為前高、最低價為前低（天數可調）。停損放前低下方 1%（緩衝可調），盤中觸發；收盤站上前高後改移動停利：自收盤高點回跌 10% 出場（幅度可調），或收盤又跌回前高下方出場，兩者先到先出。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 8h18M3 16h18M7 16l5-6 5 4"},
+ {id:"exAtr", name:"ATR 波動停損", cats:["停損/利"], desc:"出場條件：停損價＝進場價 − 2 × 進場時 14 日 ATR（天數與倍數可調）。盤中最低價觸發，跳空開盤跌破以開盤價出場。波動大的股票停損距離自動放寬、波動小的收緊。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 12h4l3-7 4 14 3-7h4"},
+ {id:"exChandelier", name:"吊燈停損", cats:["停損/利"], desc:"出場條件：吊燈價＝進場後最高價 − 3 × 22 日 ATR（天數與倍數可調），收盤跌破吊燈價出場。像吊燈一樣掛在最高價下方跟著抬高，只升不降。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M12 3v6M6 9h12l-2 5H8L6 9zM12 14v4"},
+ {id:"exBollinger", name:"布林通道出場", cats:["停損/利"], desc:"出場條件：預設 20 日、2 倍標準差；收盤跌破布林中軌（20 日均線）出場，可在手動輸入參數區改跌破下軌出場（天數、標準差倍數、軌道可調）。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 6c6 3 12 3 18 0M3 12h18M3 18c6-3 12-3 18 0"},
+ {id:"exRsiExit", name:"RSI 過熱賣出", cats:["停損/利"], desc:"出場條件：14 日 RSI 達 70 以上，收盤賣出（天數與門檻可調）。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M4 19a9 9 0 1116 0M12 19l5-6"},
+ {id:"exMacd", name:"MACD 死叉出場", cats:["停損/利"], desc:"出場條件：快線 12、慢線 26、訊號線 9（參數可調）；DIF 由上往下穿過訊號線形成死叉，收盤出場。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 8c5 0 6 8 10 8s5-4 8-4M3 16c5 0 6-8 10-8s5 4 8 4"},
+ {id:"exTurtle", name:"海龜交易法", cats:["停損/利"], desc:"出場條件：突破近 20 日高是進場參考；本條件主要改出場，進場仍照目前買進條件（要海龜進場需另加突破高點條件）。出場：收盤跌破近 10 日低（可調天數）。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M5 15a7 5 0 0114 0M12 10V7M9 20l-2 2M15 20l2 2M19 13l3-2"},
+ {id:"exSar", name:"拋物線 SAR 出場", cats:["停損/利"], desc:"出場條件：加速因子起始與步進 0.02、上限 0.20（參數可調）；收盤跌破 SAR 出場。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M4 20c4-1 6-4 8-8M6 16h.01M10 12h.01M14 8h.01M18 5h.01"},
+ {id:"exSr", name:"支撐壓力模式", cats:["停損/利"], desc:"出場條件：以進場前 20 日最低價為支撐、最高價為壓力（天數可調）。跌破支撐下方 1% 停損（緩衝可調、盤中觸發）；收盤到達或站上壓力停利。若進場價已高於壓力，不設固定停利、只設支撐停損，避免進場隔天就被賣出。與前高／前低模式差異：這裡到壓力固定停利，前高／前低是突破後改移動停利。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 6h18M3 18h18M8 18l4-8 4 5"},
+ {id:"exAdam", name:"翻亞當模式", cats:["停損/利"], desc:"出場條件：亞當理論二次反射：突破點＝進場前 20 日最高價（天數可調），進場前低點＝進場前 20 日最低價，走勢高度＝突破點 − 進場前低點，目標價＝突破點 + 走勢高度（以突破點為軸把進場前走勢翻上去）。進場價已站上突破點：停損放突破點下方 1%（緩衝可調）、到目標價停利。尚未站上：先用初始停損 8% 保護（可調），收盤站上突破點後停損移到突破點下方，到目標價停利。若與你的用法不同，請校正定義。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M4 18l6-8 4 5 6-9M4 18h16"}
 ];
 function condById(id){
   for(var i=0;i<CONDITIONS.length;i++) if(CONDITIONS[i].id===id) return CONDITIONS[i];
@@ -14925,6 +15035,7 @@ function researchOf(st){
   if(!Array.isArray(st.research.chat)) st.research.chat=[];
   var p=st.params, d=defaultParams();
   Object.keys(d).forEach(function(k){ if(p[k]==null) p[k]=d[k]; });
+  migrateLegacyExitModel(st); /* 舊停損停利選單模型搬成停損/利頁籤條件卡 */
   return st.research;
 }
 /* 條件參數規格：條件名稱不寫死數字，天數／期間／門檻都是參數。
@@ -14990,7 +15101,51 @@ var COND_PARAMS={
   revMom:[{key:"revenueMomMin",label:"營收月增門檻（%）",def:0,min:-50,max:500,step:1,store:"both"}],
   lowPE:[{key:"peMax",label:"本益比上限",def:15,min:1,max:100,step:0.5,store:"value"}],
   yield:[{key:"yieldMin",label:"殖利率門檻（%）",def:4,min:0,max:20,step:0.1,store:"value"}],
-  lowPB:[{key:"pbMax",label:"股價淨值比上限",def:1.5,min:0.1,max:10,step:0.1,store:"value"}]
+  lowPB:[{key:"pbMax",label:"股價淨值比上限",def:1.5,min:0.1,max:10,step:0.1,store:"value"}],
+  /* 出場條件參數：每種出場條件自己的欄位，多選不覆蓋 */
+  exFixed:[{key:"exFixedStop",label:"停損（%）",def:8,min:0.5,max:50,step:0.5,store:"params"},
+           {key:"exFixedTake",label:"停利（%）",def:12,min:0.5,max:200,step:0.5,store:"params"}],
+  exBreakeven:[{key:"exBeStop",label:"初始停損（%）",def:8,min:0.5,max:50,step:0.5,store:"params"},
+           {key:"breakevenArmPct",label:"保本啟動漲幅（%）",def:5,min:0.5,max:100,step:0.5,store:"params"}],
+  exTrailing:[{key:"exTrailInitStop",label:"初始停損（%）",def:8,min:0.5,max:50,step:0.5,store:"params"},
+           {key:"exTrailArm",label:"啟動漲幅（%）",def:18,min:0,max:200,step:1,store:"params"},
+           {key:"exTrailStop",label:"高點回跌（%）",def:20,min:0.5,max:80,step:0.5,store:"params"}],
+  exMaExit:[{key:"exMaDays",label:"均線天數（日）",def:5,min:2,max:250,step:1,store:"params"}],
+  exTimeStop:[{key:"exTimeDays",label:"持有天數（天）",def:20,min:1,max:3650,step:1,store:"params"},
+           {key:"exTimeReturn",label:"報酬門檻（%）",def:0,min:-90,max:500,step:1,store:"params"}],
+  exPartial:[{key:"exPartialStop",label:"初始停損（%）",def:8,min:0.5,max:50,step:0.5,store:"params"},
+           {key:"partialGainPct",label:"觸發漲幅（%）",def:10,min:0.5,max:200,step:0.5,store:"params"},
+           {key:"partialSellPct",label:"先賣比例（%）",def:50,min:5,max:95,step:5,store:"params"},
+           {key:"partialTrailPct",label:"剩餘移動停利回跌（%）",def:10,min:0.5,max:80,step:0.5,store:"params"}],
+  exNetCap:[{key:"exNetCapPct",label:"淨賠上限（%）",def:8,min:0.5,max:50,step:0.5,store:"params"}],
+  exConfirmK:[{key:"confirmWindowDays",label:"確認窗口（根）",def:1,min:1,max:5,step:1,store:"params"},
+           {key:"confirmStopBelowPct",label:"停損緩衝（%）",def:1,min:0,max:50,step:0.1,store:"params"},
+           {key:"confirmExitMaDays",label:"出場均線（日）",def:5,min:2,max:250,step:1,store:"params"}],
+  exRiskReward:[{key:"exRrStop",label:"停損距離（%）",def:8,min:0.5,max:50,step:0.5,store:"params"},
+           {key:"riskRewardMultiple",label:"風報比倍數（倍）",def:2,min:0.5,max:10,step:0.5,store:"params"}],
+  exSwing:[{key:"swingDays",label:"前高前低天數（日）",def:20,min:5,max:250,step:1,store:"params"},
+           {key:"swingBufferPct",label:"停損緩衝（%）",def:1,min:0,max:50,step:0.1,store:"params"},
+           {key:"swingTrailPct",label:"突破後移動停利回跌（%）",def:10,min:0.5,max:80,step:0.5,store:"params"}],
+  exAtr:[{key:"atrDays",label:"ATR 天數（日）",def:14,min:2,max:100,step:1,store:"params"},
+           {key:"atrMultiple",label:"倍數（倍）",def:2,min:0.5,max:10,step:0.5,store:"params"}],
+  exChandelier:[{key:"chandelierDays",label:"ATR 天數（日）",def:22,min:2,max:100,step:1,store:"params"},
+           {key:"chandelierMultiple",label:"倍數（倍）",def:3,min:0.5,max:10,step:0.5,store:"params"}],
+  exBollinger:[{key:"bollingerDays",label:"天數（日）",def:20,min:5,max:250,step:1,store:"params"},
+           {key:"bollingerStd",label:"標準差倍數（倍）",def:2,min:0.5,max:5,step:0.5,store:"params"}],
+  exRsiExit:[{key:"rsiExitDays",label:"RSI 天數（日）",def:14,min:2,max:100,step:1,store:"params"},
+           {key:"rsiExitLevel",label:"過熱門檻",def:70,min:50,max:95,step:1,store:"params"}],
+  exMacd:[{key:"macdFast",label:"快線（日）",def:12,min:2,max:100,step:1,store:"params"},
+           {key:"macdSlow",label:"慢線（日）",def:26,min:3,max:200,step:1,store:"params"},
+           {key:"macdSignal",label:"訊號線（日）",def:9,min:2,max:100,step:1,store:"params"}],
+  exTurtle:[{key:"turtleEntryDays",label:"進場參考天數（日）",def:20,min:5,max:250,step:1,store:"params"},
+           {key:"turtleExitDays",label:"出場跌破天數（日）",def:10,min:2,max:250,step:1,store:"params"}],
+  exSar:[{key:"sarStep",label:"加速因子步進",def:0.02,min:0.005,max:0.1,step:0.005,store:"params"},
+           {key:"sarMax",label:"加速因子上限",def:0.2,min:0.02,max:0.5,step:0.02,store:"params"}],
+  exSr:[{key:"srDays",label:"支撐壓力天數（日）",def:20,min:5,max:250,step:1,store:"params"},
+           {key:"srBufferPct",label:"停損緩衝（%）",def:1,min:0,max:50,step:0.1,store:"params"}],
+  exAdam:[{key:"adamDays",label:"天數（日）",def:20,min:5,max:250,step:1,store:"params"},
+           {key:"adamBufferPct",label:"停損緩衝（%）",def:1,min:0,max:50,step:0.1,store:"params"},
+           {key:"adamInitStopPct",label:"初始停損（%）",def:8,min:0.5,max:50,step:0.5,store:"params"}]
 };
 function condParamSpecs(id){ return COND_PARAMS[id]||[]; }
 function paramVal(params,key,def){
@@ -15042,6 +15197,25 @@ function condParamSummary(c,params){
     case "insider": return "≥"+vals.insiderMin+"%";
     case "smallCap": return "≤"+vals.smallCapMaxYi+"億";
     case "largeCap": return "≥"+vals.largeCapMinYi+"億";
+    case "exFixed": return "停損"+vals.exFixedStop+"%・停利"+vals.exFixedTake+"%";
+    case "exBreakeven": return "初始停損"+vals.exBeStop+"%・漲"+vals.breakevenArmPct+"%保本";
+    case "exTrailing": return "漲"+vals.exTrailArm+"%啟動・回跌"+vals.exTrailStop+"%";
+    case "exMaExit": return "跌破"+vals.exMaDays+"日均線";
+    case "exTimeStop": return vals.exTimeDays+"天・報酬<"+vals.exTimeReturn+"%";
+    case "exPartial": return "漲"+vals.partialGainPct+"%先賣"+vals.partialSellPct+"%";
+    case "exNetCap": return "淨賠上限"+vals.exNetCapPct+"%";
+    case "exConfirmK": return vals.confirmWindowDays+"根確認・停損低點下"+vals.confirmStopBelowPct+"%";
+    case "exRiskReward": return "停損"+vals.exRrStop+"%・"+vals.riskRewardMultiple+"倍";
+    case "exSwing": return "前"+vals.swingDays+"日高低";
+    case "exAtr": return vals.atrDays+"日・"+vals.atrMultiple+"倍";
+    case "exChandelier": return vals.chandelierDays+"日・"+vals.chandelierMultiple+"倍";
+    case "exBollinger": return vals.bollingerDays+"日・"+vals.bollingerStd+"倍標準差";
+    case "exRsiExit": return vals.rsiExitDays+"日・≥"+vals.rsiExitLevel;
+    case "exMacd": return vals.macdFast+"／"+vals.macdSlow+"／"+vals.macdSignal;
+    case "exTurtle": return "跌破近"+vals.turtleExitDays+"日低";
+    case "exSar": return "步進"+vals.sarStep+"・上限"+vals.sarMax;
+    case "exSr": return "前"+vals.srDays+"日支撐壓力";
+    case "exAdam": return "前"+vals.adamDays+"日翻亞當";
     default: return "";
   }
 }
@@ -15064,8 +15238,8 @@ function defaultCondValue(id,params){
   return undefined;
 }
 
-/* ---------- 七類條件參數：空白＝AI 尋優、有輸入＝固定因子 ----------
-   King 定版：在熱門／價值／成長／獲利／動能／籌碼／風險七類裡
+/* ---------- 八類條件參數：空白＝AI 尋優、有輸入＝固定因子 ----------
+   King 定版：在熱門／價值／成長／獲利／動能／籌碼／風險／停損/利八類裡
    選了條件，參數欄位空白不輸入＝交給 AI 自動優化找最適參數；
    有輸入＝固定因子，AI 自動尋優（含本機引擎、Gemini 提案、
    條件組合比較）不可改變、也不可拿掉該條件
@@ -16223,7 +16397,24 @@ function aiOptDirectionBias(direction){
     ["排序",["sortRevYoy","sortRevYoy3m"]],
     ["低波動",["lowVol"]],
     ["大型股",["largeCap"]],
-    ["小型股",["smallCap"]]
+    ["小型股",["smallCap"]],
+    ["停損停利",["exFixed","exBreakeven","exTrailing","exMaExit",
+      "exTimeStop","exPartial","exNetCap","exConfirmK",
+      "exRiskReward","exSwing","exAtr","exChandelier",
+      "exBollinger","exRsiExit","exMacd","exTurtle","exSar",
+      "exSr","exAdam","keyCandle"]],
+    ["出場",["exFixed","exBreakeven","exTrailing","exMaExit",
+      "exTimeStop","exPartial","exNetCap","exConfirmK",
+      "exRiskReward","exSwing","exAtr","exChandelier",
+      "exBollinger","exRsiExit","exMacd","exTurtle","exSar",
+      "exSr","exAdam","keyCandle"]],
+    ["風險",["lowVol","largeCap","volEnough","dualMA",
+      "liquidityTop50","liquidityTop70","lowDebt","smallCap",
+      "exFixed","exBreakeven","exTrailing","exMaExit",
+      "exTimeStop","exPartial","exNetCap","exConfirmK",
+      "exRiskReward","exSwing","exAtr","exChandelier",
+      "exBollinger","exRsiExit","exMacd","exTurtle","exSar",
+      "exSr","exAdam","keyCandle"]]
   ];
   text.split(/[，、。；;\n]+/).forEach(function(clause){
     var neg=/不要|避免|不加|排除|拿掉|別加/.test(clause);
@@ -16250,6 +16441,38 @@ function aiOptDirectionBias(direction){
   var seen={},uniq=[];
   labels.forEach(function(x){ if(!seen[x]){ seen[x]=1; uniq.push(x); } });
   return {prefer:prefer,avoid:avoid,label:uniq.join("、")};
+}
+/* 可加入子集總數：可加入條件 n 個、每組加入 1..maxAdd 個
+   的全部子集數（未扣同族互斥、固定條件與資料限制，
+   實際可試略少，畫面估算口徑照這樣寫清）。 */
+function optSubsetTotal(n,maxAdd){
+  if(n<=0||maxAdd<=0) return 0;
+  var total=0, comb=1;
+  for(var k=1;k<=Math.min(maxAdd,n);k++){
+    comb=comb*(n-k+1)/k;
+    total+=comb;
+    if(total>1e15) return total;
+  }
+  return Math.round(total);
+}
+function optComboInfoText(info){
+  if(!info) return "";
+  return "可加入條件 "+info.eligibleSize+" 個（組合池 "+
+    info.poolSize+" 個）、每組加入 1–"+info.maxAdd+
+    " 個，全部子集"+optComboCountText(info.totalSubsets)+
+    " 種（估算口徑：未扣同族互斥、固定條件與資料限制，"+
+    "實際可試略少）；累計已試 "+fmtNum(info.triedCount||0)+
+    " 組，還剩 "+optComboCountText(info.remainingEst)+
+    " 種可試（估算，含停損停利出場條件的組合；已試以"+
+    "完整條件簽名判定，舊條件池試過的不會把含新條件"+
+    "的組合誤算已試）";
+}
+function optComboCountText(n){
+  if(n==null||!isFinite(n)) return "—";
+  if(n>=1e12) return "約 "+(n/1e12).toFixed(2)+" 兆";
+  if(n>=1e8) return "約 "+(n/1e8).toFixed(2)+" 億";
+  if(n>=1e4) return "約 "+(n/1e4).toFixed(1)+" 萬";
+  return fmtNum(Math.round(n));
 }
 function optPairCandidates(opts){
   var base=opts.base, original=opts.original||base;
@@ -16406,8 +16629,15 @@ function optPairCandidates(opts){
   /* 一組加入條件是否可跑且沒試過：抽樣與系統掃描共用同一
      檢查（避開方向、同族只留一個、固定條件不可被違反、
      資料支援、已試不重跑），兩邊口徑一致。 */
+  var scanState=opts.scanState||null;
+  if(scanState&&!scanState.checkedKeys) scanState.checkedKeys={};
   function tryAddedIds(addedIds,source){
     if(!addedIds.length||addedIds.length>maxAdd) return false;
+    var subsetKey=addedIds.slice().sort().join(",");
+    if(scanState&&scanState.checkedKeys[subsetKey]){
+      skippedTried++; return false; }
+    function markChecked(){
+      if(scanState) scanState.checkedKeys[subsetKey]=true; }
     var famSeen2={};
     for(var ai=0;ai<addedIds.length;ai++){
       if(avoidIds[addedIds[ai]]) return false;
@@ -16430,21 +16660,26 @@ function optPairCandidates(opts){
       mutations:addedIds.slice(),addedIds:addedIds.slice(),
       _genome:{t:"c",ids:addedIds.slice()},_source:source};
     if(candidateFixedViolation(cand,original.conditions,
-         original.params)) return false;
+         original.params)){ markChecked(); return false; }
     restoreFixedOnCandidate(cand,original.conditions,
       original.params);
-    if(opts.allowedFn&&!opts.allowedFn(cand)) return false;
+    if(opts.allowedFn&&!opts.allowedFn(cand)){
+      markChecked(); return false; }
     var sg=opts.sigFn(cand);
-    if(!sg||!sg.sig||!sg.usedOk) return false;
+    if(!sg||!sg.sig||!sg.usedOk){ markChecked(); return false; }
     var h=optHashText(sg.sig);
-    if(triedSet[h]){ skippedTried++; return false; }
+    if(triedSet[h]){ skippedTried++; markChecked(); return false; }
+    markChecked();
     cand._sig=sg.sig;
     sources[source]=(sources[source]||0)+1;
     candidates.push(cand);
     return true;
   }
+  var sampleStart=Date.now();
   while(candidates.length<count&&attempts<400&&maxAdd>0&&
         poolIds.length){
+    if(attempts>=20&&(attempts%20===0)&&
+       Date.now()-sampleStart>250) break;
     attempts++;
     var hg=optHybridGenome({
       domains:poolIds.map(function(){ return 2; }),
@@ -16458,104 +16693,133 @@ function optPairCandidates(opts){
       return hg.genes[j]===1; });
     tryAddedIds(addedIds,hg.source);
   }
-  /* 系統接續掃描（King 2026-12-22「怎麼不跑了」查修）：
-     以前貝氏＋遺傳抽樣挑不到沒試過的組合（抽樣集中在
-     同幾組、方向偏好把範圍縮小、或嘗試次數用完），就
-     直接宣告「子集接近試完」停下——那是誤判，沒試過的
-     組合可能還很多。現在抽樣挑不到時改逐一掃描所有
-     可加入子集找沒試過的：先掃含方向偏好條件的，掃完
-     沒有再掃其他組合（避開方向照樣不加入）；真的全部
-     掃完都沒有，才算試完並明說原因。掃描有檢查上限
-     保護瀏覽器不卡死，撞到上限不算試完，下一輪換
-     掃描順序接著掃，不自己停。 */
+  /* 系統接續掃描（King 2026-12-22「怎麼不跑了／組合
+     上億種怎麼可能試完／頁籤按了沒反應」查修）：
+     抽樣挑不到不算試完，改逐一掃描所有可加入子集找
+     沒試過的；掃描游標跨輪接續（scanState 由呼叫端
+     依記憶格保存），每段只掃一小段（次數與時間預算）
+     就讓出畫面，不長時間卡住頁籤與按鈕；下一輪從
+     游標接著掃，不從頭重掃、也不因撞到段落上限就
+     誤判試完。只有游標真的掃完整個子集空間都沒有
+     沒試過的組合，才算試完並明說掃了多少種子集。
+     條件池擴大（例如加入 20 種停損停利出場條件）時
+     掃描順序鍵改變，游標自動重置重掃新池；已試記錄
+     以完整條件簽名判定，舊池試過的組合不會把含新
+     條件的組合誤算已試。 */
   var scanChecked=0,scanCapped=false,scanCompleted=false;
   var eligibleIds=poolIds.filter(function(id){
     return !avoidIds[id]; });
+  var totalSubsets=optSubsetTotal(eligibleIds.length,maxAdd);
   if(candidates.length<count&&maxAdd>0&&eligibleIds.length){
-    var scanOrder=eligibleIds.slice();
-    for(var si=scanOrder.length-1;si>0;si--){
-      var sj=Math.floor(rng()*(si+1));
-      var stmp=scanOrder[si]; scanOrder[si]=scanOrder[sj];
-      scanOrder[sj]=stmp;
+    var scanOrder=eligibleIds.slice().sort(function(x,y){
+      var px=preferIds[x]?0:1, py=preferIds[y]?0:1;
+      if(px!==py) return px-py;
+      return eligibleIds.indexOf(x)-eligibleIds.indexOf(y);
+    });
+    var orderKey=scanOrder.join(",")+"|"+maxAdd;
+    var state=scanState||{checkedKeys:{}};
+    if(state.orderKey!==orderKey){
+      state.orderKey=orderKey; state.size=1;
+      state.idxs=null; state.done=false;
+      state.checkedTotal=0; state.checkedKeys={};
     }
-    var hasPrefer=eligibleIds.some(function(id){
-      return !!preferIds[id]; });
-    var passes=hasPrefer?[true,false]:[null];
-    var SCAN_CAP=12000;
-    for(var pi=0;pi<passes.length&&
-        candidates.length<count&&!scanCapped;pi++){
-      var requirePrefer=passes[pi];
+    if(!state.done){
       var maxSize=Math.min(maxAdd,scanOrder.length);
-      for(var size=1;size<=maxSize&&
-          candidates.length<count&&!scanCapped;size++){
-        var idxs=[];
-        for(var ii=0;ii<size;ii++) idxs.push(ii);
-        while(true){
-          var subIds=idxs.map(function(ix){
-            return scanOrder[ix]; });
-          var famSeen3={},famOk=true,hasPref=false;
-          subIds.forEach(function(id){
-            var f3=familyOf(id);
-            if(f3&&famSeen3[f3]) famOk=false;
-            if(f3) famSeen3[f3]=true;
-            if(preferIds[id]) hasPref=true;
-          });
-          if(famOk&&(requirePrefer===null||
-             hasPref===requirePrefer)){
-            scanChecked++;
-            if(scanChecked>SCAN_CAP){ scanCapped=true; break; }
-            tryAddedIds(subIds,requirePrefer===false
-              ?"系統接續掃描（方向偏好組合已試完，改掃其他組合）"
-              :"系統接續掃描");
-            if(candidates.length>=count) break;
-          }
-          var pos=size-1;
-          while(pos>=0&&
-                idxs[pos]===scanOrder.length-size+pos) pos--;
-          if(pos<0) break;
-          idxs[pos]++;
-          for(var pj=pos+1;pj<size;pj++)
-            idxs[pj]=idxs[pj-1]+1;
+      var scanStart=Date.now(), SCAN_CAP=600;
+      while(candidates.length<count&&!state.done){
+        if(state.size>maxSize){ state.done=true; break; }
+        if(!state.idxs){
+          state.idxs=[];
+          for(var ii=0;ii<state.size;ii++) state.idxs.push(ii);
+        }
+        var subIds=state.idxs.map(function(ix){
+          return scanOrder[ix]; });
+        /* 游標先前進再檢查：這一格檢查過就不再回頭 */
+        var pos=state.size-1;
+        while(pos>=0&&
+              state.idxs[pos]===scanOrder.length-state.size+pos)
+          pos--;
+        if(pos<0){ state.size++; state.idxs=null; }
+        else{
+          state.idxs[pos]++;
+          for(var pj=pos+1;pj<state.size;pj++)
+            state.idxs[pj]=state.idxs[pj-1]+1;
+        }
+        var famSeen3={},famOk=true;
+        subIds.forEach(function(id){
+          var f3=familyOf(id);
+          if(f3&&famSeen3[f3]) famOk=false;
+          if(f3) famSeen3[f3]=true;
+        });
+        if(!famOk) continue;
+        scanChecked++; state.checkedTotal++;
+        tryAddedIds(subIds,"系統接續掃描");
+        if(candidates.length>=count) break;
+        if(scanChecked>=SCAN_CAP||
+           (scanChecked%50===0&&Date.now()-scanStart>250)){
+          scanCapped=true; break;
         }
       }
+      if(state.size>maxSize) state.done=true;
     }
-    scanCompleted=!scanCapped&&candidates.length<count;
+    scanCompleted=!!state.done&&candidates.length<count;
+    var scanCheckedTotal=state.checkedTotal||0;
   }
-  var exhaustedProven=candidates.length<count&&!scanCapped&&
-    (maxAdd<=0||!poolIds.length||!eligibleIds.length||
-     scanCompleted);
+  var exhaustedKind="";
+  var exhaustedProven=false;
+  if(candidates.length<count&&!scanCapped){
+    if(maxAdd<=0){ exhaustedProven=true; exhaustedKind="noslot"; }
+    else if(!poolIds.length){
+      exhaustedProven=true; exhaustedKind="nopool"; }
+    else if(!eligibleIds.length){
+      exhaustedProven=true; exhaustedKind="avoidall"; }
+    else if(scanCompleted){
+      exhaustedProven=true; exhaustedKind="scan"; }
+  }
   var exhaustedReason="";
   if(exhaustedProven){
-    if(maxAdd<=0)
+    if(exhaustedKind==="noslot")
       exhaustedReason="原本固定條件已有 "+
         original.conditions.length+" 個，達條件上限 "+
         MAX_CONDITIONS+" 個，沒有空位可再加入新條件"+
-        "（你選的固定條件不可拿掉，所以這一趟沒有新組合"+
-        "可試；要繼續找，先在條件格拿掉一個條件留出空位，"+
-        "或改固定條件，再按開始條件組合優化）";
-    else if(!poolIds.length)
+        "（你選的固定條件不可拿掉，所以條件組合優化"+
+        "這一趟沒有新組合可加；這不是全部組合試完，"+
+        "空白參數的參數尋優仍可跑。要繼續組合新條件，"+
+        "先在條件格拿掉一個條件留出空位，或改固定"+
+        "條件，再按開始條件組合優化）";
+    else if(exhaustedKind==="nopool")
       exhaustedReason="目前資料支援範圍內沒有可加入的其他"+
         "條件（缺資料的條件不進組合池，不假裝有跑；匯入"+
         "更多資料庫後再按，會接續試沒試過的組合）";
-    else if(!eligibleIds.length)
+    else if(exhaustedKind==="avoidall")
       exhaustedReason="方向欄避開了組合池裡全部 "+
         poolIds.length+" 個可加入條件，沒有組合可試"+
         "（改方向欄、拿掉避開的寫法後再按，會接續試"+
         "沒試過的組合）";
     else
       exhaustedReason="系統接續掃描已逐一檢查全部 "+
-        scanChecked+" 種可加入子集（可加入條件 "+
+        fmtNum(scanCheckedTotal||scanChecked)+
+        " 種可加入子集（可加入條件 "+
         eligibleIds.length+" 個、每組加入 1–"+
-        Math.min(maxAdd,eligibleIds.length)+" 個），每一種"+
-        "不是已試過就是不符合固定條件／資料支援，真的"+
-        "沒有沒試過的新組合（改原本固定條件或匯入更多"+
-        "資料庫後再按，會接續試沒試過的組合，不重複）";
+        Math.min(maxAdd,eligibleIds.length)+" 個，含停損停利"+
+        "出場條件），每一種不是已試過就是不符合固定"+
+        "條件／資料支援，掃描證明真的沒有沒試過的新"+
+        "組合（改原本固定條件或匯入更多資料庫後再按，"+
+        "會接續試沒試過的組合，不重複）";
   }
+  var triedCount=opts.triedCount!=null?opts.triedCount:null;
+  var remainingEst=triedCount==null?null
+    :Math.max(0,totalSubsets-triedCount);
   return {candidates:candidates,skippedTried:skippedTried,
     attempts:attempts,poolSize:poolIds.length,sources:sources,
     maxAdd:maxAdd,eligibleSize:eligibleIds.length,
     scanChecked:scanChecked,scanCapped:scanCapped,
+    scanCheckedTotal:(typeof scanCheckedTotal!=="undefined"
+      ?scanCheckedTotal:scanChecked),
+    totalSubsets:totalSubsets,triedCount:triedCount,
+    remainingEst:remainingEst,
     exhaustedProven:exhaustedProven,
+    exhaustedKind:exhaustedKind,
     exhaustedReason:exhaustedReason,
     historyN:history.filter(function(e){
       return e.y!=null&&isFinite(e.y); }).length};
@@ -17380,7 +17644,10 @@ function runAiOptimization(st,direction,opts){
         return;
       }
       if(res.exhausted){
-        finishAuto("先停下（組合真的試完）："+
+        finishAuto("先停下（"+
+          (res.exhaustedKind==="scan"
+            ?"掃描證明組合真的試完"
+            :"這一趟沒有可加入的新組合")+"）："+
           (res.exhaustedReason||
            "可排列組合的新條件子集已接近試完"+
            "（目前固定條件與資料支援範圍內）")+
@@ -17405,7 +17672,7 @@ function runAiOptimization(st,direction,opts){
           "。"+betterTxt+
           "這一輪挑組合的抽樣太集中、系統掃描還沒掃完，"+
           "不算試完，正在自動接著跑第 "+
-          (goal.roundsDone+1)+" 輪換順序接著掃沒試過的"+
+          (goal.roundsDone+1)+" 輪從掃描游標接著掃沒試過的"+
           "組合；不會因連續沒新最佳或回合數自己停，"+
           "想停隨時按「終止尋優」，停下後再按接續、"+
           "不重複已試。";
@@ -18243,9 +18510,14 @@ function runAiOptimizationOnce(st,direction,opts){
             .map(function(c){return c.id;})
             .filter(function(id){
               return baseIds.indexOf(id)<0; });
+          if(!ui.aiOpt.scanStates) ui.aiOpt.scanStates={};
+          if(!ui.aiOpt.scanStates[memKey])
+            ui.aiOpt.scanStates[memKey]={checkedKeys:{}};
           var gen=optPairCandidates({
             base:currentBest,
             original:{conditions:baseConds,params:baseParams},
+            scanState:ui.aiOpt.scanStates[memKey],
+            triedCount:bucket.tried.length,
             goal:goal,count:1,
             seed:(bucket.seed||1)+runNo*100003+phase*7919+
               donePairs*131,
@@ -18261,6 +18533,12 @@ function runAiOptimizationOnce(st,direction,opts){
                 return !!fixedCondMatch(cand.conditions,bc.id); });
             }});
           skippedTriedTotal+=gen.skippedTried;
+          ui.aiOpt.results.comboInfo={
+            poolSize:gen.poolSize,eligibleSize:gen.eligibleSize,
+            maxAdd:gen.maxAdd,totalSubsets:gen.totalSubsets,
+            triedCount:bucket.tried.length,
+            remainingEst:gen.remainingEst,
+            scanCheckedTotal:gen.scanCheckedTotal};
           if(!gen.candidates.length){
             /* 只有系統掃描證明真的沒有沒試過的組合才停
                （King 定版）；抽樣集中／掃描撞上限不算
@@ -18273,7 +18551,12 @@ function runAiOptimizationOnce(st,direction,opts){
               ui.aiOpt.results.exhaustedInfo={
                 poolSize:gen.poolSize,maxAdd:gen.maxAdd,
                 eligibleSize:gen.eligibleSize,
-                scanChecked:gen.scanChecked};
+                scanChecked:gen.scanChecked,
+                scanCheckedTotal:gen.scanCheckedTotal,
+                totalSubsets:gen.totalSubsets,
+                remainingEst:gen.remainingEst,
+                kind:gen.exhaustedKind};
+              ui.aiOpt.results.exhaustedKind=gen.exhaustedKind;
             }else{
               ui.aiOpt.results.scanRetry=true;
             }
@@ -18498,6 +18781,8 @@ function runAiOptimizationOnce(st,direction,opts){
       ui.aiOpt.results.benchCagr=aiOptBenchCagr(ui.aiOpt.results);
     var pairNote="本輪試了 "+newTriedCount+" 組新組合（累計 "+
       bucket.tried.length+" 組，試過的不重跑）"+
+      (ui.aiOpt.results.comboInfo
+        ?"；"+optComboInfoText(ui.aiOpt.results.comboInfo):"")+
       (dirBias.label?"；方向引導："+dirBias.label+
         "（不用先套用）":"")+
       (thresholdCagr!=null
@@ -18530,7 +18815,10 @@ function runAiOptimizationOnce(st,direction,opts){
          "不關閉重開":"")+"。";
     var note=pairNote+
       (!ui.aiOpt.autoGoal&&ui.aiOpt.results.exhausted
-        ?"先停下（組合真的試完）："+
+        ?"先停下（"+
+         (ui.aiOpt.results.exhaustedKind==="scan"
+           ?"掃描證明組合真的試完"
+           :"這一趟沒有可加入的新組合")+"）："+
          (ui.aiOpt.results.exhaustedReason||"")+
          "累計已試 "+bucket.tried.length+" 組；改好條件／"+
          "方向或匯入更多資料庫後再按，會接續試沒試過的"+
@@ -18539,8 +18827,8 @@ function runAiOptimizationOnce(st,direction,opts){
       (!ui.aiOpt.autoGoal&&ui.aiOpt.results.scanRetry
         ?"這一輪挑組合的抽樣太集中、系統掃描還沒掃完，"+
          "不算試完；累計已試 "+bucket.tried.length+
-         " 組，再按「開始條件組合優化」會換掃描順序"+
-         "接續找沒試過的組合，不重跑。"
+         " 組，再按「開始條件組合優化」會從掃描游標"+
+         "接續找沒試過的組合，不重跑、不從頭重掃。"
         :"")+(bestIdx<0
       ?(ui.aiOpt.results.rows.some(function(x){return x.status==="notrade";})
         ?"全部組合都無交易、跑不出資料：不是年化 0% 的成績，而是沒有股票同時符合全部條件（或現金不足買滿設定股數）。請先放寬原本固定條件再跑。"
@@ -18653,6 +18941,23 @@ function cfgSignature(cfg){
   };
   /* 出場模型只在啟用時進簽章：既有已試組合簽章完全不變，
      不會因為新增模型參數把上千組已試記憶重置重跑 */
+  if(cfg.exitCondIds&&cfg.exitCondIds.length)
+    sigObj.exit3=[cfg.exitCondIds.slice().sort(),
+      cfg.exFixedStop,cfg.exFixedTake,cfg.exBeStop,
+      cfg.exTrailInitStop,cfg.exTrailArm,cfg.exTrailStop,
+      cfg.exMaDays,cfg.exTimeDays,cfg.exTimeReturn,
+      cfg.exPartialStop,cfg.exRrStop,cfg.exNetCapPct,
+      cfg.breakevenArmPct,cfg.partialGainPct,cfg.partialSellPct,
+      cfg.partialTrailPct,cfg.confirmWindowDays,
+      cfg.confirmStopBelowPct,cfg.confirmExitMaDays,
+      cfg.riskRewardMultiple,cfg.swingDays,cfg.swingBufferPct,
+      cfg.swingTrailPct,cfg.atrDays,cfg.atrMultiple,
+      cfg.chandelierDays,cfg.chandelierMultiple,
+      cfg.bollingerDays,cfg.bollingerStd,cfg.bollingerBand,
+      cfg.rsiExitDays,cfg.rsiExitLevel,cfg.macdFast,cfg.macdSlow,
+      cfg.macdSignal,cfg.turtleEntryDays,cfg.turtleExitDays,
+      cfg.sarStep,cfg.sarMax,cfg.srDays,cfg.srBufferPct,
+      cfg.adamDays,cfg.adamBufferPct,cfg.adamInitStopPct];
   if(cfg.exitModel) sigObj.exit2=[cfg.exitModel,
     cfg.breakevenArmPct,cfg.partialGainPct,cfg.partialSellPct,
     cfg.partialTrailPct,cfg.confirmWindowDays,
@@ -18698,8 +19003,16 @@ function aiOptScoreText(goal){
 function cloneCondList(list){
   return (list||[]).map(cloneOneCond);
 }
-function exitModeLabel(params){
+function exitModeLabel(params,conds){
   var p=params||{}, base;
+  var exConds=exitCondsOf(conds);
+  if(exConds.length){
+    var names=exConds.map(function(c){ return condLabel(c,p); });
+    if(p.exitModel) names.push(exitModelNameOf(p)+"（舊選單）");
+    return "出場條件："+names.join("＋")+
+      (names.length>1?"（任一先觸發就出場）":"");
+  }
+  if(p.exitModel) return "停損停利模型："+exitModelNameOf(p);
   if(p.exitBelowQuarter)
     base="跌破"+(p.exitMaDays&&p.exitMaDays!==60?p.exitMaDays+"日均線":"季線")+"出場";
   else if(p.trailingStop)
@@ -18720,7 +19033,7 @@ function versionSummaryText(version){
   var conds=version.conditions.map(function(c){
     return condLabel(c,p); }).join("、")||"（無條件）";
   return conds+"；持股 "+(p.holdingsCount||10)+" 檔・"+
-    freqSwap(p.rebalance)+"・"+exitModeLabel(p);
+    freqSwap(p.rebalance)+"・"+exitModeLabel(p,version.conditions);
 }
 var AUTO_OPT_CATEGORIES=[
   {name:"組合搭配",multi:true},{name:"突破天數",multi:true},
@@ -20056,6 +20369,27 @@ var OPT_PARAM_RANGES={
   volEnoughDays:[3,120],volEnoughMin:[0,20000000],
   lowVolDays:[10,250],lowVolMaxPct:[5,100],liquidityDays:[5,250],
   exitMaDays:[5,250],rankDays:[21,504],
+  exFixedStop:[0.5,50],exFixedTake:[0.5,200],exBeStop:[0.5,50],
+  breakevenArmPct:[0.5,100],exTrailInitStop:[0.5,50],
+  exTrailArm:[0,200],exTrailStop:[0.5,80],exMaDays:[2,250],
+  exTimeDays:[1,3650],exTimeReturn:[-90,500],
+  exPartialStop:[0.5,50],partialGainPct:[0.5,200],
+  partialSellPct:[5,95],partialTrailPct:[0.5,80],
+  exNetCapPct:[0.5,50],confirmWindowDays:[1,5],
+  confirmStopBelowPct:[0,50],confirmExitMaDays:[2,250],
+  exRrStop:[0.5,50],riskRewardMultiple:[0.5,10],
+  swingDays:[5,250],swingBufferPct:[0,50],swingTrailPct:[0.5,80],
+  atrDays:[2,100],atrMultiple:[0.5,10],
+  chandelierDays:[2,100],chandelierMultiple:[0.5,10],
+  bollingerDays:[5,250],bollingerStd:[0.5,5],
+  rsiExitDays:[2,100],rsiExitLevel:[50,95],
+  macdFast:[2,100],macdSlow:[3,200],macdSignal:[2,100],
+  turtleEntryDays:[5,250],turtleExitDays:[2,250],
+  sarStep:[0.005,0.1],sarMax:[0.02,0.5],
+  srDays:[5,250],srBufferPct:[0,50],
+  adamDays:[5,250],adamBufferPct:[0,50],adamInitStopPct:[0.5,50],
+  keyMaDays:[2,250],keyWindowDays:[1,60],
+  keyStopBelowPct:[0,50],keyExitMaDays:[0,250],
   revNewHighMonths:[3,36],revStreakMonths:[2,12],
   chipBuyDays:[1,20],chipBuyStreak:[1,10],holderCompareDays:[3,120],
   growthQuarters:[1,8],roeQuarters:[1,8],
@@ -24039,7 +24373,7 @@ function nextStepRulesText(st){
     "・進場選股："+(p.rebalance==="daily"?"不定期（逐日訊號）：每個交易日收盤檢查條件，符合且持股未滿 "+p.holdingsCount+" 檔（有空位）就依排序遞補進場，不等換股日；出場靠停損／停利／移動停利（或跌破均線），條件不符合不會自動賣出":freqLabel(p.rebalance)+"換股一次")+"，條件共 "+f.conds.length+
     " 個——"+f.condText+"。符合條件的股票依排序取前 "+p.holdingsCount+
     " 檔，"+unitPhraseOf(p)+"（"+(unitModeOf(p)==="odd"?"零股":"整張")+"）、用起始本金現金池買，現金不足跳過。\n"+
-    "・出場方式："+exitModeLabel(p)+
+    "・出場方式："+exitModeLabel(p,f.conds)+
     (p.stopLoss?"；單檔停損 "+p.stopLoss+"%":"；未設單檔停損")+
     (p.takeProfit?"；單檔停利 "+p.takeProfit+"%":"；未設單檔停利")+
     (p.trailingStop?"；移動停利 "+p.trailingStop+"%（漲到 +"+
@@ -24057,7 +24391,7 @@ function nextStepPlanText(st,id,queued){
   var head="好，我依目前策略「"+st.name+"」（檢查的版本："+optCheckingLabel(st)+
     "）的數據來做：目前條件 "+f.conds.length+" 個——"+f.condText+
     "；持股 "+p.holdingsCount+" 檔、"+freqSwap(p.rebalance)+"、"+
-    exitModeLabel(p)+"；目前回測 "+f.metricText+"。\n";
+    exitModeLabel(p,f.conds)+"；目前回測 "+f.metricText+"。\n";
   var body="";
   if(id==="best")
     body="我啟動「組合搭配」研究：把多個條件與參數一起搭配成不同組合，逐回合真回測跟原版比，綜合評分較好才留下，找整體最佳組合，不是一個參數一個參數慢慢調。";
@@ -24483,7 +24817,7 @@ function optContextText(st){
   var conds=researchOf(st).conditions;
   var lines=["策略：「"+st.name+"」",
     "目前條件："+(conds.map(function(c){return condLabel(c,st.params);}).join("、")||"（無）"),
-    "目前參數：持股 "+st.params.holdingsCount+" 檔、"+freqSwap(st.params.rebalance)+"、"+exitModeLabel(st.params)+"、突破天數 "+(st.params.breakoutDays||20)+" 日"];
+    "目前參數：持股 "+st.params.holdingsCount+" 檔、"+freqSwap(st.params.rebalance)+"、"+exitModeLabel(st.params,conds)+"、突破天數 "+(st.params.breakoutDays||20)+" 日"];
   if(session&&session.original){
     if(session.split)
       lines.push("訓練／驗證切分（切分日 "+session.split.date+
@@ -25689,9 +26023,13 @@ function aiOptResultsHTML(st,res,running){
               :"")+
             '<span class="bc-continue-note">'+
             (exhausted
-              ?'組合真的試完了：'+esc(res.exhaustedReason||
-                 '可排列組合的新條件子集已接近試完（目前固定條件與'+
-                 '資料支援範圍內）')+
+              ?(res.exhaustedKind==="scan"
+                 ?'掃描證明組合真的試完了：'
+                 :'這一趟沒有可加入的新組合：')+
+               esc(res.exhaustedReason||
+                 '目前固定條件與資料支援範圍內沒有可加入的組合')+
+               (res.comboInfo
+                 ?' '+esc(optComboInfoText(res.comboInfo))+'。':"")+
                (res.triedTotal!=null
                  ?'累計已試 '+res.triedTotal+' 組。':"")+
                '改好條件／方向或匯入更多資料庫後，按「繼續優化」'+
@@ -25972,11 +26310,11 @@ function goalPanelHTML(st){
     '<div class="factor-card"><h4>可控因子（你決定）</h4><ul>'+
     '<li>研究方向與研究問題</li><li>研究目標全部參數（起訖、訓練／驗證切分日、評分、目標年化、可接受回撤、基準、資金、成本、滑價、持股上限、選股方式）</li>'+
     '<li>對話調整（chips 與研究對話）</li><li>策略命名</li><li>報告簡易／專業版</li>'+
-    '<li>七類條件參數有輸入者＝固定因子，AI 不可改變</li>'+
+    '<li>八類條件參數有輸入者＝固定因子，AI 不可改變</li>'+
     '<li>換股方式（獨立條件）：'+esc(rebalanceLockText(st.params))+'</li>'+
     '<li>策略型態不先預選：先跑出結果，再自己選改波段版或趨勢版套用</li></ul></div>'+
     '<div class="factor-card"><h4>變動因子（AI 自決）</h4><ul>'+
-    '<li>七類條件參數空白未輸入者，由 AI 尋優找最適值</li><li>欄位（條件）組合與門檻</li><li>排序鍵（近3月平均營收年增 vs 當月）</li>'+
+    '<li>八類條件參數空白未輸入者，由 AI 尋優找最適值</li><li>欄位（條件）組合與門檻</li><li>排序鍵（近3月平均營收年增 vs 當月）</li>'+
     '<li>持股檔數'+(rebalanceLockedOf(st.params)?'（換股方式已鎖定，不在變動因子內）':'與換股頻率')+'</li><li>出場方式、停損與大盤濾網</li>'+
     '<li>排除規則（四碼普通股、收盤價門檻）</li><li>起算日與是否迭代下一輪</li></ul></div>'+
     '<div class="factor-card"><h4>可自動優化項目</h4><ul>'+
@@ -26071,56 +26409,6 @@ function exitModelDef(id){
 /* 模型套用 patch：寫入策略參數的出場設定。模型參數取
    目前參數值（選單調整過的），比較表固定列（固定 8/12、
    均線 5/10、時間 20 天）用標示數字。 */
-function exitModelPatch(id,p,compareLabel){
-  p=p||{};
-  var clear={takeProfit:0,trailingStop:0,trailingArm:0,
-    exitBelowQuarter:false,stopLossNetCap:0,timeStopDays:0,
-    timeStopReturn:0,maxHoldDays:0,slowDays:0,slowGainMax:0,
-    slowTrailingStop:0};
-  function withClear(obj){ return Object.assign({},clear,obj); }
-  var stop8=(p.stopLoss>0)?p.stopLoss:8;
-  switch(id){
-    case "fixed": return withClear({exitModel:"fixed",
-      stopLoss:compareLabel?8:stop8,
-      takeProfit:compareLabel?12:((p.takeProfit>0)?p.takeProfit:12)});
-    case "breakeven": return withClear({exitModel:"breakeven",
-      stopLoss:stop8});
-    case "trailing": return withClear({exitModel:"trailing",
-      stopLoss:stop8,
-      trailingArm:(p.trailingArm>0)?p.trailingArm:18,
-      trailingStop:(p.trailingStop>0)?p.trailingStop:20});
-    case "maExit": return withClear({exitModel:"maExit",stopLoss:0,
-      exitBelowQuarter:true,
-      exitMaDays:compareLabel==="ma5"?5:(compareLabel==="ma10"?10:
-        ((p.exitMaDays>0)?p.exitMaDays:5))});
-    case "timeStop": return withClear({exitModel:"timeStop",stopLoss:0,
-      timeStopDays:compareLabel?20:((p.timeStopDays>0)?p.timeStopDays:20),
-      timeStopReturn:(p.timeStopReturn!=null)?p.timeStopReturn:0});
-    case "partial": return withClear({exitModel:"partial",
-      stopLoss:stop8,
-      trailingArm:(p.partialGainPct>0)?p.partialGainPct:10,
-      trailingStop:(p.partialTrailPct>0)?p.partialTrailPct:10});
-    case "netCap": return withClear({exitModel:"netCap",
-      stopLoss:8,stopLossNetCap:(p.stopLossNetCap>0)?p.stopLossNetCap:8});
-    case "keyCandle": return withClear({exitModel:"keyCandle",stopLoss:0});
-    case "confirmK": return withClear({exitModel:"confirmK",stopLoss:0});
-    case "riskReward": return withClear({exitModel:"riskReward",
-      stopLoss:stop8,
-      takeProfit:Math.round(stop8*((p.riskRewardMultiple>0)
-        ?p.riskRewardMultiple:2)*100)/100});
-    case "swing": return withClear({exitModel:"swing",stopLoss:0});
-    case "atr": return withClear({exitModel:"atr",stopLoss:0});
-    case "chandelier": return withClear({exitModel:"chandelier",stopLoss:0});
-    case "bollinger": return withClear({exitModel:"bollinger",stopLoss:0});
-    case "rsiExit": return withClear({exitModel:"rsiExit",stopLoss:0});
-    case "macd": return withClear({exitModel:"macd",stopLoss:0});
-    case "turtle": return withClear({exitModel:"turtle",stopLoss:0});
-    case "sar": return withClear({exitModel:"sar",stopLoss:0});
-    case "sr": return withClear({exitModel:"sr",stopLoss:0});
-    case "adam": return withClear({exitModel:"adam",stopLoss:0});
-    default: return null;
-  }
-}
 function exitModelNameOf(p){
   if(!p||!p.exitModel) return "目前設定（未選模型）";
   var d=exitModelDef(p.exitModel);
@@ -26184,22 +26472,38 @@ function runExitModelCompare(st){
           var el=document.getElementById("exitCompareProgress");
           if(el) el.textContent=ui.exitCompare.progress;
         }
-        var rowConds=cloneCondList(conds), note="";
-        if(rd.id==="keyCandle"&&
-            !rowConds.some(function(c){ return c.id==="keyCandle"; })){
-          if(rowConds.length>=MAX_CONDITIONS){
+        var rowConds, note="";
+        var params=Object.assign({},st.params);
+        if(rd.id==="current"){
+          rowConds=cloneCondList(conds);
+        }else{
+          /* 每一列把目前出場條件換成這一種出場條件比較，
+             買進條件、期間、本金、成本、持股、換股不變 */
+          var baseConds=conds.filter(function(c){
+            return !isExitCondId(c.id); });
+          var cid=EXIT_MODEL_COND[rd.id];
+          if(baseConds.length>=MAX_CONDITIONS&&
+             !baseConds.some(function(c){ return c.id===cid; })){
             rows.push({id:rd.id,name:rd.name,status:"skipped",
-              note:"條件已選滿 "+MAX_CONDITIONS+" 個且沒有關鍵K，無法加入關鍵K條件比較（不默默拿掉你固定的條件）。先拿掉一個條件再比。"});
+              note:"買進條件已選滿 "+MAX_CONDITIONS+
+                " 個，加入出場條件會超過上限（不默默拿掉你固定的條件）。先拿掉一個條件再比。"});
             return null;
           }
-          rowConds.push({id:"keyCandle"});
-          note="在目前條件上加入關鍵K條件，進場時機不同。";
-        }
-        if(rd.id==="confirmK") note="確認K會改變進場時機，不是只有出場不同。";
-        var params=Object.assign({},st.params);
-        if(rd.patch!==null&&rd.id!=="current"){
-          var patch=exitModelPatch(rd.id,st.params,rd.compareLabel);
-          if(patch) Object.assign(params,patch);
+          rowConds=cloneCondList(baseConds);
+          if(!rowConds.some(function(c){ return c.id===cid; }))
+            rowConds.push({id:cid});
+          clearLegacyExitParams(params);
+          if(rd.id==="fixed"&&rd.compareLabel){
+            params.exFixedStop=8; params.exFixedTake=12; }
+          if(rd.id==="maExit")
+            params.exMaDays=rd.compareLabel==="ma10"?10:5;
+          if(rd.id==="timeStop"&&rd.compareLabel)
+            params.exTimeDays=20;
+          note="換掉目前出場條件、只用這一種出場比較。";
+          if(rd.id==="keyCandle")
+            note+="關鍵K會改變進場時機，不是只有出場不同。";
+          if(rd.id==="confirmK")
+            note+="確認K會改變進場時機，不是只有出場不同。";
         }
         return runVariantOnUniverse(st,uni,rowConds,params,
           optEvalCacheMap(),params.end).then(function(out){
@@ -26239,8 +26543,8 @@ function exitCompareHTML(st){
     if(!bestCagr||r.cagr>bestCagr.cagr) bestCagr=r;
     if(r.winRate!=null&&(!bestWin||r.winRate>bestWin.winRate)) bestWin=r;
   });
-  var html='<p class="small muted">同一組目前條件（'+esc(ec.condsText||"")+
-    '）、同一期間／本金／成本／持股檔數／換股方式，只換出場模型真回測。'+
+  var html='<p class="small muted">同一組目前買進條件（'+esc(ec.condsText||"")+
+    '）、同一期間／本金／成本／持股檔數／換股方式，每一列把目前出場條件換成該種出場條件真回測。'+
     '關鍵K與確認K會改變進場時機，已在該列註明。分批停利一筆進場兩筆出場，'+
     '勝率以出場筆數計。</p>';
   html+='<div class="exit-compare-wrap"><table class="exit-compare">'+
@@ -26261,7 +26565,7 @@ function exitCompareHTML(st){
       '<td class="num">'+(r.closedTrades!=null?fmtNum(r.closedTrades)+" 筆":"—")+'</td>'+
       '<td>'+(r.id==="current"?"":'<button type="button" class="btn small" data-exit-apply="'+
         esc(r.id)+'" data-exit-compare-label="'+esc(r.compareLabel||"")+
-        '">套用</button>')+'</td></tr>';
+        '">套用（換成這個出場條件）</button>')+'</td></tr>';
   });
   html+='</tbody></table></div>';
   if(bestCagr&&bestWin&&bestWin!==bestCagr&&
@@ -26276,83 +26580,68 @@ function exitCompareHTML(st){
   return html;
 }
 function exitModelPanelHTML(st){
-  var p=st.params, sel=ui.exitModelSel||p.exitModel||"fixed";
-  var def=exitModelDef(sel)||exitModelDefs()[0];
-  var cards=exitModelDefs().map(function(d){
-    var active=d.id===sel, applied=p.exitModel===d.id;
-    return '<button type="button" class="exit-model-card'+
-      (active?" active":"")+'" data-exit-model="'+d.id+'">'+
-      esc(d.name)+(applied?' <span class="exit-tag">使用中</span>':"")+
-      '</button>';
-  }).join("");
-  var paramInputs=def.params.map(function(pr){
-    var val=p[pr.key];
-    return '<label class="exit-param">'+esc(pr.label)+
-      ' <input type="number" step="any" data-exit-param="'+pr.key+
-      '" value="'+(val==null?"":val)+'">'+esc(pr.unit)+'</label>';
-  }).join("");
-  var bandInput=def.id==="bollinger"
-    ?'<label class="exit-param">出場軌道 <select data-exit-param="bollingerBand">'+
-      '<option value="mid"'+(p.bollingerBand!=="lower"?" selected":"")+'>中軌</option>'+
-      '<option value="lower"'+(p.bollingerBand==="lower"?" selected":"")+'>下軌</option>'+
-      '</select></label>':"";
-  var rrBtns=def.id==="riskReward"
-    ?'<span class="small muted">倍數快選：'+[1.5,2,3].map(function(m){
-        return '<button type="button" class="btn small" data-exit-rr="'+m+'">'+
-          m+' 倍</button>'; }).join(" ")+'</span>':"";
+  var p=st.params;
+  var exConds=exitCondsOf(researchOf(st).conditions);
+  var curText=exConds.length
+    ?exConds.map(function(c){ return condLabel(c,p); }).join("＋")+
+      (exConds.length>1?"（多個出場條件同時選，任一先觸發就出場）":"")
+    :(p.exitModel?exitModelNameOf(p)+
+        "（舊選單模型，條件選滿 10 個搬不進條件卡，照舊執行）"
+      :"尚未選出場條件（出場只靠換股與舊參數設定）");
   return '<section class="block exit-model-panel"><div class="block-head">'+
-    '<h2>停損停利模型</h2><span class="note">目前使用：'+
-    esc(exitModelNameOf(p))+'</span></div>'+
-    '<p class="small muted">選一種出場模型、參數可調，按「套用模型」寫入策略參數；'+
-    '或按「一鍵比較全部模型」用同一組目前條件逐一真回測比勝率／年化／回撤／筆數。'+
-    '引擎真執行，含成本與現金檢查（買進前檢查剩餘現金、現金不足不買）。</p>'+
-    '<div class="exit-model-grid">'+cards+'</div>'+
-    '<div class="exit-model-detail"><b>'+esc(def.name)+'</b>'+
-    '<p class="small">'+esc(def.desc)+'</p>'+
-    '<div class="exit-params">'+paramInputs+bandInput+rrBtns+'</div>'+
+    '<h2>停損停利模型比較</h2><span class="note">目前出場：'+
+    esc(curText)+'</span></div>'+
+    '<p class="small muted">停損停利已改到上方條件區「風險」旁邊的「<b>停損/利</b>」頁籤：'+
+    '20 種模型都是條件卡，點選加入條件清單（占 10 個名額），'+
+    '參數在條件清單下方「手動輸入參數」調整（空白交給 AI 尋優、'+
+    '輸入數字固定、AI 不可拿掉你選的條件）；AI 條件組合尋優也會'+
+    '把這些出場條件納入候選池組合。多個出場條件同時選，'+
+    '<b>任一先觸發就出場</b>。選了出場條件後出場以條件為準，'+
+    '舊參數的停損／停利不再另外疊加。</p>'+
+    '<p class="small muted">想先比哪種出場適合目前這組買進條件，'+
+    '按「一鍵比較全部模型」：每一列把目前出場條件換成該種出場'+
+    '條件真回測比勝率／年化／回撤／筆數，套用就是換成那個出場'+
+    '條件卡。引擎真執行，含成本與現金檢查（買進前檢查剩餘現金、'+
+    '現金不足不買）。</p>'+
     '<div class="builder-sub" style="margin-top:10px">'+
-    '<button type="button" class="btn primary" data-exit-apply="'+def.id+'">套用模型</button>'+
-    '<button type="button" class="btn" id="exitCompareBtn"'+
+    '<button type="button" class="btn primary" id="exitCompareBtn"'+
       ((ui.exitCompare&&ui.exitCompare.running)?" disabled":"")+'>'+
       ((ui.exitCompare&&ui.exitCompare.running)?"比較中…":"一鍵比較全部模型")+
     '</button></div>'+
     '<div id="exitCompareResult">'+exitCompareHTML(st)+'</div>'+
-    '</div></section>';
+    '</section>';
 }
 function applyExitModel(st,id,compareLabel){
-  var patch=exitModelPatch(id,st.params,compareLabel);
-  if(!patch){ toast("找不到這個停損停利模型"); return; }
-  if(id==="keyCandle"){
-    var conds=researchOf(st).conditions;
-    if(!conds.some(function(c){ return c.id==="keyCandle"; })){
-      if(conds.length>=MAX_CONDITIONS){
-        toast("條件已選滿 "+MAX_CONDITIONS+" 個且沒有關鍵K，無法加入關鍵K條件（不默默拿掉你固定的條件）。先拿掉一個條件再套用。",5200);
-        return;
-      }
-      conds.push({id:"keyCandle"});
-    }
+  var cid=EXIT_MODEL_COND[id];
+  if(!cid){ toast("找不到這個停損停利模型"); return; }
+  var conds=researchOf(st).conditions;
+  var baseConds=conds.filter(function(c){ return !isExitCondId(c.id); });
+  if(baseConds.length>=MAX_CONDITIONS&&
+     !baseConds.some(function(c){ return c.id===cid; })){
+    toast("買進條件已選滿 "+MAX_CONDITIONS+
+      " 個，加入出場條件會超過上限（不默默拿掉你固定的條件）。先拿掉一個條件再套用。",5200);
+    return;
   }
-  Object.assign(st.params,patch);
-  st.params.exitModel=id;
-  ui.exitModelSel=id;
+  var removed=exitCondsOf(conds).map(function(c){
+    return condLabel(c,st.params); });
+  var next=cloneCondList(baseConds);
+  if(!next.some(function(c){ return c.id===cid; }))
+    next.push({id:cid});
+  researchOf(st).conditions=next;
+  clearLegacyExitParams(st.params);
+  if(id==="fixed"&&compareLabel){
+    st.params.exFixedStop=8; st.params.exFixedTake=12; }
+  if(id==="maExit") st.params.exMaDays=compareLabel==="ma10"?10:5;
+  if(id==="timeStop"&&compareLabel) st.params.exTimeDays=20;
   st.code=generatedCode(st);
   st.updatedAt=Date.now(); save(); renderContent();
-  toast("已套用停損停利模型「"+exitModelNameOf(st.params)+
-    "」，參數已寫入策略；按「先試跑這一組」看新出場的回測結果。",5200);
+  var def=condById(cid);
+  toast("已套用出場條件「"+(def?def.name:cid)+"」到條件清單"+
+    (removed.length?"（換掉原本的 "+removed.join("＋")+"）":"")+
+    "；參數在條件清單下方「手動輸入參數」調整，按「先試跑這一組」看新出場的回測結果。",5200);
 }
 document.addEventListener("click",function(e){
   if(!e.target.closest) return;
-  var selBtn=e.target.closest("[data-exit-model]");
-  if(selBtn){
-    ui.exitModelSel=selBtn.getAttribute("data-exit-model");
-    renderContent(); return;
-  }
-  var rrBtn=e.target.closest("[data-exit-rr]");
-  if(rrBtn){
-    var st0=active();
-    st0.params.riskRewardMultiple=parseFloat(rrBtn.getAttribute("data-exit-rr"));
-    save(); renderContent(); return;
-  }
   var applyBtn=e.target.closest("[data-exit-apply]");
   if(applyBtn){
     applyExitModel(active(),applyBtn.getAttribute("data-exit-apply"),
@@ -26422,7 +26711,7 @@ function researchHTML(st){
   var sel=ui.researchSel?condById(ui.researchSel):null;
   var selCond=null;
   if(sel) r.conditions.forEach(function(x){ if(x.id===sel.id) selCond=x; });
-  var desc=sel?('<b>'+esc(condLabel(selCond||{id:sel.id},p))+'：</b>'+esc(sel.desc)+' <b>（'+esc(condSupport(sel.id).label)+(condSupport(sel.id).ok?"，回測會納入計算":(condSupport(sel.id).kind==="none"?"，選了回測會明說未納入":"，匯入後回測才納入"))+'）</b>'+""):"挑一個條件，它的意思會顯示在這裡。再點一次同一條件取消勾選，星圖恢復；手動參數在條件清單下方「手動輸入參數」輸入。最多選 "+MAX_CONDITIONS+" 個（目前 "+r.conditions.length+"/"+MAX_CONDITIONS+"）。";
+  var desc=sel?('<b>'+esc(condLabel(selCond||{id:sel.id},p))+'：</b>'+esc(sel.desc)+' <b>（'+esc(condSupport(sel.id).label)+(condSupport(sel.id).ok?"，回測會納入計算":(condSupport(sel.id).kind==="none"?"，選了回測會明說未納入":"，匯入後回測才納入"))+'）</b>'+""):"挑一個條件，它的意思會顯示在這裡。再點一次同一條件取消勾選，星圖恢復；手動參數在條件清單下方「手動輸入參數」輸入。停損停利在「風險」旁邊的「停損/利」頁籤選出場條件卡，可多選、任一先觸發就出場，AI 條件組合尋優也會把出場條件納入組合。最多選 "+MAX_CONDITIONS+" 個（目前 "+r.conditions.length+"/"+MAX_CONDITIONS+"）。";
   /* 手動輸入參數位置（King 指定）：面板放在條件清單下方、
      跑回測按鈕上方。已選條件全部列出，每個條件的天數／
      門檻輸入框直接顯示，不用再點上方條件格才找得到。
@@ -26460,7 +26749,14 @@ function researchHTML(st){
                 esc((def?def.name:cond.id)+" "+sp.label+
                   (isFixed?"，已固定":"，空白交給 AI 尋優，目前 "+cur))+
                 '"></div>';
-            }).join("")+'</div>'
+            }).join("")+
+            (cond.id==="exBollinger"
+              ?'<div class="field"><label for="cond-param-bollingerBand">出場軌道</label>'+
+               '<select id="cond-param-bollingerBand" data-exit-param="bollingerBand" aria-label="布林通道出場軌道">'+
+               '<option value="mid"'+(p.bollingerBand!=="lower"?" selected":"")+'>中軌</option>'+
+               '<option value="lower"'+(p.bollingerBand==="lower"?" selected":"")+'>下軌</option>'+
+               '</select></div>':"")+
+            '</div>'
           :'<div class="small muted">'+
             (condParamSpecs(cond.id).length
               ?"參數與上方條件共用，在上方輸入即可。"
@@ -26601,7 +26897,7 @@ function researchHTML(st){
      W Pro 多出的功能（參數規則、資料支援、其他操作、AI 優化等）
      折在星圖下方，要用到再打開，不擠星圖頁版面。
      已有策略範例（King 指定）放在整頁最下面，研究對話之後。 */
-  var builderExtra='<div class="cond-support-line"><b>參數規則：</b>七類條件只選條件、參數空白不輸入，AI 自動優化會找最適參數；有輸入的參數是固定因子，AI 尋優不可改變。'+
+  var builderExtra='<div class="cond-support-line"><b>參數規則：</b>八類條件只選條件、參數空白不輸入，AI 自動優化會找最適參數；有輸入的參數是固定因子，AI 尋優不可改變。'+
     (r.conditions.length?esc(fixedBlankSummaryText(r.conditions,p)):"尚未選條件。")+'</div>'+
     supportLine+paramChipsHTML(st)+
     '<div class="builder-sub" style="margin-top:12px">'+
@@ -27540,42 +27836,69 @@ function bindResearch(st){
       ui.researchFolds[d.getAttribute("data-fold")]=d.open;
     });
   });
-  document.querySelectorAll("[data-cond-cat]").forEach(function(b){
-    b.addEventListener("click",function(){ ui.researchCat=b.getAttribute("data-cond-cat"); renderContent(); });
-  });
-  document.querySelectorAll("[data-cond]").forEach(function(b){
-    b.addEventListener("click",function(){
-      var id=b.getAttribute("data-cond"); ui.researchSel=id; ui.researchParamOpen=id;
+  /* 條件頁籤與條件卡改事件委派（2026-12-22 King 回報
+     頁籤按了沒反應）：尋優進行中畫面頻繁重繪，原本
+     逐顆綁定的按鈕在點下與放開之間被換掉，點擊就
+     遺失、看起來按了沒反應。委派掛在 document 上
+     只綁一次，重繪換掉按鈕也照樣收到點擊。 */
+  if(!window.__wproCondDelegation){
+    window.__wproCondDelegation=true;
+    document.addEventListener("click",function(e){
+      if(!e.target.closest) return;
+      var catBtn=e.target.closest("[data-cond-cat]");
+      if(catBtn){
+        ui.researchCat=catBtn.getAttribute("data-cond-cat");
+        renderContent(); return;
+      }
+      var condBtn=e.target.closest("[data-cond]");
+      if(!condBtn) return;
+      var st2=active(); if(!st2) return;
+      var r2=researchOf(st2);
+      var id=condBtn.getAttribute("data-cond");
+      ui.researchSel=id; ui.researchParamOpen=id;
       var idx=-1;
-      r.conditions.forEach(function(c,i){ if(c.id===id) idx=i; });
+      r2.conditions.forEach(function(c,i){ if(c.id===id) idx=i; });
       if(idx>=0){
         /* 第二下取消勾選：移除條件，星圖恢復成剩下組合的聚集狀態
            （全部取消只剩白星）。改參數改點上方已選條件格。 */
-        var removedName=condLabel(r.conditions[idx],st.params);
-        r.conditions.splice(idx,1);
+        var removedName=condLabel(r2.conditions[idx],st2.params);
+        r2.conditions.splice(idx,1);
         touch(); renderContent();
         toast("已取消「"+removedName+"」，星圖恢復");
         return;
       }
-      if(r.conditions.length>=MAX_CONDITIONS){
-        toast("最多選 "+MAX_CONDITIONS+" 個條件，先移除一個");
+      if(r2.conditions.length>=MAX_CONDITIONS){
+        toast("最多選 "+MAX_CONDITIONS+" 個條件，先移除一個"+
+          (isExitCondId(id)
+            ?"（出場條件也占名額，AI 尋優同樣只能在空位內組合）":""));
         renderContent(); return;
       }
       var c={id:id};
-      var dv=defaultCondValue(id,st.params);
+      var dv=defaultCondValue(id,st2.params);
       if(dv!==undefined) c.value=dv;
-      if(id==="breakout") st.params.breakoutDays=c.value;
-      if(id==="revYoy") st.params.revenueYoyMin=c.value;
-      if(id==="revMom") st.params.revenueMomMin=c.value;
+      if(id==="breakout") st2.params.breakoutDays=c.value;
+      if(id==="revYoy") st2.params.revenueYoyMin=c.value;
+      if(id==="revMom") st2.params.revenueMomMin=c.value;
       if(id==="volRatio"){
-        st.params.volRatioMin=st.params.volRatioMin||0.8;
-        st.params.volRatioMax=st.params.volRatioMax||2;
-        c.value=st.params.volRatioMin+"–"+st.params.volRatioMax;
+        st2.params.volRatioMin=st2.params.volRatioMin||0.8;
+        st2.params.volRatioMax=st2.params.volRatioMax||2;
+        c.value=st2.params.volRatioMin+"–"+st2.params.volRatioMax;
       }
-      r.conditions.push(c);
+      r2.conditions.push(c);
+      if(isExitCondId(id)){
+        /* 出場以條件為準：清舊出場參數不疊加 */
+        clearLegacyExitParams(st2.params);
+        var exN=exitCondsOf(r2.conditions).length;
+        touch(); renderContent();
+        toast("已加入出場條件「"+condLabel(c,st2.params)+"」"+
+          (exN>1?"，目前共 "+exN+" 個出場條件，任一先觸發就出場":"")+
+          "；參數在下方「手動輸入參數」調整，空白交給 AI 尋優、"+
+          "輸入數字固定。",5200);
+        return;
+      }
       touch(); renderContent();
     });
-  });
+  }
   var applyCondParamsBtn=document.getElementById("applyCondParams");
   if(applyCondParamsBtn) applyCondParamsBtn.addEventListener("click",function(){
     var appliedLabels=[];
@@ -28049,7 +28372,13 @@ var COND_KIND={
   sortRevYoy:"hist", sortRevYoy3m:"hist",
   smallCap:"capital", largeCap:"capital",
   insider:"director",
-  quality:"none", dividendUp:"dividend"
+  quality:"none", dividendUp:"dividend",
+  exFixed:"price", exBreakeven:"price", exTrailing:"price",
+  exMaExit:"price", exTimeStop:"price", exPartial:"price",
+  exNetCap:"price", exConfirmK:"price", exRiskReward:"price",
+  exSwing:"price", exAtr:"price", exChandelier:"price",
+  exBollinger:"price", exRsiExit:"price", exMacd:"price",
+  exTurtle:"price", exSar:"price", exSr:"price", exAdam:"price"
 };
 var COND_NEED={
   quality:"品質分數資料與定義"
@@ -32091,6 +32420,21 @@ function btConfig(st,overrides){
     adamBufferPct:(p.adamBufferPct!=null&&isFinite(+p.adamBufferPct))
       ?Math.min(50,Math.max(0,+p.adamBufferPct)):1,
     adamInitStopPct:num(p.adamInitStopPct,8,0.5,50,false),
+    /* 出場條件專屬參數（停損/利頁籤條件卡） */
+    exFixedStop:num(p.exFixedStop,8,0.5,50,false),
+    exFixedTake:num(p.exFixedTake,12,0.5,200,false),
+    exBeStop:num(p.exBeStop,8,0.5,50,false),
+    exTrailInitStop:num(p.exTrailInitStop,8,0.5,50,false),
+    exTrailArm:(p.exTrailArm!=null&&isFinite(+p.exTrailArm))
+      ?Math.min(200,Math.max(0,+p.exTrailArm)):18,
+    exTrailStop:num(p.exTrailStop,20,0.5,80,false),
+    exMaDays:num(p.exMaDays,5,2,250,true),
+    exTimeDays:num(p.exTimeDays,20,1,3650,true),
+    exTimeReturn:(p.exTimeReturn!=null&&isFinite(+p.exTimeReturn))
+      ?Math.min(500,Math.max(-90,+p.exTimeReturn)):0,
+    exPartialStop:num(p.exPartialStop,8,0.5,50,false),
+    exRrStop:num(p.exRrStop,8,0.5,50,false),
+    exNetCapPct:num(p.exNetCapPct,8,0.5,50,false),
     rankDays:num(p.rankDays,126,21,504,true),
     revNewHighMonths:num(p.revNewHighMonths,12,3,36,true),
     revStreakMonths:num(p.revStreakMonths,3,2,12,true),
@@ -32106,6 +32450,90 @@ function btConfig(st,overrides){
   if(!cfg.timeStopDays) cfg.timeStopReturn=0;
   if(!cfg.slowDays||!cfg.slowTrailingStop){
     cfg.slowDays=0; cfg.slowGainMax=0; cfg.slowTrailingStop=0; }
+  /* ---------- 出場組合（2026-12-22 King 指定） ----------
+     出場以「停損/利」頁籤選到的出場條件為準，可多選、
+     任一先觸發就出場；選了出場條件後，舊參數的停損／
+     停利／移動停利／時損／跌破均線不再另外疊加，避免
+     兩處不一致。沒選出場條件時沿用舊參數與舊選單模型
+     （條件選滿 10 個、舊模型搬不進條件卡時也照舊執行）。
+     初始停損多個取最緊（觸發價最高）＝任一先觸發；
+     停利多個取最先到達的。 */
+  var exitCondIds=split.used.filter(function(c){
+    return isExitCondId(c.id); }).map(function(c){ return c.id; });
+  cfg.exitCondIds=exitCondIds;
+  cfg.exitSet={};
+  exitCondIds.forEach(function(cid){
+    cfg.exitSet[EXIT_COND_MODEL[cid]]=true; });
+  if(cfg.exitModel) cfg.exitSet[cfg.exitModel]=true;
+  var hasExitCond=exitCondIds.length>0;
+  var initStops=[], takePcts=[], trailRules=[], timeRules=[],
+      maExitList=[], netCaps=[];
+  if(!hasExitCond){
+    if(cfg.stopLoss>0) initStops.push(cfg.stopLoss);
+    if(cfg.stopLossNetCap>0) netCaps.push(cfg.stopLossNetCap);
+    if(cfg.takeProfit>0) takePcts.push(cfg.takeProfit);
+    if(cfg.trailingStop>0) trailRules.push(
+      {arm:cfg.trailingArm||0,stop:cfg.trailingStop,
+       label:"移動停利"});
+    if(cfg.timeStopDays>0) timeRules.push(
+      {days:cfg.timeStopDays,ret:cfg.timeStopReturn});
+    if(cfg.exitBelowQuarter) maExitList.push(cfg.exitMaDays||60);
+    if(cfg.exitSet.partial) trailRules.push(
+      {arm:cfg.partialGainPct,stop:cfg.partialTrailPct,
+       label:"分批停利剩餘部位移動停利"});
+  }else{
+    if(cfg.exitSet.fixed){
+      initStops.push(cfg.exFixedStop); takePcts.push(cfg.exFixedTake); }
+    if(cfg.exitSet.breakeven) initStops.push(cfg.exBeStop);
+    if(cfg.exitSet.trailing){
+      initStops.push(cfg.exTrailInitStop);
+      trailRules.push({arm:cfg.exTrailArm,stop:cfg.exTrailStop,
+        label:"移動停利"}); }
+    if(cfg.exitSet.maExit) maExitList.push(cfg.exMaDays);
+    if(cfg.exitSet.timeStop) timeRules.push(
+      {days:cfg.exTimeDays,ret:cfg.exTimeReturn});
+    if(cfg.exitSet.partial){
+      initStops.push(cfg.exPartialStop);
+      trailRules.push({arm:cfg.partialGainPct,
+        stop:cfg.partialTrailPct,
+        label:"分批停利剩餘部位移動停利"}); }
+    if(cfg.exitSet.netCap){
+      initStops.push(8); netCaps.push(cfg.exNetCapPct); }
+    if(cfg.exitSet.riskReward){
+      initStops.push(cfg.exRrStop);
+      takePcts.push(Math.round(cfg.exRrStop*
+        cfg.riskRewardMultiple*100)/100); }
+    /* 舊模型因條件選滿搬不進來時，照舊參數補上它的出場 */
+    if(cfg.exitModel){
+      if(cfg.stopLoss>0) initStops.push(cfg.stopLoss);
+      if(cfg.stopLossNetCap>0) netCaps.push(cfg.stopLossNetCap);
+      if(cfg.takeProfit>0) takePcts.push(cfg.takeProfit);
+      if(cfg.trailingStop>0) trailRules.push(
+        {arm:cfg.trailingArm||0,stop:cfg.trailingStop,
+         label:"移動停利"});
+      if(cfg.timeStopDays>0) timeRules.push(
+        {days:cfg.timeStopDays,ret:cfg.timeStopReturn});
+      if(cfg.exitBelowQuarter) maExitList.push(cfg.exitMaDays||60);
+      if(cfg.exitModel==="partial") trailRules.push(
+        {arm:cfg.partialGainPct,stop:cfg.partialTrailPct,
+         label:"分批停利剩餘部位移動停利"});
+    }
+  }
+  cfg.initStopPct=initStops.length?Math.min.apply(null,initStops):0;
+  cfg.netCapPct=netCaps.length?Math.min.apply(null,netCaps):0;
+  cfg.takeProfitPct=takePcts.length?Math.min.apply(null,takePcts):0;
+  cfg.trailRules=trailRules; cfg.timeRules=timeRules;
+  cfg.maExitList=maExitList;
+  /* 有效值回寫 cfg 欄位：報告 meta／簽章／白話說明同一口徑 */
+  cfg.stopLoss=cfg.initStopPct;
+  cfg.stopLossNetCap=cfg.netCapPct;
+  cfg.takeProfit=cfg.takeProfitPct;
+  cfg.trailingArm=trailRules.length?trailRules[0].arm:0;
+  cfg.trailingStop=trailRules.length?trailRules[0].stop:0;
+  cfg.timeStopDays=timeRules.length?timeRules[0].days:0;
+  cfg.timeStopReturn=timeRules.length?timeRules[0].ret:0;
+  cfg.exitBelowQuarter=maExitList.length>0;
+  cfg.exitMaDays=maExitList.length?maExitList[0]:cfg.exitMaDays;
   split.used.forEach(function(c){
     if(c.id==="revYoy") cfg.revYoyMin=(c.value!=null&&isFinite(+c.value))?+c.value:(p.revenueYoyMin||20);
     if(c.id==="revMom") cfg.revMomMin=(c.value!=null&&isFinite(+c.value))?+c.value:(p.revenueMomMin||0);
@@ -32167,7 +32595,9 @@ function btConfig(st,overrides){
   if(ids.indexOf("rsiStrong")>=0) cfg.lookback=Math.max(cfg.lookback,cfg.rsiDays+1);
   if(ids.indexOf("lowVol")>=0) cfg.lookback=Math.max(cfg.lookback,cfg.lowVolDays+1);
   if(ids.indexOf("volRatio")>=0) cfg.lookback=Math.max(cfg.lookback,cfg.volRatioDays+1);
-  cfg.rankByVol=ids.length>0&&ids.every(function(id){return id==="lowVol"||id==="volRatio";});
+  cfg.rankByVol=ids.some(function(id){return id==="lowVol"||id==="volRatio";})&&
+    ids.every(function(id){return id==="lowVol"||id==="volRatio"||
+      isExitCondId(id);});
   cfg.rankByRevYoy=ids.indexOf("sortRevYoy")>=0;
   cfg.rankByRevYoy3m=ids.indexOf("sortRevYoy3m")>=0;
   if(cfg.rankByRevYoy||cfg.rankByRevYoy3m) cfg.rankByVol=false;
@@ -32222,9 +32652,22 @@ function btDefinitions(cfg){
     if(c.id==="insider") defs.push("董監持股高：董監持股比例 ≥ "+cfg.insiderMin+"%，比例＝最新月份董事／監察人持股股數（本人＋配偶／未成年子女／利用他人名義，同一法人重複列示只算一次，不含經理人與大股東）÷（實收資本額÷10）（董監持股＋股本資料庫；最新月份快照、無歷史日期，回測全期間套用同一比例，有前視限制；算不出比例的股票不通過，不用假數字）");
     if(c.id==="dividendUp") defs.push("現金股利調高：訊號日當下，今年已公告的現金股利合計（盈餘分配＋法定盈餘公積，依公告日累計）已高於去年全年合計，且最近一次公告在 400 天內（現金股利資料庫；公告日之後才可用，不偷看未來；季配息公司要累計超過去年才算調高）");
   });
+  if(cfg.exitCondIds&&cfg.exitCondIds.length){
+    cfg.exitCondIds.forEach(function(cid){
+      var emDef=exitModelDef(EXIT_COND_MODEL[cid]);
+      if(emDef) defs.push("出場條件（停損/利頁籤）："+emDef.name+
+        "。"+emDef.desc);
+    });
+    if(cfg.exitCondIds.length>1)
+      defs.push("多個出場條件同時選：任一先觸發就出場，不等其他條件；"+
+        "初始停損多個取最緊（觸發價最高）、停利取最先到達的。");
+    defs.push("選了出場條件後，出場以條件為準，舊參數的停損／停利／"+
+      "移動停利／時損／跌破均線不再另外疊加。");
+  }
   if(cfg.exitModel){
-    var emDef=exitModelDef(cfg.exitModel);
-    if(emDef) defs.push("停損停利模型："+emDef.name+"。"+emDef.desc);
+    var emDef2=exitModelDef(cfg.exitModel);
+    if(emDef2) defs.push("停損停利模型（舊選單，條件選滿搬不進"+
+      "條件卡，照舊執行）："+emDef2.name+"。"+emDef2.desc);
   }
   if(cfg.fourDigitOnly) defs.push("股票池：四碼普通股（排除 00／91 開頭）");
   if(cfg.minClose) defs.push("股票池：訊號日收盤價 > "+cfg.minClose+" 元");
@@ -32918,20 +33361,29 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     pos.confirmStop=(pick.confirmStop!=null&&isFinite(+pick.confirmStop))
       ?+pick.confirmStop:null;
     if(pick.signalDateInt) pos.signalDateInt=pick.signalDateInt;
-    if(cfg.exitModel==="swing"||cfg.exitModel==="sr"){
-      var swDays=cfg.exitModel==="swing"?cfg.swingDays:cfg.srDays;
-      pos.preHigh=rollExtremeBefore(pick.symbol,pos.ptr,swDays,true);
-      pos.preLow=rollExtremeBefore(pick.symbol,pos.ptr,swDays,false);
-      pos.swingCrossed=pos.preHigh!=null&&price>pos.preHigh;
+    if(cfg.exitSet.swing){
+      pos.swingPreHigh=rollExtremeBefore(pick.symbol,pos.ptr,
+        cfg.swingDays,true);
+      pos.swingPreLow=rollExtremeBefore(pick.symbol,pos.ptr,
+        cfg.swingDays,false);
+      pos.swingCrossed=pos.swingPreHigh!=null&&price>pos.swingPreHigh;
     }
-    if(cfg.exitModel==="adam"){
-      pos.preHigh=rollExtremeBefore(pick.symbol,pos.ptr,cfg.adamDays,true);
-      pos.preLow=rollExtremeBefore(pick.symbol,pos.ptr,cfg.adamDays,false);
-      pos.adamTarget=(pos.preHigh!=null&&pos.preLow!=null)
-        ?pos.preHigh+(pos.preHigh-pos.preLow):null;
-      pos.adamCrossed=pos.preHigh!=null&&price>pos.preHigh;
+    if(cfg.exitSet.sr){
+      pos.srPreHigh=rollExtremeBefore(pick.symbol,pos.ptr,
+        cfg.srDays,true);
+      pos.srPreLow=rollExtremeBefore(pick.symbol,pos.ptr,
+        cfg.srDays,false);
     }
-    if(cfg.exitModel==="atr"){
+    if(cfg.exitSet.adam){
+      pos.adamPreHigh=rollExtremeBefore(pick.symbol,pos.ptr,
+        cfg.adamDays,true);
+      pos.adamPreLow=rollExtremeBefore(pick.symbol,pos.ptr,
+        cfg.adamDays,false);
+      pos.adamTarget=(pos.adamPreHigh!=null&&pos.adamPreLow!=null)
+        ?pos.adamPreHigh+(pos.adamPreHigh-pos.adamPreLow):null;
+      pos.adamCrossed=pos.adamPreHigh!=null&&price>pos.adamPreHigh;
+    }
+    if(cfg.exitSet.atr){
       var atrV=atrAtIdx(pick.symbol,pos.ptr,cfg.atrDays);
       pos.atrStop=atrV!=null?price-cfg.atrMultiple*atrV:null;
     }
@@ -33185,7 +33637,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       expiresDayIdx:dayIdx+(cfg.confirmWindowDays||1)};
   }
   function processConfirm(dayIdx,dateInt,dateStr,exitedToday){
-    if(cfg.exitModel!=="confirmK") return;
+    if(!cfg.exitSet.confirmK) return;
     Object.keys(pendingConfirm).slice().forEach(function(sym){
       var pd=pendingConfirm[sym];
       if(dayIdx<=pd.signalDayIdx) return;
@@ -33245,7 +33697,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     picks.forEach(function(p){
       if(positions[p.symbol]) return; /* 已持有：股數不動 */
       if(timeStopBan[p.symbol]) return;
-      if(cfg.exitModel==="confirmK") registerConfirm(p,dateInt,dayIdx);
+      if(cfg.exitSet.confirmK) registerConfirm(p,dateInt,dayIdx);
       else tryBuy(p,p.close,dateInt,dateStr,"訊號買進");
     });
   }
@@ -33266,12 +33718,12 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     Object.keys(skippedCashSet).forEach(function(sym){
       if(!pickSet[sym]) delete skippedCashSet[sym]; });
     var slots=cfg.holdingsCount-Object.keys(positions).length-
-      (cfg.exitModel==="confirmK"?Object.keys(pendingConfirm).length:0);
+      (cfg.exitSet.confirmK?Object.keys(pendingConfirm).length:0);
     if(slots<=0||cash<=1) return;
     for(var i=0;i<picks.length&&slots>0;i++){
       var pick=picks[i];
       if(positions[pick.symbol]||exitedToday[pick.symbol]||timeStopBan[pick.symbol]) continue;
-      if(cfg.exitModel==="confirmK"){
+      if(cfg.exitSet.confirmK){
         if(!pendingConfirm[pick.symbol]){
           registerConfirm(pick,dateInt,dayIdx); slots--; }
       }else if(tryBuy(pick,pick.close,dateInt,dateStr,"逐日訊號買進")) slots--;
@@ -33352,35 +33804,43 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
          盤中最低價觸發，跳空開盤跌破以開盤價出場，與一般
          停損同一口徑。保本啟動只看前一日以前收盤高點，
          不用同一根 K 內先後不明的高低點。 */
-      if(!reason&&cfg.exitModel){
-        var modelStop=null, modelStopReason=null;
-        if(cfg.exitModel==="breakeven"&&pos.beArmed){
-          modelStop=pos.entryPrice;
-          modelStopReason="保本移動出場（漲到 +"+cfg.breakevenArmPct+
-            "% 後停損移買進價，盤中跌到買進價）";
-        }else if(cfg.exitModel==="atr"&&pos.atrStop!=null){
-          modelStop=pos.atrStop;
-          modelStopReason="ATR 波動停損（進場價 − "+cfg.atrMultiple+
-            " × "+cfg.atrDays+" 日 ATR）";
-        }else if(cfg.exitModel==="swing"&&pos.preLow!=null){
-          modelStop=pos.preLow*(1-cfg.swingBufferPct/100);
-          modelStopReason="前低停損（進場前 "+cfg.swingDays+
-            " 日最低價下方 "+cfg.swingBufferPct+"%）";
-        }else if(cfg.exitModel==="sr"&&pos.preLow!=null){
-          modelStop=pos.preLow*(1-cfg.srBufferPct/100);
-          modelStopReason="跌破支撐停損（進場前 "+cfg.srDays+
-            " 日最低價下方 "+cfg.srBufferPct+"%）";
-        }else if(cfg.exitModel==="adam"){
-          if(pos.adamCrossed&&pos.preHigh!=null){
-            modelStop=pos.preHigh*(1-cfg.adamBufferPct/100);
-            modelStopReason="翻亞當停損（突破點下方 "+
-              cfg.adamBufferPct+"%）";
-          }else{
-            modelStop=pos.entryPrice*(1-cfg.adamInitStopPct/100);
-            modelStopReason="翻亞當初始停損（尚未突破前高，停損 "+
-              cfg.adamInitStopPct+"%）";
-          }
+      if(!reason){
+        var modelStops=[];
+        if(cfg.exitSet.breakeven&&pos.beArmed)
+          modelStops.push({price:pos.entryPrice,
+            reason:"保本移動出場（漲到 +"+cfg.breakevenArmPct+
+              "% 後停損移買進價，盤中跌到買進價）"});
+        if(cfg.exitSet.atr&&pos.atrStop!=null)
+          modelStops.push({price:pos.atrStop,
+            reason:"ATR 波動停損（進場價 − "+cfg.atrMultiple+
+              " × "+cfg.atrDays+" 日 ATR）"});
+        if(cfg.exitSet.swing&&pos.swingPreLow!=null)
+          modelStops.push({price:pos.swingPreLow*
+              (1-cfg.swingBufferPct/100),
+            reason:"前低停損（進場前 "+cfg.swingDays+
+              " 日最低價下方 "+cfg.swingBufferPct+"%）"});
+        if(cfg.exitSet.sr&&pos.srPreLow!=null)
+          modelStops.push({price:pos.srPreLow*
+              (1-cfg.srBufferPct/100),
+            reason:"跌破支撐停損（進場前 "+cfg.srDays+
+              " 日最低價下方 "+cfg.srBufferPct+"%）"});
+        if(cfg.exitSet.adam){
+          if(pos.adamCrossed&&pos.adamPreHigh!=null)
+            modelStops.push({price:pos.adamPreHigh*
+                (1-cfg.adamBufferPct/100),
+              reason:"翻亞當停損（突破點下方 "+
+                cfg.adamBufferPct+"%）"});
+          else
+            modelStops.push({price:pos.entryPrice*
+                (1-cfg.adamInitStopPct/100),
+              reason:"翻亞當初始停損（尚未突破前高，停損 "+
+                cfg.adamInitStopPct+"%）"});
         }
+        var modelStop=null, modelStopReason=null;
+        modelStops.forEach(function(ms){
+          if(ms.price>0&&(modelStop==null||ms.price>modelStop)){
+            modelStop=ms.price; modelStopReason=ms.reason; }
+        });
         if(modelStop!=null&&modelStop>0){
           var mLow=(pos.lastLow!=null&&pos.lastLow>0)?pos.lastLow:price;
           var mOpen=(pos.lastOpen!=null&&pos.lastOpen>0)?pos.lastOpen:price;
@@ -33404,107 +33864,127 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         if(maKeyExit!=null&&price<maKeyExit)
           reason="收盤跌破"+cfg.keyExitMaDays+"日均線出場（沿均線停利）";
       }
-      if(!reason&&cfg.exitBelowQuarter){
-        var ma60x=ma60At(sym,dateInt);
-        if(ma60x!=null&&price<ma60x) reason="跌破"+(cfg.exitMaDays||60)+"日均線出場";
+      if(!reason&&cfg.maExitList&&cfg.maExitList.length){
+        for(var mai=0;mai<cfg.maExitList.length&&!reason;mai++){
+          var maExitV=ma60At(sym,dateInt,cfg.maExitList[mai]);
+          if(maExitV!=null&&price<maExitV)
+            reason="跌破"+cfg.maExitList[mai]+"日均線出場";
+        }
       }
       /* 停損已在上方盤中觸發檢查，不再等收盤 */
       if(!reason&&cfg.takeProfit>0&&price>=pos.entryPrice*(1+cfg.takeProfit/100)) reason="停利";
-      if(!reason&&cfg.trailingStop>0){
-        var armed=cfg.trailingArm<=0||pos.peak>=pos.entryPrice*(1+cfg.trailingArm/100);
-        if(armed&&price<=pos.peak*(1-cfg.trailingStop/100)) reason="移動停利";
+      if(!reason&&cfg.trailRules&&cfg.trailRules.length){
+        for(var tri=0;tri<cfg.trailRules.length&&!reason;tri++){
+          var tr=cfg.trailRules[tri];
+          var armed=tr.arm<=0||
+            pos.peak>=pos.entryPrice*(1+tr.arm/100);
+          if(armed&&price<=pos.peak*(1-tr.stop/100))
+            reason=tr.label||"移動停利";
+        }
       }
-      if(!reason&&(cfg.slowDays>0||cfg.timeStopDays>0||cfg.maxHoldDays>0)){
+      if(!reason&&(cfg.slowDays>0||
+          (cfg.timeRules&&cfg.timeRules.length)||cfg.maxHoldDays>0)){
         var holdDays=diffDaysInt(dateInt,pos.entryDateInt)+1;
         var retPct=pos.entryPrice>0?(price/pos.entryPrice-1)*100:0;
         if(cfg.slowDays>0&&holdDays>=cfg.slowDays&&
            retPct<=cfg.slowGainMax&&
            price<=pos.peak*(1-cfg.slowTrailingStop/100))
           reason="慢牛收緊停利";
-        else if(cfg.timeStopDays>0&&holdDays>=cfg.timeStopDays&&
-                retPct<cfg.timeStopReturn)
-          reason="時損";
-        else if(cfg.maxHoldDays>0&&holdDays>=cfg.maxHoldDays)
+        if(!reason&&cfg.timeRules){
+          for(var tmi=0;tmi<cfg.timeRules.length&&!reason;tmi++){
+            if(holdDays>=cfg.timeRules[tmi].days&&
+               retPct<cfg.timeRules[tmi].ret)
+              reason="時損（持有達 "+cfg.timeRules[tmi].days+
+                " 天且報酬低於 "+cfg.timeRules[tmi].ret+"%）";
+          }
+        }
+        if(!reason&&cfg.maxHoldDays>0&&holdDays>=cfg.maxHoldDays)
           reason="最長持有到期";
       }
-      /* 停損停利模型收盤出場（定義見選單白話說明） */
+      /* 出場條件收盤出場（定義見停損/利頁籤條件卡白話說明）：
+         多個出場條件同時選時逐一檢查，任一先觸發就出場 */
       if(pos.lastHigh!=null&&pos.lastHigh>pos.peakHigh)
         pos.peakHigh=pos.lastHigh;
-      if(!reason&&cfg.exitModel){
-        var em=cfg.exitModel;
-        if(em==="confirmK"){
-          if(pos.confirmStop!=null&&price<pos.confirmStop)
-            reason="跌破訊號K低點下"+cfg.confirmStopBelowPct+"%停損出場";
-          else{
-            var maConf=maAtIdx(sym,pos.ptr,cfg.confirmExitMaDays);
-            if(maConf!=null&&price<maConf)
-              reason="收盤跌破"+cfg.confirmExitMaDays+"日均線出場（確認K沿均線停利）";
-          }
-        }else if(em==="chandelier"){
-          var atrC=atrAtIdx(sym,pos.ptr,cfg.chandelierDays);
-          if(atrC!=null&&price<pos.peakHigh-cfg.chandelierMultiple*atrC)
-            reason="吊燈停損出場（收盤跌破持有期最高價 − "+
-              cfg.chandelierMultiple+" × "+cfg.chandelierDays+" 日 ATR）";
-        }else if(em==="bollinger"){
-          var maB=maAtIdx(sym,pos.ptr,cfg.bollingerDays);
-          if(maB!=null){
-            if(cfg.bollingerBand==="lower"){
-              var sdB=stdAtIdx(sym,pos.ptr,cfg.bollingerDays);
-              if(sdB!=null&&price<maB-cfg.bollingerStd*sdB)
-                reason="布林通道出場（收盤跌破下軌）";
-            }else if(price<maB)
-              reason="布林通道出場（收盤跌破中軌 "+cfg.bollingerDays+" 日均線）";
-          }
-        }else if(em==="rsiExit"){
-          var rsiV=rsiAtIdx(sym,pos.ptr,cfg.rsiExitDays);
-          if(rsiV!=null&&rsiV>=cfg.rsiExitLevel)
-            reason="RSI 過熱賣出（"+cfg.rsiExitDays+" 日 RSI 達 "+
-              cfg.rsiExitLevel+" 以上）";
-        }else if(em==="macd"){
-          var macdV=macdAtIdx(sym,pos.ptr);
-          if(macdV&&macdV.prevDif>=macdV.prevSig&&macdV.dif<macdV.sig)
-            reason="MACD 死叉出場（DIF 由上往下穿過訊號線）";
-        }else if(em==="turtle"){
-          var tLow=rollExtremeBefore(sym,pos.ptr,cfg.turtleExitDays,false);
-          if(tLow!=null&&price<tLow)
-            reason="海龜交易法出場（收盤跌破近 "+cfg.turtleExitDays+" 日低）";
-        }else if(em==="sar"){
-          var sarV=sarAtIdx(sym,pos.ptr);
-          if(sarV!=null&&price<sarV)
-            reason="拋物線 SAR 出場（收盤跌破 SAR）";
-        }else if(em==="swing"){
-          if(pos.preHigh!=null&&price>pos.preHigh) pos.swingCrossed=true;
-          if(pos.swingCrossed&&pos.preHigh!=null){
-            if(price<pos.preHigh)
-              reason="前高／前低出場（突破前高後收盤又跌回前高下方）";
-            else if(price<=pos.peak*(1-cfg.swingTrailPct/100))
-              reason="前高／前低移動停利（突破前高後自收盤高點回跌 "+
-                cfg.swingTrailPct+"%）";
-          }
-        }else if(em==="sr"){
-          if(pos.preHigh!=null&&pos.entryPrice<pos.preHigh&&
-              price>=pos.preHigh)
-            reason="到壓力停利（收盤到達進場前 "+cfg.srDays+" 日最高價）";
-        }else if(em==="adam"){
-          if(pos.preHigh!=null&&price>pos.preHigh) pos.adamCrossed=true;
-          if(pos.adamTarget!=null&&price>=pos.adamTarget)
-            reason="翻亞當目標價停利（突破點＋進場前走勢高度）";
+      if(cfg.exitSet.swing&&pos.swingPreHigh!=null&&
+         price>pos.swingPreHigh) pos.swingCrossed=true;
+      if(cfg.exitSet.adam&&pos.adamPreHigh!=null&&
+         price>pos.adamPreHigh) pos.adamCrossed=true;
+      if(!reason&&cfg.exitSet.confirmK){
+        if(pos.confirmStop!=null&&price<pos.confirmStop)
+          reason="跌破訊號K低點下"+cfg.confirmStopBelowPct+"%停損出場";
+        else{
+          var maConf=maAtIdx(sym,pos.ptr,cfg.confirmExitMaDays);
+          if(maConf!=null&&price<maConf)
+            reason="收盤跌破"+cfg.confirmExitMaDays+"日均線出場（確認K沿均線停利）";
         }
       }
+      if(!reason&&cfg.exitSet.chandelier){
+        var atrC=atrAtIdx(sym,pos.ptr,cfg.chandelierDays);
+        if(atrC!=null&&price<pos.peakHigh-cfg.chandelierMultiple*atrC)
+          reason="吊燈停損出場（收盤跌破持有期最高價 − "+
+            cfg.chandelierMultiple+" × "+cfg.chandelierDays+" 日 ATR）";
+      }
+      if(!reason&&cfg.exitSet.bollinger){
+        var maB=maAtIdx(sym,pos.ptr,cfg.bollingerDays);
+        if(maB!=null){
+          if(cfg.bollingerBand==="lower"){
+            var sdB=stdAtIdx(sym,pos.ptr,cfg.bollingerDays);
+            if(sdB!=null&&price<maB-cfg.bollingerStd*sdB)
+              reason="布林通道出場（收盤跌破下軌）";
+          }else if(price<maB)
+            reason="布林通道出場（收盤跌破中軌 "+cfg.bollingerDays+" 日均線）";
+        }
+      }
+      if(!reason&&cfg.exitSet.rsiExit){
+        var rsiV=rsiAtIdx(sym,pos.ptr,cfg.rsiExitDays);
+        if(rsiV!=null&&rsiV>=cfg.rsiExitLevel)
+          reason="RSI 過熱賣出（"+cfg.rsiExitDays+" 日 RSI 達 "+
+            cfg.rsiExitLevel+" 以上）";
+      }
+      if(!reason&&cfg.exitSet.macd){
+        var macdV=macdAtIdx(sym,pos.ptr);
+        if(macdV&&macdV.prevDif>=macdV.prevSig&&macdV.dif<macdV.sig)
+          reason="MACD 死叉出場（DIF 由上往下穿過訊號線）";
+      }
+      if(!reason&&cfg.exitSet.turtle){
+        var tLow=rollExtremeBefore(sym,pos.ptr,cfg.turtleExitDays,false);
+        if(tLow!=null&&price<tLow)
+          reason="海龜交易法出場（收盤跌破近 "+cfg.turtleExitDays+" 日低）";
+      }
+      if(!reason&&cfg.exitSet.sar){
+        var sarV=sarAtIdx(sym,pos.ptr);
+        if(sarV!=null&&price<sarV)
+          reason="拋物線 SAR 出場（收盤跌破 SAR）";
+      }
+      if(!reason&&cfg.exitSet.swing&&pos.swingCrossed&&
+         pos.swingPreHigh!=null){
+        if(price<pos.swingPreHigh)
+          reason="前高／前低出場（突破前高後收盤又跌回前高下方）";
+        else if(price<=pos.peak*(1-cfg.swingTrailPct/100))
+          reason="前高／前低移動停利（突破前高後自收盤高點回跌 "+
+            cfg.swingTrailPct+"%）";
+      }
+      if(!reason&&cfg.exitSet.sr&&pos.srPreHigh!=null&&
+         pos.entryPrice<pos.srPreHigh&&price>=pos.srPreHigh)
+        reason="到壓力停利（收盤到達進場前 "+cfg.srDays+" 日最高價）";
+      if(!reason&&cfg.exitSet.adam&&pos.adamTarget!=null&&
+         price>=pos.adamTarget)
+        reason="翻亞當目標價停利（突破點＋進場前走勢高度）";
       if(reason){ exitedToday[sym]=true;
-        if(reason==="時損"||reason==="最長持有到期") timeStopBan[sym]=true;
+        if(reason.indexOf("時損")===0||reason==="最長持有到期")
+          timeStopBan[sym]=true;
         sellShares(pos,pos.shares,exitPrice,dateStr,reason,exitDetail); }
       else{
         /* 保本移動啟動：收盤漲到門檻後，從隔日盤中起
            停損移買進價（啟動判斷用已確認收盤） */
-        if(cfg.exitModel==="breakeven"&&!pos.beArmed&&
+        if(cfg.exitSet.breakeven&&!pos.beArmed&&
             price>=pos.entryPrice*(1+cfg.breakevenArmPct/100))
           pos.beArmed=true;
         /* 分批停利：漲到門檻先賣一部分，剩餘部位照移動
            停利（trailingArm／trailingStop 已由模型參數帶入）；
            股數向下取整、至少 1 股，只剩 1 股時全賣。
            賣出款進現金池，後續買進照樣檢查剩餘現金。 */
-        if(cfg.exitModel==="partial"&&!pos.partialDone&&
+        if(cfg.exitSet.partial&&!pos.partialDone&&
             price>=pos.entryPrice*(1+cfg.partialGainPct/100)){
           pos.partialDone=true;
           var sellQty=Math.floor(pos.shares*cfg.partialSellPct/100);
@@ -33662,7 +34142,14 @@ var OPT_MASK_FIELDS={
   keyCandle:["keyMaDays","keyWindowDays","keyStopBelowPct"],
   sortRevYoy3m:["sortRevMonths"],
   liquidityTop50:[],liquidityTop70:[],sortRevYoy:[],
-  grossMarginUp:[],freeCash:[],dividendUp:[]};
+  grossMarginUp:[],freeCash:[],dividendUp:[],
+  /* 出場條件不篩選買進股票：遮罩全通過，不掃全市場，
+     尋優加出場條件不變慢；出場在逐日模擬真執行 */
+  exFixed:[],exBreakeven:[],exTrailing:[],exMaExit:[],
+  exTimeStop:[],exPartial:[],exNetCap:[],exConfirmK:[],
+  exRiskReward:[],exSwing:[],exAtr:[],exChandelier:[],
+  exBollinger:[],exRsiExit:[],exMacd:[],exTurtle:[],
+  exSar:[],exSr:[],exAdam:[]};
 function optMaskKeyOf(cfg,cond){
   var fields=OPT_MASK_FIELDS[cond.id];
   if(!fields) return null; /* 不認識的條件不走快路徑 */
@@ -33749,6 +34236,8 @@ function optBuildMaskArray(cfg1,kind,onProgress,label){
 function optMaskEnsure(cfg,cond,onProgress){
   var cache=optMaskCache, key=optMaskKeyOf(cfg,cond);
   if(key==null) return Promise.resolve(null);
+  if(isExitCondId(cond.id))
+    return Promise.resolve({pass:null,bytes:0,exitOnly:true});
   var hit=cache.masks[key];
   if(hit){
     cache.stats.hits++;
@@ -34096,7 +34585,8 @@ function runBacktestCore(opts){
             if(!cache.validArr[i]) continue;
             var passAll=true;
             for(var mi=0;mi<masks.length;mi++){
-              if(!masks[mi].pass[i]){ passAll=false; break; }
+              if(masks[mi].pass&&!masks[mi].pass[i]){
+                passAll=false; break; }
             }
             if(!passAll) continue;
             var liqVal=needLiq?cache.liqArr[i]:null;
