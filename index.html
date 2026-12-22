@@ -122,6 +122,15 @@ a{color:var(--red-dark)}
 .btn svg{width:16px;height:16px}
 .btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
 .btn.primary:hover{background:#333}
+/* 條件組合優化入口（King 2026-12-22 指定藍底白字，手機與
+   電腦一致）：只改這兩種按鈕（含研究對話舊訊息裡的同款），
+   其他按鈕不動。藍色與「開始自動優化」同一色。 */
+button[data-base-opt-current],button[data-manual-base-opt]{
+  background:#2563eb;color:#fff;border-color:#2563eb;font-weight:800;
+}
+button[data-base-opt-current]:hover,button[data-manual-base-opt]:hover{
+  background:#1d4ed8;border-color:#1d4ed8;color:#fff;
+}
 .btn.danger{color:var(--red-dark)}
 .subbar{
   display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:9px 22px;
@@ -6976,8 +6985,21 @@ function ghSyncErrorDetail(json,text){
 }
 function ghSyncFetch(path,opts){
   opts=opts||{};
+  /* 即時價快照每 10 秒讀、每 20 秒寫：不可吃瀏覽器 HTTP
+     快取（GitHub 回應帶 max-age 時，手機會一直讀到舊快照，
+     同一代號手機與電腦價格不一樣，King 2026-12-22），
+     一律 no-store 直接問 GitHub。逾時也要真的中止請求：
+     舊寫法沒有逾時，一次連線卡住，電腦的「上傳中」或
+     手機的「讀取中」旗標就永遠不放行，快照停在舊時刻
+     （例：停在 09:57:08）再也不更新。 */
+  var ctrl=(opts.timeoutMs&&typeof AbortController!=="undefined")
+    ?new AbortController():null;
+  var timer=ctrl?setTimeout(function(){ ctrl.abort(); },
+    opts.timeoutMs):null;
   return fetch("https://api.github.com"+path,{
     method:opts.method||"GET",
+    cache:"no-store",
+    signal:ctrl?ctrl.signal:undefined,
     headers:{ "Accept":opts.accept||"application/vnd.github+json",
       "Authorization":"Bearer "+syncToken(),
       "X-GitHub-Api-Version":"2022-11-28",
@@ -6987,9 +7009,11 @@ function ghSyncFetch(path,opts){
     var retryAfter=parseInt(res.headers.get("Retry-After")||"0",10)||0;
     if(opts.rawBytes&&res.ok)
       return res.arrayBuffer().then(function(buf){
+        if(timer) clearTimeout(timer);
         return new Uint8Array(buf);
       });
     return res.text().then(function(text){
+      if(timer) clearTimeout(timer);
       var json=null;
       try{ json=text?JSON.parse(text):null; }catch(e){}
       if(!res.ok)
@@ -6998,6 +7022,12 @@ function ghSyncFetch(path,opts){
       if(opts.rawText) return text;
       return json;
     });
+  }).catch(function(e){
+    if(timer) clearTimeout(timer);
+    if(e&&e.name==="AbortError")
+      throw new Error("連線逾時（超過 "+
+        Math.round(opts.timeoutMs/1000)+" 秒沒有回應），稍後自動重試。");
+    throw e;
   });
 }
 function syncRepoPath(){
@@ -7005,8 +7035,10 @@ function syncRepoPath(){
   return "/repos/"+encodeURIComponent(c.owner)+"/"+
     encodeURIComponent(c.repo);
 }
-function verifyPrivateRepo(forWrite){
-  return ghSyncFetch(syncRepoPath()).then(function(repo){
+function verifyPrivateRepo(forWrite,opts){
+  opts=opts||{};
+  return ghSyncFetch(syncRepoPath(),
+    {timeoutMs:opts.timeoutMs}).then(function(repo){
     if(!repo||repo.private!==true)
       throw new Error("這個倉庫不是私人倉庫，已擋下同步。"+
         "共用資料庫不能放公開倉庫，請改用 Private 私有倉庫。");
@@ -7411,17 +7443,19 @@ function ghSyncWithRetry(label,fn){
   }
   return attempt(0);
 }
-function ghPutRepoFile(file,bytes,message,branch){
+function ghPutRepoFile(file,bytes,message,branch,opts){
+  opts=opts||{};
   var path=syncRepoPath()+"/contents/"+encodeURIComponent(file);
   function attempt(i){
-    return ghSyncFetch(path).catch(function(e){
+    return ghSyncFetch(path,{timeoutMs:opts.timeoutMs}).catch(function(e){
       if(e&&e.status===404) return null;
       throw e;
     }).then(function(existing){
       var body={message:message,content:dbSyncBytesToB64(bytes)};
       if(branch) body.branch=branch;
       if(existing&&existing.sha) body.sha=existing.sha;
-      return ghSyncFetch(path,{method:"PUT",body:body});
+      return ghSyncFetch(path,{method:"PUT",body:body,
+        timeoutMs:opts.timeoutMs});
     }).catch(function(e){
       /* 檔案剛被另一台更新（版本識別碼對不上）就重新讀
          最新版再寫，不直接失敗。 */
@@ -7533,10 +7567,12 @@ function ghCommitDbSyncFiles(entries,message,branch){
   }
   return attempt(0);
 }
-function ghGetRepoFileBytes(file){
+function ghGetRepoFileBytes(file,opts){
+  opts=opts||{};
   return ghSyncFetch(syncRepoPath()+"/contents/"+
     encodeURIComponent(file),
-    {accept:"application/vnd.github.raw+json",rawBytes:true});
+    {accept:"application/vnd.github.raw+json",rawBytes:true,
+     timeoutMs:opts.timeoutMs});
 }
 function fetchDbSyncManifest(){
   return ghGetRepoFileBytes(DB_SYNC_MANIFEST)
@@ -8610,8 +8646,29 @@ function closeStockPanel(){
 function spRerenderPrice(){
   var sec=document.getElementById("spPriceSec");
   if(sec){
+    var oldChart=stockPanelState.chart;
     stockPanelState.price=spMergeLivePrice(
       stockPanelState.priceRaw,stockPanelState.sym);
+    /* 縮放視窗原本停在最新一根時，新的一天（例：今天
+       12/22 即時價）進來要跟著往後移，不然抽屜開著放大
+       看，橫軸日期停在舊日、最新一根在畫面外（King
+       2026-12-22「K線圖的日期沒有更新到最新」）。使用者
+       自己平移到舊區間看歷史時不硬拉回來。 */
+    if(stockPanelState.view&&oldChart&&oldChart.total&&
+      stockPanelState.view.to>=oldChart.total&&
+      stockPanelState.price&&stockPanelState.price.dates&&
+      stockPanelState.price.dates.length){
+      var tfNow=stockPanelState.tf||"D";
+      var newTotal=(tfNow==="D")
+        ?stockPanelState.price.dates.length
+        :spAggregate(stockPanelState.price,tfNow).length;
+      var delta=newTotal-oldChart.total;
+      if(delta>0){
+        stockPanelState.view={
+          from:stockPanelState.view.from+delta,
+          to:stockPanelState.view.to+delta};
+      }
+    }
     sec.innerHTML=spPriceSectionHTML(stockPanelState.price);
   }
 }
@@ -8653,6 +8710,31 @@ function spMergeLivePrice(price,sym){
       return String(x.symbol)===String(sym); })[0];
     if(hold&&hold.price>0&&typeof holdEndDate==="function")
       addPoint(holdEndDate(st),hold.price,"持股現價",2);
+    /* 與持股明細同一份現價（King 2026-12-22：手機與電腦
+       創見價格不一樣、K 線日期沒到最新）：明細那一列的
+       現價與現價日（buildHoldRows 已併股價庫、即時／轉送
+       報價）直接併進抽屜，明細顯示今天盤中價時，抽屜
+       最後一根就是今天同一個價，不再各算各的。目前策略
+       與全部實際策略都找（切換策略看另一支實際策略的
+       持股時也對得上）。今天的列價標即時價、舊日標持股
+       現價；同日仍以報價本體（rank 4）為準。 */
+    if(typeof buildHoldRows==="function"){
+      var seenSt={}, candSt=[];
+      if(st) candSt.push(st);
+      ((typeof state!=="undefined"&&state.strategies)||[])
+        .forEach(function(x){ if(x&&x.isActual) candSt.push(x); });
+      candSt.forEach(function(x){
+        if(!x||seenSt[x.id]) return;
+        seenSt[x.id]=true;
+        var row=buildHoldRows(x).rows.filter(function(r){
+          return String(r.h.symbol)===String(sym); })[0];
+        if(row&&row.price>0&&row.priceDate){
+          var isToday=row.priceDate===dateStr(new Date());
+          addPoint(row.priceDate,row.price,
+            isToday?"即時價":"持股現價",isToday?3:2);
+        }
+      });
+    }
   }catch(e){}
   if(aq){
     (aq.rows||[]).forEach(function(r){
@@ -8903,6 +8985,14 @@ function openStockPanel(sym,name,focus){
      圖停在資料庫最後一天（King 2026-12-22 查修） */
   if(ui.rtConnected&&typeof pollRtQuotes==="function")
     setTimeout(function(){ pollRtQuotes(); },0);
+  /* 手機版開抽屜立刻讀一次電腦轉送快照、並把這檔加入
+     要求清單請電腦補訂閱，不等下一個 10 秒輪詢；抽屜這檔
+     若不在電腦訂閱清單內（例：手機切到另一支實際策略），
+     先前快照裡根本沒有這檔，圖停在舊日（King 2026-12-22） */
+  if(!ui.rtConnected&&typeof pollLiveRelay==="function")
+    setTimeout(function(){ pollLiveRelay(); },0);
+  if(typeof maybePublishLiveRequest==="function")
+    setTimeout(function(){ maybePublishLiveRequest(true); },0);
   panel.innerHTML=spHeadHTML(sym,name,"")+
     '<div class="sp-body"><div class="sp-loading">讀取資料庫中…</div></div>';
   hydrateStockLogos(panel);
@@ -8943,6 +9033,12 @@ function openStockPanel(sym,name,focus){
       '畫在本頁「買賣標記」圖；TradingView 為次要分頁，台股嵌入常不可用，原因見該分頁說明。</p>'+
       '</div>';
     hydrateStockLogos(panel);
+    /* 記下抽屜已顯示的報價，之後轉送／即時新價進來時
+       才判斷得出要不要重畫（先前開啟時沒記，價格沒變的
+       新快照不會觸發重畫，日期停在開啟當下） */
+    var shownQ=ui.apiQuotes&&ui.apiQuotes[sym];
+    stockPanelState.liveShownPrice=shownQ?shownQ.close:null;
+    stockPanelState.liveShownDate=shownQ?shownQ.date:null;
     var body=panel.querySelector(".sp-body");
     if(body) body.scrollTop=0;
   });
@@ -9644,10 +9740,14 @@ function spPriceSectionHTML(price){
     svg+='<text x="'+X(idx).toFixed(1)+'" y="'+(H-6)+'" font-size="11" '+
       'fill="#9aa09a" text-anchor="'+anchor+'">'+label+'</text>';
   });
+  /* 軸名放左上：先前「橫軸：日期」跟最右邊的最新日期
+     標籤同一行重疊，最新日期被蓋住看不見，像日期沒
+     更新到最新（King 2026-12-22）。日期標籤那一行只留
+     日期本身。 */
   svg+='<text x="'+(plotL+2)+'" y="'+(volT+12)+'" font-size="10.5" font-weight="700" '+
     'fill="#555b55">成交量</text>'+
-    '<text x="'+(W-2)+'" y="'+(H-6)+'" font-size="10.5" font-weight="700" fill="#555b55" '+
-    'text-anchor="end">橫軸：日期</text>';
+    '<text x="'+(plotL+2)+'" y="13" font-size="10.5" font-weight="700" fill="#555b55">'+
+    '橫軸：日期（左舊右新）</text>';
   /* 十字查詢圖層（移動／觸摸／方向鍵時由 spShowQuery 更新） */
   svg+='<g class="sp-cross" style="display:none" pointer-events="none">'+
     '<line class="sp-cross-v" x1="0" y1="'+plotT+'" x2="0" y2="'+volB+
@@ -9729,6 +9829,20 @@ function spPriceSectionHTML(price){
         '落在買進日；EMA 與 VEGAS 通道已含這個已知價。'+
         (price.liveQuote&&price.liveQuote.connected?""
           :'要看到今天盤中價：電腦版到持股頁連富邦即時行情；手機版連不到電腦橋接，要靠兩台設定同一組共用資料庫、由電腦轉送即時價。')+'</p>':"")+
+    /* 圖的最新日不是今天就明說停在哪一天、為什麼還沒到
+       今天，不讓 King 猜是沒更新還是看錯（2026-12-22） */
+    (tf==="D"&&lastDateStr&&lastDateStr<dateStr(new Date())
+      ?'<p class="sp-note"><b>K 線最新到 '+esc(fmtShortDate(lastDateStr))+
+        '，今天 '+esc(fmtShortDate(dateStr(new Date())))+
+        ' 的盤中價這台還沒收到這檔。</b>'+
+        ((ui.rtConnected&&ui.rtWsConnected)
+          ?'富邦即時連線中，已把這檔加入訂閱清單，等第一筆成交報價進來就會補上今天這一根（開高低量待收盤匯入，不編造）。'
+          :(ui.rtConnected
+            ?'橋接已連但富邦即時行情斷線重連中，恢復後會補上今天這一根。'
+            :((typeof liveRelayFresh==="function"&&liveRelayFresh())
+              ?'電腦同步即時價連線中，但電腦快照裡還沒有這檔（可能不在電腦訂閱清單內）；已把這檔加入要求清單請電腦補訂閱，約 30–60 秒後會補上今天這一根。'
+              :'這台目前是非即時：電腦版要開著 W Pro 並連上富邦橋接，手機版靠電腦經共用資料庫轉送；連上後會自動補上今天這一根（開高低量待收盤匯入，不編造）。')))+
+        '</p>':"")+
     (tf!=="D"?'<p class="sp-note">'+SP_TF_LABEL[tf]+'由本機日K聚合（'+
       fmtNum(total)+' 根）；EMA 與 VEGAS 通道以'+unit+
       '收盤計算，期數大於根數的線無值、按鈕標資料不足。'+
@@ -10736,7 +10850,7 @@ return '<div class="api-panel" id="apiPanel" aria-label="連 API 更新資料教
 '<li>在 <code>C:\\Wpro</code> 開啟 PowerShell，貼上 <code>node WPro_富邦即時橋接_v5.js</code> 按 Enter，照畫面輸入登入 ID、API 金鑰、憑證檔路徑、憑證密碼（輸入不會顯示）。</li>'+
 '<li>登入成功後，黑色視窗會顯示<b>8 碼配對碼</b>。回到這一頁，把配對碼填到下方欄位，按「連富邦即時行情」。</li>'+
 '<li>連上後電腦版目前持股 '+nHold+' 檔＋0050 的即時價每 3 秒更新一次，地圖色塊、總市值、未實現損益一起動，<b>實際策略的報告也更新到此刻</b>：總資產、累計報酬、區間與曲線末端都算到現在這一刻（盤中估值，不是收盤淨值），個股圖最後一根與 EMA 也含今天即時價。盤中不要關閉黑色視窗、也不要關電腦版頁面；收盤後在黑色視窗按 Ctrl+C 結束即可。</li>'+
-'<li><b>手機版看即時價</b>：電腦與手機先在下方「共用資料庫」設定同一組私人倉庫與權杖。電腦連上橋接後會把即時價快照（只有代號與公開報價）寫到私人倉庫，手機每 10 秒自動讀取，持股現價、總市值、未實現損益與實際策略報告約每 10–30 秒跟著更新（經轉送、不是逐秒）。電腦頁面或橋接關掉後，手機會明說停在最後報價時刻，不會把舊價當現在。</li>'+
+'<li><b>手機版看即時價</b>：電腦與手機先在下方「共用資料庫」設定同一組私人倉庫與權杖。電腦連上橋接後會把即時價快照（只有代號與公開報價）寫到私人倉庫，手機每 10 秒自動讀取，持股現價、總市值、未實現損益、實際策略報告與個股 K 線約每 10–30 秒跟著更新到今天盤中（經轉送、不是逐秒）。訂閱清單涵蓋目前策略＋全部實際策略持股＋0050；手機切到電腦沒有的那支實際策略時，手機會自動把需要的代號（只有代號）寫給電腦補訂閱，約 30–60 秒後快照就含那些代號，狀態列會明說還缺哪幾檔。電腦頁面或橋接關掉後，手機會明說停在最後報價時刻，不會把舊價當現在。</li>'+
 '</ol>'+
 '<button type="button" class="btn-download-setup" data-download-rt-bridge>⬇ 下載富邦即時橋接程式</button>'+
 '<div class="api-row">'+
@@ -11426,15 +11540,39 @@ return !!(ae&&(ae.id==="rtCode"||ae.id==="finmindToken"));
    的即時價才含手機實際持股，不會手機報告缺價停在舊價
    （King 2026-12-22 報告頁同一份即時價）。 */
 function rtSubscribeSymbols(st){
+/* 即時訂閱／轉送清單唯一口徑（King 2026-12-22：不只單一
+   策略的 5 檔）：目前策略持股＋全部實際策略目前持股＋
+   0050＋個股抽屜開著的那檔＋手機經要求清單請電腦補訂閱
+   的代號（手機切到電腦沒有的那支實際策略時，電腦原本
+   不知道要訂閱哪些，快照就少了那幾檔，手機價格與 K 線
+   停在舊日）。切換策略後清單立刻跟著換（renderAll 偵測
+   + 每 3 秒輪詢補訂閱雙保險）。 */
 var out=[];
-function add(sym){ if(sym&&out.indexOf(sym)<0) out.push(sym); }
+function add(sym){
+sym=String(sym||"").trim().toUpperCase();
+if(sym&&out.indexOf(sym)<0) out.push(sym);
+}
 ((st||active()).holdings||[]).forEach(function(h){ add(h.symbol); });
 (state.strategies||[]).forEach(function(x){
 if(x&&x.isActual) (x.holdings||[]).forEach(function(h){
 add(h.symbol); });
 });
+(ui.liveRequestedSymbols||[]).forEach(add);
+var spPanel=document.getElementById("stockPanel");
+if(typeof stockPanelState!=="undefined"&&stockPanelState.sym&&
+spPanel&&spPanel.classList.contains("on"))
+add(stockPanelState.sym);
 add("0050");
 return out;
+}
+/* 清單裡還沒有今天即時報價的代號（狀態列明說少哪幾檔，
+   不讓「部分代號沒更新」藏起來） */
+function liveMissingTodaySymbols(){
+var today=dateStr(new Date());
+return rtSubscribeSymbols(active()).filter(function(sym){
+var q=ui.apiQuotes&&ui.apiQuotes[sym];
+return !(q&&q.realtime&&q.close>0&&q.date===today);
+});
 }
 function pollRtQuotes(){
 /* 實際策略當天建倉後持股換了新股票：自動補訂閱，不用重連，
@@ -11444,6 +11582,9 @@ function pollRtQuotes(){
    停在舊價（King 2026-12-22 查修）。 */
 ui.rtPollCount=(ui.rtPollCount||0)+1;
 var resendAll=(ui.rtPollCount%10===0);
+/* 每 30 秒讀一次手機要求清單，手機切策略需要的新代號
+   補進訂閱（pollLiveRequest 內部節流） */
+if(typeof pollLiveRequest==="function") pollLiveRequest();
 var needSyms=[];
 try{
 rtSubscribeSymbols(active()).forEach(function(sym){
@@ -11499,9 +11640,10 @@ renderContent();
    不留左欄舊數字（King 2026-12-22 即時估值） */
 renderSidebar();
 }
-/* 個股抽屜開著且這檔價格變了：抽屜現價、K 線最後一根、
-   EMA 一起更新到此刻，不停在開啟當下的舊價 */
-if(changed&&stockPanelState.sym){
+/* 個股抽屜開著且顯示的價／日跟最新報價不同：抽屜現價、
+   K 線最後一根、EMA 一起更新到此刻，不停在開啟當下的
+   舊價（不只看這一輪有沒有改到價） */
+if(stockPanelState.sym){
 var spPanel=document.getElementById("stockPanel");
 var spQ=ui.apiQuotes[stockPanelState.sym];
 if(spPanel&&spPanel.classList.contains("on")&&spQ&&
@@ -11583,6 +11725,7 @@ renderContent(); renderSidebar();
    橋接連線中、兩台都設定同一組共用資料庫。超過 90 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
+var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
 var LIVE_RELAY_HEARTBEAT_MS=60000;
 var LIVE_RELAY_POLL_MS=10000;
@@ -11610,9 +11753,14 @@ var pub=ui.liveRelayPubErr
 :(syncConfigured()
 ?"即時價同步給手機中（約每 10–30 秒，經私人倉庫轉送；手機也要設定同一組共用資料庫）。"
 :"尚未設定共用資料庫，手機收不到這台的即時價（兩台設定同一組共用資料庫後自動轉送）。");
+var missD=(typeof liveMissingTodaySymbols==="function")
+?liveMissingTodaySymbols():[];
 return {kind:"direct",fresh:true,
 text:"富邦即時連線中・現價為今天盤中即時價"+
-(clock?"（最後更新 "+clock+"，每 3 秒更新）":"")+"。"+pub};
+(clock?"（最後更新 "+clock+"，每 3 秒更新）":"")+"。"+pub+
+(missD.length?"尚有 "+missD.length+" 檔今天報價還沒收到（"+
+missD.slice(0,8).join("、")+(missD.length>8?" 等":"")+
+"），已在訂閱清單內等第一筆成交，收到就補上。":"")};
 }
 if(liveDirectConnected())
 return {kind:"direct-wait",fresh:false,
@@ -11623,10 +11771,16 @@ return {kind:"reconnect",fresh:false,
 text:"橋接已連、富邦即時行情斷線重連中：現價停在最後收到的報價"+
 (dateTxt?"（"+dateTxt+(clock?" "+clock:"")+"）":"")+
 "，不是盤中即時價。"};
-if(liveRelayFresh()&&priceEnd===today)
+if(liveRelayFresh()&&priceEnd===today){
+var missR=(typeof liveMissingTodaySymbols==="function")
+?liveMissingTodaySymbols():[];
 return {kind:"relay",fresh:true,
 text:"電腦即時價同步中・現價為今天盤中價（最後報價 "+
-(clock||"—")+"，經私人倉庫轉送，約每 10–30 秒更新，不是逐秒）。"};
+(clock||"—")+"，經私人倉庫轉送，約每 10–30 秒更新，不是逐秒）。"+
+(missR.length?"尚有 "+missR.length+" 檔今天報價快照裡還沒有（"+
+missR.slice(0,8).join("、")+(missR.length>8?" 等":"")+
+"），已要求電腦補訂閱，約 30–60 秒後補上；補上前這幾檔停在最後已知價。":"")};
+}
 if(ui.liveRelayAt&&(!priceEnd||!ui.liveRelayQuoteDate||
 priceEnd<=ui.liveRelayQuoteDate))
 return {kind:"relay-stale",fresh:false,
@@ -11680,14 +11834,29 @@ rows:(q.rows||[]).slice(-3)};
 if(!latest||q.date>latest) latest=q.date;
 });
 if(!Object.keys(quotes).length) return null;
+/* 快照帶上電腦訂閱清單與缺檔名單：手機比對自己需要的
+   代號，快照少了哪幾檔就明說並要求電腦補訂閱，不再
+   部分代號默默停在舊價（King 2026-12-22） */
+var wanted=(typeof rtSubscribeSymbols==="function")
+?rtSubscribeSymbols(active()):Object.keys(quotes);
+var today=dateStr(new Date());
+var missing=wanted.filter(function(sym){
+var q=quotes[sym];
+return !(q&&q.date===today);
+});
 return {version:1,updatedAt:Date.now(),
 quoteAt:ui.rtLastAt||Date.now(),quoteDate:latest,
-connected:!!connected,quotes:quotes};
+connected:!!connected,quotes:quotes,
+symbols:wanted,missing:missing};
 }
 /* 電腦版上傳即時價快照到私人倉庫；公開倉庫先擋下
    （verifyPrivateRepo），價格沒變不重寫、只補心跳。 */
 function publishLiveRelay(connected,force){
-if(!syncConfigured()||ui.dbSyncBusy||ui.liveRelayPublishing)
+/* 資料庫同步進行中也照寫即時價快照（不同檔案）：舊寫法
+   同步期間整段不寫，手機快照停在舊時刻（King 2026-12-22
+   停在 09:57:08）。逾時 15 秒真的中止，不讓一次卡住的
+   連線把「上傳中」旗標永久佔住、之後永遠不寫。 */
+if(!syncConfigured()||ui.liveRelayPublishing)
 return Promise.resolve(false);
 var now=Date.now();
 if(!force&&ui.liveRelayPublishedAt&&
@@ -11704,12 +11873,12 @@ ui.liveRelayPublishing=true;
 var verify=(ui.liveRelayVerifiedAt&&
 now-ui.liveRelayVerifiedAt<10*60*1000)
 ?Promise.resolve()
-:verifyPrivateRepo(true).then(function(){
+:verifyPrivateRepo(true,{timeoutMs:15000}).then(function(){
 ui.liveRelayVerifiedAt=Date.now(); });
 return verify.then(function(){
 return ghPutRepoFile(LIVE_RELAY_FILE,
 new TextEncoder().encode(JSON.stringify(payload)),
-"W Pro 即時價同步（手機轉送）");
+"W Pro 即時價同步（手機轉送）",null,{timeoutMs:15000});
 }).then(function(){
 ui.liveRelayPublishing=false;
 ui.liveRelayPublishedAt=Date.now();
@@ -11743,7 +11912,16 @@ var latestLocal=(typeof apiLatestDate==="function")
 ?apiLatestDate():null;
 var newerDate=!!(payload.quoteDate&&
 (!latestLocal||payload.quoteDate>latestLocal));
-if(newerDate||payload.updatedAt>=localAt-5000){
+/* 電腦正在連線、快照是剛寫的新鮮快照就直接套用：舊守門
+   拿手機本機報價時刻比電腦快照時刻，兩台時鐘差一點、
+   或手機先前存的報價時刻較新，快照就被擋下不套用，
+   同一代號手機價格跟電腦不一樣（King 2026-12-22 創見）。
+   舊快照（電腦已關閉）仍照舊守門，不蓋掉手機較新的價。 */
+var freshPayload=!!(payload.connected&&
+payload.quoteDate===dateStr(new Date())&&
+Date.now()-payload.updatedAt<=5*60*1000&&
+payload.updatedAt-Date.now()<=5*60*1000);
+if(newerDate||freshPayload||payload.updatedAt>=localAt-5000){
 var quotes={};
 Object.keys(payload.quotes).forEach(function(sym){
 var q=payload.quotes[sym]||{};
@@ -11770,9 +11948,12 @@ if((changed||freshChanged||newPayload)&&!rtTyping()&&
 (ui.tab==="holdings"||ui.tab==="report")){
 renderContent(); renderSidebar();
 }
-if(changed&&stockPanelState.sym){
+if(stockPanelState.sym){
 var spPanel=document.getElementById("stockPanel");
 var spQ=ui.apiQuotes[stockPanelState.sym];
+/* 抽屜顯示的價／日跟最新報價不同就重畫，不只看這一包
+   有沒有改到價：抽屜開啟時報價還沒進來、或這一包價格
+   剛好沒變，舊寫法都不重畫，K 線日期停在開啟當下 */
 if(spPanel&&spPanel.classList.contains("on")&&spQ&&
 (stockPanelState.liveShownPrice!==spQ.close||
 stockPanelState.liveShownDate!==spQ.date)){
@@ -11781,6 +11962,11 @@ stockPanelState.liveShownDate=spQ.date;
 spRerenderPrice();
 }
 }
+/* 快照少了這台需要的代號（切到電腦沒有的那支實際策略、
+   或抽屜這檔不在電腦訂閱清單）：把需要的清單寫給電腦
+   補訂閱，不默默停在舊價 */
+if(typeof maybePublishLiveRequest==="function")
+maybePublishLiveRequest(false);
 return changed;
 }
 function pollLiveRelay(){
@@ -11789,7 +11975,8 @@ return Promise.resolve(false);
 if(typeof document!=="undefined"&&document.hidden)
 return Promise.resolve(false);
 ui.liveRelayPolling=true;
-return ghGetRepoFileBytes(LIVE_RELAY_FILE).then(function(bytes){
+return ghGetRepoFileBytes(LIVE_RELAY_FILE,
+{timeoutMs:15000}).then(function(bytes){
 ui.liveRelayPolling=false;
 var payload=null;
 try{ payload=JSON.parse(new TextDecoder().decode(bytes)); }
@@ -11814,10 +12001,123 @@ liveRelayTimer=setInterval(pollLiveRelay,LIVE_RELAY_POLL_MS);
 /* 手機切到背景時計時器會被系統暫停，回前景立刻補抓，
    不等下一個 10 秒、也不把背景期間的舊價當現在。 */
 document.addEventListener("visibilitychange",function(){
-if(!document.hidden) pollLiveRelay();
+if(document.hidden) return;
+pollLiveRelay();
+/* 電腦頁面切到背景時瀏覽器會放慢計時器，快照心跳變慢、
+   手機看起來像停住；回前景立刻補一輪即時價＋寫快照 */
+if(ui.rtConnected&&typeof pollRtQuotes==="function")
+pollRtQuotes();
 });
 window.addEventListener("pageshow",function(){ pollLiveRelay(); });
-window.addEventListener("focus",function(){ pollLiveRelay(); });
+window.addEventListener("focus",function(){
+pollLiveRelay();
+if(ui.rtConnected&&typeof pollRtQuotes==="function")
+pollRtQuotes();
+});
+maybePublishLiveRequest(true);
+}
+/* 手機要求清單（King 2026-12-22：訂閱清單涵蓋全部實際
+   策略持股、切換策略跟著更新、手機與電腦同一代號價格
+   一致）：兩台策略操作獨立，手機切到電腦沒有的那支
+   實際策略時，電腦不知道要訂閱哪些代號，快照就少了
+   那幾檔、手機停在舊價。手機把自己需要的代號（目前
+   策略＋全部實際策略持股＋0050＋抽屜這檔，只有代號、
+   沒有股數成本）寫到私人倉庫，電腦每 30 秒讀一次、
+   補進橋接訂閱，快照就含這些代號。清單沒變不重寫，
+   最多每 5 分鐘補一次心跳。 */
+function maybePublishLiveRequest(force){
+if(ui.rtConnected||!syncConfigured()||
+ui.liveRequestPublishing) return Promise.resolve(false);
+var symbols=(typeof rtSubscribeSymbols==="function")
+?rtSubscribeSymbols(active()):[];
+if(!symbols.length) return Promise.resolve(false);
+var sig=symbols.join(",");
+var now=Date.now();
+if(!force&&sig===ui.liveRequestSig&&
+ui.liveRequestAt&&now-ui.liveRequestAt<5*60*1000)
+return Promise.resolve(false);
+if(ui.liveRequestAt&&now-ui.liveRequestAt<10000&&
+sig===ui.liveRequestSig) return Promise.resolve(false);
+ui.liveRequestPublishing=true;
+var payload={version:1,updatedAt:now,symbols:symbols};
+var verify=(ui.liveRelayVerifiedAt&&
+now-ui.liveRelayVerifiedAt<10*60*1000)
+?Promise.resolve()
+:verifyPrivateRepo(true,{timeoutMs:15000}).then(function(){
+ui.liveRelayVerifiedAt=Date.now(); });
+return verify.then(function(){
+return ghPutRepoFile(LIVE_REQUEST_FILE,
+new TextEncoder().encode(JSON.stringify(payload)),
+"W Pro 即時價要求清單（手機請電腦補訂閱）",null,
+{timeoutMs:15000});
+}).then(function(){
+ui.liveRequestPublishing=false;
+ui.liveRequestSig=sig;
+ui.liveRequestAt=Date.now();
+return true;
+}).catch(function(){
+ui.liveRequestPublishing=false;
+return false;
+});
+}
+/* 電腦讀手機要求清單：新代號補進訂閱清單立刻訂閱，
+   下一份快照就含手機需要的全部代號。要求清單超過
+   一天沒更新視為舊的，不再訂閱（手機還在用會每
+   5 分鐘補心跳）。 */
+function pollLiveRequest(){
+if(!ui.rtConnected||!syncConfigured()||
+ui.liveRequestPolling) return Promise.resolve(false);
+var now=Date.now();
+if(ui.liveRequestCheckedAt&&
+now-ui.liveRequestCheckedAt<30000)
+return Promise.resolve(false);
+ui.liveRequestCheckedAt=now;
+ui.liveRequestPolling=true;
+return ghGetRepoFileBytes(LIVE_REQUEST_FILE,
+{timeoutMs:15000}).then(function(bytes){
+ui.liveRequestPolling=false;
+var payload=null;
+try{ payload=JSON.parse(new TextDecoder().decode(bytes)); }
+catch(e){}
+if(!payload||payload.version!==1||
+!Array.isArray(payload.symbols)) return false;
+if(!(payload.updatedAt>0)||
+Date.now()-payload.updatedAt>24*60*60*1000){
+if((ui.liveRequestedSymbols||[]).length)
+ui.liveRequestedSymbols=[];
+return false;
+}
+var syms=payload.symbols.map(function(s){
+return String(s||"").trim().toUpperCase();
+}).filter(function(s){
+return /^[0-9][0-9A-Z]{3,5}$/.test(s);
+}).slice(0,200);
+var before=(ui.liveRequestedSymbols||[]).join(",");
+ui.liveRequestedSymbols=syms;
+if(syms.join(",")!==before&&syms.length){
+/* 新要求代號：立刻補訂閱並寫一份新快照給手機 */
+pollRtQuotes();
+return true;
+}
+return false;
+}).catch(function(){
+ui.liveRequestPolling=false;
+return false;
+});
+}
+/* 切換策略後立刻更新訂閱／要求清單（King 2026-12-22）：
+   電腦直連就立刻補訂閱新策略持股並寫快照；手機就立刻
+   讀快照＋把新清單寫給電腦。renderAll 偵測 activeId
+   變化統一呼叫，任何切換入口都涵蓋。 */
+function refreshLiveSubscription(){
+try{
+if(ui.rtConnected&&typeof pollRtQuotes==="function")
+pollRtQuotes();
+else{
+if(typeof pollLiveRelay==="function") pollLiveRelay();
+maybePublishLiveRequest(true);
+}
+}catch(e){}
 }
 
 function holdingsHTML(st){
@@ -15530,6 +15830,31 @@ function runAiOptimization(st,direction,opts){
    塞滿、進度文字在部分入口又只寫變數不更新畫面；
    改只更新進度文字節點，不整頁重繪。忙碌中按鈕也不
    再灰掉沒反應，按了會說明正在跑並捲到進度／終止鈕。 */
+/* 尋優期間太短守門（King 2026-12-22）：在實際策略按尋優，
+   期間只有建倉那幾天（例：12/21 至 12/21），每組組合都
+   會跳過／無交易、算不出年化，跑了也不是有效尋優，不可
+   讓 King 以為在有效尋優。開始前先擋下明說，引導切回
+   原模擬策略用它的長期間尋優，或到研究目標改長期間。 */
+function optShortPeriodText(st,start,end){
+var s=start?parseDate(start):null;
+var e=end?parseDate(end)
+:((ui.priceDb&&ui.priceDb.last)
+?parseDate(intToDateStr(ui.priceDb.last)):new Date());
+if(!s||!e) return null;
+var days=Math.round((e-s)/86400000);
+if(days>=14) return null;
+var fromName=st&&st.actualFromName
+?("「"+st.actualFromName+"」"):"原模擬策略（複製前的那支）";
+return "尋優沒有開始：目前"+(st&&st.isActual
+?("是實際策略「"+st.name+"」，"):"")+
+"尋優期間只有 "+fmtFullDate(start)+" 至 "+
+fmtFullDate(dateStr(e))+"（"+Math.max(days,0)+
+" 天），太短跑不出有效年化，每組組合都會跳過／無交易，"+
+"跑了也不是有效尋優，所以不假裝開始。請切回"+fromName+
+"用它的長期間尋優（找到更好的組合再套用到實際策略），"+
+"或到下方「研究目標」把回測期間改成長期間再按；"+
+"實際策略這一頁只看持股、報告與即時估值。";
+}
 function optDeferStart(btn,label){
   if(btn){ btn.disabled=true; btn.textContent=label||"檢查中…"; }
   return new Promise(function(resolve){
@@ -15720,6 +16045,20 @@ function runAiOptimizationOnce(st,direction,opts){
     else ui.aiOpt.results.roundFailed=ui.aiOpt.note;
     renderContent();
     aiOptBlockedFeedback(opts,"尋優沒有開始："+splitErr);
+    return Promise.resolve();
+  }
+  var shortPeriod=optShortPeriodText(st,
+    split?baseParams.start:baseParams.start,
+    split?split.trainEnd:baseParams.end);
+  if(shortPeriod){
+    ui.aiOpt.note=shortPeriod;
+    ui.aiOpt.noteKind="blocked";
+    if(!continuingEarly) ui.aiOpt.results=null;
+    else ui.aiOpt.results.roundFailed=ui.aiOpt.note;
+    renderContent();
+    aiOptBlockedFeedback(opts,
+      "尋優沒有開始：期間太短，請切回原模擬策略用長期間尋優");
+    if(baseFixedFlow) scrollOptLiveIntoView();
     return Promise.resolve();
   }
   function evalParams(p){
@@ -18352,6 +18691,16 @@ function runAutoOptLoop(st,rounds,opts){
   }
   var splitCfg=splitCfgOf(goal);
   var splitErr=splitErrorOf(goal,origParams.start,origParams.end);
+  var shortPeriod2=optShortPeriodText(st,origParams.start,
+    splitCfg?splitCfg.trainEnd:origParams.end);
+  if(shortPeriod2){
+    loop.note=shortPeriod2;
+    loop.progress="";
+    toast("尋優沒有開始：期間太短，請切回原模擬策略用長期間尋優",5200);
+    renderContent();
+    scrollOptLiveIntoView();
+    return Promise.resolve();
+  }
   function evalParams(p){
     return splitCfg?Object.assign({},p,{end:splitCfg.trainEnd}):p;
   }
@@ -19408,9 +19757,27 @@ function aiOptLiveChartHTML(res,running,noProgressId){
     if(baseIdx<0&&row.equityLite&&row.equityLite.length>=2)
       baseIdx=i;
   });
-  if(baseIdx<0)
+  if(baseIdx<0){
+    /* 全跳過／無交易明說分布（King 2026-12-22）：實際策略
+       短期間尋優每組都跳過時，不可讓人以為在有效尋優 */
+    var dN=0,nN=0,sN=0;
+    rows.forEach(function(row){
+      if(row.fromMemory) return;
+      if(row.status==="done") dN++;
+      else if(row.status==="notrade") nN++;
+      else if(row.status==="skipped") sN++;
+    });
+    var allSkip=(dN===0&&(nN+sN)>0)
+      ?'<p class="live-note" role="alert"><b>目前還沒有任何一組跑出年化'+
+       '（跑出結果 0 組・無交易 '+nN+' 組・跳過 '+sN+' 組），'+
+       '這不是有效尋優。</b>常見原因是尋優期間太短（實際策略'+
+       '只有建倉那幾天）或條件太嚴／缺資料。請切回原模擬策略'+
+       '用它的長期間尋優，或到「研究目標」把回測期間改成長期間、'+
+       '放寬條件後再按；原因逐組寫在結果列。</p>'
+      :"";
     return '<div class="opt-live-chart" aria-label="即時走勢圖">'+
       '<h4>即時走勢圖（條件組合優化'+(running?'進行中':'')+'）</h4>'+
+      allSkip+
       (running
         ?'<p class="live-note" role="status"><b'+(noProgressId?' class="ai-opt-chart-progress"':' id="aiOptChartProgress"')+'>'+
          esc(ui.aiOpt.progress||"正在載入全市場資料…")+'</b></p>'+
@@ -19423,6 +19790,7 @@ function aiOptLiveChartHTML(res,running,noProgressId){
          '無交易或被跳過，原因寫在上方說明），所以沒有圖；'+
          '放寬條件或匯入缺的資料庫後再按尋優，圖會出現在這裡。</p>')+
       '</div>';
+  }
   var bestIdx=-1;
   rows.forEach(function(row,i){
     if(row.sameAsBase||row.fromMemory) return;
@@ -23185,7 +23553,11 @@ function baseOptInlineHTML(st,source,trialId,msgTs){
     if(pm&&+pm[2]>0) pct=Math.min(100,Math.round(+pm[1]/+pm[2]*100));
     else if(rows.length) pct=Math.min(96,Math.round(rows.length/26*100));
   }
-  var body='<p>固定基礎：<b>'+(a.itemsHTML||esc(a.fixedText||""))+'</b>。不用先套用，報告維持先前結果；AI 把其他條件組合加進來逐批真回測，每輪 24 組自動接下一輪；全市場資料整趟只載入一次，不重新載入、不關閉，線圖累積一直跑。找到比原本更高的組合就顯示出來並 KEEP 住（沒按套用也留著），不停下來、繼續跑找最高報酬組合；想停隨時按「終止尋優」，停下後再按接續、不重複已試，後面都沒有更高的，按「回到KEEP住的這一組」就回到那一組。方向欄寫波段／趨勢／籌碼等會引導挑組合。滿意才按下方字卡的套用。</p>';
+  /* 進度與即時曲線圖排最上面（King 2026-12-22：手機版
+     圖必須在尋優按鈕正下方、不用滑很久，文字說明不可把
+     圖擠到畫面外）：先進度、再圖與結果，固定基礎長說明
+     移到圖下方，內容不增減。 */
+  var body="";
   if(a.errorHTML) body+=a.errorHTML;
   if(running)
     body+='<div role="status"><b id="baseOptProgress">'+esc(ao.progress||"全市場真跑中…")+'</b>'+
@@ -23200,6 +23572,7 @@ function baseOptInlineHTML(st,source,trialId,msgTs){
     body+='<p>'+esc(note)+'</p>';
   if(rows.length||running)
     body+=aiOptResultsHTML(st,res,running);
+  body+='<p>固定基礎：<b>'+(a.itemsHTML||esc(a.fixedText||""))+'</b>。不用先套用，報告維持先前結果；AI 把其他條件組合加進來逐批真回測，每輪 24 組自動接下一輪；全市場資料整趟只載入一次，不重新載入、不關閉，線圖累積一直跑。找到比原本更高的組合就顯示出來並 KEEP 住（沒按套用也留著），不停下來、繼續跑找最高報酬組合；想停隨時按「終止尋優」，停下後再按接續、不重複已試，後面都沒有更高的，按「回到KEEP住的這一組」就回到那一組。方向欄寫波段／趨勢／籌碼等會引導挑組合。滿意才按下方字卡的套用。</p>';
   body+='<div class="msg-actions">'+
     '<button type="button" class="btn" data-base-opt-collapse="1">收摺這區</button>'+
     '<span class="small muted">收摺後點上方標題列即可再展開，結果不會消失。</span></div>';
@@ -23216,7 +23589,12 @@ function baseOptInlineHTML(st,source,trialId,msgTs){
 }
 function scrollBaseOptInline(){
   var el=document.getElementById("baseOptInline");
-  if(el) el.scrollIntoView({behavior:"smooth",block:"start"});
+  if(!el) return;
+  /* 直接捲到進度與即時曲線圖（手機不用滑很久找圖） */
+  var chart=el.querySelector(".opt-live-chart");
+  var target=chart||el;
+  target.style.scrollMarginTop="76px";
+  target.scrollIntoView({behavior:"smooth",block:"start"});
 }
 /* 研究對話原地狀態（舊路徑備援）：從字卡按的固定基礎自動
    優化改顯示在字卡正下方展開區，這裡不再重複；只有沒有
@@ -34074,7 +34452,21 @@ function renderTabs(){
         ?"股價資料庫已匯入 "+fmtNum(ui.priceDb.count)+" 檔":"尚未匯入股價資料庫");
   }
 }
-function renderAll(){ renderSidebar(); renderTabs(); renderContent(); }
+function renderAll(){
+renderSidebar(); renderTabs(); renderContent();
+/* 切換策略偵測（King 2026-12-22）：不管從哪個入口切，
+   即時訂閱／手機要求清單立刻跟著新策略更新，不等下一個
+   輪詢週期；第一次渲染只記錄不觸發。 */
+try{
+if(ui.liveActiveIdSeen==null){
+ui.liveActiveIdSeen=state.activeId;
+}else if(ui.liveActiveIdSeen!==state.activeId){
+ui.liveActiveIdSeen=state.activeId;
+if(typeof refreshLiveSubscription==="function")
+setTimeout(refreshLiveSubscription,0);
+}
+}catch(e){}
+}
 
 function bindContent(st){
   if(ui.tab==="research") bindResearch(st);
