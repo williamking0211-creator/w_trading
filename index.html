@@ -2583,7 +2583,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-07">2026.12.23-07</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-08">2026.12.23-08</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2615,7 +2615,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-07">2026.12.23-07</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-08">2026.12.23-08</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -13183,7 +13183,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-07";
+var APP_VERSION="2026.12.23-08";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -19108,6 +19108,12 @@ function runAiOptimizationOnce(st,direction,opts){
     split:split,validation:null,dupSkipped:[],
     fieldCheck:fieldCheck,
     rows:continuing?prevResults.rows:[],runNo:runNo,
+    /* 尋優圖座標固定（King 2026-12-23）：同一趟接續
+       下一輪把已定好的縱軸範圍帶過去，座標不重定、
+       不上下動；新的一趟才依藍橘紅灰線重新定。 */
+    liveChartScale:(continuing&&prevResults&&
+      prevResults.liveChartScale)
+      ?prevResults.liveChartScale:null,
     roundNo:opts._roundNo||1,
     prevBestCagr:prevBestCagr,triedBefore:bucket.tried.length,
     thresholdCagr:prevBestCagr,exhausted:false,
@@ -21360,6 +21366,11 @@ function thresholdSyntheticTest(){
     thresholdLabel:"報告套用組",runHighCagr:0.16};
   var html3="";
   try{ html3=autoOptLiveChartHTML(); }catch(e){ html3=""; }
+  /* AI 優化圖座標同樣固定在 session 上（King 2026-12-23） */
+  checks.autoOptScaleStored=!!(
+    ui.autoOptLoop.session.liveChartScale&&
+    ui.autoOptLoop.session.liveChartScale.max>
+      ui.autoOptLoop.session.liveChartScale.min);
   state.strategies=state.strategies.filter(function(x){
     return x!==st; });
   state.activeId=oldActive;
@@ -21369,6 +21380,47 @@ function thresholdSyntheticTest(){
     "橘線：原版（報告套用＝門檻）")>=0&&
     html3.indexOf("紅線：門檻")<0&&
     html3.indexOf("trial beat-best")>=0;
+  /* 座標固定（King 2026-12-23：座標不要上下動，只要
+     動線就好）：縱軸範圍依藍橘紅灰線定好後不動；
+     回測中紫線衝再高也不撐大座標、線頂到上緣；
+     只有新最佳超過原範圍才擴大一次，擴大後不縮小。 */
+  function tickLabels(h){
+    return (h.match(/text-anchor="end">-?\d+%/g)||[])
+      .join("|");
+  }
+  var resScale=mkRes(0.16);
+  var htmlS1=aiOptLiveChartHTML(st,resScale,true);
+  var scaleBefore=resScale.liveChartScale
+    ?{min:resScale.liveChartScale.min,
+      max:resScale.liveChartScale.max}:null;
+  resScale.rows[2].metrics.cagr=0.60;
+  resScale.rows[2].equityLite=eqRows(0.60);
+  var htmlS2=aiOptLiveChartHTML(st,resScale,true);
+  checks.trialDoesNotMoveScale=!!scaleBefore&&
+    resScale.liveChartScale.min===scaleBefore.min&&
+    resScale.liveChartScale.max===scaleBefore.max&&
+    tickLabels(htmlS1).length>0&&
+    tickLabels(htmlS1)===tickLabels(htmlS2);
+  var trialPts=(htmlS2.match(
+    /live-line-trial"[^>]*points="([^"]+)"/)||[])[1]||"";
+  var trialYs=trialPts.split(" ").map(function(p){
+    return parseFloat(p.split(",")[1]); });
+  checks.trialClampedToTop=trialYs.length>2&&
+    Math.min.apply(null,trialYs)>=16&&
+    Math.min.apply(null,trialYs)<=16.1;
+  resScale.rows[1].metrics.cagr=0.45;
+  resScale.rows[1].equityLite=eqRows(0.45);
+  aiOptLiveChartHTML(st,resScale,true);
+  checks.newBestExpandsScale=!!scaleBefore&&
+    resScale.liveChartScale.max>scaleBefore.max+0.05;
+  var scaleAfterBest={min:resScale.liveChartScale.min,
+    max:resScale.liveChartScale.max};
+  resScale.rows[2].metrics.cagr=0.05;
+  resScale.rows[2].equityLite=eqRows(0.05);
+  aiOptLiveChartHTML(st,resScale,true);
+  checks.scaleNeverShrinks=
+    resScale.liveChartScale.min===scaleAfterBest.min&&
+    resScale.liveChartScale.max===scaleAfterBest.max;
   var ok=Object.keys(checks).every(function(k){
     return checks[k]; });
   return {ok:ok,checks:checks,
@@ -23664,7 +23716,7 @@ function autoOptMetricCells(metrics,avgHoldDays){
    不重複兩條。訓練／驗證切分開啟時逐回合圖只畫
    訓練期，橘線超出圖期間的部分裁掉、圖例年化仍是
    報告全期間年化並在對帳說明寫清。 */
-function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,threshold,runHigh){
+function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,threshold,runHigh,scaleHolder){
   var t0=parseDate(baseRows[0].date).getTime();
   var t1=parseDate(baseRows[baseRows.length-1].date).getTime();
   if(!(t1>t0)) t1=t0+86400000;
@@ -23712,20 +23764,51 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
   });
   if(!lines.length) return "";
   var W=720,H=248,padL=56,padR=12,padT=16,padB=50;
-  var all=[];
-  lines.forEach(function(l){ l.pts.forEach(function(p){
-    all.push(p.value); }); });
-  var min=Math.min.apply(null,all),max=Math.max.apply(null,all);
-  if(max<=min){ max=min+0.01; }
-  if(min>0) min=Math.min(min,0);
-  if(max<0) max=Math.max(max,0);
-  var span=max-min; min-=span*0.06; max+=span*0.06;
+  /* 座標固定（King 2026-12-23：座標不要上下動，只要
+     動線就好）：縱軸範圍尋優開始時依藍橘紅灰線定好，
+     存進這一趟尋優的 scaleHolder（條件尋優是結果物件、
+     接續下一輪帶過去；AI 優化是 session），之後只擴大
+     不縮小。回測中紫線不算進範圍，再高也不撐大座標，
+     超出範圍的點夾在圖的上緣／下緣（線頂到邊緣）；
+     只有新最佳（藍線）或橘紅灰固定線超過原範圍，
+     才擴大一次，擴大後再固定。以前每跑完一組就把
+     紫線一起重算範圍，刻度才會上下跳。 */
+  var fixedVals=[];
+  lines.forEach(function(l){
+    if(l.kind==="trial") return;
+    l.pts.forEach(function(p){ fixedVals.push(p.value); });
+  });
+  if(!fixedVals.length)
+    lines.forEach(function(l){ l.pts.forEach(function(p){
+      fixedVals.push(p.value); }); });
+  var fMin=Math.min.apply(null,fixedVals),
+    fMax=Math.max.apply(null,fixedVals);
+  if(fMax<=fMin){ fMax=fMin+0.01; }
+  if(fMin>0) fMin=Math.min(fMin,0);
+  if(fMax<0) fMax=Math.max(fMax,0);
+  var fSpan=fMax-fMin; fMin-=fSpan*0.06; fMax+=fSpan*0.06;
+  var scale=(scaleHolder&&scaleHolder.liveChartScale&&
+    isFinite(scaleHolder.liveChartScale.min)&&
+    isFinite(scaleHolder.liveChartScale.max)&&
+    scaleHolder.liveChartScale.max>
+      scaleHolder.liveChartScale.min)
+    ?scaleHolder.liveChartScale:null;
+  if(!scale) scale={min:fMin,max:fMax};
+  else{
+    if(fMin<scale.min) scale.min=fMin;
+    if(fMax>scale.max) scale.max=fMax;
+  }
+  if(scaleHolder) scaleHolder.liveChartScale=scale;
+  var min=scale.min,max=scale.max;
   function xOf(date){
     return padL+(W-padL-padR)*
       (parseDate(date).getTime()-t0)/(t1-t0);
   }
   function yOf(v){
-    return padT+(H-padT-padB)*(1-(v-min)/(max-min));
+    /* 超出固定座標範圍的點（回測中紫線衝太高／太低）
+       夾在圖的上緣／下緣，線頂到邊緣就好，座標不動 */
+    var cv=Math.max(min,Math.min(max,v));
+    return padT+(H-padT-padB)*(1-(cv-min)/(max-min));
   }
   function ptsStr(pts){
     return pts.map(function(p){
@@ -24045,7 +24128,8 @@ function autoOptLiveChartHTML(){
     '即時走勢圖（AI 自動優化'+(loop.running?'進行中':'本次結果')+'）',
     "",specs,baseRows,periodText,loop.running,thr,
     {cagr:runHighCagr,
-     trialCagr:trial&&trial.metrics?trial.metrics.cagr:null})+
+     trialCagr:trial&&trial.metrics?trial.metrics.cagr:null},
+    session)+
     (reconcileNote
       ?'<p class="small" style="margin:8px 0 0" role="status">'+
        esc(reconcileNote)+'</p>'
@@ -24331,7 +24415,7 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
       merged:merged||(!applied&&thr&&thr.kind==="base"),
       legendLabel:"紅線：門檻（"+
         (thr&&thr.kind==="keep"?"KEEP":"目前最高")+"）"}:null,
-    {cagr:runHighCagr,trialCagr:lastTrialCagr})+summary+
+    {cagr:runHighCagr,trialCagr:lastTrialCagr},res)+summary+
     (reconcileNote
       ?'<p class="small" style="margin:8px 0 0" role="status">'+
        esc(reconcileNote)+'</p>'
