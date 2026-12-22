@@ -2583,7 +2583,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-05">2026.12.23-05</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-06">2026.12.23-06</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2615,7 +2615,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-05">2026.12.23-05</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-06">2026.12.23-06</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -13178,7 +13178,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-05";
+var APP_VERSION="2026.12.23-06";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -21170,6 +21170,19 @@ function thresholdSyntheticTest(){
       html.indexOf("灰虛線：0050");
   checks.beatBestBlue=html.indexOf("trial beat-best")>=0&&
     html.indexOf("trial hot")<0;
+  /* 橘紅線總粗細與藍線相同（King 2026-12-23）：
+     紅墊底 2.4＝藍線 2.4、橘心 1.2，不再有 4.2 粗線；
+     圖例橘紅三層收在 3px 內、不疊 box-shadow。 */
+  function lineWidth(h,kind){
+    var m=h.match(new RegExp('live-line-'+kind+
+      '"[^>]*stroke-width="([0-9.]+)"'));
+    return m?parseFloat(m[1]):null; }
+  checks.orangeRedSameAsBlue=
+    lineWidth(html,"best")===2.4&&
+    lineWidth(html,"threshold")===2.4&&
+    lineWidth(html,"base")===1.2&&
+    html.indexOf('stroke-width="4.2"')<0&&
+    html.indexOf("box-shadow:0 2px 0 #e07b00")<0;
   checks.reconcile=html.indexOf(
     "橘線年化 +29.7% 與報告套用年化對帳一致")>=0&&
     html.indexOf("起始本金不同")>=0&&
@@ -21195,6 +21208,10 @@ function thresholdSyntheticTest(){
       html2.indexOf("紅線：門檻（KEEP）")&&
     html2.indexOf("紅線：門檻（KEEP）")<
       html2.indexOf("灰虛線：0050");
+  /* 單獨橘線（未與門檻同組）粗細也與藍線相同 2.4 */
+  checks.orangeSameAsBlue=
+    lineWidth(html2,"base")===2.4&&
+    lineWidth(html2,"best")===2.4;
   /* 新 KEEP 存淨值線 */
   var st3={id:"synthetic-keep",params:{},
     research:{conditions:[],chat:[]}};
@@ -23591,11 +23608,15 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
       thrCagr!=null&&l.cagr>thrCagr+1e-9;
     var beatBest=l.kind==="trial"&&l.cagr!=null&&
       bestCagr!=null&&l.cagr>bestCagr+1e-9&&!hot;
+    /* 橘紅線圖例總粗細與藍線相同（King 2026-12-23）：
+       紅橘紅三層收在同樣 3px 內，不再往下疊厚。 */
+    var swatch=l.thrSame
+      ?'height:3px;background:linear-gradient(to bottom,'+
+       '#E5484D 0,#E5484D 1px,#e07b00 1px,#e07b00 2px,'+
+       '#E5484D 2px,#E5484D 3px)'
+      :'border-top:3px '+(l.dash?"dashed":"solid")+" "+l.color;
     return '<div class="live-legend-row">'+
-      '<span class="live-legend-line" style="border-top:3px '+
-      (l.dash?"dashed":"solid")+" "+
-      (l.thrSame?"#E5484D":l.color)+
-      (l.thrSame?';box-shadow:0 2px 0 #e07b00':"")+'"></span>'+
+      '<span class="live-legend-line" style="'+swatch+'"></span>'+
       '<b class="live-legend-label" title="'+esc(l.label)+'">'+
       esc(l.label)+
       (l.kind==="trial"&&runHigh
@@ -23679,19 +23700,23 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
       return out;
     })()+
     lines.map(function(l){
-      /* 門檻與報告套用同組：只留一條，紅線加寬墊底、
-         橘線畫在上面成橘紅線，標明套用＝門檻，
-         不重複兩條（King 2026-12-23 定版） */
+      /* 門檻與報告套用同組：只留一條橘紅線，標明
+         套用＝門檻，不重複兩條（King 2026-12-23 定版）。
+         橘線／橘紅線總粗細與藍線相同 2.4（King
+         2026-12-23 更正：原本紅墊底 4.2 太粗）：紅線
+         墊底 2.4、橘線畫在上面 1.2，兩邊各露 0.6 紅邊，
+         整條和藍線一樣粗。單獨橘線也是 2.4。 */
       var under=l.thrSame
         ?'<polyline class="live-line live-line-threshold" '+
-         'fill="none" stroke="#E5484D" stroke-width="4.2" '+
+         'fill="none" stroke="#E5484D" stroke-width="2.4" '+
          'stroke-linejoin="round" points="'+
          ptsStr(l.pts)+'"/>'
         :"";
       return under+'<polyline class="live-line live-line-'+
         esc(l.kind||"line")+'" fill="none" stroke="'+l.color+'" '+
-        'stroke-width="'+(l.color===BLUE?2.4:
-          (l.kind==="threshold"||l.kind==="base"?2.2:1.8))+'"'+
+        'stroke-width="'+(l.thrSame?1.2:
+          (l.color===BLUE||l.kind==="base"?2.4:
+          (l.kind==="threshold"?2.2:1.8)))+'"'+
         (l.dash?' stroke-dasharray="5 4"':"")+
         ' points="'+ptsStr(l.pts)+'"/>';
     }).join("")+
