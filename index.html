@@ -872,6 +872,9 @@ textarea.new-code-area{min-height:220px}
 .best-version-note{margin-top:6px;font-size:13px;line-height:1.65;color:#7a4a12}
 .best-cagr-card .bc-label{font-size:13px;font-weight:800;color:var(--red-dark);letter-spacing:.04em}
 .best-cagr-card .bc-num{font-size:44px;font-weight:800;letter-spacing:-1.5px;line-height:1.05}
+.best-cagr-card .bc-threshold-num{display:inline-block;border:3px solid var(--red);border-radius:14px;background:#fff;padding:2px 18px 6px;margin-top:6px}
+.best-cagr-card .bc-threshold-note{margin-top:10px;font-size:14.5px;font-weight:700;color:var(--red-dark);line-height:1.7}
+.best-cagr-card .bc-base-line{margin-top:8px;font-size:13.5px;color:#454b45;line-height:1.7;border-top:1px dashed #e8b4b4;padding-top:8px}
 .best-cagr-card .bc-main{flex:1 1 100%;min-width:0}
 .best-cagr-card .bc-actions{flex:1 1 100%;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .best-cagr-card .bc-name{font-weight:800;font-size:16.5px;margin-top:2px}
@@ -2514,7 +2517,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-32">2026.12.22-32</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-33">2026.12.22-33</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2546,7 +2549,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-32">2026.12.22-32</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-33">2026.12.22-33</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -12742,7 +12745,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.22-32";
+var APP_VERSION="2026.12.22-33";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -25950,83 +25953,181 @@ function aiOptResultsHTML(st,res,running){
       if(topIdx<0||row.metrics.cagr>res.rows[topIdx].metrics.cagr) topIdx=i;
     });
     var topCard="";
-    /* 進行中也顯示目前最高（King 改定：有比原本高就顯示
-       出來，繼續跑找最高）：字卡即時跟著新最高更新，
-       套用／帶回條件格等尋優停下（終止或試完）才能按，
-       字卡上就有終止尋優鈕，隨時可停。 */
-    if(topIdx>=0){
-      var top=res.rows[topIdx], tm=top.metrics;
-      var stableRow=res.rows.filter(function(x){return x.best;})[0];
-      var keepTop=aiOptKeepOf(st);
-      var topIsKeep=!!(keepTop&&
-        Math.abs(keepTop.metrics.cagr-tm.cagr)<=1e-9&&
+    /* 字卡顯示「目前最高・門檻」那一組（King 2026-12-22
+       更正）：使用中／上次最佳／KEEP 三者年化最高的那組
+       條件、參數與年化，年化數字紅框標明，白話寫清跑出來
+       的年化要比紅框高才會替換。以前字卡只挑這次 rows 裡
+       最高的有效組，KEEP 比這次跑的都高時，字卡會顯示
+       基準版（例如 +12.6%），使用者看不出門檻其實是 KEEP
+       的 +29.3%，還以為紫線比字卡高就該替換。基準版若
+       不是門檻，另外一行標清、和紅框分開，不混淆。找到
+       更高時 KEEP 與有效門檻即時更新，這張卡跟著重繪，
+       紅框門檻即時往上移。 */
+    var keepTop=aiOptKeepOf(st);
+    var baseRow=(res.rows[0]&&res.rows[0].status==="done"&&
+      res.rows[0].metrics&&res.rows[0].metrics.cagr!=null)
+      ?res.rows[0]:null;
+    var prevIdx=-1;
+    res.rows.forEach(function(row,i){
+      if(row.group==="上次最佳版"&&row.status==="done"&&
+         row.metrics&&row.metrics.cagr!=null) prevIdx=i; });
+    var topRow=topIdx>=0?res.rows[topIdx]:null;
+    var topIsKeep=false;
+    if(topRow&&keepTop){
+      topIsKeep=Math.abs(keepTop.metrics.cagr-
+          topRow.metrics.cagr)<=1e-9&&
         appliedCondsText(keepTop.conditions,keepTop.params||{})===
-          appliedCondsText(top.conditions,top.params)&&
+          appliedCondsText(topRow.conditions,topRow.params)&&
         ((keepTop.params&&keepTop.params.stopLoss)||0)===
-          ((top.params&&top.params.stopLoss)||0)&&
+          ((topRow.params&&topRow.params.stopLoss)||0)&&
         ((keepTop.params&&keepTop.params.stopLossNetCap)||0)===
-          ((top.params&&top.params.stopLossNetCap)||0)&&
+          ((topRow.params&&topRow.params.stopLossNetCap)||0)&&
         ((keepTop.params&&keepTop.params.holdingsCount)||0)===
-          ((top.params&&top.params.holdingsCount)||0)&&
+          ((topRow.params&&topRow.params.holdingsCount)||0)&&
         String((keepTop.params&&keepTop.params.rebalance)||"")===
-          String((top.params&&top.params.rebalance)||""));
+          String((topRow.params&&topRow.params.rebalance)||"");
+    }
+    /* KEEP 是否算門檻：這次尋優開始時定的 keepFloorCagr
+       為準（口徑不同／沒含交代硬條件時不擋）；舊結果沒有
+       這個欄位時退回可比性檢查。剛找到更高、KEEP 已更新
+       成 top 那組時，top 本身就是門檻。 */
+    var keepIsFloor=!!keepTop&&(topIsKeep||
+      (res.keepFloorCagr!=null)||
+      (res.keepFloorCagr===undefined&&
+       aiOptKeepFloor(st,res.split)!=null));
+    var thr=null;
+    function thrConsider(kind,row,idx,metrics,avgHoldDays,name){
+      if(!metrics||metrics.cagr==null||!isFinite(metrics.cagr))
+        return;
+      if(!thr||metrics.cagr>thr.metrics.cagr+1e-9)
+        thr={kind:kind,row:row,idx:idx,metrics:metrics,
+          avgHoldDays:avgHoldDays,name:name};
+    }
+    if(baseRow) thrConsider("base",baseRow,0,baseRow.metrics,
+      baseRow.avgHoldDays,baseRow.group+"・"+baseRow.name);
+    if(prevIdx>=0) thrConsider("prev",res.rows[prevIdx],prevIdx,
+      res.rows[prevIdx].metrics,res.rows[prevIdx].avgHoldDays,
+      res.rows[prevIdx].group+"・"+res.rows[prevIdx].name);
+    if(topRow&&topIdx!==0&&topIdx!==prevIdx)
+      thrConsider("top",topRow,topIdx,topRow.metrics,
+        topRow.avgHoldDays,
+        "編號 "+(topIdx+1)+"・"+topRow.group+"・"+topRow.name);
+    /* KEEP 後考慮：與新最佳同年化時顯示新最佳那列
+       （有對帳基準與帶回條件格），KEEP 更高才換成 KEEP。 */
+    if(keepIsFloor) thrConsider("keep",keepTop,-1,keepTop.metrics,
+      keepTop.avgHoldDays,keepTop.label||"尋優組合");
+    /* 這次跑到最高的候選（無效組也算，給使用者對照紅框） */
+    var candBest=null;
+    res.rows.forEach(function(row,i){
+      if(i===0||i===prevIdx||row.sameAsBase) return;
+      if(row.status!=="done"||!row.metrics||
+         row.metrics.cagr==null) return;
+      if(!candBest||row.metrics.cagr>candBest.metrics.cagr)
+        candBest=row;
+    });
+    if(thr){
+      var gm=thr.metrics;
       var topBusy=ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
         ui.autoOptLoop.running||ui.fixedSignal.running;
-      topCard='<div class="best-cagr-card" aria-label="最高年化報酬">'+
-        '<div class="best-return-col"><div class="bc-label">最高年化報酬'+(res.split?'（訓練期）':"")+
-        (running?'・尋優進行中，目前最高，繼續找更高'
-          :(topIsKeep?'・已KEEP住（沒套用也留著）':'・已選出'))+'</div>'+
-        '<div class="bc-num num '+cls(tm.cagr)+'">'+fmtPct(tm.cagr)+'</div>'+
-        bestVersionDetailHTML(top)+
-        '<div class="best-version-note">尚未套用時，報告與交易紀錄仍是先前結果；按「套用最高年化版並回測」後，報告才會換成這一組。'+
-        (top.metaLite
-          ?'這一組尋優對帳基準：期間 '+esc(top.metaLite.periodStart||"—")+
-           ' 至 '+esc(top.metaLite.periodEnd||"—")+'・股票池 '+
-           fmtNum(top.metaLite.universeCount||0)+' 檔・交易 '+
-           fmtNum(top.metaLite.tradesTotal||0)+' 筆；套用重跑後會自動對帳，'+
-           '年化／期間／股票池／交易筆數不一致會明說哪一項不同。'
-          :'這一組是舊紀錄、沒有對帳基準，套用重跑後只比年化與最大回撤。')+
-        '</div></div>'+
-        '<div class="bc-main"><div class="bc-name">編號 '+(topIdx+1)+'・'+esc(top.group)+'・'+esc(top.name)+'</div>'+
+      var thrKindText=thr.kind==="keep"
+        ?"KEEP 住的這一組"
+        :(thr.kind==="top"
+          ?(topIsKeep?"尋優找到的新最佳・已 KEEP 住":"尋優找到的新最佳")
+          :(thr.kind==="prev"?"上次最佳・目前使用中"
+            :"目前使用中的這一組（基準版）"));
+      var thrNote=thr.kind==="keep"
+        ?"這一組已 KEEP 住，沒按套用也留著；按「套用KEEP這一組並回測」後，報告才會換成這一組。"
+        :(thr.kind==="top"
+          ?"尚未套用時，報告與交易紀錄仍是先前結果；按「套用最高年化版並回測」後，報告才會換成這一組。"+
+           (thr.row.metaLite
+             ?"這一組尋優對帳基準：期間 "+
+              esc(thr.row.metaLite.periodStart||"—")+" 至 "+
+              esc(thr.row.metaLite.periodEnd||"—")+"・股票池 "+
+              fmtNum(thr.row.metaLite.universeCount||0)+" 檔・交易 "+
+              fmtNum(thr.row.metaLite.tradesTotal||0)+
+              " 筆；套用重跑後會自動對帳，年化／期間／股票池／交易筆數不一致會明說哪一項不同。"
+             :"這一組是舊紀錄、沒有對帳基準，套用重跑後只比年化與最大回撤。")
+          :(thr.kind==="prev"
+            ?"這一組是上次跑出的最佳、本輪沒有重跑；按套用後報告才會換成這一組。"
+            :"這一組就是你目前選的條件直接回測的結果（基準版），也是目前最高，所以門檻就是它。"));
+      var thrActions="";
+      if(thr.kind==="top"||thr.kind==="prev")
+        thrActions=aiApplyBtnHTML(st,res,thr.idx,
+            thr.kind==="top"?"套用最高年化版並回測"
+              :"套用上次最佳版並回測","bc-apply")+
+          '<button type="button" class="btn" data-ai-tobuilder="'+
+          thr.idx+'" data-ai-apply-key="'+
+          registerAiRowApply(st,res,thr.idx)+'"'+
+          (topBusy?" disabled":"")+'>帶回條件格再調整（不套用）</button>';
+      else if(thr.kind==="keep")
+        thrActions='<button type="button" class="bc-apply" '+
+          'data-ai-keep-apply="1"'+(topBusy?" disabled":"")+
+          '>套用KEEP這一組並回測</button>'+
+          '<button type="button" class="btn" data-ai-keep-restore="1" '+
+          'aria-label="回到KEEP住的這一組條件（填回條件格，還不套用）"'+
+          (topBusy?" disabled":"")+'>回到KEEP住的這一組</button>';
+      topCard='<div class="best-cagr-card" aria-label="目前最高・門檻（跑出來的年化要比紅框高才會替換）">'+
+        '<div class="best-return-col"><div class="bc-label">目前最高・門檻'+
+        (res.split?"（訓練期）":"")+"・"+thrKindText+
+        (running?"・尋優進行中":"")+'</div>'+
+        '<div class="bc-num bc-threshold-num num '+cls(gm.cagr)+'">'+
+        fmtPct(gm.cagr)+'</div>'+
+        '<div class="bc-threshold-note">跑出來的年化要比紅框的 <b>'+
+        fmtPct(gm.cagr)+'</b> 高，才會替換這一組'+
+        (thr.kind==="keep"||thr.kind==="top"
+          ?"、更新 KEEP":"、算新最佳")+
+        "；沒比紅框高就不換，門檻還是這一組。"+
+        (candBest&&thr.kind!=="top"&&
+         candBest.metrics.cagr<=gm.cagr+1e-9
+          ?"這次目前跑到最高 <b>"+fmtPct(candBest.metrics.cagr)+
+           "</b>，還沒比紅框高，所以還沒替換。"
+          :"")+'</div>'+
+        bestVersionDetailHTML(thr.row)+
+        '<div class="best-version-note">'+thrNote+'</div>'+
+        (baseRow&&thr.kind!=="base"&&
+         baseRow.metrics.cagr<gm.cagr-1e-9
+          ?'<div class="bc-base-line">基準版（你目前選的條件）：年化 <b class="'+
+           cls(baseRow.metrics.cagr)+'">'+
+           fmtPct(baseRow.metrics.cagr)+
+           '</b>，這不是門檻，只是這次尋優的起點；要比的是上面紅框的 '+
+           fmtPct(gm.cagr)+"。</div>"
+          :"")+
+        '</div>'+
+        '<div class="bc-main"><div class="bc-name">'+
+        esc(thr.name)+'</div>'+
         (function(){ var bc=aiOptBenchCagr(res);
           return bc==null?"":'<div class="bc-sub"><b>同期 0050 年化'+
             (res.split?"（訓練期）":"（全期間）")+'：<span class="'+
-            cls(bc)+'">'+fmtPct(bc)+'</span></b>，這一組年化 '+
-            fmtPct(tm.cagr)+(tm.cagr>bc+1e-9
-              ?' 已贏 0050，贏 '+((tm.cagr-bc)*100).toFixed(1)+
+            cls(bc)+'">'+fmtPct(bc)+'</span></b>，紅框這一組年化 '+
+            fmtPct(gm.cagr)+(gm.cagr>bc+1e-9
+              ?' 已贏 0050，贏 '+((gm.cagr-bc)*100).toFixed(1)+
                ' 個百分點。'
-              :' 還差 '+((bc-tm.cagr)*100).toFixed(1)+
+              :' 還差 '+((bc-gm.cagr)*100).toFixed(1)+
                ' 個百分點才贏 0050。')+'</div>'; })()+
-        '<div class="bc-sub">夏普 '+(tm.sharpe==null?"—":tm.sharpe.toFixed(2))+
-        '・最大回撤 <span class="'+cls(tm.maxDD)+'">'+fmtPct(tm.maxDD)+'</span>'+
-        '・平均持有 '+(top.avgHoldDays!=null?Math.round(top.avgHoldDays)+" 天":"—")+
-        (tm.worstRet!=null?'・最差單筆 <span class="'+cls(tm.worstRet)+'">'+fmtPct(tm.worstRet,1)+'</span>':"")+
-        (stopOverText(tm)?'・'+esc(stopOverText(tm)):"")+
-        (top.best?'。這版同時是綜合評分選出的最穩版本。':"")+
+        '<div class="bc-sub">夏普 '+(gm.sharpe==null?"—":gm.sharpe.toFixed(2))+
+        '・最大回撤 <span class="'+cls(gm.maxDD)+'">'+fmtPct(gm.maxDD)+'</span>'+
+        '・平均持有 '+(thr.avgHoldDays!=null?Math.round(thr.avgHoldDays)+" 天":"—")+
+        (gm.worstRet!=null?'・最差單筆 <span class="'+cls(gm.worstRet)+'">'+fmtPct(gm.worstRet,1)+'</span>':"")+
+        (stopOverText(gm)?'・'+esc(stopOverText(gm)):"")+
+        (thr.row.best?'。這版同時是綜合評分選出的最穩版本。':"")+
         '</div></div>'+
-        '<div class="bc-actions">'+
-        aiApplyBtnHTML(st,res,topIdx,"套用最高年化版並回測","bc-apply")+
-        '<button type="button" class="btn" data-ai-tobuilder="'+topIdx+'"'+
-        ' data-ai-apply-key="'+registerAiRowApply(st,res,topIdx)+'"'+
-        (topBusy?" disabled":"")+'>帶回條件格再調整（不套用）</button>'+
+        '<div class="bc-actions">'+thrActions+
         (running?aiOptStopBtnHTML():"")+'</div>'+
         /* 繼續優化＋回到 KEEP（King 定版）：不用先套用，
-           就在這張字卡接續找更高，最低要求是 KEEP 年化；
-           後面都沒有比 KEEP 更好的，按「回到KEEP住的
+           就在這張字卡接續找更高，最低要求是紅框年化；
+           後面都沒有比紅框更好的，按「回到KEEP住的
            這一組」就回到 KEEP 住的那一組條件組合。 */
         (function(){
-          var busy=ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
-            ui.autoOptLoop.running||ui.fixedSignal.running;
+          var busy=topBusy;
           var exhausted=!!res.exhausted;
-          var floorCagr=keepTop?keepTop.metrics.cagr:tm.cagr;
           return '<div class="bc-continue-row">'+
             '<button type="button" class="bc-continue" '+
             'data-ai-continue-opt="1" '+
-            'aria-label="繼續優化：不用先套用，以KEEP年化為最低要求'+
+            'aria-label="繼續優化：不用先套用，以紅框年化為最低要求'+
             '接續找更高，試過的組合不重跑"'+
             (busy?' aria-disabled="true"':"")+'>'+
             '繼續優化（找更高年化）</button>'+
-            (keepTop
+            (keepTop&&thr.kind!=="keep"
               ?'<button type="button" class="btn" '+
                'data-ai-keep-restore="1" '+
                'aria-label="回到KEEP住的這一組條件（填回條件格，還不套用）"'+
@@ -26045,26 +26146,25 @@ function aiOptResultsHTML(st,res,running){
                  ?'累計已試 '+res.triedTotal+' 組。':"")+
                '改好條件／方向或匯入更多資料庫後，按「繼續優化」'+
                '會接續檢查並試沒試過的組合，試過的不重跑。'+
-               (keepTop?'KEEP 住的年化 '+fmtPct(floorCagr)+
+               (keepTop?'KEEP 住的年化 '+fmtPct(keepTop.metrics.cagr)+
                  ' 這一組還在，按「回到KEEP住的這一組」就回得去。':"")
               :(running
-                 ?'尋優進行中：有比原本更高的組合會即時顯示在這張'+
-                  '字卡並 KEEP 住，不停下來，繼續跑找最高報酬組合；'+
-                  '想停隨時按上方「終止尋優」，停下後這一組還在，'+
-                  '可套用、帶回條件格，或再按繼續優化接續找更高。'
-                 :'不用先套用：'+(keepTop&&topIsKeep
-                   ?'這一組已 KEEP 住，再按繼續優化以 KEEP 年化'
-                   :(keepTop
-                     ?'KEEP 住的是另一組（年化 '+fmtPct(floorCagr)+
-                      '），這一組年化 '+fmtPct(tm.cagr)+
-                      ' 還沒超過 KEEP、不會取代 KEEP；再按繼續優化以 KEEP 年化'
-                     :'以目前最佳年化'))+(res.split?"（訓練期）":"")+
-                  ' <b class="'+cls(floorCagr)+'">'+fmtPct(floorCagr)+
+                 ?'尋優進行中：跑出來的年化比紅框 '+fmtPct(gm.cagr)+
+                  ' 高，才會即時換成新的一組並 KEEP 住，紅框門檻'+
+                  '也會跟著更新；沒比紅框高就不換。不停下來，'+
+                  '繼續跑找最高報酬組合；想停隨時按上方「終止尋優」，'+
+                  '停下後紅框這一組還在，可套用、帶回條件格，'+
+                  '或再按繼續優化接續找更高。'
+                 :'不用先套用：再按繼續優化，以紅框年化'+
+                  (res.split?"（訓練期）":"")+
+                  ' <b class="'+cls(gm.cagr)+'">'+fmtPct(gm.cagr)+
                   '</b> 為最低要求接續找更高，沿用這次的固定原條件、'+
                   '試過的組合不重跑，報告、持股與交易紀錄不被改動；'+
-                  '找到比原本更高的就顯示出來並更新 KEEP，不停、'+
-                  '繼續找最高，可隨時終止；後面都沒有更高的，按'+
-                  '「回到KEEP住的這一組」就回到那一組。'))+
+                  '跑出來的年化比紅框高才會顯示出來並更新 KEEP，'+
+                  '不停、繼續找最高，可隨時終止；後面都沒有更高的，'+
+                  (keepTop
+                    ?'按「回到KEEP住的這一組」就回到那一組。'
+                    :'門檻還是紅框這一組。')))+
             '</span></div>';
         })()+'</div>';
     }
@@ -26095,7 +26195,7 @@ function aiOptResultsHTML(st,res,running){
       '<p class="small muted">紅漲綠跌。'+
       (res.split?'組合只跑訓練期（至 '+fmtFullDate(res.split.trainEnd)+
         '），鎖定後才跑下方驗證期對照。':"")+
-      '不用先套用：找到比原本更高的組合就顯示在上方最高年化字卡並 KEEP 住，尋優不停、繼續跑找最高報酬組合，可隨時按「終止尋優」停下；停下後按字卡的「繼續優化（找更高年化）」就以目前最高年化為最低要求接續找更高（方向欄寫波段／趨勢／籌碼等可引導挑組合），試過的組合不重跑，報告不會被改動；後面都沒有更高的，按「回到KEEP住的這一組」就回到那一組，滿意才按套用。</p>'+
+      '不用先套用：上方字卡紅框是目前最高（使用中／KEEP）的年化門檻，跑出來的年化比紅框高才會替換並 KEEP 住、紅框跟著更新，尋優不停、繼續跑找最高報酬組合，可隨時按「終止尋優」停下；停下後按字卡的「繼續優化（找更高年化）」就以紅框年化為最低要求接續找更高（方向欄寫波段／趨勢／籌碼等可引導挑組合），試過的組合不重跑，報告不會被改動；後面都沒有更高的，按「回到KEEP住的這一組」就回到那一組，滿意才按套用。</p>'+
       (res.split?splitValidationHTML(res.split,
         res.goal?res.goal.start:"",res.goal?res.goal.end:"",
         res.validation
