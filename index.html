@@ -2514,7 +2514,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-31">2026.12.22-31</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-32">2026.12.22-32</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2546,7 +2546,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-31">2026.12.22-31</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-32">2026.12.22-32</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -12742,7 +12742,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.22-31";
+var APP_VERSION="2026.12.22-32";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -17496,7 +17496,8 @@ function stopAiOptimization(){
    最低要求取「開始時目前最佳年化」與「KEEP 住的年化」
    兩者較高的一個（原本的水準）；高於它的才算比原本高、
    才顯示並更新 KEEP，之後以新最高為基礎繼續往上找。
-   同期 0050 年化只作對照顯示，不擋尋優。
+   同期 0050 年化作對照顯示；只有落後很多且每年翻倍
+   也追不上門檻的組才提早結束（benchLagAbortCheck）。
    opts.singleRound=true 時只跑一輪（使用者自己選的，
    跑滿 24 組，找到更高的照樣顯示並 KEEP 住最高那組）。
    給方向不用先套用：方向只引導挑哪一類組合，不換基準、
@@ -18206,7 +18207,7 @@ function runAiOptimizationOnce(st,direction,opts){
      兩者較高者；候選必須嚴格高於門檻才算有效。試跑中
      確定不可能超過門檻就提早結束、標無效。 */
   var validThresholdCagr=null, baseCagrNow=null;
-  var invalidCount=0,noTradeCount=0,saveCounter=0;
+  var invalidCount=0,noTradeCount=0,benchLagCount=0,saveCounter=0;
   var newTriedCount=0,improved=false,dupSkipped=[];
   var hybridSources={};
   function sigFn(cand){
@@ -18300,9 +18301,9 @@ function runAiOptimizationOnce(st,direction,opts){
         row.status="invalid"; row.invalid=true; row.metrics=null;
         row.learnY=Math.min((m&&isFinite(m.cagr))?m.cagr:0,
           (validThresholdCagr||0)-0.01);
+        row.abortInfo=result.meta.abortInfo||null;
         row.note=(row.note?row.note+"；":"")+
-          "無效搜尋：試跑中已確定不可能超過有效門檻年化 "+
-          fmtPct(validThresholdCagr)+"，提早結束，不登記最佳、不 KEEP。";
+          abortNoteText(row.abortInfo,validThresholdCagr);
       }else if(!(result.meta.tradesTotal>0)){
         row.status="notrade"; row.invalid=true; row.metrics=null;
         row.learnY=-1;
@@ -18435,7 +18436,8 @@ function runAiOptimizationOnce(st,direction,opts){
          年化兩者較高的一個（King 改定）。找到比原本更高
          的組合就顯示出來並更新 KEEP，不停下來，繼續跑
          找最高報酬組合，使用者隨時可終止；沒找到就不
-         更新 KEEP。同期 0050 只作對照，不擋尋優。之後
+         更新 KEEP。同期 0050 作對照；落後很多且每年翻倍
+         也追不上門檻的組提早結束標無效。之後
          幾輪「原本」不跟著往上移（顯示比原本高多少用），
          但挑組合的基礎跟著目前最高往上找；再按一次重新
          定原本水準（那時 KEEP 已是新最高）。 */
@@ -18481,6 +18483,7 @@ function runAiOptimizationOnce(st,direction,opts){
       ui.aiOpt.results.baseCagr=baseCagrNow;
       ui.aiOpt.results.invalidCount=invalidCount;
       ui.aiOpt.results.noTradeCount=noTradeCount;
+      ui.aiOpt.results.benchLagCount=benchLagCount;
       var phase=0,totalTarget=24,donePairs=0;
       /* 貝氏＋遺傳逐組挑：每跑完一組就把基因與年化寫進
          歷史，下一組貝氏立刻用更新後的好壞推測、遺傳
@@ -18587,7 +18590,10 @@ function runAiOptimizationOnce(st,direction,opts){
                 (ui.aiOpt.results.keepFloorCagr!=null
                   ?fmtPct(ui.aiOpt.results.keepFloorCagr):"—")+
                 " 較高者）：低於或等於門檻算無效搜尋，"+
-                "不登記最佳、不 KEEP；無交易同樣無效":"")+
+                "不登記最佳、不 KEEP；無交易同樣無效；"+
+                "前幾年累計倍數不到同期 0050 一半、且剩餘期間"+
+                "每年翻倍（需年化超過 +100%）也追不上門檻的組，"+
+                "每年檢查點提早結束標無效，還追得上的照常跑完":"")+
             (benchCagrNow!=null
               ?"，同期 0050 年化 "+fmtPct(benchCagrNow):"")+
             (pressStartBest!=null
@@ -18622,8 +18628,11 @@ function runAiOptimizationOnce(st,direction,opts){
               row.invalid=true;
             if(row.status==="notrade") noTradeCount++;
             if(row.invalid) invalidCount++;
+            if(row.abortInfo&&row.abortInfo.kind==="benchLag")
+              benchLagCount++;
             ui.aiOpt.results.invalidCount=invalidCount;
             ui.aiOpt.results.noTradeCount=noTradeCount;
+            ui.aiOpt.results.benchLagCount=benchLagCount;
             optMemoryRecord(st,bucket,triedSet,row._sig,{
               conditions:row.conditions,params:row.params,
               metrics:(row.status==="done"&&!gateV&&!row.invalid)
@@ -18798,6 +18807,7 @@ function runAiOptimizationOnce(st,direction,opts){
         ?"；有效門檻年化 "+fmtPct(validThresholdCagr)+
           "（目前使用／KEEP 較高者），本輪無效 "+
           invalidCount+" 組（其中無交易 "+noTradeCount+
+          " 組、0050 落後提早結束 "+benchLagCount+
           " 組），無效組不登記最佳、不 KEEP，"+
           "學習已記錄方向避免重挑":"")+
       (ui.aiOpt.results.foundBetter
@@ -19859,8 +19869,9 @@ function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
       avgHoldings:result.meta.avgHoldings,
       avgEligible:result.meta.avgEligible,
       tradesTotal:result.meta.tradesTotal||0,
-      note:aborted?("無效搜尋：試跑中已確定不可能超過有效門檻年化 "+
-          fmtPct(runOpts&&runOpts.abortCagr)+"，提早結束，不登記最佳")
+      abortInfo:result.meta.abortInfo||null,
+      note:aborted?abortNoteText(result.meta.abortInfo,
+          runOpts&&runOpts.abortCagr)
         :(noTrade?noTradeNote(result.meta,conditions.length)
         :(m?"":"回測淨值不足，算不出年化／夏普／最大回撤"))};
     /* 提早結束是相對門檻的判定，門檻變了結論可能不同，
@@ -22152,7 +22163,7 @@ function aiOptLiveChartHTML(res,running,noProgressId){
              ((res.goalCagr-best.metrics.cagr)*100).toFixed(1)+
              ' 個百分點才比原本高，條件尋優會一輪一輪接著跑，'+
              '找到比原本更高的就顯示出來，不停下來'+
-             '（0050 只作對照；可隨時按終止尋優，停下後再按'+
+             '（0050 作對照；前幾年落後 0050 很多且每年翻倍也追不上門檻的組提早結束標無效；可隨時按終止尋優，停下後再按'+
              '接續、不重複已試）。')
          :"")+'</p>'
       :'<p class="small muted" style="margin:4px 0 0">'+
@@ -26156,7 +26167,7 @@ function aiOptPanelHTML(st){
     '</div>'+
     (hasRows?aiOptKeepCardHTML(st,true):aiOptKeepCardHTML(st))+
     '<details class="opt-rules"><summary>尋優規則、固定基礎與記憶（點開看）</summary>'+
-    '<p><b>條件組合優化</b>：原本條件整組固定，AI 把其他條件以不同子集加進來逐組真回測，按一次自動一輪一輪接著跑（每輪 24 組）；<b>全市場資料整趟只載入一次</b>，跑完一輪直接接下一輪，不重新載入、不關閉，<b>線圖累積一直跑</b>（已試組合都記住、不重跑）。<b>有比原本更高的組合，就顯示出來就好</b>（最高年化字卡與 KEEP 即時更新，同期 0050 年化只作對照），<b>不停下來，繼續跑，目標是找到最高報酬的組合</b>；<b>你沒有按套用也沒關係，系統先 KEEP 住目前最高這一組</b>，想停隨時按「終止尋優」，停下後再按尋優以目前最高年化為最低要求接續找更高，後面都沒有更高的，按 KEEP 列「回到KEEP住的這一組」就回到那一組條件組合（試過的組合不重跑）。<b>給方向不用先套用</b>：在上方方向欄寫波段／趨勢／成長／籌碼／價值等，或直接寫條件名（例如「不要低波動」），AI 就優先往那個方向挑組合，不會換掉目前最佳的基礎、也不會改動目前策略與報告；只有明寫「成長股波段正式版」或「未命名1最佳候選」才換成該預設版基準。尋優不會自己停：一直跑到你按終止尋優，或系統逐一掃描證明真的沒有沒試過的新組合、或跑出錯誤才停下，並明說原因與累計已試組數；停下後改好條件／方向或匯入資料再按，會接續試沒試過的組合，不重跑。抽樣一時挑不到不算試完，會改系統掃描接著找。一鍵套用預設版會把條件與參數填入上方條件欄，已匯入股價資料庫就直接跑回測；營業利益成長需補充資料庫、稅後淨利成長需歷史基本面，未匯入會明說未納入。AI 快捷選項在下方，由 AI 依目前策略自動生成（含波段與趨勢），不是固定幾項。</p>'+
+    '<p><b>條件組合優化</b>：原本條件整組固定，AI 把其他條件以不同子集加進來逐組真回測，按一次自動一輪一輪接著跑（每輪 24 組）；<b>全市場資料整趟只載入一次</b>，跑完一輪直接接下一輪，不重新載入、不關閉，<b>線圖累積一直跑</b>（已試組合都記住、不重跑）。<b>有比原本更高的組合，就顯示出來就好</b>（最高年化字卡與 KEEP 即時更新，同期 0050 年化作對照；<b>前幾年累計倍數不到同期 0050 一半、且剩餘期間每年翻倍（需年化超過 +100%）也追不上有效門檻的組，每年檢查點提早結束標無效，不用跑完整段；還追得上的組不砍、照常跑完</b>），<b>不停下來，繼續跑，目標是找到最高報酬的組合</b>；<b>你沒有按套用也沒關係，系統先 KEEP 住目前最高這一組</b>，想停隨時按「終止尋優」，停下後再按尋優以目前最高年化為最低要求接續找更高，後面都沒有更高的，按 KEEP 列「回到KEEP住的這一組」就回到那一組條件組合（試過的組合不重跑）。<b>給方向不用先套用</b>：在上方方向欄寫波段／趨勢／成長／籌碼／價值等，或直接寫條件名（例如「不要低波動」），AI 就優先往那個方向挑組合，不會換掉目前最佳的基礎、也不會改動目前策略與報告；只有明寫「成長股波段正式版」或「未命名1最佳候選」才換成該預設版基準。尋優不會自己停：一直跑到你按終止尋優，或系統逐一掃描證明真的沒有沒試過的新組合、或跑出錯誤才停下，並明說原因與累計已試組數；停下後改好條件／方向或匯入資料再按，會接續試沒試過的組合，不重跑。抽樣一時挑不到不算試完，會改系統掃描接著找。一鍵套用預設版會把條件與參數填入上方條件欄，已匯入股價資料庫就直接跑回測；營業利益成長需補充資料庫、稅後淨利成長需歷史基本面，未匯入會明說未納入。AI 快捷選項在下方，由 AI 依目前策略自動生成（含波段與趨勢），不是固定幾項。</p>'+
     (res&&res.baseFixedFlow&&res.baseConds
       ?'<p class="small"><b>固定基礎'+(ao.running?"進行中":"（最近一次）")+'：</b>'+
        esc(freqSwap(res.baseParams&&res.baseParams.rebalance))+'、'+
@@ -33278,13 +33289,76 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     score:tScore,liq:tLiq,keyStop:tKeyStop,keyDate:tKeyDate};
   return out;
 }
+/* ---------- 0050 落後提早結束（King 2026-12-22） ----------
+   「如果在前幾年的報酬已經落後 0050 很多了，未來也追不上
+   的話，也不用再跑了。」口徑明寫、不誤殺：
+   - 只在尋優候選（已有有效門檻＝目前使用／KEEP 較高者）
+     逐日模擬中，每滿一年檢查一次（第 2 年起），剩餘期間
+     至少 1 年才判，避免剩幾個月時年化換算灌水誤殺。
+   - 落後很多＝策略累計倍數不到同期 0050 累計倍數的一半
+     （lagRatio<=0.5，落後幅度至少 50%）。
+   - 追不上＝剩餘年數要追上有效門檻的期末淨值，所需年化
+     超過 +100%（剩餘期間即使每年翻倍也追不上）。
+   兩個條件同時成立才提早結束標無效；只要還追得上
+   （需年化<=100%）或沒落後那麼多，就照常跑完，不砍。
+   追趕目標只用有效門檻期末淨值，不用 0050 期末淨值：
+   門檻低於 0050 時，能超過門檻成為新最佳的組不可因
+   追不上 0050 被誤殺。0050 資料缺漏（無基準值）不判。 */
+var BENCH_LAG_ABORT={minElapsedYears:2,minRemainYears:1,
+  maxLagRatio:0.5,maxRequiredCagr:1.0};
+function benchLagAbortCheck(o){
+  if(!o||!(o.capital>0)||!(o.benchBase>0)||!(o.benchNow>0)||
+     !(o.targetFinalEquity>0)) return null;
+  if(!(o.elapsedYears>=BENCH_LAG_ABORT.minElapsedYears)||
+     !(o.remainYears>=BENCH_LAG_ABORT.minRemainYears)) return null;
+  var stratMultiple=o.value/o.capital;
+  var benchMultiple=o.benchNow/o.benchBase;
+  if(!(benchMultiple>0)) return null;
+  var lagRatio=stratMultiple/benchMultiple;
+  if(!(lagRatio<=BENCH_LAG_ABORT.maxLagRatio)) return null;
+  var requiredCagr=o.value>0
+    ?Math.pow(o.targetFinalEquity/o.value,1/o.remainYears)-1
+    :Infinity;
+  if(!(requiredCagr>BENCH_LAG_ABORT.maxRequiredCagr)) return null;
+  return {kind:"benchLag",stratMultiple:stratMultiple,
+    benchMultiple:benchMultiple,lagRatio:lagRatio,
+    lagPct:1-lagRatio,requiredCagr:requiredCagr,
+    elapsedYears:o.elapsedYears,remainYears:o.remainYears,
+    value:o.value,targetFinalEquity:o.targetFinalEquity};
+}
+function abortNoteText(info,thresholdCagr){
+  if(info&&info.kind==="benchLag"){
+    return "無效搜尋（0050 落後提早結束）：跑到 "+info.date+
+      "（第 "+info.elapsedYears.toFixed(1)+" 年）淨值 "+
+      info.stratMultiple.toFixed(2)+" 倍，同期 0050 "+
+      info.benchMultiple.toFixed(2)+" 倍，累計倍數只有 0050 的 "+
+      Math.round(info.lagRatio*100)+"%（落後 "+
+      Math.round(info.lagPct*100)+"%）；剩 "+
+      info.remainYears.toFixed(1)+" 年要追上有效門檻年化 "+
+      fmtPct(thresholdCagr)+" 的期末淨值，需年化 "+
+      (isFinite(info.requiredCagr)?fmtPct(info.requiredCagr):"無限大")+
+      "，超過每年翻倍（+100%）上限，提早結束，不登記最佳、不 KEEP。"+
+      "還追得上（需年化不超過 +100%）的組不砍、照常跑完。";
+  }
+  return "無效搜尋：試跑中已確定不可能超過有效門檻年化 "+
+    fmtPct(thresholdCagr)+"，提早結束，不登記最佳、不 KEEP。";
+}
 function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
   /* lite：只回淨值數字序列不建交易紀錄，進出場邏輯與一般
      回測完全同一份程式，不另寫一套 */
   var lite=!!(simOpts&&simOpts.lite);
   var abortFinalEquity=(simOpts&&simOpts.abortFinalEquity>0)
     ?simOpts.abortFinalEquity:null;
-  var aborted=false;
+  var abortBenchBase=(simOpts&&simOpts.abortBenchBase>0)
+    ?simOpts.abortBenchBase:null;
+  var abortStartDateInt=(simOpts&&simOpts.abortStartDateInt)
+    ?simOpts.abortStartDateInt:null;
+  var aborted=false, abortInfo=null;
+  /* 下一個年度檢查點日期（日期整數加年，逐日只比整數，
+     不每天算天數差，檢查本身不拖慢模擬） */
+  var nextBenchCheckDateInt=abortStartDateInt
+    ?abortStartDateInt+BENCH_LAG_ABORT.minElapsedYears*10000:null;
+  var lastBenchValue=null;
   function picksAt(dayIdx){
     return typeof picksByReb==="function"
       ?(picksByReb(dayIdx)||[]):(picksByReb[dayIdx]||[]);
@@ -34007,22 +34081,52 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     holdingsDays+=Object.keys(positions).length;
     cashRatioSum+=value>0?cash/value:0;
     days++;
-    /* 有效門檻提早結束：只用數學上確定的上限——剩餘
-       交易日即使每天漲停 10% 也追不上所需期末淨值，或
-       未來已無取股、持股就算漲到未來最高價也追不上，
-       才結束該組。不依前期年化猜測，不誤殺後段翻升。 */
-    if(abortFinalEquity&&dayIdx<endIdx&&(dayIdx%20===0)){
-      var remain=endIdx-dayIdx;
-      var hopeless=value*Math.pow(1.10,remain)<abortFinalEquity;
-      if(!hopeless&&!hasFuturePicks(dayIdx)){
-        var optimistic=cash;
-        Object.keys(positions).forEach(function(sym){
-          var pos=positions[sym];
-          optimistic+=pos.shares*suffixMaxPrice(pos);
-        });
-        hopeless=optimistic<abortFinalEquity;
+    /* 有效門檻提早結束，兩種判定：
+       一、數學上確定追不上：剩餘交易日即使每天漲停 10%
+       也追不上所需期末淨值，或未來已無取股、持股就算漲
+       到未來最高價也追不上。
+       二、0050 落後提早結束（King 2026-12-22）：每滿一年
+       檢查一次，前幾年累計倍數不到同期 0050 一半，且剩
+       餘期間即使每年翻倍（需年化超過 +100%）也追不上
+       有效門檻期末淨值，才結束標無效；還追得上的組不
+       砍、照常跑完。口徑見 benchLagAbortCheck 註解。 */
+    if(abortFinalEquity&&dayIdx<endIdx){
+      if(cal.bench&&cal.bench[dayIdx]>0)
+        lastBenchValue=cal.bench[dayIdx];
+      if(abortBenchBase&&abortStartDateInt&&
+         dateInt>=nextBenchCheckDateInt){
+        nextBenchCheckDateInt+=10000;
+        var elapsedYears=diffDaysInt(dateInt,abortStartDateInt)/365.25;
+        {
+          var lagHit=benchLagAbortCheck({
+            value:value,capital:cfg.capital,
+            benchBase:abortBenchBase,benchNow:lastBenchValue,
+            targetFinalEquity:abortFinalEquity,
+            elapsedYears:elapsedYears,
+            remainYears:diffDaysInt(cal.dates[endIdx],dateInt)/365.25});
+          if(lagHit){
+            lagHit.date=dateStr;
+            aborted=true; abortInfo=lagHit; break;
+          }
+        }
       }
-      if(hopeless){ aborted=true; break; }
+      if(dayIdx%20===0){
+        var remain=endIdx-dayIdx;
+        var hopeless=value*Math.pow(1.10,remain)<abortFinalEquity;
+        if(!hopeless&&!hasFuturePicks(dayIdx)){
+          var optimistic=cash;
+          Object.keys(positions).forEach(function(sym){
+            var pos=positions[sym];
+            optimistic+=pos.shares*suffixMaxPrice(pos);
+          });
+          hopeless=optimistic<abortFinalEquity;
+        }
+        if(hopeless){
+          aborted=true;
+          abortInfo={kind:"impossible",date:dateStr};
+          break;
+        }
+      }
     }
   }
   var endDateInt=cal.dates[endIdx];
@@ -34044,7 +34148,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
   trades.sort(function(a,b){ return a.date<b.date?1:(a.date>b.date?-1:0); });
   if(aborted) holdings=[];
   return { equity:equity,trades:trades,holdings:holdings,
-    aborted:aborted,
+    aborted:aborted,abortInfo:abortInfo,
     avgHoldings:days?holdingsDays/days:0, avgCashRatio:days?cashRatioSum/days:0,
     avgHoldDays:holdDaysList.length?
       holdDaysList.reduce(function(a,b){return a+b;},0)/holdDaysList.length:null,
@@ -34105,12 +34209,13 @@ function pickCalendarSymbol(summaries){
 var optMaskCache={ctxKey:null,gridIdx:null,gridDates:null,
   stocks:null,masks:{},order:[],bytes:0,closeArr:null,
   validArr:null,scoreArrs:{},liqArr:null,liqThresh:{},
-  stats:{built:0,hits:0,evals:0,noTradeSkip:0,aborted:0}};
+  stats:{built:0,hits:0,evals:0,noTradeSkip:0,aborted:0,benchLagAborted:0}};
 function optMaskStats(){
   return {built:optMaskCache.stats.built,hits:optMaskCache.stats.hits,
     evals:optMaskCache.stats.evals,
     noTradeSkip:optMaskCache.stats.noTradeSkip,
     aborted:optMaskCache.stats.aborted,
+    benchLagAborted:optMaskCache.stats.benchLagAborted||0,
     masks:Object.keys(optMaskCache.masks).length,
     bytes:optMaskCache.bytes};
 }
@@ -34458,25 +34563,45 @@ function runBacktestCore(opts){
       var cal={dates:calDates.slice(0,endIdx+1),bench:bench?bench.slice(0,endIdx+1):null};
       /* 有效門檻提早結束（King 定版：低於目前使用報酬＝
          無效搜尋）：門檻年化換算所需期末淨值，模擬中一旦
-         數學上確定追不上就提早結束該組、標無效。只用確定
-         上限（剩餘交易日每日漲停 10%、或無未來取股時持股
-         未來最高價），不用前期年化啟發式砍組，不誤殺後段
-         翻升的組。 */
+         確定追不上就提早結束該組、標無效。判定有兩種：
+         數學確定上限（剩餘交易日每日漲停 10%、或無未來
+         取股時持股未來最高價），與 0050 落後判定（每滿
+         一年檢查，累計倍數不到同期 0050 一半且剩餘期間
+         每年翻倍也追不上門檻，見 benchLagAbortCheck）。
+         0050 基準值與淨值期初列同一天對齊；基準缺漏時
+         往後找第一個有值日（落後幅度只會低估、不誤殺），
+         整段沒有 0050 資料就不做落後判定。 */
       var simOpts=null;
       if(opts.abortCagr!=null&&isFinite(opts.abortCagr)&&
           opts.abortCagr>-1){
         var baseInt=rebIdxList[0]>0?calDates[rebIdxList[0]-1]
           :calDates[rebIdxList[0]];
-        if(cfg.start&&intToDateStr(baseInt)<cfg.start)
+        var benchBaseIdx=rebIdxList[0]>0?rebIdxList[0]-1:rebIdxList[0];
+        if(cfg.start&&intToDateStr(baseInt)<cfg.start){
           baseInt=ymdIntFromStr(cfg.start);
+          benchBaseIdx=rebIdxList[0];
+        }
         var yearsAll=Math.max(diffDaysInt(calDates[endIdx],baseInt)/
           365.25,1/365.25);
+        var benchBaseVal=null;
+        if(bench){
+          for(var bbi=benchBaseIdx;bbi<=endIdx;bbi++){
+            if(bench[bbi]>0){ benchBaseVal=bench[bbi]; break; }
+          }
+        }
         simOpts={abortFinalEquity:cfg.capital*
-          Math.pow(1+opts.abortCagr,yearsAll)};
+            Math.pow(1+opts.abortCagr,yearsAll),
+          abortBenchBase:benchBaseVal,
+          abortStartDateInt:baseInt};
       }
       var sim=simOverride||simulateBacktest(cal,rebIdxList,
         picksByReb,seriesMap,cfg,simOpts);
-      if(sim.aborted) optMaskCache.stats.aborted++;
+      if(sim.aborted){
+        optMaskCache.stats.aborted++;
+        if(sim.abortInfo&&sim.abortInfo.kind==="benchLag")
+          optMaskCache.stats.benchLagAborted=
+            (optMaskCache.stats.benchLagAborted||0)+1;
+      }
       var avgEligible=eligibleCounts.length?
         eligibleCounts.reduce(function(a,b){return a+b;},0)/eligibleCounts.length:0;
       var result={ equity:sim.equity,trades:sim.trades,holdings:sim.holdings,
@@ -34514,6 +34639,7 @@ function runBacktestCore(opts){
           keyExitMaDays:cfg.keyExitMaDays,
           fourDigitOnly:cfg.fourDigitOnly, minClose:cfg.minClose,
           noTradeFast:!!sim.noTradeFast, aborted:!!sim.aborted,
+          abortInfo:sim.abortInfo||null,
           used:cfg.used.map(function(c){return condLabel(c,cfg.params);}),
           skipped:cfg.skipped.map(function(x){return condLabel(x.cond,cfg.params)+"（"+x.reason+"）";}),
           definitions:btDefinitions(cfg) } };
