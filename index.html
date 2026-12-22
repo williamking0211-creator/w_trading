@@ -2227,7 +2227,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-12">2026.12.22-12</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-13">2026.12.22-13</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2259,7 +2259,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-12">2026.12.22-12</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-13">2026.12.22-13</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -12089,7 +12089,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.22-12";
+var APP_VERSION="2026.12.22-13";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -15664,6 +15664,46 @@ function optPairCandidates(opts){
     }
     return genes;
   }
+  /* 一組加入條件是否可跑且沒試過：抽樣與系統掃描共用同一
+     檢查（避開方向、同族只留一個、固定條件不可被違反、
+     資料支援、已試不重跑），兩邊口徑一致。 */
+  function tryAddedIds(addedIds,source){
+    if(!addedIds.length||addedIds.length>maxAdd) return false;
+    var famSeen2={};
+    for(var ai=0;ai<addedIds.length;ai++){
+      if(avoidIds[addedIds[ai]]) return false;
+      var fam2=familyOf(addedIds[ai]);
+      if(fam2&&famSeen2[fam2]) return false;
+      if(fam2) famSeen2[fam2]=true;
+    }
+    var conds=cloneCondList(original.conditions);
+    addedIds.forEach(function(id){
+      conds.push(optAddedCondition(id)); });
+    var params=Object.assign({},original.params);
+    delete params.sortBy; delete params.sortSeed;
+    optApplyAddedDefaults(conds,params,originalIds);
+    var cand={
+      name:source+"・固定原條件＋加入 "+
+        addedIds.map(function(id){
+          return "「"+condLabel(optAddedCondition(id),params)+"」";
+        }).join("＋"),
+      conditions:conds,params:params,
+      mutations:addedIds.slice(),addedIds:addedIds.slice(),
+      _genome:{t:"c",ids:addedIds.slice()},_source:source};
+    if(candidateFixedViolation(cand,original.conditions,
+         original.params)) return false;
+    restoreFixedOnCandidate(cand,original.conditions,
+      original.params);
+    if(opts.allowedFn&&!opts.allowedFn(cand)) return false;
+    var sg=opts.sigFn(cand);
+    if(!sg||!sg.sig||!sg.usedOk) return false;
+    var h=optHashText(sg.sig);
+    if(triedSet[h]){ skippedTried++; return false; }
+    cand._sig=sg.sig;
+    sources[source]=(sources[source]||0)+1;
+    candidates.push(cand);
+    return true;
+  }
   while(candidates.length<count&&attempts<400&&maxAdd>0&&
         poolIds.length){
     attempts++;
@@ -15677,36 +15717,107 @@ function optPairCandidates(opts){
     exclude[hg.key]=true;
     var addedIds=poolIds.filter(function(id,j){
       return hg.genes[j]===1; });
-    if(!addedIds.length||addedIds.length>maxAdd) continue;
-    var conds=cloneCondList(original.conditions);
-    addedIds.forEach(function(id){
-      conds.push(optAddedCondition(id)); });
-    var params=Object.assign({},original.params);
-    delete params.sortBy; delete params.sortSeed;
-    optApplyAddedDefaults(conds,params,originalIds);
-    var cand={
-      name:hg.source+"・固定原條件＋加入 "+
-        addedIds.map(function(id){
-          return "「"+condLabel(optAddedCondition(id),params)+"」";
-        }).join("＋"),
-      conditions:conds,params:params,
-      mutations:addedIds.slice(),addedIds:addedIds.slice(),
-      _genome:{t:"c",ids:addedIds.slice()},_source:hg.source};
-    if(candidateFixedViolation(cand,original.conditions,
-         original.params)) continue;
-    restoreFixedOnCandidate(cand,original.conditions,
-      original.params);
-    if(opts.allowedFn&&!opts.allowedFn(cand)) continue;
-    var s=opts.sigFn(cand);
-    if(!s||!s.sig||!s.usedOk) continue;
-    var h=optHashText(s.sig);
-    if(triedSet[h]){ skippedTried++; continue; }
-    cand._sig=s.sig;
-    sources[hg.source]=(sources[hg.source]||0)+1;
-    candidates.push(cand);
+    tryAddedIds(addedIds,hg.source);
+  }
+  /* 系統接續掃描（King 2026-12-22「怎麼不跑了」查修）：
+     以前貝氏＋遺傳抽樣挑不到沒試過的組合（抽樣集中在
+     同幾組、方向偏好把範圍縮小、或嘗試次數用完），就
+     直接宣告「子集接近試完」停下——那是誤判，沒試過的
+     組合可能還很多。現在抽樣挑不到時改逐一掃描所有
+     可加入子集找沒試過的：先掃含方向偏好條件的，掃完
+     沒有再掃其他組合（避開方向照樣不加入）；真的全部
+     掃完都沒有，才算試完並明說原因。掃描有檢查上限
+     保護瀏覽器不卡死，撞到上限不算試完，下一輪換
+     掃描順序接著掃，不自己停。 */
+  var scanChecked=0,scanCapped=false,scanCompleted=false;
+  var eligibleIds=poolIds.filter(function(id){
+    return !avoidIds[id]; });
+  if(candidates.length<count&&maxAdd>0&&eligibleIds.length){
+    var scanOrder=eligibleIds.slice();
+    for(var si=scanOrder.length-1;si>0;si--){
+      var sj=Math.floor(rng()*(si+1));
+      var stmp=scanOrder[si]; scanOrder[si]=scanOrder[sj];
+      scanOrder[sj]=stmp;
+    }
+    var hasPrefer=eligibleIds.some(function(id){
+      return !!preferIds[id]; });
+    var passes=hasPrefer?[true,false]:[null];
+    var SCAN_CAP=12000;
+    for(var pi=0;pi<passes.length&&
+        candidates.length<count&&!scanCapped;pi++){
+      var requirePrefer=passes[pi];
+      var maxSize=Math.min(maxAdd,scanOrder.length);
+      for(var size=1;size<=maxSize&&
+          candidates.length<count&&!scanCapped;size++){
+        var idxs=[];
+        for(var ii=0;ii<size;ii++) idxs.push(ii);
+        while(true){
+          var subIds=idxs.map(function(ix){
+            return scanOrder[ix]; });
+          var famSeen3={},famOk=true,hasPref=false;
+          subIds.forEach(function(id){
+            var f3=familyOf(id);
+            if(f3&&famSeen3[f3]) famOk=false;
+            if(f3) famSeen3[f3]=true;
+            if(preferIds[id]) hasPref=true;
+          });
+          if(famOk&&(requirePrefer===null||
+             hasPref===requirePrefer)){
+            scanChecked++;
+            if(scanChecked>SCAN_CAP){ scanCapped=true; break; }
+            tryAddedIds(subIds,requirePrefer===false
+              ?"系統接續掃描（方向偏好組合已試完，改掃其他組合）"
+              :"系統接續掃描");
+            if(candidates.length>=count) break;
+          }
+          var pos=size-1;
+          while(pos>=0&&
+                idxs[pos]===scanOrder.length-size+pos) pos--;
+          if(pos<0) break;
+          idxs[pos]++;
+          for(var pj=pos+1;pj<size;pj++)
+            idxs[pj]=idxs[pj-1]+1;
+        }
+      }
+    }
+    scanCompleted=!scanCapped&&candidates.length<count;
+  }
+  var exhaustedProven=candidates.length<count&&!scanCapped&&
+    (maxAdd<=0||!poolIds.length||!eligibleIds.length||
+     scanCompleted);
+  var exhaustedReason="";
+  if(exhaustedProven){
+    if(maxAdd<=0)
+      exhaustedReason="原本固定條件已有 "+
+        original.conditions.length+" 個，達條件上限 "+
+        MAX_CONDITIONS+" 個，沒有空位可再加入新條件"+
+        "（你選的固定條件不可拿掉，所以這一趟沒有新組合"+
+        "可試；要繼續找，先在條件格拿掉一個條件留出空位，"+
+        "或改固定條件，再按開始條件組合優化）";
+    else if(!poolIds.length)
+      exhaustedReason="目前資料支援範圍內沒有可加入的其他"+
+        "條件（缺資料的條件不進組合池，不假裝有跑；匯入"+
+        "更多資料庫後再按，會接續試沒試過的組合）";
+    else if(!eligibleIds.length)
+      exhaustedReason="方向欄避開了組合池裡全部 "+
+        poolIds.length+" 個可加入條件，沒有組合可試"+
+        "（改方向欄、拿掉避開的寫法後再按，會接續試"+
+        "沒試過的組合）";
+    else
+      exhaustedReason="系統接續掃描已逐一檢查全部 "+
+        scanChecked+" 種可加入子集（可加入條件 "+
+        eligibleIds.length+" 個、每組加入 1–"+
+        Math.min(maxAdd,eligibleIds.length)+" 個），每一種"+
+        "不是已試過就是不符合固定條件／資料支援，真的"+
+        "沒有沒試過的新組合（改原本固定條件或匯入更多"+
+        "資料庫後再按，會接續試沒試過的組合，不重複）";
   }
   return {candidates:candidates,skippedTried:skippedTried,
     attempts:attempts,poolSize:poolIds.length,sources:sources,
+    maxAdd:maxAdd,eligibleSize:eligibleIds.length,
+    scanChecked:scanChecked,scanCapped:scanCapped,
+    exhaustedProven:exhaustedProven,
+    exhaustedReason:exhaustedReason,
     historyN:history.filter(function(e){
       return e.y!=null&&isFinite(e.y); }).length};
 }
@@ -16345,8 +16456,11 @@ function stopAiOptimization(){
    卡、即時走勢圖即時更新），不停下來，繼續跑，目標是
    找到最高報酬的組合；使用者隨時可按「終止尋優」停下。
    不再有「找到更好就停」，也不再有連續 10 輪沒新最佳／
-   跑滿 50 輪的安全上限自己停——只在使用者終止、可排列
-   組合的新子集接近試完、或跑出錯誤時才停下明說。
+   跑滿 50 輪的安全上限自己停——只在使用者終止、系統
+   掃描證明真的沒有沒試過的新組合、或跑出錯誤時才
+   停下明說原因與累計已試組數，並可接續不重跑。
+   抽樣挑不到不算試完（2026-12-22 查修）：先逐一掃描
+   所有可加入子集找沒試過的，掃不完下一輪換順序接著掃。
    最低要求取「開始時目前最佳年化」與「KEEP 住的年化」
    兩者較高的一個（原本的水準）；高於它的才算比原本高、
    才顯示並更新 KEEP，之後以新最高為基礎繼續往上找。
@@ -16397,15 +16511,25 @@ function runAiOptimization(st,direction,opts){
     if(prefix) ui.aiOpt.note=prefix+(ui.aiOpt.note||"");
     renderContent();
   }
+  function triedCountText(){
+    var r=ui.aiOpt.results;
+    if(r&&r.triedTotal!=null)
+      return "累計已試 "+r.triedTotal+" 組";
+    if(r&&r.rows&&r.rows.length)
+      return "這一趟已跑 "+r.rows.length+" 列（含基準版）";
+    return "已試組合都記住了";
+  }
   function round(){
     var p;
     /* 同一趟第幾輪：下一輪接續時不關閉、不重新載入資料、
        線圖累積一直跑（King 定版），Once 靠這個分辨。 */
     opts._roundNo=goal.roundsDone+1;
     try{ p=runAiOptimizationOnce(st,direction,opts); }
-    catch(e){ finishAuto("自動優化沒有跑成："+
+    catch(e){ finishAuto("先停下（出錯）："+
       ((e&&e.message)||"未知錯誤")+
-      "。已試組合與最佳版都記住了，再按一次會接續試"+
+      "。這次自動跑了 "+goal.roundsDone+" 輪，"+
+      triedCountText()+"，已試組合與最佳版都記住了；"+
+      "處理好後再按「開始條件組合優化」會接續試"+
       "沒試過的組合，不重複。"); return Promise.resolve(); }
     if(opts.onResults) opts.onResults(ui.aiOpt.results);
     return p.then(function(){
@@ -16413,12 +16537,20 @@ function runAiOptimization(st,direction,opts){
       var res=ui.aiOpt.results;
       if(res&&res.roundFailed){
         var failNote=res.roundFailed; delete res.roundFailed;
-        finishAuto("先停下："+failNote+
-          "這一趟累積的線圖與已試組合都保留著，處理好後再按"+
+        finishAuto("先停下（出錯）："+failNote+
+          "這次自動跑了 "+goal.roundsDone+" 輪，"+
+          triedCountText()+
+          "，這一趟累積的線圖與已試組合都保留著，處理好後再按"+
           "「開始條件組合優化」會接續試沒試過的組合，不重複。");
         return; }
       if(!res||!res.rows||!res.rows.length){
-        finishAuto(""); return; }
+        finishAuto("先停下（出錯）：這一輪沒有產生任何結果列"+
+          (ui.aiOpt.note?"（"+ui.aiOpt.note+"）":"")+
+          "。這次自動跑了 "+goal.roundsDone+" 輪，"+
+          triedCountText()+
+          "，已試組合與最佳版都記住了；再按「開始條件"+
+          "組合優化」會接續試沒試過的組合，不重複。");
+        return; }
       var bench=aiOptBenchCagr(res), best=aiOptBestCagr(res);
       if(goal.startBestCagr==null&&res.startBestCagr!=null)
         goal.startBestCagr=res.startBestCagr;
@@ -16472,15 +16604,37 @@ function runAiOptimization(st,direction,opts){
         return;
       }
       if(res.exhausted){
-        finishAuto("先停下：可排列組合的新條件子集已接近試完"+
-          "（目前固定條件與資料支援範圍內），目前最高年化 "+
+        finishAuto("先停下（組合真的試完）："+
+          (res.exhaustedReason||
+           "可排列組合的新條件子集已接近試完"+
+           "（目前固定條件與資料支援範圍內）")+
+          "。這次自動跑了 "+goal.roundsDone+" 輪，"+
+          triedTxt+"，目前最高年化 "+
           (best!=null?fmtPct(best):"—"+aiOptNoBestText(res))+
           (bench!=null?"，同期 0050 年化（"+period+"）"+
             fmtPct(bench)+"（只作對照）":"")+
           "。"+betterTxt+keepTxt+
-          "改原本固定條件或匯入更多資料庫後再按，會接續"+
-          "試沒試過的組合，不重複。");
+          "改好條件／方向或匯入更多資料庫後，按「開始"+
+          "條件組合優化」或字卡「繼續優化」會接續檢查並"+
+          "試沒試過的組合，試過的不重跑。");
         return;
+      }
+      if(res.scanRetry&&!ui.aiOpt.stopRequested){
+        /* 抽樣集中、系統掃描撞到檢查上限：不算試完，
+           不停，下一輪換掃描順序接著找沒試過的組合。 */
+        ui.aiOpt.note="條件尋優進行中（找最高報酬組合）："+
+          "已跑完 "+goal.roundsDone+" 輪（"+triedTxt+
+          "），目前最高年化 "+
+          (best!=null?fmtPct(best):"—"+aiOptNoBestText(res))+
+          "。"+betterTxt+
+          "這一輪挑組合的抽樣太集中、系統掃描還沒掃完，"+
+          "不算試完，正在自動接著跑第 "+
+          (goal.roundsDone+1)+" 輪換順序接著掃沒試過的"+
+          "組合；不會因連續沒新最佳或回合數自己停，"+
+          "想停隨時按「終止尋優」，停下後再按接續、"+
+          "不重複已試。";
+        renderContent();
+        return tick().then(round);
       }
       if(best!=null&&(goal.lastBest==null||
          best>goal.lastBest+1e-9))
@@ -16521,10 +16675,13 @@ function runAiOptimization(st,direction,opts){
       renderContent();
       return tick().then(round);
     }).catch(function(e){
-      finishAuto("自動優化沒有跑成："+
+      finishAuto("先停下（出錯）："+
         ((e&&e.message)||"未知錯誤")+
-        "。已試組合與最佳版都記住了，再按一次會接續試"+
-        "沒試過的組合，不重複。");
+        "。這次自動跑了 "+goal.roundsDone+" 輪，"+
+        triedCountText()+
+        "，已試組合與最佳版都記住了；處理好後再按"+
+        "「開始條件組合優化」會接續試沒試過的組合，"+
+        "不重複。");
     });
   }
   return round();
@@ -17164,7 +17321,21 @@ function runAiOptimizationOnce(st,direction,opts){
             }});
           skippedTriedTotal+=gen.skippedTried;
           if(!gen.candidates.length){
-            ui.aiOpt.results.exhausted=true;
+            /* 只有系統掃描證明真的沒有沒試過的組合才停
+               （King 定版）；抽樣集中／掃描撞上限不算
+               試完，標記下一輪換順序接著掃，不自己停，
+               也不因連續沒新最佳或回合數停。 */
+            if(gen.exhaustedProven){
+              ui.aiOpt.results.exhausted=true;
+              ui.aiOpt.results.exhaustedReason=
+                gen.exhaustedReason||"";
+              ui.aiOpt.results.exhaustedInfo={
+                poolSize:gen.poolSize,maxAdd:gen.maxAdd,
+                eligibleSize:gen.eligibleSize,
+                scanChecked:gen.scanChecked};
+            }else{
+              ui.aiOpt.results.scanRetry=true;
+            }
             return Promise.resolve();
           }
           var cand=gen.candidates[0];
@@ -17368,7 +17539,20 @@ function runAiOptimizationOnce(st,direction,opts){
       (ui.aiOpt.autoGoal
         ?"；全市場資料整趟只載入一次，線圖累積一直跑、"+
          "不關閉重開":"")+"。";
-    var note=pairNote+(bestIdx<0
+    var note=pairNote+
+      (!ui.aiOpt.autoGoal&&ui.aiOpt.results.exhausted
+        ?"先停下（組合真的試完）："+
+         (ui.aiOpt.results.exhaustedReason||"")+
+         "累計已試 "+bucket.tried.length+" 組；改好條件／"+
+         "方向或匯入更多資料庫後再按，會接續試沒試過的"+
+         "組合，不重複。"
+        :"")+
+      (!ui.aiOpt.autoGoal&&ui.aiOpt.results.scanRetry
+        ?"這一輪挑組合的抽樣太集中、系統掃描還沒掃完，"+
+         "不算試完；累計已試 "+bucket.tried.length+
+         " 組，再按「開始條件組合優化」會換掃描順序"+
+         "接續找沒試過的組合，不重跑。"
+        :"")+(bestIdx<0
       ?(ui.aiOpt.results.rows.some(function(x){return x.status==="notrade";})
         ?"全部組合都無交易、跑不出資料：不是年化 0% 的成績，而是沒有股票同時符合全部條件（或現金不足買滿設定股數）。請先放寬原本固定條件再跑。"
         :"沒有組合成功跑出指標（多半是資料未匯入或期間太短）。")
@@ -24481,7 +24665,7 @@ function aiOptResultsHTML(st,res,running){
             'data-ai-continue-opt="1" '+
             'aria-label="繼續優化：不用先套用，以KEEP年化為最低要求'+
             '接續找更高，試過的組合不重跑"'+
-            ((busy||exhausted)?' aria-disabled="true"':"")+'>'+
+            (busy?' aria-disabled="true"':"")+'>'+
             '繼續優化（找更高年化）</button>'+
             (keepTop
               ?'<button type="button" class="btn" '+
@@ -24491,9 +24675,13 @@ function aiOptResultsHTML(st,res,running){
               :"")+
             '<span class="bc-continue-note">'+
             (exhausted
-              ?'可排列組合的新條件子集已接近試完（目前固定條件與'+
-               '資料支援範圍內），先改原本固定條件或匯入更多資料庫，'+
-               '再繼續優化；試過的組合都記住了，不會重跑。'+
+              ?'組合真的試完了：'+esc(res.exhaustedReason||
+                 '可排列組合的新條件子集已接近試完（目前固定條件與'+
+                 '資料支援範圍內）')+
+               (res.triedTotal!=null
+                 ?'累計已試 '+res.triedTotal+' 組。':"")+
+               '改好條件／方向或匯入更多資料庫後，按「繼續優化」'+
+               '會接續檢查並試沒試過的組合，試過的不重跑。'+
                (keepTop?'KEEP 住的年化 '+fmtPct(floorCagr)+
                  ' 這一組還在，按「回到KEEP住的這一組」就回得去。':"")
               :(running
@@ -24567,7 +24755,7 @@ function aiOptPanelHTML(st){
     '<div class="gemini-head"><h3>條件組合優化</h3>'+
     '<span class="gemini-status'+((ao.running||ao.autoGoal)?" on":"")+'">'+
     ((ao.running||ao.autoGoal)?"貝氏＋遺傳真跑中…（同一趟接續，不重新載入）":"原條件固定，貝氏＋遺傳挑其他條件")+'</span></div>'+
-    '<p><b>條件組合優化</b>：原本條件整組固定，AI 把其他條件以不同子集加進來逐組真回測，按一次自動一輪一輪接著跑（每輪 24 組）；<b>全市場資料整趟只載入一次</b>，跑完一輪直接接下一輪，不重新載入、不關閉，<b>線圖累積一直跑</b>（已試組合都記住、不重跑）。<b>有比原本更高的組合，就顯示出來就好</b>（最高年化字卡與 KEEP 卡即時更新，同期 0050 年化只作對照），<b>不停下來，繼續跑，目標是找到最高報酬的組合</b>；<b>你沒有按套用也沒關係，系統先 KEEP 住目前最高這一組</b>，想停隨時按「終止尋優」，停下後再按尋優以目前最高年化為最低要求接續找更高，後面都沒有更高的，按下方 KEEP 卡「回到KEEP住的這一組」就回到那一組條件組合（試過的組合不重跑）。<b>給方向不用先套用</b>：在下方方向欄寫波段／趨勢／成長／籌碼／價值等，或直接寫條件名（例如「不要低波動」），AI 就優先往那個方向挑組合，不會換掉目前最佳的基礎、也不會改動目前策略與報告；只有明寫「成長股波段正式版」或「未命名1最佳候選」才換成該預設版基準。尋優不會自己停：一直跑到你按終止尋優，或可排列組合的新條件子集接近試完才停下明說。</p>'+
+    '<p><b>條件組合優化</b>：原本條件整組固定，AI 把其他條件以不同子集加進來逐組真回測，按一次自動一輪一輪接著跑（每輪 24 組）；<b>全市場資料整趟只載入一次</b>，跑完一輪直接接下一輪，不重新載入、不關閉，<b>線圖累積一直跑</b>（已試組合都記住、不重跑）。<b>有比原本更高的組合，就顯示出來就好</b>（最高年化字卡與 KEEP 卡即時更新，同期 0050 年化只作對照），<b>不停下來，繼續跑，目標是找到最高報酬的組合</b>；<b>你沒有按套用也沒關係，系統先 KEEP 住目前最高這一組</b>，想停隨時按「終止尋優」，停下後再按尋優以目前最高年化為最低要求接續找更高，後面都沒有更高的，按下方 KEEP 卡「回到KEEP住的這一組」就回到那一組條件組合（試過的組合不重跑）。<b>給方向不用先套用</b>：在下方方向欄寫波段／趨勢／成長／籌碼／價值等，或直接寫條件名（例如「不要低波動」），AI 就優先往那個方向挑組合，不會換掉目前最佳的基礎、也不會改動目前策略與報告；只有明寫「成長股波段正式版」或「未命名1最佳候選」才換成該預設版基準。尋優不會自己停：一直跑到你按終止尋優，或系統逐一掃描證明真的沒有沒試過的新組合、或跑出錯誤才停下，並明說原因與累計已試組數；停下後改好條件／方向或匯入資料再按，會接續試沒試過的組合，不重跑。抽樣一時挑不到不算試完，會改系統掃描接著找。</p>'+
     (res&&res.baseFixedFlow&&res.baseConds
       ?'<p class="small"><b>固定基礎'+(ao.running?"進行中":"（最近一次）")+'：</b>'+
        esc(freqSwap(res.baseParams&&res.baseParams.rebalance))+'、'+
@@ -31043,11 +31231,10 @@ function continueAiOptimization(st,res){
     toast("還沒有優化結果可以繼續，先按「開始條件組合優化」跑一次");
     return;
   }
-  if(res.exhausted){
-    toast("可排列組合的新條件子集已接近試完，改原本固定條件或"+
-      "匯入更多資料庫後再繼續優化");
-    return;
-  }
+  /* 已試完也讓繼續優化按得下去（King 定版可接續）：
+     改了條件／方向或匯入資料後按它會重新檢查並接續
+     試沒試過的組合；什麼都沒改也會明說停下原因與
+     累計已試組數，不是一顆按了沒反應的按鈕。 */
   var dirInp=document.getElementById("aiOptDirection");
   var direction=dirInp?dirInp.value:(ui.aiOpt.direction||"");
   if(res.baseFixedFlow&&res.baseConds&&res.baseConds.length){
