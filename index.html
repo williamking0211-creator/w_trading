@@ -2621,7 +2621,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-19">2026.12.23-19</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-20">2026.12.23-20</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2653,7 +2653,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-19">2026.12.23-19</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-20">2026.12.23-20</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -6135,6 +6135,10 @@ function displayPairs(st){
       var r=holdRowBySym[x.symbol];
       if(r){
         if(r.price!=null) x.sellPrice=r.price;
+        /* 回測期末價（淨值末端用的價）另存：現價日比淨值
+           末日新時，兩價差額是對帳差額的已知組成，不可
+           跟真對不起來混在一起（King 2026-12-23 報告查核） */
+        x.endPrice=(r.h&&r.h.price!=null)?r.h.price:null;
         if(r.basePrice!=null) x.buyPrice=r.basePrice;
         if(r.entryDate) x.buyDate=r.entryDate;
         x.priceDate=r.priceDate||holdEndDate(st);
@@ -6234,6 +6238,12 @@ function monthlyTradeAmounts(st,m){
     });
   }
   var openCount=0, openGainKnown=0, openKnownCount=0, openMissing=0;
+  /* 對帳已知組成（King 2026-12-23 報告查核）：未實現已先扣
+     預估賣出成本、淨值市值還沒扣，這筆成本本來就會出現在
+     淨值與交易合計的差額裡；現價日比淨值末日新時，期末價
+     與現價的差額也一樣。兩項另計供拆解，不誤報對不起來。 */
+  var openSellCost=0, openSellCostKnown=0, openEndPriceDiff=0,
+    openEndPriceKnown=0;
   pairs.forEach(function(x){
     /* 持有中未實現不算進每月（King 定版）：只另計檔數與
        未實現合計供拆解，賣出後才照賣出月份進每月 */
@@ -6242,6 +6252,11 @@ function monthlyTradeAmounts(st,m){
       if(x.pnl!=null&&isFinite(x.pnl)){
         openGainKnown+=x.pnl; openKnownCount++; }
       else openMissing++;
+      if(x.sellCostAmt!=null&&isFinite(x.sellCostAmt)){
+        openSellCost+=x.sellCostAmt; openSellCostKnown++; }
+      if(x.endPrice!=null&&x.sellPrice!=null&&x.qty>0){
+        openEndPriceDiff+=x.qty*(x.endPrice-x.sellPrice);
+        openEndPriceKnown++; }
       return;
     }
     /* 已平倉已含在彙總裡，不重複加 */
@@ -6299,6 +6314,10 @@ function monthlyTradeAmounts(st,m){
     openCount:openCount,
     openGain:openKnownCount>0?openGainKnown:null,
     openMissing:openMissing,
+    openSellCost:openSellCostKnown>0?openSellCost:null,
+    openSellCostMissing:openCount-openSellCostKnown,
+    openEndPriceDiff:openEndPriceKnown>0?openEndPriceDiff:null,
+    openEndPriceMissing:openCount-openEndPriceKnown,
     allGain:(total.knownCount>0||openKnownCount>0)
       ?total.known+openGainKnown:null,
     byKey:byKey,byYear:byYear,total:total,monthsTotal:monthsTotal,
@@ -6894,12 +6913,13 @@ function monthlyHTML(st,m){
   /* 淨值末端（含持有中市值）與已平倉合計的差額應約等於
      持有中未實現；即時估值時淨值末端用估值點對帳，
      不拿昨收淨值比今天損益誤報差額（King 2026-12-22） */
+  var equityEndRaw=null;
   if(m&&m.live&&m.rows.length&&amts.basis)
-    equityEndScaled=m.rows[m.rows.length-1].value*
-      (amts.basis.scale||1);
+    equityEndRaw=m.rows[m.rows.length-1].value;
   else if(st.equity&&st.equity.length&&amts.basis)
-    equityEndScaled=st.equity[st.equity.length-1].value*
-      (amts.basis.scale||1);
+    equityEndRaw=st.equity[st.equity.length-1].value;
+  if(equityEndRaw!=null)
+    equityEndScaled=equityEndRaw*(amts.basis.scale||1);
   if(equityEndScaled!=null&&t.gain!=null)
     reconDiff=equityEndScaled-(amts.capital+t.gain);
   var total='<div class="month-detail backtest-total">'+
@@ -6917,33 +6937,81 @@ function monthlyHTML(st,m){
   '</div>';
   var rLines=[];
   if(reconDiff!=null){
-    /* 淨值總損益（含持有中未實現）－已平倉合計 ≈ 持有中
-       未實現，這是口徑差不是錯誤；扣掉未實現後還差很多
-       才警示重跑 */
+    /* 淨值總損益（含持有中未實現）－已平倉合計的拆解
+       （King 2026-12-23 報告查核：差 +4,414,932、未實現
+       +4,344,581、其餘 +74,651 被寫成對不起來）。恆等式：
+       差額＝未實現＋持有中預估賣出成本（未實現已先扣、
+       淨值市值還沒扣）＋期末價與現價差額（現價日比淨值
+       末日新）＋淨值起始縮放差＋已平倉引擎損益與顯示
+       重算差。已知組成逐項列出，扣完還剩超過容忍值才
+       警示重跑，不把口徑差誤報成錯誤。 */
     var residual=amts.openGain!=null
       ?reconDiff-amts.openGain:reconDiff;
     var reconTol=Math.max(1,amts.capital*0.001);
+    var parts=[], explained=0;
+    if(amts.openSellCost!=null&&Math.abs(amts.openSellCost)>1){
+      parts.push('持有中預估賣出成本 '+
+        fmtSignedMoney(amts.openSellCost)+
+        ' 元（未實現已先扣、淨值市值還沒扣）');
+      explained+=amts.openSellCost;
+    }
+    if(amts.openEndPriceDiff!=null&&
+        Math.abs(amts.openEndPriceDiff)>1){
+      parts.push('持股現價與淨值末日價差 '+
+        fmtSignedMoney(amts.openEndPriceDiff)+' 元');
+      explained+=amts.openEndPriceDiff;
+    }
+    var scaleEffect=(equityEndScaled!=null&&equityEndRaw!=null)
+      ?equityEndScaled-equityEndRaw:0;
+    if(Math.abs(scaleEffect)>1){
+      parts.push('淨值起始縮放差 '+fmtSignedMoney(scaleEffect)+' 元');
+      explained+=scaleEffect;
+    }
+    /* 已平倉顯示重算 vs 引擎逐筆損益：明細沒被保存上限
+       切掉時可算，差額也是已知組成（價格四捨五入等） */
+    var metaR=st.backtestMeta||null;
+    var tradesComplete=!(metaR&&metaR.tradesStored!=null&&
+      metaR.tradesTotal!=null&&metaR.tradesStored<metaR.tradesTotal);
+    if(tradesComplete&&t.gain!=null&&st.trades&&st.trades.length){
+      var engineClosed=0, engineKnown=false;
+      st.trades.forEach(function(tr){
+        if(tr&&tr.side==="sell"&&tr.pnl!=null&&isFinite(tr.pnl)){
+          engineClosed+=tr.pnl; engineKnown=true; } });
+      if(engineKnown&&Math.abs(engineClosed-t.gain)>1){
+        parts.push('已平倉引擎損益與顯示重算差 '+
+          fmtSignedMoney(engineClosed-t.gain)+' 元');
+        explained+=engineClosed-t.gain;
+      }
+    }
+    var unexplained=residual-explained;
+    var oldBasis=!!(st.seedId||isOldSizingMeta(st.backtestMeta)||
+      (st.backtestMeta&&!st.backtestMeta.fixedShares));
     if(amts.openCount>0&&amts.openGain!=null&&
         Math.abs(reconDiff)>1){
-      if(Math.abs(residual)<=reconTol)
+      if(Math.abs(unexplained)<=reconTol)
         rLines.push('淨值總損益（含持有中未實現）與已平倉合計差 '+
-          fmtSignedMoney(reconDiff)+' 元，就是持有中未實現約 '+
-          fmtSignedMoney(amts.openGain)+' 元，不算進每月。');
+          fmtSignedMoney(reconDiff)+' 元＝持有中未實現 '+
+          fmtSignedMoney(amts.openGain)+' 元'+
+          (parts.length?'，另含'+parts.join('、'):'')+
+          '，對得起來；未實現不算進每月。');
       else
-        /* 差額不等於未實現時不可硬講成未實現：範例全倉
-           輪動／舊版股數的淨值是複利口徑，與逐筆固定股數
-           損益本來就不同；正式回測差這麼多才請重跑 */
+        /* 扣完已知組成還剩很多才警示：範例全倉輪動／舊版
+           股數的淨值是複利口徑，與逐筆固定股數損益本來就
+           不同；正式回測剩這麼多才請重跑 */
         rLines.push('淨值總損益與已平倉合計差 '+
           fmtSignedMoney(reconDiff)+' 元，其中持有中未實現 '+
-          fmtSignedMoney(amts.openGain)+' 元不算進每月；其餘 '+
-          fmtSignedMoney(residual)+' 元'+
-          ((st.seedId||isOldSizingMeta(st.backtestMeta)||
-            (st.backtestMeta&&!st.backtestMeta.fixedShares))
+          fmtSignedMoney(amts.openGain)+' 元不算進每月'+
+          (parts.length?'，另含'+parts.join('、'):'')+
+          '；其餘 '+fmtSignedMoney(unexplained)+' 元'+
+          (oldBasis
             ?'是淨值複利口徑與逐筆固定股數損益口徑不同，每月照已平倉逐筆加總。'
             :'對不起來，請重跑回測對齊。'));
-    }else if(!amts.openMissing&&Math.abs(residual)>reconTol)
+    }else if(!amts.openMissing&&Math.abs(unexplained)>reconTol)
       rLines.push('淨值與已平倉＋持有中未實現差 '+
-        fmtSignedMoney(residual)+' 元，重跑回測對齊。');
+        fmtSignedMoney(residual)+' 元'+
+        (parts.length?'，其中'+parts.join('、')+
+          '，其餘 '+fmtSignedMoney(unexplained)+' 元':'')+
+        '，重跑回測對齊。');
   }
   if(amts.unassigned.count>0)
     rLines.push(fmtNum(amts.unassigned.count)+' 筆缺日期，未歸入月份。');
@@ -13715,7 +13783,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-19";
+var APP_VERSION="2026.12.23-20";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -18679,12 +18747,12 @@ function aiOptRunHighCardHTML(st,res,cand,candIdx,running){
       label+'</button>'+
       ((a&&a.kind==="ai-runhigh")?applyStatusHTML(st):"");
   }
-  return '<div class="run-high-card" aria-label="目前跑出最高的條件組合（與報告套用年化比較）">'+
-    '<div class="rh-label">目前跑出最高・條件組合'+
+  return '<div class="run-high-card" aria-label="目前跑出最高（這次最佳）的條件組合（與報告套用年化比較）">'+
+    '<div class="rh-label">目前跑出最高（這次最佳・藍線）・條件組合'+
     (split?"（訓練期年化）":"")+
     (running?"・尋優進行中":"")+'</div>'+
     '<div class="rh-compare">'+
-    '<div class="rh-col"><div class="rh-col-label">目前最高年化</div>'+
+    '<div class="rh-col"><div class="rh-col-label">這次最佳年化（目前最高）</div>'+
     '<div class="rh-num num '+cls(m.cagr)+'">'+fmtPct(m.cagr)+'</div></div>'+
     (applied
       ?'<div class="rh-col"><div class="rh-col-label">報告套用年化</div>'+
@@ -18708,10 +18776,10 @@ function aiOptRunHighCardHTML(st,res,cand,candIdx,running){
     (isApplied
       ?'這一組已經套用在報告裡，差距 0；尋優再跑到更高的會換成新的一組。'
       :(d&&d.diff<-0.0005
-        ?'這一組年化比報告套用低，<b>比較卡照樣留著</b>（與 KEEP 分開，KEEP 低於套用已清掉）；要不要套用由你決定，按「套用目前最高組合並回測」後報告才會換成這一組，不按報告維持原樣。'
+        ?'這一組是這次最佳，年化比報告套用低，<b>藍框卡照樣留著</b>（與 KEEP 分開，KEEP 低於套用已清掉；重新整理後還在）；要不要套用由你決定，按「套用目前最高組合並回測」後報告才會換成這一組，不按報告維持原樣。'
         :(d&&d.diff>0.0005
-          ?'這一組年化比報告套用高，還沒套用；要不要套用由你決定，按「套用目前最高組合並回測」後報告才會換成這一組，不按報告維持原樣。'
-          :'要不要套用由你決定，按「套用目前最高組合並回測」後報告才會換成這一組，不按報告維持原樣。')))+
+          ?'這一組是這次最佳，年化比報告套用高，藍框卡留著、還沒套用；要不要套用由你決定，按「套用目前最高組合並回測」後報告才會換成這一組，不按報告維持原樣。'
+          :'這一組是這次最佳，藍框卡留著；要不要套用由你決定，按「套用目前最高組合並回測」後報告才會換成這一組，不按報告維持原樣。')))+
     '</div>'+
     '<div class="rh-actions">'+actions+'</div></div>';
 }
@@ -20059,6 +20127,12 @@ function runAiOptimizationOnce(st,direction,opts){
         {t:"c",ids:[]});
       if(ui.aiOpt.live) ui.aiOpt.live.tried=bucket.tried.length;
       ui.aiOpt.results.triedTotal=bucket.tried.length;
+      /* 這次最佳留下來（King 2026-12-23）：基準版也是這次
+         跑出來的，跑完先記進目前最高留存，後面候選更高
+         才換；候選全無交易時，藍線那組（基準版）重新整理
+         後還在藍框卡上，不會只剩圖例數字。 */
+      recordAiOptRunHigh(st,baseRow,
+        {contextKey:memKey,split:split});
       save();
       function pushPrevBestRow(){
         /* 接續下一輪時這一列已在累積結果裡，不重複疊列；
@@ -22123,6 +22197,90 @@ function thresholdSyntheticTest(){
     htmlStored.indexOf("比報告低 5.1 個百分點（-5.1%）")>=0&&
     htmlStored.indexOf("data-ai-runhigh-apply")>=0&&
     htmlStored.indexOf("套用目前最高組合並回測")>=0;
+  /* King 2026-12-23 截圖重現：藍線這次最佳 +10.5%、
+     橘線報告套用 +19.8%、紅線 KEEP +24.0%，這一趟
+     跑完 5 組（跑出結果 1 組・無交易 4 組），跑出
+     結果那組是基準版。以前比較卡排除基準版、存檔
+     也沒記基準版，這次最佳就沒留下來；修好後藍框卡
+     要留著 +10.5% 那組、寫比報告低 9.3 個百分點、
+     附套用按鈕，記進留存後重新整理還在，紅框門檻
+     仍是 KEEP +24.0% 不被拉低。 */
+  var stKing=cloneJSON(st);
+  stKing.equity=eqRows(0.198);
+  stKing.appliedSnapshot.metrics.cagr=0.198;
+  stKing.aiOptKeep={conditions:[{id:"revYoy"}],
+    params:Object.assign({},baseParams),
+    metrics:{cagr:0.24,sharpe:1,maxDD:-0.25},
+    avgHoldDays:25,label:"KEEP那組",splitDate:null,
+    dataLast:null,equityLite:eqRows(0.24)};
+  var resKing={rows:[
+    {group:"第一版",name:"基準版（原條件固定）",
+     conditions:[{id:"breakout"},{id:"revYoy"}],
+     params:baseParams,status:"done",
+     metrics:{cagr:0.105,sharpe:0.6,maxDD:-0.28,
+       benchCagr:0.187},
+     equityLite:eqRows(0.105),avgHoldDays:22},
+    {group:"排列組合",name:"無交易一",
+     conditions:[{id:"breakout"},{id:"maAbove"}],
+     params:baseParams,status:"notrade",metrics:null,
+     equityLite:eqRows(0),avgHoldDays:null},
+    {group:"排列組合",name:"無交易二",
+     conditions:[{id:"breakout"},{id:"rsiStrong"}],
+     params:baseParams,status:"notrade",metrics:null,
+     equityLite:eqRows(0),avgHoldDays:null},
+    {group:"排列組合",name:"無交易三",
+     conditions:[{id:"breakout"},{id:"volEnough"}],
+     params:baseParams,status:"notrade",metrics:null,
+     equityLite:eqRows(0),avgHoldDays:null},
+    {group:"排列組合",name:"無交易四",
+     conditions:[{id:"breakout"},{id:"lowVol"}],
+     params:baseParams,status:"notrade",metrics:null,
+     equityLite:eqRows(0),avgHoldDays:null}],
+    baseConds:[{id:"breakout"},{id:"revYoy"}],
+    baseParams:baseParams,split:null,keepFloorCagr:0.24};
+  var infoKing=aiOptThresholdInfo(stKing,resKing);
+  checks.kingBaseIsRunHigh=!!infoKing.candBest&&
+    Math.abs(infoKing.candBest.metrics.cagr-0.105)<1e-9&&
+    infoKing.candIdx===0&&!!infoKing.thr&&
+    infoKing.thr.kind==="keep"&&
+    Math.abs(infoKing.thr.metrics.cagr-0.24)<1e-9;
+  var htmlKing=aiOptResultsHTML(stKing,resKing,true);
+  checks.kingCompareCardKept=
+    htmlKing.indexOf("run-high-card")>=0&&
+    htmlKing.indexOf("這次最佳")>=0&&
+    htmlKing.indexOf("+10.5%")>=0&&
+    htmlKing.indexOf("報告套用年化")>=0&&
+    htmlKing.indexOf("+19.8%")>=0&&
+    htmlKing.indexOf("比報告低 9.3 個百分點（-9.3%）")>=0&&
+    htmlKing.indexOf("藍框卡照樣留著")>=0&&
+    htmlKing.indexOf("套用目前最高組合並回測")>=0&&
+    htmlKing.indexOf('data-ai-apply="0"')>=0;
+  recordAiOptRunHigh(stKing,resKing.rows[0],
+    {contextKey:"ctx-king",split:null});
+  var htmlKingStored=aiOptRunHighCardHTML(stKing,null,
+    aiOptRunHighOf(stKing),-1,false);
+  checks.kingRunHighStored=
+    !!aiOptRunHighOf(stKing)&&
+    Math.abs(aiOptRunHighOf(stKing).metrics.cagr-0.105)<1e-9&&
+    htmlKingStored.indexOf("+10.5%")>=0&&
+    htmlKingStored.indexOf("比報告低 9.3 個百分點（-9.3%）")>=0&&
+    htmlKingStored.indexOf("data-ai-runhigh-apply")>=0;
+  /* 這次最佳就是基準版、又高於報告：差距寫紅框旁、
+     不重複藍框卡，紅框字卡附套用按鈕。 */
+  var resBaseTop=cloneJSON(resCmp);
+  resBaseTop.rows[0].conditions=
+    [{id:"breakout"},{id:"revYoy"}];
+  resBaseTop.rows[0].metrics.cagr=0.35;
+  resBaseTop.rows[0].equityLite=eqRows(0.35);
+  resBaseTop.rows[1].metrics.cagr=0.12;
+  resBaseTop.rows[1].equityLite=eqRows(0.12);
+  var htmlBaseTop=aiOptResultsHTML(st,resBaseTop,true);
+  checks.baseTopNoDuplicateCard=
+    htmlBaseTop.indexOf("bc-compare")>=0&&
+    htmlBaseTop.indexOf("比報告高 5.3 個百分點（+5.3%）")>=0&&
+    htmlBaseTop.indexOf("run-high-card")<0&&
+    htmlBaseTop.indexOf("套用目前最高組合並回測")>=0&&
+    htmlBaseTop.indexOf('data-ai-apply="0"')>=0;
   /* 目前最高高於報告：差距寫在紅框字卡旁邊（+5.3%），
      不重複一張比較卡，套用按鈕在字卡上。 */
   var resHigh=cloneJSON(resCmp);
@@ -22256,6 +22414,95 @@ function thresholdSyntheticTest(){
     thrKind:info.thr?info.thr.kind:null};
 }
 window.__wproThresholdTest=thresholdSyntheticTest;
+/* 合成測試（King 2026-12-23 報告查核）：淨值與已平倉差額
+   拆解。用 King 截圖同型數字（本金 100 萬、已平倉約
+   -38 萬、未實現約 +433 萬）：差額含預估賣出成本時要
+   寫對得起來；多出 74,651 元沒組成時要警示其餘金額；
+   現價日比淨值末日新時價差要拆出來。只用合成策略，
+   不碰使用者資料，測完還原 ui 報價狀態。 */
+function reconSyntheticTest(){
+  var checks={};
+  var params={capital:1000000,feeRate:0.1425,feeDiscount:6,
+    taxRate:0.3,slippage:0.05};
+  var costs=tradeCosts(params);
+  var closedCalc=netPnlCalc(1000,500,117.562,costs);
+  var openCalc=netPnlCalc(1000,50,4400,costs);
+  function mkSt(equityEnd){
+    return {id:"recon-test",name:"合成對帳",params:params,
+      equity:[{date:"2015-01-01",value:1000000,bench:100},
+        {date:"2026-12-22",value:equityEnd,bench:760}],
+      trades:[
+        {date:"2015-08-24",symbol:"9999",name:"合成甲",
+          side:"buy",qty:1000,price:500,pnl:null},
+        {date:"2016-03-01",symbol:"9999",name:"合成甲",
+          side:"sell",qty:1000,price:117.562,
+          pnl:Math.round(closedCalc.net*100)/100},
+        {date:"2015-09-01",symbol:"8888",name:"合成乙",
+          side:"buy",qty:1000,price:50,pnl:null}],
+      holdings:[{symbol:"8888",name:"合成乙",qty:1000,
+        entryQty:1000,entryDate:"2015-09-01",entryPrice:50,
+        price:4400,cost:50.07}],
+      backtestMeta:{capital:1000000,fixedShares:true,
+        entryShares:1000,buyCostPct:0.1355,sellCostPct:0.4355,
+        feeRate:0.1425,feeDiscount:6,taxRate:0.3,slippage:0.05,
+        periodStart:"2015-01-01",periodEnd:"2026-12-22",
+        tradesTotal:3,tradesStored:3}};
+  }
+  var savedQuotes=ui.apiQuotes, savedHist=ui.holdHist,
+    savedHistKey=ui.holdHistKey, savedFilter=ui.monthFilter;
+  try{
+    ui.apiQuotes={}; ui.holdHist={}; ui.monthFilter=null;
+    /* 情境一：淨值末端照恆等式（本金＋已平倉＋未實現＋
+       預估賣出成本），差額要拆出賣出成本並寫對得起來 */
+    var end1=1000000+closedCalc.net+openCalc.net+openCalc.sellCost;
+    var st1=mkSt(end1);
+    var m1=computeMetrics(st1.equity);
+    var html1=monthlyHTML(st1,m1);
+    var amts1=monthlyTradeAmounts(st1,m1);
+    checks.closedKingLike=Math.abs(amts1.total.gain-
+      closedCalc.net)<1&&amts1.total.gain<-380000;
+    checks.openKingLike=Math.abs(amts1.openGain-
+      openCalc.net)<1&&amts1.openGain>4300000;
+    checks.sellCostCounted=amts1.openSellCost!=null&&
+      Math.abs(amts1.openSellCost-openCalc.sellCost)<1;
+    checks.identityExplained=html1.indexOf("對得起來")>=0&&
+      html1.indexOf("預估賣出成本")>=0&&
+      html1.indexOf("對不起來")<0;
+    checks.headlineBasis=Math.abs(m1.total-
+      (end1/1000000-1))<1e-9&&
+      Math.abs(m1.cagr-(Math.pow(end1/1000000,1/m1.years)-1))<1e-9;
+    /* 情境二：淨值多出 74,651 元沒有組成（King 截圖其餘
+       金額），要警示其餘 +74,651 對不起來 */
+    var st2=mkSt(end1+74651);
+    var html2=monthlyHTML(st2,computeMetrics(st2.equity));
+    checks.unexplainedWarned=html2.indexOf("其餘 +74,651 元")>=0&&
+      html2.indexOf("對不起來，請重跑回測對齊")>=0;
+    /* 情境三：現價日比淨值末日新、現價低 20 元（1,000 股
+       價差 +20,000），價差要拆出來且對得起來 */
+    ui.apiQuotes={"8888":{close:4380,date:"2026-12-23"}};
+    ui.holdHist={};
+    var openCalc3=netPnlCalc(1000,50,4380,costs);
+    var end3=1000000+closedCalc.net+openCalc3.net+
+      openCalc3.sellCost+20000;
+    var st3=mkSt(end3);
+    var m3=computeMetrics(st3.equity);
+    var amts3=monthlyTradeAmounts(st3,m3);
+    var html3=monthlyHTML(st3,m3);
+    checks.endPriceDiffCounted=amts3.openEndPriceDiff!=null&&
+      Math.abs(amts3.openEndPriceDiff-20000)<1;
+    checks.endPriceDiffExplained=
+      html3.indexOf("持股現價與淨值末日價差 +20,000 元")>=0&&
+      html3.indexOf("對得起來")>=0&&
+      html3.indexOf("對不起來")<0;
+  }finally{
+    ui.apiQuotes=savedQuotes; ui.holdHist=savedHist;
+    ui.holdHistKey=savedHistKey; ui.monthFilter=savedFilter;
+  }
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]; });
+  return {ok:ok,checks:checks};
+}
+window.__wproReconTest=reconSyntheticTest;
 /* 合成測試（King 2026-12-23 紅條查修）：即時價轉送
    失敗分類／退避／紅條顯示。只用合成錯誤物件，不連
    網路、不碰使用者設定；測完還原 ui 轉送狀態。 */
@@ -25689,10 +25936,14 @@ function aiOptThresholdInfo(st,res){
   /* 目前跑出最高（King 2026-12-23 比較卡）：這一趟跑到
      的最高組合，低於門檻標無效也算（藍線同一口徑）；
      違反交代硬門檻（gated）與上次最佳（fromMemory）
-     不是這一趟跑出的最高，不算。 */
+     不是這一趟跑出的最高，不算。基準版也是這次跑出來
+     的（King 2026-12-23 截圖查修：藍線 +10.5% 是基準版、
+     其餘 4 組無交易時，比較卡把基準版排除，這次最佳
+     就沒留下來）——藍線是基準版時，藍框卡照樣留基準版
+     這一組，與報告／KEEP 比較、可套用。 */
   var candBest=null,candIdx=-1;
   rows.forEach(function(row,i){
-    if(i===0||i===prevIdx||row.sameAsBase||
+    if(i===prevIdx||row.sameAsBase||
        row.gated||row.fromMemory) return;
     if(row.status!=="done"||!row.metrics||
        row.metrics.cagr==null) return;
@@ -29743,8 +29994,9 @@ function aiOptResultsHTML(st,res,running){
        就是目前最高時，報告年化與差距直接寫在紅框旁邊、
        不重複一張卡；門檻是套用／KEEP／上次最佳時，
        目前最高另外留一張比較卡，低於報告也不清掉。 */
-    var thrIsRunHigh=!!(thr&&candBest&&thr.kind==="top"&&
-      thr.idx===candIdx);
+    var thrIsRunHigh=!!(thr&&candBest&&
+      ((thr.kind==="top"&&thr.idx===candIdx)||
+       (thr.kind==="base"&&candIdx===0)));
     var compareCard=(!thrIsRunHigh&&candBest)
       ?aiOptRunHighCardHTML(st,res,candBest,candIdx,running):"";
     var bcCompare="";
@@ -29798,6 +30050,20 @@ function aiOptResultsHTML(st,res,running){
           thr.idx+'" data-ai-apply-key="'+
           registerAiRowApply(st,res,thr.idx)+'"'+
           (topBusy?" disabled":"")+'>帶回條件格再調整（不套用）</button>';
+      else if(thr.kind==="base"&&applied&&
+          appliedCondsText(thr.row.conditions,
+            thr.row.params||{})!==
+          appliedCondsText(applied.conditions,
+            applied.params||{}))
+        /* 這次最佳就是基準版、又比報告高：紅框字卡直接
+           給套用按鈕（King 定版：比原本好的年化要有
+           一鍵套用），不用先去別處找。 */
+        thrActions=aiApplyBtnHTML(st,res,0,
+            "套用目前最高組合並回測","bc-apply")+
+          '<button type="button" class="btn" data-ai-tobuilder="0"'+
+          ' data-ai-apply-key="'+
+          registerAiRowApply(st,res,0)+'"'+
+          (topBusy?" disabled":"")+'>帶回條件格再調整（不套用）</button>';
       else if(thr.kind==="keep")
         thrActions='<button type="button" class="bc-apply" '+
           'data-ai-keep-apply="1"'+(topBusy?" disabled":"")+
@@ -29816,7 +30082,7 @@ function aiOptResultsHTML(st,res,running){
         (thr.kind==="keep"||thr.kind==="top"
           ?"、更新 KEEP":"、算新最佳")+
         "；沒比紅框高就不換 KEEP，門檻還是這一組。藍線是這次最佳，紫線高於藍線就換藍線。"+
-        (candBest&&thr.kind!=="top"&&
+        (candBest&&!thrIsRunHigh&&
          candBest.metrics.cagr<=gm.cagr+1e-9
           ?"這次目前跑到的最高還沒比紅框高，所以還沒換 KEEP；下方藍框比較卡留著目前最高組合與報告差距，可自己決定要不要套用。"
           :"")+'</div>'+
