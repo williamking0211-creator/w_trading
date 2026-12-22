@@ -394,6 +394,15 @@ code.inline{background:#f1f3f1;border-radius:6px;padding:1px 6px;font-size:13px}
 .month-detail .md-item .k{font-size:12.5px;color:var(--muted)}
 .month-detail .md-item .v{font-size:16px;font-weight:700}
 .month-detail .md-item .sub{font-size:12px;color:var(--muted);margin-top:1px}
+/* 點月份格往下跳到該月收益、再點收益跳到該月明細（King 2026-12-23）：
+   收益卡整張可點，捲動落點避開黏性頂欄（手機頂欄兩列較高） */
+#monthEarnDetail{scroll-margin-top:76px;cursor:pointer}
+#monthEarnDetail:hover{border-color:var(--line)}
+#monthEarnDetail:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#monthEarnDetail .md-go{margin-left:auto;font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap}
+#tradesBlock{scroll-margin-top:76px}
+@media (max-width:1180px){#monthEarnDetail,#tradesBlock{scroll-margin-top:132px}}
+@media (max-width:680px){#monthEarnDetail,#tradesBlock{scroll-margin-top:188px}}
 /* 回測總計：接在月收益明細下方，底色加深與單月明細區分 */
 .month-detail.backtest-total{margin-top:10px;border:1.5px solid #c3d2c3;background:#f2f7f2}
 .month-amounts{margin-top:18px;border-top:1px solid var(--line-soft);padding-top:16px}
@@ -781,6 +790,9 @@ textarea.new-code-area{min-height:220px}
 .slot.filled{background:#fdf4f4}
 .slot .slot-name{font-weight:700;font-size:14px;line-height:1.35;padding:2px 4px;border-radius:8px;min-height:0;display:flex;flex-direction:column;align-items:center;gap:5px}
 .slot .slot-ico{width:26px;height:20px;color:#5b8def;flex:none}
+.slot .slot-ico-btn{display:flex;align-items:center;justify-content:center;padding:4px 8px;border-radius:8px;min-height:0;cursor:pointer}
+.slot .slot-ico-btn:hover{background:#fff}
+.slot .slot-ico-btn:hover .slot-ico{color:#c0392b}
 .slot .slot-name:hover{background:#fff;text-decoration:underline}
 .slot .slot-val{font-size:13px;color:var(--red-dark);font-weight:600}
 .slot .slot-cat{font-size:11.5px;color:var(--muted)}
@@ -2609,7 +2621,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-14">2026.12.23-14</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-16">2026.12.23-16</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2641,7 +2653,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-14">2026.12.23-14</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-16">2026.12.23-16</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -6194,7 +6206,35 @@ function monthlyTradeAmounts(st,m){
   /* 淨值有的月份全部列出（沒賣出就是 0 元），
      交易計入月份不在淨值範圍內也補列，不漏加任何一筆 */
   ((m&&m.monthsList)||[]).forEach(ensureMonth);
+  /* 每月彙總（King 2026-12-23 截圖：改完連續多年沒交易）：
+     原始買賣紀錄只保存最近 8,000 筆明細，交易多的策略
+     早期紀錄被切掉，每月只用保存下來的算，早期年份全變
+     0.0，看起來像多年沒交易，其實是明細保存上限切的。
+     回測完成當下先用全部交易算好已平倉每月彙總存進
+     meta.monthlyAgg，每月金額／筆數／年化用彙總＋持有中
+     即時損益，不受明細保存上限影響；交易明細清單仍只列
+     保存下來的最近紀錄，畫面明說。彙總筆數與 meta 總筆數
+     對不上（舊紀錄／換策略）就不套用，退回保存紀錄計算。 */
+  var agg=(st&&st.backtestMeta&&st.backtestMeta.monthlyAgg)||null;
+  var useAgg=!!(agg&&agg.closedByKey&&
+    agg.tradesTotal!=null&&st.backtestMeta.tradesTotal!=null&&
+    agg.tradesTotal===st.backtestMeta.tradesTotal);
+  if(useAgg){
+    (agg.monthsList||[]).forEach(ensureMonth);
+    Object.keys(agg.closedByKey).forEach(function(k){
+      var a=agg.closedByKey[k]||{};
+      [ensureMonth(k),ensureYear(k.slice(0,4)),total].forEach(
+        function(b){
+          b.count+=a.count||0; b.closed+=a.count||0;
+          b.known+=a.gain||0;
+          b.knownCount+=(a.count||0)-(a.missing||0);
+          b.missing+=a.missing||0;
+        });
+    });
+  }
   pairs.forEach(function(x){
+    /* 已平倉已含在彙總裡，不重複加；持有中照即時損益加 */
+    if(useAgg&&x.sellDate) return;
     addToBucket(total,x);
     if(x.amountMonth){
       addToBucket(ensureMonth(x.amountMonth),x);
@@ -6240,12 +6280,42 @@ function monthlyTradeAmounts(st,m){
   finishBucket(monthsTotal,capital);
   var monthsList=Object.keys(byKey).sort();
   var yearsList=Object.keys(byYear).sort();
-  return {pairs:pairs,byKey:byKey,byYear:byYear,total:total,monthsTotal:monthsTotal,
+  return {pairs:pairs,useAgg:useAgg,byKey:byKey,byYear:byYear,total:total,monthsTotal:monthsTotal,
     unassigned:unassigned,monthsList:monthsList,yearsList:yearsList,
     basis:basis,capital:capital,
     upMonths:monthsList.filter(function(k){ return byKey[k].gain>0; }).length,
     knownMonths:monthsList.filter(function(k){ return byKey[k].gain!=null; }).length,
     unknownMonths:monthsList.filter(function(k){ return byKey[k].gain==null; }).length};
+}
+/* 回測完成當下用全部交易算已平倉每月彙總（口徑與
+   monthlyTradeAmounts 同一份配對）：原始明細只保存最近
+   8,000 筆，彙總保存全部，早期月份不再被切成 0。
+   持有中不進彙總，顯示時照即時現價另加，數字跟著盤中走。 */
+function monthlyAggOfResult(result,params){
+  try{
+    if(!result||!result.trades||!result.trades.length) return null;
+    var tmp={trades:result.trades,holdings:result.holdings||[],
+      equity:result.equity||[],params:params||{},
+      backtestMeta:result.meta||null,seedId:null};
+    var amts=monthlyTradeAmounts(tmp,
+      computeMetrics(result.equity||[]));
+    var closedByKey={}, closedCount=0;
+    amts.pairs.forEach(function(x){
+      if(!x.sellDate||!x.amountMonth) return;
+      var b=closedByKey[x.amountMonth]||
+        (closedByKey[x.amountMonth]={gain:0,count:0,missing:0});
+      b.count++; closedCount++;
+      if(x.pnl!=null&&isFinite(x.pnl)) b.gain+=x.pnl;
+      else b.missing++;
+    });
+    Object.keys(closedByKey).forEach(function(k){
+      closedByKey[k].gain=
+        Math.round(closedByKey[k].gain*100)/100; });
+    return {v:1,capital:amts.capital,
+      monthsList:amts.monthsList,closedByKey:closedByKey,
+      closedCount:closedCount,
+      tradesTotal:result.trades.length};
+  }catch(e){ return null; }
 }
 /* 缺金額合計顯示：全缺寫無法計算、部分缺寫已知部分合計，
    絕不把未知損益寫成 0 元 */
@@ -6503,10 +6573,17 @@ function monthlyHTML(st,m){
         fmtSignedMoney(totalGain)+' 元），這份紀錄不可信，請重跑回測。</p>';
     if(meta&&meta.tradesStored!=null&&meta.tradesTotal!=null&&
         meta.tradesStored<meta.tradesTotal)
-      reconNote+='<p class="small" style="color:var(--red-dark);font-weight:700">'+
-        '⚠ 交易紀錄只保存最近 '+fmtNum(meta.tradesStored)+'／'+
-        fmtNum(meta.tradesTotal)+' 筆原始買賣，每月損益只含保存下來的紀錄，'+
-        '早期月份不完整；重跑回測並減少交易筆數（拉長換股間隔）可保存完整。</p>';
+      reconNote+='<p class="small" style="font-weight:700">'+
+        (amts.useAgg
+          ?'交易明細只保存最近 '+fmtNum(meta.tradesStored)+'／'+
+           fmtNum(meta.tradesTotal)+' 筆原始買賣（下方明細清單只列保存下來的）；'+
+           '上方每月金額、筆數與年化已用全部 '+fmtNum(meta.tradesTotal)+
+           ' 筆交易計算，早期月份不是沒交易、不受保存上限影響。'
+          :'⚠ 交易紀錄只保存最近 '+fmtNum(meta.tradesStored)+'／'+
+           fmtNum(meta.tradesTotal)+' 筆原始買賣，這份是舊紀錄、'+
+           '每月損益只含保存下來的紀錄，早期月份顯示 0 不代表沒交易；'+
+           '重跑一次回測後，每月會改用全部交易計算、早期月份補回來。')+
+        '</p>';
     /* 前段空白查核：第一筆損益月份之前整段每月 0 筆時明說
        原因與影響（King 2026-12-23 截圖 2015/1–2020/7 全 0） */
     (function(){
@@ -6703,7 +6780,11 @@ function monthlyHTML(st,m){
   /* 點選月份明細：未點選時先顯示最新月份 */
   var selKey=(ui.monthFilter&&amts.byKey[ui.monthFilter])?ui.monthFilter:amts.monthsList[amts.monthsList.length-1];
   var sa=amts.byKey[selKey], sp=selKey.split("-");
-  var detail='<div class="month-detail" aria-live="polite">'+
+  /* 該月收益卡：點月份格捲到這裡，再點這張卡跳到該月交易明細 */
+  var detail='<div class="month-detail" id="monthEarnDetail" data-month-earn="'+selKey+'" '+
+    'role="button" tabindex="0" aria-live="polite" '+
+    'title="點看 '+sp[0]+' 年 '+Number(sp[1])+' 月交易明細" '+
+    'aria-label="'+sp[0]+' 年 '+Number(sp[1])+' 月收益，點看該月交易明細">'+
     '<div class="md-main"><div class="md-label">'+sp[0]+' 年 '+Number(sp[1])+' 月損益'+'</div>'+
       '<div class="md-amt num '+cls(sa.gain)+'">'+
       (sa.gain==null?"無法計算":fmtSignedMoney(sa.gain)+' 元 <small>約 '+fmtWan(sa.gain)+'</small>')+'</div></div>'+
@@ -6711,6 +6792,7 @@ function monthlyHTML(st,m){
     '<div class="md-item"><div class="k">筆數</div><div class="v num">'+fmtNum(sa.count)+' 筆</div>'+
       '<div class="sub">已平倉 '+fmtNum(sa.closed)+' 筆・持有中 '+fmtNum(sa.open)+' 筆</div></div>'+
     '<div class="md-item"><div class="k">起始本金</div><div class="v num">'+fmtNum(Math.round(amts.capital))+' 元</div></div>'+
+    '<div class="md-go">點看明細 ›</div>'+
   '</div>';
   var topTrade=null;
   amts.pairs.forEach(function(x){
@@ -6833,7 +6915,7 @@ function monthlyHTML(st,m){
     '<div class="year-chips" role="group" aria-label="切換年份">'+chips+'</div></div>'+
     '<table><thead><tr><th>年月</th><th>損益率</th><th>損益金額</th><th>筆數</th></tr></thead>'+
     '<tbody>'+rows+'</tbody></table></div>';
-  return head+'<div class="card heat"><div class="hint">中間格子是每月損益金額，只顯示數字（1＝10000，0.1＝1000），點月份看該月紀錄與完整金額。最右欄：全年損益金額（萬）與年化報酬率。</div>'+
+  return head+'<div class="card heat"><div class="hint">中間格子是每月損益金額，只顯示數字（1＝10000，0.1＝1000），點月份往下跳到該月收益，再點收益跳到該月交易明細。最右欄：全年損益金額（萬）與年化報酬率。</div>'+
     grid+detail+monthRecon+total+reconTotal+list+'</div></section>';
 }
 
@@ -13526,7 +13608,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-14";
+var APP_VERSION="2026.12.23-16";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -22527,6 +22609,72 @@ function leadingGapSyntheticTest(){
   }).catch(function(e){ restore(); throw e; });
 }
 window.__wproLeadingGapTest=leadingGapSyntheticTest;
+/* 合成測試（King 2026-12-23 截圖：改完連續多年沒交易）：
+   9,000 組配對（18,000 筆原始買賣）超過明細保存上限
+   8,000 筆，只存最近明細時早期月份全 0；每月彙總
+   （monthlyAgg）要用全部交易把早期月份筆數與金額補回，
+   總筆數與總金額與未切明細前完全一致。 */
+function monthlyAggSyntheticTest(){
+  var trades=[], equity=[];
+  var base=new Date(2016,9,1).getTime();
+  function fmt(ms){ var d=new Date(ms);
+    return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+
+      "-"+String(d.getDate()).padStart(2,"0"); }
+  for(var i=0;i<9000;i++){
+    var buyMs=base+i*0.4*86400000, sellMs=buyMs+14*86400000;
+    var sym=String(1101+(i%500));
+    trades.push({date:fmt(buyMs),symbol:sym,name:sym,side:"buy",
+      qty:1000,price:50,pnl:null,entryQty:1000});
+    trades.push({date:fmt(sellMs),symbol:sym,name:sym,side:"sell",
+      qty:1000,price:51,pnl:1000,buyDate:fmt(buyMs),buyPrice:50,
+      entryQty:1000});
+  }
+  trades.sort(function(a,b){ return a.date<b.date?1:-1; });
+  for(var y=2015;y<=2026;y++) for(var mo=1;mo<=12;mo++)
+    equity.push({date:y+"-"+String(mo).padStart(2,"0")+"-28",
+      value:1000000,bench:100});
+  var params=Object.assign(defaultParams(),{capital:1000000});
+  var result={trades:trades,holdings:[],equity:equity,
+    meta:{capital:1000000,periodStart:"2015-01-28",
+      periodEnd:"2026-12-28",tradesTotal:trades.length}};
+  var full=monthlyTradeAmounts({trades:trades,holdings:[],
+    equity:equity,params:params,backtestMeta:result.meta},
+    computeMetrics(equity));
+  var agg=monthlyAggOfResult(result,params);
+  var stored=trades.slice(0,8000);
+  var meta2=Object.assign({},result.meta,
+    {monthlyAgg:agg,tradesStored:stored.length});
+  var cut=monthlyTradeAmounts({trades:stored,holdings:[],
+    equity:equity,params:params,backtestMeta:meta2},
+    computeMetrics(equity));
+  var noAgg=monthlyTradeAmounts({trades:stored,holdings:[],
+    equity:equity,params:params,
+    backtestMeta:Object.assign({},result.meta,
+      {tradesStored:stored.length})},
+    computeMetrics(equity));
+  var earlyKey=full.monthsList.filter(function(k){
+    return full.byKey[k].count>0; })[0];
+  var checks={};
+  checks.aggBuilt=!!agg&&agg.closedCount===9000&&
+    agg.tradesTotal===18000;
+  checks.noAggEarlyZero=!!earlyKey&&
+    (!noAgg.byKey[earlyKey]||noAgg.byKey[earlyKey].count===0);
+  checks.aggEarlyRestored=!!earlyKey&&
+    cut.byKey[earlyKey].count===full.byKey[earlyKey].count&&
+    Math.abs(cut.byKey[earlyKey].gain-
+      full.byKey[earlyKey].gain)<1;
+  checks.aggTotalMatches=cut.total.count===full.total.count&&
+    Math.abs(cut.total.gain-full.total.gain)<1&&
+    cut.useAgg===true;
+  var ok=Object.keys(checks).every(function(k){ return checks[k]; });
+  return {ok:ok,checks:checks,evidence:{earlyKey:earlyKey,
+    fullTotal:{count:full.total.count,gain:full.total.gain},
+    cutTotal:{count:cut.total.count,gain:cut.total.gain},
+    noAggEarlyCount:earlyKey&&noAgg.byKey[earlyKey]
+      ?noAgg.byKey[earlyKey].count:0,
+    aggClosedCount:agg?agg.closedCount:null}};
+}
+window.__wproMonthlyAggTest=monthlyAggSyntheticTest;
 function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var cfg=btConfig(st,{conditions:conditions,params:params});
   if(!cfg.used.length||cfg.skipped.length){
@@ -30127,9 +30275,12 @@ function researchHTML(st){
       /* 已選條件格只顯示簡短說明（圖示＋條件名稱含參數），
          不再顯示「空白待 AI 尋優」與類別行；固定／空白細節
          點條件格開參數面板才看。 */
-      slots+='<div class="slot filled"><button type="button" class="slot-x" data-slot-remove="'+i+'" aria-label="移除條件">✕</button>'+
+      /* 字卡圖示點了就刪除（King 2026-12-23：放上去後只要
+         點到圖示就刪除，不要一定要點 X）；名稱仍可點開參數，
+         X 保留。圖示與 X 共用 data-slot-remove 同一刪除路徑。 */
+      slots+='<div class="slot filled"><button type="button" class="slot-x" data-slot-remove="'+i+'" aria-label="移除條件：'+esc(condLabel(c,p))+'">✕</button>'+
+        (def?'<button type="button" class="slot-ico-btn" data-slot-remove="'+i+'" title="點圖示刪除這個條件" aria-label="刪除條件：'+esc(condLabel(c,p))+'"><svg class="slot-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+def.icon+'"/></svg></button>':"")+
         '<button type="button" class="slot-name" data-slot-select="'+esc(c.id)+'" title="點選改這個條件的參數" aria-label="改參數：'+esc(condLabel(c,p))+'">'+
-        (def?'<svg class="slot-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+def.icon+'"/></svg>':"")+
         '<span>'+esc(condLabel(c,p))+'</span>'+
         (c.baseFixed?'<span class="slot-base">固定基礎</span>':"")+
         '</button></div>';
@@ -39127,6 +39278,10 @@ function applyManualTrial(trialId){
     researchOf(st).conditions=cloneJSON(trial.conditions);
     st.params=cloneJSON(trial.params);
     var MAX_TRADES=8000;
+    /* 明細切到最近 8,000 筆前，先用全部交易算每月彙總，
+       早期月份金額／筆數不被保存上限切成 0（King 2026-12-23） */
+    trial.result.meta.monthlyAgg=
+      monthlyAggOfResult(trial.result,trial.params);
     var storedTrades=trial.result.trades.slice(0,MAX_TRADES);
     trial.result.meta.tradesStored=storedTrades.length;
     st.equity=trial.result.equity;
@@ -39996,6 +40151,9 @@ function runBacktestFlow(st,opts){
       return worseHtml;
     }
     var MAX_TRADES=8000;
+    /* 明細切到最近 8,000 筆前，先用全部交易算每月彙總，
+       早期月份金額／筆數不被保存上限切成 0（King 2026-12-23） */
+    result.meta.monthlyAgg=monthlyAggOfResult(result,st.params);
     var storedTrades=result.trades.slice(0,MAX_TRADES);
     result.meta.tradesStored=storedTrades.length;
     st.equity=result.equity;
@@ -43705,16 +43863,48 @@ function bindContent(st){
       ui.openChecks[i]=!ui.openChecks[i]; renderContent();
     });
   });
-  document.querySelectorAll("[data-month]").forEach(function(b){
+  /* 點月份往下跳到該月收益、再點收益跳到該月明細（King 2026-12-23）：
+     熱力圖月份格＝選該月＋捲到下方該月收益卡；
+     收益卡／每月損益列＝選該月＋捲到交易紀錄明細（已篩該月）。
+     點同月不再取消篩選，取消用交易紀錄標題旁的 ✕。 */
+  function jumpToMonthTarget(id){
+    requestAnimationFrame(function(){
+      var el=document.getElementById(id);
+      if(!el) return;
+      var reduce=window.matchMedia&&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({behavior:reduce?"auto":"smooth",block:"start"});
+    });
+  }
+  function pickMonth(key,targetId){
+    ui.monthFilter=key;
+    ui.monthAmtYear=key.slice(0,4);
+    ui.tradePage=1;
+    renderContent();
+    jumpToMonthTarget(targetId);
+  }
+  document.querySelectorAll(".heat-cell[data-month]").forEach(function(b){
     b.addEventListener("click",function(){
-      var key=b.getAttribute("data-month");
-      ui.monthFilter=(ui.monthFilter===key)?null:key;
-      ui.monthAmtYear=key.slice(0,4);
-      ui.tradePage=1;
-      /* 不自動捲到交易紀錄，讓該月收益金額明細留在畫面上 */
-      renderContent();
+      pickMonth(b.getAttribute("data-month"),"monthEarnDetail");
     });
   });
+  document.querySelectorAll(".month-amounts tr[data-month]").forEach(function(b){
+    b.addEventListener("click",function(){
+      pickMonth(b.getAttribute("data-month"),"tradesBlock");
+    });
+  });
+  var earnCard=document.getElementById("monthEarnDetail");
+  if(earnCard){
+    var goMonthTrades=function(){
+      var key=earnCard.getAttribute("data-month-earn");
+      if(key) pickMonth(key,"tradesBlock");
+      else jumpToMonthTarget("tradesBlock");
+    };
+    earnCard.addEventListener("click",goMonthTrades);
+    earnCard.addEventListener("keydown",function(e){
+      if(e.key==="Enter"||e.key===" "){ e.preventDefault(); goMonthTrades(); }
+    });
+  }
   document.querySelectorAll("[data-month-amt-year]").forEach(function(b){
     b.addEventListener("click",function(){
       ui.monthAmtYear=b.getAttribute("data-month-amt-year");
