@@ -2275,7 +2275,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-22">2026.12.22-22</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-23">2026.12.22-23</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2307,7 +2307,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-22">2026.12.22-22</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-23">2026.12.22-23</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -7653,6 +7653,30 @@ function ghSyncWithRetry(label,fn){
   }
   return attempt(0);
 }
+/* 同一台裝置的倉庫寫入排隊（King 2026-12-22 紅條查修）：
+   即時價快照、手機要求清單、資料庫整組提交都寫同一個
+   私人倉庫同一個分支，同一台同時寫兩份會互相撞版本
+   （409），例如快照寫入的同時資料庫同步剛好提交。
+   這台的寫入一律排隊、一份寫完再寫下一份；另一台裝置
+   同時寫造成的衝突，靠下方立刻重讀最新版重試吸收，
+   不直接跳紅條。 */
+var ghRepoWriteChain=Promise.resolve();
+function ghQueueRepoWrite(fn){
+  var run=ghRepoWriteChain.then(fn,fn);
+  ghRepoWriteChain=run.then(function(){},function(){});
+  return run;
+}
+/* 版本衝突判斷：409 一律算衝突（GitHub 回覆原文不一定
+   帶 sha／fast forward 字樣，舊判斷漏認就直接失敗跳
+   紅條，正是 King 看到時不時出現紅條的原因）；422 只認
+   版本識別碼對不上那幾種，權限／上傳限制類 422 不重試。 */
+function ghIsWriteConflict(e){
+  if(!e) return false;
+  if(e.status===409) return true;
+  return e.status===422&&
+    /sha|fast forward|does not match|reference/i
+      .test(String(e.detail||""));
+}
 function ghPutRepoFile(file,bytes,message,branch,opts){
   opts=opts||{};
   var path=syncRepoPath()+"/contents/"+encodeURIComponent(file);
@@ -7667,17 +7691,20 @@ function ghPutRepoFile(file,bytes,message,branch,opts){
       return ghSyncFetch(path,{method:"PUT",body:body,
         timeoutMs:opts.timeoutMs});
     }).catch(function(e){
-      /* 檔案剛被另一台更新（版本識別碼對不上）就重新讀
-         最新版再寫，不直接失敗。 */
-      if(i<2&&(e.status===409||e.status===422)&&
-         /sha|fast forward/i.test(String(e.detail||"")))
-        return dbSyncWait(1200).then(function(){
-          return attempt(i+1); });
+      /* 撞到版本衝突（另一台或資料庫同步剛寫入）就立刻
+         重新讀最新版再寫，最多重試 5 次、間隔遞增加隨機
+         錯開，不直接失敗、不跳紅條。 */
+      if(i<5&&ghIsWriteConflict(e)){
+        var delays=[300,700,1500,3000,5000];
+        return dbSyncWait(delays[i]+Math.random()*300)
+          .then(function(){ return attempt(i+1); });
+      }
+      if(ghIsWriteConflict(e)) e.conflict=true;
       e.file=file; e.fileBytes=bytes.length;
       throw e;
     });
   }
-  return attempt(0);
+  return ghQueueRepoWrite(function(){ return attempt(0); });
 }
 /* 整組一次提交（King 2026-12-21 回報狀態 422 的修法）：
    舊版每一份資料都用逐檔上傳建立一個新版本，單份壓縮後
@@ -7763,19 +7790,20 @@ function ghCommitDbSyncFiles(entries,message,branch){
         });
       });
     }).catch(function(e){
-      /* 另一台剛好同時更新：重新讀最新版，把同一組分份
-         接上去再提交一次，不用整組重傳。 */
-      if(i<2&&(e.status===409||e.status===422)&&
-         /fast forward|sha|reference/i
-           .test(String(e.detail||""))){
+      /* 另一台剛好同時更新（例如即時價快照剛寫入）：
+         重新讀最新版，把同一組分份接上去再提交，最多
+         重試 5 次，不用整組重傳、也不直接失敗。 */
+      if(i<5&&ghIsWriteConflict(e)){
+        var delays=[300,700,1500,3000,5000];
         dbSyncSetMsg("倉庫剛被另一台裝置更新，正在接上最新版重新提交…");
-        return dbSyncWait(1500).then(function(){
-          return attempt(i+1); });
+        return dbSyncWait(delays[i]+Math.random()*300)
+          .then(function(){ return attempt(i+1); });
       }
+      if(ghIsWriteConflict(e)) e.conflict=true;
       throw e;
     });
   }
-  return attempt(0);
+  return ghQueueRepoWrite(function(){ return attempt(0); });
 }
 function ghGetRepoFileBytes(file,opts){
   opts=opts||{};
@@ -8431,6 +8459,7 @@ document.addEventListener("click",function(e){
         var _ld=liveDiag();
         _ld.nextWriteRetryAt=0; _ld.writeLimited=false;
         _ld.lastWriteErr=""; _ld.writeNote="";
+        _ld.writeFailSince=0; _ld.writeFailConflict=false;
       }
       if(ui.rtConnected&&typeof publishLiveRelay==="function")
         publishLiveRelay(!!ui.rtWsConnected,true);
@@ -8469,6 +8498,10 @@ document.addEventListener("click",function(e){
     ui.liveRelayConnected=false; ui.liveRelayErr="";
     ui.liveRelayVerifiedAt=0; ui.liveRelayPublishedAt=0;
     ui.liveRelayPublishedSig=""; ui.liveRelayPubErr="";
+    if(ui.liveRelayDiag){
+      ui.liveRelayDiag.writeFailSince=0;
+      ui.liveRelayDiag.writeFailConflict=false;
+    }
     if(typeof updateLiveRelayPill==="function")
       updateLiveRelayPill();
     ui.syncMsg="已清除這台裝置的共用資料庫權杖與設定；這台的策略不受影響，也收不到電腦轉送的即時價了。";
@@ -12272,7 +12305,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.22-22";
+var APP_VERSION="2026.12.22-23";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -12333,7 +12366,10 @@ if(d.lastWriteErr&&(!d.lastWriteOkAt||
 step2="②電腦寫入快照失敗（"+(d.writeStage||"寫入")+"階段，"+
 liveClockOr(d.lastWriteErrAt)+"）："+d.lastWriteErr+
 (d.nextWriteRetryAt&&d.nextWriteRetryAt>Date.now()
-?"下次自動重試 "+liveClockOr(d.nextWriteRetryAt)+"。":"");
+?"下次自動重試 "+liveClockOr(d.nextWriteRetryAt)+"。":"")+
+(d.writeFailConflict&&!liveRelayPubErrVisible()
+?"（版本衝突已自動重讀最新版重試中，短暫衝突不跳紅條；"+
+"連續失敗超過 2 分鐘才提示）":"");
 if(!ui.rtConnected)
 step2+="（目前這台未連橋接：連上後約每 10–30 秒自動寫入，"+
 "失敗原因會留在這一行與畫面下方紅條，不會被藏起來）";
@@ -12367,10 +12403,42 @@ for(var i=0;i<els.length;i++) els[i].textContent=txt;
 }catch(e){}
 updateLiveRelayPill();
 }
+/* 快照寫入失敗要不要跳提示（King 2026-12-22「時不時就
+   會出現這個」）：版本衝突是快照與資料庫同步／另一台
+   同時寫同一個倉庫撞到，程式已立刻重讀最新版重試，
+   多半幾秒就好，短暫衝突不跳紅條、不嚇人；連續失敗
+   超過 2 分鐘還沒好，才一行提示。權限／設定這類等了
+   也不會自己好的錯誤，照舊立刻提示。 */
+var LIVE_RELAY_ERR_SHOW_MS=120000;
+var liveRelayPillTimer=null;
+function liveRelayPubErrVisible(){
+var d=liveDiag();
+if(!ui.liveRelayPubErr) return false;
+if(!d.writeFailConflict||!d.writeFailSince) return true;
+return Date.now()-d.writeFailSince>=LIVE_RELAY_ERR_SHOW_MS;
+}
+/* 衝突還沒滿 2 分鐘就先排好時間：滿 2 分鐘仍失敗，
+   就算中間沒有新的失敗事件，也要把那一行提示跳出來 */
+function scheduleLiveRelayPill(){
+if(liveRelayPillTimer) return;
+var d=liveDiag();
+if(!d.writeFailSince) return;
+var waitMs=d.writeFailSince+LIVE_RELAY_ERR_SHOW_MS-Date.now();
+if(waitMs<=0) return;
+liveRelayPillTimer=setTimeout(function(){
+liveRelayPillTimer=null;
+updateLiveRelayPill();
+if(ui.liveRelayPubErr&&liveRelayPubErrVisible()&&
+(ui.tab==="holdings"||ui.tab==="report")&&
+typeof rtTyping==="function"&&!rtTyping())
+renderContent();
+},waitMs+200);
+}
 /* 電腦連上橋接但快照寫不出去時，任何頁面都看得到的紅條
    （King 2026-12-22：失敗只露在持股／報告狀態列，在其他
    頁面完全看不到，手機只看到倉庫裡沒有快照檔）。寫入成功
-   就自動消失；未連橋接不顯示，不打擾。 */
+   就自動消失；未連橋接不顯示，不打擾。版本衝突照上方
+   規則，連續失敗超過 2 分鐘才顯示一行。 */
 function updateLiveRelayPill(){
 try{
 var el=document.getElementById("liveRelayPill");
@@ -12380,11 +12448,16 @@ if(!syncConfigured())
 msg="即時價轉送失敗（斷在①設定）：這台電腦還沒設定共用資料庫，"+
 "快照沒有地方可寫，手機收不到。到報告頁「共用資料庫」填與手機"+
 "相同的私人倉庫與權杖（Contents 讀寫），儲存後會立刻自動寫入。";
-else if(ui.liveRelayPubErr)
-msg="即時價轉送失敗（斷在②電腦寫入，"+(d.writeStage||"寫入")+
-"階段）："+ui.liveRelayPubErr+
+else if(ui.liveRelayPubErr&&liveRelayPubErrVisible())
+msg=(d.writeFailConflict
+?"即時價同步給手機連續失敗超過 2 分鐘，手機停在最後報價時刻；"+
+"程式仍在自動重試。原因："
+:"即時價轉送失敗（斷在②電腦寫入，"+(d.writeStage||"寫入")+
+"階段）：")+ui.liveRelayPubErr+
 (d.nextWriteRetryAt&&d.nextWriteRetryAt>Date.now()
 ?"下次自動重試 "+liveClockOr(d.nextWriteRetryAt)+"。":"");
+else if(ui.liveRelayPubErr)
+scheduleLiveRelayPill();
 else if(d.writeNote&&!d.lastWriteOkAt)
 msg="即時價轉送尚未寫入（斷在②電腦寫入）："+d.writeNote+"。";
 }
@@ -12426,7 +12499,7 @@ var clock=at?rtClock(at):"";
 var dateTxt=priceEnd?fmtFullDate(priceEnd):"";
 if(liveDirectConnected()&&priceEnd===today){
 var _d=liveDiag();
-var pub=ui.liveRelayPubErr
+var pub=(ui.liveRelayPubErr&&liveRelayPubErrVisible())
 ?("手機同步失敗（轉送鏈斷在②電腦寫入快照，"+
 (_d.writeStage||"寫入")+"階段）："+ui.liveRelayPubErr+
 "修好前手機停在最後報價時刻，程式會自動重試"+
@@ -12435,13 +12508,14 @@ var pub=ui.liveRelayPubErr
 :(syncConfigured()
 ?("即時價同步給手機中（約每 10–30 秒寫入 "+liveRepoLabel()+
 "，手機也要設定同一組共用資料庫"+
-(_d.lastWriteOkAt?"；最後成功寫入 "+liveClockOr(_d.lastWriteOkAt):"；等第一份快照寫出")+"）。")
+(_d.lastWriteOkAt?"；最後成功寫入 "+liveClockOr(_d.lastWriteOkAt):"；等第一份快照寫出")+
+(ui.liveRelayPubErr?"；剛才寫入撞到版本衝突，正在自動重讀最新版重試，短暫衝突不跳提示":"")+"）。")
 :"尚未設定共用資料庫（轉送鏈斷在①設定），手機收不到這台的即時價（兩台設定同一組共用資料庫後自動轉送）。");
 var missD=(typeof liveMissingTodaySymbols==="function")
 ?liveMissingTodaySymbols():[];
 var shortD="";
-if(ui.liveRelayPubErr)
-shortD="即時價正常，但同步給手機失敗，手機停在最後報價時刻；程式會自動重試。原因："+ui.liveRelayPubErr;
+if(ui.liveRelayPubErr&&liveRelayPubErrVisible())
+shortD="即時價正常，但同步給手機連續失敗，手機停在最後報價時刻；程式仍在自動重試。原因："+ui.liveRelayPubErr;
 else if(!syncConfigured())
 shortD="即時價正常；尚未設定共用資料庫，手機收不到這台的即時價（兩台設定同一組後自動同步）。";
 if(missD.length)
@@ -12594,6 +12668,21 @@ quoteAt:ui.rtLastAt||Date.now(),quoteDate:latest,
 connected:!!connected,quotes:quotes,
 symbols:wanted,missing:missing};
 }
+/* 快照有沒有變只看價格本身（King 2026-12-22 減少不必
+   要寫入）：報價列裡的成交量等欄位盤中一直變，舊寫法
+   整包比對，價格沒動也每 20 秒重寫一份到倉庫，白白
+   增加跟資料庫同步撞版本的機會。價格沒變就只靠
+   60 秒心跳寫入。 */
+function liveRelaySig(payload,connected){
+var parts=Object.keys(payload.quotes||{}).sort()
+.map(function(sym){
+var q=payload.quotes[sym]||{};
+return sym+":"+(q.date||"")+":"+(q.close||0)+":"+
+(q.changePercent==null?"":q.changePercent);
+});
+return parts.join("|")+"#"+
+(payload.missing||[]).join(",")+"#"+(!!connected);
+}
 /* 電腦版上傳即時價快照到私人倉庫；公開倉庫先擋下
    （verifyPrivateRepo），價格沒變不重寫、只補心跳。 */
 function publishLiveRelay(connected,force){
@@ -12609,8 +12698,10 @@ function publishLiveRelay(connected,force){
    pollRtQuotes 每 3 秒就重試一次寫入，越被 GitHub 限制
    越重試、限制越久。改為：每一步都記錄診斷（最後成功
    寫入時刻、失敗階段、原因、下次重試時刻），失敗退避
-   60 秒（被 GitHub 限制時至少 120 秒或照它給的等候秒數），
-   成功／失敗都更新畫面診斷列。 */
+   60 秒（被 GitHub 限制時至少 120 秒或照它給的等候秒數）；
+   版本衝突已在寫入層立刻重讀重試 5 次，仍失敗就 8 秒後
+   再試一輪，短暫衝突不跳紅條，連續失敗超過 2 分鐘才
+   一行提示。成功／失敗都更新畫面診斷列。 */
 var d=liveDiag();
 if(!syncConfigured()){
 d.writeNote="這台還沒設定共用資料庫（①設定未完成），快照沒有地方可寫，手機收不到";
@@ -12639,7 +12730,7 @@ d.writeNote="這台還沒有任何即時報價可寫（橋接連上了但還沒�
 refreshLiveDiagDom();
 return Promise.resolve(false);
 }
-var sig=JSON.stringify(payload.quotes)+"|"+(!!connected);
+var sig=liveRelaySig(payload,connected);
 if(!force&&sig===ui.liveRelayPublishedSig&&
 ui.liveRelayPublishedAt&&
 now-ui.liveRelayPublishedAt<LIVE_RELAY_HEARTBEAT_MS)
@@ -12665,8 +12756,11 @@ ui.liveRelayPublishedAt=Date.now();
 ui.liveRelayPublishedSig=sig;
 d.lastWriteOkAt=ui.liveRelayPublishedAt;
 d.writeNote=""; d.nextWriteRetryAt=0; d.writeLimited=false;
-var hadErr=!!ui.liveRelayPubErr;
+var hadErr=liveRelayPubErrVisible();
 ui.liveRelayPubErr="";
+d.writeFailSince=0; d.writeFailConflict=false;
+if(liveRelayPillTimer){ clearTimeout(liveRelayPillTimer);
+liveRelayPillTimer=null; }
 if(hadErr&&(ui.tab==="holdings"||ui.tab==="report")){
 renderContent(); updateLiveRelayPill();
 }else refreshLiveDiagDom();
@@ -12676,14 +12770,20 @@ ui.liveRelayPublishing=false;
 ui.liveRelayPublishingSince=0;
 var msg=syncErrorText(e);
 d.lastWriteErr=msg; d.lastWriteErrAt=Date.now();
-/* 退避：一般失敗 60 秒後再試；GitHub 限制（403／422
+/* 連續失敗從第一次算起，成功就歸零：版本衝突連續失敗
+   超過 2 分鐘才跳一行提示，短暫衝突不跳紅條 */
+var conflict=!!(e&&e.conflict)||ghIsWriteConflict(e);
+if(!d.writeFailSince) d.writeFailSince=Date.now();
+d.writeFailConflict=conflict;
+/* 退避：版本衝突 8 秒後再試一輪（寫入層已立刻重讀重試
+   5 次）；一般失敗 60 秒後再試；GitHub 限制（403／422
    連續上傳／429）至少 120 秒，或照 Retry-After 等候，
    不再每 3 秒重試把限制越打越久 */
 var limited=(e&&(e.status===429||
 ((e.status===403||e.status===422)&&
 /spammed|abuse|secondary rate|rate limit/i
 .test(String(e.detail||"")))));
-var waitMs=Math.max(limited?120000:60000,
+var waitMs=Math.max(limited?120000:(conflict?8000:60000),
 ((e&&e.retryAfter)||0)*1000);
 d.nextWriteRetryAt=Date.now()+waitMs;
 d.writeLimited=!!limited;
@@ -12906,7 +13006,7 @@ maybePublishLiveRequest(true);
    策略＋全部實際策略持股＋0050＋抽屜這檔，只有代號、
    沒有股數成本）寫到私人倉庫，電腦每 30 秒讀一次、
    補進橋接訂閱，快照就含這些代號。清單沒變不重寫，
-   最多每 5 分鐘補一次心跳。 */
+   最多每 30 分鐘補一次心跳。 */
 function maybePublishLiveRequest(force){
 if(ui.rtConnected||!syncConfigured()||
 ui.liveRequestPublishing) return Promise.resolve(false);
@@ -12915,11 +13015,14 @@ var symbols=(typeof rtSubscribeSymbols==="function")
 if(!symbols.length) return Promise.resolve(false);
 var sig=symbols.join(",");
 var now=Date.now();
-if(!force&&sig===ui.liveRequestSig&&
-ui.liveRequestAt&&now-ui.liveRequestAt<5*60*1000)
+/* 清單沒變就不重寫（force 也一樣，King 2026-12-22 減少
+   不必要寫入）：舊寫法切換策略／回前景 force 就重寫一份
+   到倉庫，白白多一次寫入、也多一次跟電腦快照撞版本的
+   機會。清單變了立刻寫；沒變最多 30 分鐘補一次心跳
+   （電腦那邊超過一天沒更新才視為舊清單）。 */
+if(sig===ui.liveRequestSig&&ui.liveRequestAt&&
+now-ui.liveRequestAt<30*60*1000)
 return Promise.resolve(false);
-if(ui.liveRequestAt&&now-ui.liveRequestAt<10000&&
-sig===ui.liveRequestSig) return Promise.resolve(false);
 ui.liveRequestPublishing=true;
 var payload={version:1,updatedAt:now,symbols:symbols};
 var verify=(ui.liveRelayVerifiedAt&&
@@ -12948,7 +13051,7 @@ return false;
 /* 電腦讀手機要求清單：新代號補進訂閱清單立刻訂閱，
    下一份快照就含手機需要的全部代號。要求清單超過
    一天沒更新視為舊的，不再訂閱（手機還在用會每
-   5 分鐘補心跳）。 */
+   30 分鐘補心跳）。 */
 function pollLiveRequest(){
 if(!ui.rtConnected||!syncConfigured()||
 ui.liveRequestPolling) return Promise.resolve(false);
