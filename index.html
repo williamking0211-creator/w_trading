@@ -1794,6 +1794,19 @@ tr.applied-row td{background:#e9f7ef}
 .opt-live-chart{margin-top:14px;border:1px solid var(--line-soft);border-radius:14px;background:#fff;padding:12px 14px 10px}
 .opt-live-chart h4{font-size:15px;margin:0 0 4px}
 .opt-live-chart .live-note{font-size:12.5px;color:var(--muted);line-height:1.65;margin:4px 0 0}
+/* 條件尋優單一版面（King 2026-12-22 重新設計）：全頁只有
+   一個進度／結果區，順序固定按鈕→進度→即時圖→最高年化
+   與全部條件參數→操作按鈕；手機電腦同一順序，圖就在
+   按鈕正下方。字卡下方只留一行狀態指引，不再各畫一份。 */
+#aiOptLive{scroll-margin-top:76px}
+#aiOptLive .opt-live-chart{margin-top:10px}
+.opt-rules{margin-top:16px;border-top:1px dashed var(--line);padding-top:6px}
+.opt-rules>summary{cursor:pointer;font-weight:700;font-size:14px;color:var(--muted);min-height:44px;display:flex;align-items:center}
+.keep-strip{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;border:1.5px solid var(--amber);background:#fdf8ec;border-radius:14px;padding:12px 14px;margin:14px 0 4px;font-size:14px;line-height:1.65;color:#3c423c}
+.keep-strip .ks-num{font-size:22px;font-weight:800;letter-spacing:-.5px}
+.keep-strip .ks-conds{flex:1 1 220px;min-width:0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.keep-strip .ks-actions{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+@media(max-width:680px){.keep-strip .ks-actions{margin-left:0;width:100%}.keep-strip .ks-actions .btn{flex:1 1 auto}}
 /* 圖例（King 2026-12-21 定版）：每一列固定三欄——線樣、說明、
    右邊固定寬的倍數／年化欄。倍數與「年化＋報酬率」一律靠右
    對齊在同一條右緣，不跟著說明長短跑位；每列至少兩行高，
@@ -2227,7 +2240,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-13">2026.12.22-13</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-14">2026.12.22-14</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2259,7 +2272,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-13">2026.12.22-13</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-14">2026.12.22-14</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -9236,6 +9249,90 @@ function spEMA(c,period){
   }
   return out;
 }
+/* 逐檔正式K新鮮度（King 2026-12-22「為什麼會沒有
+   12/18的K線資料」）：畫面要分清楚三件事——這檔正式K
+   到哪天（那天那根有開高低收）、全市場資料庫到哪天、
+   缺哪幾個交易日（週末休市不算缺）。全庫已到較新日期
+   而這檔較舊，是這檔個別缺，不可講成全庫只到舊日期；
+   全庫與這檔同日，是全庫還沒更新。補法兩種都寫明。 */
+function spMissingWeekdayInts(fromInt,toInt){
+  var out=[],d=parseDate(intToDateStr(fromInt)),
+    end=parseDate(intToDateStr(toInt));
+  if(!d||!end) return out;
+  var guard=0;
+  while(d<end&&guard++<400){
+    d=new Date(d.getTime()+86400000);
+    if(d.getDay()!==0&&d.getDay()!==6)
+      out.push(d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate());
+  }
+  return out;
+}
+function spFormalFreshText(dbLastInt,marketLastInt,missInts,full){
+  missInts=(missInts||[]).filter(function(x){return x;})
+    .sort(function(a,b){return a-b;});
+  if(!dbLastInt)
+    return "股價資料庫查無這檔正式K線；補法：電腦版到「匯入資料」"+
+      "匯入全市場日K，手機版等電腦匯入後經共用資料庫同步下載，"+
+      "匯入後重開抽屜自動顯示開高低收。";
+  var todayInt=ymdIntFromStr(dateStr(new Date()));
+  var upper=Math.max(marketLastInt||0,
+    missInts.length?missInts[missInts.length-1]:0);
+  if(upper>=todayInt){ /* 今天正式K收盤後才有，不算缺 */
+    var pd=parseDate(prevWeekdayDateStr(dateStr(new Date())));
+    upper=pd?pd.getFullYear()*10000+(pd.getMonth()+1)*100+pd.getDate():upper;
+  }
+  var missing=upper>dbLastInt
+    ?spMissingWeekdayInts(dbLastInt,upper):[];
+  missInts.forEach(function(di){
+    if(di>dbLastInt&&di<todayInt&&missing.indexOf(di)<0)
+      missing.push(di);
+  });
+  missing.sort(function(a,b){return a-b;});
+  var missTxt=missing.length
+    ?missing.slice(-6).map(function(di){
+       return fmtShortDate(intToDateStr(di)); }).join("、")+
+     (missing.length>6?" 等 "+missing.length+" 個交易日"
+       :" "+(missing.length===1?"一個":"")+"交易日")
+    :"";
+  var wknd="";
+  if(missing.length){
+    var d0=parseDate(intToDateStr(dbLastInt)),
+      d1=parseDate(intToDateStr(missing[missing.length-1])),
+      wk=[],guard=0;
+    while(d0<d1&&guard++<400){
+      d0=new Date(d0.getTime()+86400000);
+      if(d0.getDay()===0||d0.getDay()===6)
+        wk.push(fmtShortDate(dateStr(d0)));
+    }
+    if(wk.length) wknd="（"+wk.slice(0,4).join("、")+
+      (wk.length>4?" 等":"")+"週末休市，不算缺）";
+  }
+  var head="這檔正式K到 "+fmtShortDate(intToDateStr(dbLastInt))+
+    "（"+fmtShortDate(intToDateStr(dbLastInt))+
+    " 那根有開高低收）";
+  var scope=(marketLastInt&&marketLastInt>dbLastInt)
+    ?"；全市場資料庫已到 "+fmtShortDate(intToDateStr(marketLastInt))+
+     "，是這檔個別缺、不是整庫只到 "+
+     fmtShortDate(intToDateStr(dbLastInt))
+    :(marketLastInt
+      ?"；全市場資料庫也只到 "+fmtShortDate(intToDateStr(marketLastInt))+
+       "，全庫還沒更新到較新的交易日"
+      :"");
+  var missPart=missing.length
+    ?"，缺 "+missTxt+wknd+"，所以缺的那幾天沒有開高低收"+
+     "（圖上只有已知價一點，不編造開高低量）"
+    :"";
+  if(!full) return head+scope+missPart;
+  return head+scope+missPart+
+    "。補匯入／同步：電腦版到「匯入資料」重新匯入全市場日K"+
+    "（或等週一至週五下午自動抓取後開頁自動匯入）；"+
+    "手機版等電腦匯入後，經共用資料庫同步下載到手機；"+
+    "匯入／同步後重開抽屜，缺的那幾天自動顯示開高低收與成交量。"+
+    ((marketLastInt&&marketLastInt>dbLastInt)
+      ?"若重新匯入後這檔仍缺，請看匯入結果這檔的最後日期，"+
+       "代表來源資料這檔那幾天仍無正式K，不要拿已知價冒充開高低收。"
+      :"");
+}
 function spReadoutHTML(b){
   if(!b) return "移動或觸摸 K 線查詢日期與開高低收。";
   var chg=b.pc>0?b.c/b.pc-1:null;
@@ -9258,11 +9355,8 @@ function spReadoutHTML(b){
       return "<b>"+dateTxt+"</b>　缺正式K線：已知"+src+
         " <b>"+fmtNum(b.c,2)+"</b>"+
         (chg!=null?'　<span class="'+cls(chg)+'"><b>'+fmtPct(chg,2)+"</b></span>":"")+
-        "（股價資料庫這檔"+
-        (b.dbLastInt?"只到 "+fmtShortDate(intToDateStr(b.dbLastInt))
-          :"查無這檔")+
-        "，沒有 "+fmtShortDate(intToDateStr(b.d))+
-        " 的開高低收，不編造；補匯入全市場日K後自動顯示）"+
+        "（"+spFormalFreshText(b.dbLastInt,b.dbMarketLastInt,[b.d],false)+
+        "；補匯入／同步方式在圖下方說明）"+
         emaLine(SP_EMA_DEFS,"")+emaLine(SP_VEGAS_DEFS,"VEGAS ");
     return "<b>"+dateTxt+"</b>　"+src+" <b>"+fmtNum(b.c,2)+"</b>"+
       (chg!=null?'　<span class="'+cls(chg)+'"><b>'+fmtPct(chg,2)+"</b></span>":"")+
@@ -9566,11 +9660,8 @@ function spPriceSectionHTML(price){
            price.missingFormalDates[price.dates[n0-1]])
           ?spDateText(price.dates[n0-1])+' '+
             ((price.pointSources||{})[price.dates[n0-1]]||"已知價")+
-            '（股價資料庫這檔'+
-            (price.dbLastInt?'只到 '+
-              fmtShortDate(intToDateStr(price.dbLastInt)):'查無這檔')+
-            '，缺 '+fmtShortDate(lastDateStr)+
-            ' 正式K線，沒有開高低收）'
+            '（'+spFormalFreshText(price.dbLastInt,
+              price.dbMarketLastInt,[price.dates[n0-1]],false)+'）'
           :((price.pointSources||{})[price.dates[n0-1]]
           ?spDateText(price.dates[n0-1])+' '+
             price.pointSources[price.dates[n0-1]]+
@@ -9620,7 +9711,8 @@ function spPriceSectionHTML(price){
       if(price.liveDates&&price.liveDates[b.d]){ b.live=true;
         b.pointSource=(price.pointSources||{})[b.d]||"即時價"; }
       if(price.missingFormalDates&&price.missingFormalDates[b.d]){
-        b.missingFormal=true; b.dbLastInt=price.dbLastInt||null; }
+        b.missingFormal=true; b.dbLastInt=price.dbLastInt||null;
+        b.dbMarketLastInt=price.dbMarketLastInt||null; }
       if(price.liveUpdatedDates&&price.liveUpdatedDates[b.d])
         b.liveUpdated=true;
     });
@@ -9662,6 +9754,7 @@ function spPriceSectionHTML(price){
       missingFormal:!!agg[j].missingFormal,
       liveUpdated:!!agg[j].liveUpdated,
       dbLastInt:agg[j].dbLastInt||null,
+      dbMarketLastInt:agg[j].dbMarketLastInt||null,
       pointSource:agg[j].pointSource||null};
     SP_ALL_EMA_DEFS.forEach(function(d){ bar["ema"+d[0]]=emas[d[0]][j]; });
     bars.push(bar);
@@ -10028,23 +10121,9 @@ function spPriceSectionHTML(price){
         .map(Number).sort(function(a,b){return a-b;});
       var html="";
       if(miss.length){
-        var missTxt=miss.slice(-5).map(function(di){
-          return fmtShortDate(intToDateStr(di)); }).join("、")+
-          (miss.length>5?" 等 "+miss.length+" 天":"");
-        html+='<p class="sp-note"><b>股價資料庫這檔'+
-          (price.dbLastInt?'只到 '+
-            fmtShortDate(intToDateStr(price.dbLastInt)):'查無這檔')+
-          (price.dbMarketLastInt&&price.dbLastInt&&
-           price.dbMarketLastInt>price.dbLastInt
-            ?'（全市場資料庫到 '+
-              fmtShortDate(intToDateStr(price.dbMarketLastInt))+
-              '，是這檔缺、不是整庫沒更新）':"")+
-          '，缺 '+missTxt+' 正式K線</b>，所以那幾天沒有開高低收'+
-          '（圖上只有已知價一點，不編造開高低量）。'+
-          '補匯入方式：電腦版到「匯入資料」重新匯入全市場日K'+
-          '（或等週一至週五下午自動抓取後開頁自動匯入），'+
-          '手機版等電腦匯入後經共用資料庫同步下載；'+
-          '匯入後重開抽屜，那幾天自動顯示開高低收與成交量。</p>';
+        html+='<p class="sp-note"><b>'+
+          esc(spFormalFreshText(price.dbLastInt,
+            price.dbMarketLastInt,miss,true))+'</b></p>';
       }
       var lastDi2=price.dates[price.dates.length-1];
       if(price.liveDates&&price.liveDates[lastDi2]&&
@@ -12089,7 +12168,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.22-13";
+var APP_VERSION="2026.12.22-14";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -16322,7 +16401,7 @@ function bestVersionDetailHTML(version,fallbackConds,fallbackParams){
     '<div><b>條件：</b>'+esc(appliedCondsText(conds,params))+'</div>'+
     '<div><b>參數：</b>'+esc(paramText)+'</div></div>';
 }
-function aiOptKeepCardHTML(st){
+function aiOptKeepCardHTML(st,compact){
   var k=aiOptKeepOf(st);
   if(!k) return "";
   var m=k.metrics;
@@ -16342,6 +16421,23 @@ function aiOptKeepCardHTML(st){
   var when=k.at?new Date(k.at):null;
   var whenText=when?("・"+when.getFullYear()+"年"+
     (when.getMonth()+1)+"月"+when.getDate()+"日 KEEP 住"):"";
+  if(compact)
+    return '<div class="keep-strip" aria-label="KEEP住的尋優組合">'+
+    '<span><b>KEEP 住的這一組</b>'+(k.splitDate?"（訓練期年化）":"")+
+    '・沒套用也留著</span>'+
+    '<span class="ks-num num '+cls(m.cagr)+'">'+fmtPct(m.cagr)+'</span>'+
+    '<span class="ks-conds">'+esc(keepText)+'・'+
+    esc(freqSwap(k.params&&k.params.rebalance))+
+    (stale?'・<b>'+esc(stale)+'</b>':"")+'</span>'+
+    '<span class="ks-actions">'+
+    '<button type="button" class="btn" data-ai-keep-restore="1"'+
+    (busy?" disabled":"")+'>回到KEEP住的這一組</button>'+
+    '<button type="button" class="btn" data-ai-keep-apply="1"'+
+    ((busy||applyPhase==="running"||applyPhase==="done")?" disabled":"")+'>'+
+    applyLabel+'</button>'+
+    '<button type="button" class="keep-clear" data-ai-keep-clear="1"'+
+    (busy?" disabled":"")+'>清除KEEP</button></span>'+
+    ((a&&a.kind==="ai-keep")?applyStatusHTML(st):"")+'</div>';
   return '<div class="keep-card" aria-label="KEEP住的尋優組合">'+
     '<div class="best-return-col"><div class="keep-label">KEEP 住的這一組'+
     (k.splitDate?"（訓練期年化）":"")+'・沒套用也留著</div>'+
@@ -20674,9 +20770,7 @@ function aiOptLiveChartHTML(res,running,noProgressId){
       '<h4>即時走勢圖（條件組合優化'+(running?'進行中':'')+'）</h4>'+
       allSkip+
       (running
-        ?'<p class="live-note" role="status"><b'+(noProgressId?' class="ai-opt-chart-progress"':' id="aiOptChartProgress"')+'>'+
-         esc(ui.aiOpt.progress||"正在載入全市場資料…")+'</b></p>'+
-         '<p class="live-note">圖就在這裡：第一組（基準版）跑完後，'+
+        ?'<p class="live-note">圖就在這裡：第一組（基準版）跑完後，'+
          '這裡立刻出現會跑的折線圖（藍線目前最佳、橘線基準版、'+
          '紫虛線最近試跑的一組、灰虛線 0050）；之後每跑完一組新'+
          '條件組合，圖就跟著更新。載入與第一組在手機上要一段'+
@@ -24431,48 +24525,31 @@ function baseOptInlineHTML(st,source,trialId,msgTs){
   var isCurrent=!!(res&&ao.results===res);
   var running=!!(a.phase==="running"&&(ao.running||ao.autoGoal)&&isCurrent);
   var phase=running?"running":a.phase;
-  var rows=(res&&res.rows)||[];
-  var note=a.finalNote||(isCurrent?ao.note:"")||"";
   var applying=applyStatusCurrent(st);
   var isApplying=!!(applying&&applying.phase==="running");
   var status=isApplying?"套用回測中"
     :(phase==="running"?"進行中"
     :(phase==="done"?"已跑完":"沒有跑成"));
   var title=phase==="running"
-    ?"自動優化進行中（就在這張字卡下面）"
-    :(phase==="done"?"自動優化結果（已停下並展開，看完可收摺）"
+    ?"自動優化進行中（圖與結果在條件組合優化區）"
+    :(phase==="done"?"自動優化已停下（結果在條件組合優化區）"
       :"自動優化沒有跑成（原因在下面）");
-  var pct=null;
-  if(running){
-    var pm=String(ao.progress||"").match(/第\s*(\d+)\s*／\s*(\d+)\s*組/);
-    if(pm&&+pm[2]>0) pct=Math.min(100,Math.round(+pm[1]/+pm[2]*100));
-    else if(rows.length) pct=Math.min(96,Math.round(rows.length/26*100));
-  }
-  /* 進度與即時曲線圖排最上面（King 2026-12-22：手機版
-     圖必須在尋優按鈕正下方、不用滑很久，文字說明不可把
-     圖擠到畫面外）：先進度、再圖與結果，固定基礎長說明
-     移到圖下方，內容不增減。 */
+  /* 單一版面（King 2026-12-22）：這裡只留狀態指引，
+     進度、即時圖、最高年化全頁只有一份，在「條件組合
+     優化」區按鈕正下方，不再上下各畫一份。 */
   var body="";
   if(a.errorHTML) body+=a.errorHTML;
-  if(running)
-    body+='<div role="status"><b id="baseOptProgress">'+esc(ao.progress||"全市場真跑中…")+'</b>'+
-      '<div class="small muted">這一趟累計已跑完 '+rows.length+' 組，下方線圖累積一直跑、不關閉重開'+
-      '（紫虛線最近試跑、藍線目前最佳；進度條是本輪 24 組的進度）；'+
-      '網頁要開著跑，關掉或重新整理就停止。跑完這一區會自動展開結果，'+
-      '看完可以收摺起來。</div>'+
-      (pct!=null?'<div class="progress-track"><div class="progress-fill" style="width:'+
-        pct+'%"></div></div>':"")+
-      '<div class="msg-actions">'+aiOptStopBtnHTML()+'</div></div>';
-  if(!running&&note)
-    body+='<p>'+esc(note)+'</p>';
-  if(rows.length||running)
-    body+=aiOptResultsHTML(st,res,running);
-  body+='<p>固定基礎：<b>'+(a.itemsHTML||esc(a.fixedText||""))+'</b>。不用先套用，報告維持先前結果；AI 把其他條件組合加進來逐批真回測，每輪 24 組自動接下一輪；全市場資料整趟只載入一次，不重新載入、不關閉，線圖累積一直跑。找到比原本更高的組合就顯示出來並 KEEP 住（沒按套用也留著），不停下來、繼續跑找最高報酬組合；想停隨時按「終止尋優」，停下後再按接續、不重複已試，後面都沒有更高的，按「回到KEEP住的這一組」就回到那一組。方向欄寫波段／趨勢／籌碼等會引導挑組合。滿意才按下方字卡的套用。</p>';
+  else body+='<p>'+(phase==="running"
+      ?"正在跑：進度與即時曲線圖在「條件組合優化」區、按鈕正下方，只有那一份；找到比原本更高的組合會顯示在圖下方最高年化字卡並 KEEP 住，不停、繼續找最高，可隨時在那區按「終止尋優」。"
+      :(phase==="done"
+        ?"已停下：即時曲線圖、最高年化與全部條件參數在「條件組合優化」區，只有那一份；滿意在那區按套用，報告才會換成那一組。"
+        :esc(a.finalNote||ao.note||"沒有跑成，原因在條件組合優化區進度下方。")))+'</p>';
+  body+='<p>固定基礎：<b>'+(a.itemsHTML||esc(a.fixedText||""))+'</b>。不用先套用，報告維持先前結果。</p>';
   body+='<div class="msg-actions">'+
-    '<button type="button" class="btn" data-base-opt-collapse="1">收摺這區</button>'+
-    '<span class="small muted">收摺後點上方標題列即可再展開，結果不會消失。</span></div>';
+    '<button type="button" class="btn primary" data-goto-ai-opt-panel="1">看即時圖與結果</button>'+
+    '<button type="button" class="btn" data-base-opt-collapse="1">收摺這區</button></div>';
   return '<details class="base-opt-inline" id="baseOptInline"'+
-    (a.open?" open":"")+' aria-label="自動優化狀況與結果（字卡下方）">'+
+    (a.open?" open":"")+' aria-label="自動優化狀態（圖與結果在條件組合優化區）">'+
     '<summary><span>'+title+'</span>'+
     '<span class="boi-status'+(phase==="done"&&!isApplying?" done":(phase==="error"?" error":""))+'">'+
     (isApplying?applySpinnerHTML():"")+status+
@@ -24483,13 +24560,14 @@ function baseOptInlineHTML(st,source,trialId,msgTs){
     '<div class="base-opt-inline-body">'+body+'</div></details>';
 }
 function scrollBaseOptInline(){
-  var el=document.getElementById("baseOptInline");
+  var a=ui.baseOptInline;
+  var el=(a&&a.phase==="error"&&a.errorHTML)
+    ?document.getElementById("baseOptInline")
+    :(document.getElementById("aiOptLive")||
+      document.getElementById("baseOptInline"));
   if(!el) return;
-  /* 直接捲到進度與即時曲線圖（手機不用滑很久找圖） */
-  var chart=el.querySelector(".opt-live-chart");
-  var target=chart||el;
-  target.style.scrollMarginTop="76px";
-  target.scrollIntoView({behavior:"smooth",block:"start"});
+  el.style.scrollMarginTop="76px";
+  el.scrollIntoView({behavior:"smooth",block:"start"});
 }
 /* 研究對話原地狀態（舊路徑備援）：從字卡按的固定基礎自動
    優化改顯示在字卡正下方展開區，這裡不再重複；只有沒有
@@ -24545,8 +24623,8 @@ function trialResultHTML(st){
        '或直接以目前整組為固定基礎按自動優化。'
       :'條件還留在上方格子裡：可以再加條件重新試跑，'+
        '或以這組為固定基礎按自動優化，讓 AI 組合其他條件，'+
-       '跑出來的狀況與結果就出現在這張卡下面，跑完自動展開、'+
-       '看完可以收摺起來；加了新想法（固定條件）後再按一次'+
+       '跑出來的進度、即時圖與結果在下方「條件組合優化」區，'+
+       '只有那一份；加了新想法（固定條件）後再按一次'+
        '優化也可以。覺得報酬率可以了，再按「套用這一組」。')+
     '</div>'+
     '<div class="metric-row">'+
@@ -24744,42 +24822,31 @@ function aiOptResultsHTML(st,res,running){
 }
 function aiOptPanelHTML(st){
   var ao=ui.aiOpt||{};
-  var fieldHTML="";
   var res=ao.results;
-  /* 這次是從字卡按的固定基礎自動優化：狀況與結果只出現在
-     那張字卡下面（跑完展開、可收摺），這裡不重複顯示，
-     只留指引按鈕帶回字卡下方展開區。 */
-  var inlineActive=baseOptInlinePlaced(st);
-  var tableHTML=inlineActive?"":aiOptResultsHTML(st,res,ao.running||!!ao.autoGoal);
+  var running=ao.running||!!ao.autoGoal;
+  var hasRows=!!(res&&res.rows&&res.rows.length);
+  /* 單一版面（King 2026-12-22 重新設計）：不管從哪顆按鈕
+     開始，進度、即時圖、最高年化全頁只有這一份，順序固定
+     按鈕→進度→即時圖→最高年化與全部條件參數→操作按鈕；
+     手機電腦一致，圖就在按鈕正下方。長規則說明收進下方
+     摺疊區，不把圖擠到畫面外。 */
   return '<section class="fund-panel" id="aiOptPanel" aria-label="條件組合優化">'+
     '<div class="gemini-head"><h3>條件組合優化</h3>'+
-    '<span class="gemini-status'+((ao.running||ao.autoGoal)?" on":"")+'">'+
-    ((ao.running||ao.autoGoal)?"貝氏＋遺傳真跑中…（同一趟接續，不重新載入）":"原條件固定，貝氏＋遺傳挑其他條件")+'</span></div>'+
-    '<p><b>條件組合優化</b>：原本條件整組固定，AI 把其他條件以不同子集加進來逐組真回測，按一次自動一輪一輪接著跑（每輪 24 組）；<b>全市場資料整趟只載入一次</b>，跑完一輪直接接下一輪，不重新載入、不關閉，<b>線圖累積一直跑</b>（已試組合都記住、不重跑）。<b>有比原本更高的組合，就顯示出來就好</b>（最高年化字卡與 KEEP 卡即時更新，同期 0050 年化只作對照），<b>不停下來，繼續跑，目標是找到最高報酬的組合</b>；<b>你沒有按套用也沒關係，系統先 KEEP 住目前最高這一組</b>，想停隨時按「終止尋優」，停下後再按尋優以目前最高年化為最低要求接續找更高，後面都沒有更高的，按下方 KEEP 卡「回到KEEP住的這一組」就回到那一組條件組合（試過的組合不重跑）。<b>給方向不用先套用</b>：在下方方向欄寫波段／趨勢／成長／籌碼／價值等，或直接寫條件名（例如「不要低波動」），AI 就優先往那個方向挑組合，不會換掉目前最佳的基礎、也不會改動目前策略與報告；只有明寫「成長股波段正式版」或「未命名1最佳候選」才換成該預設版基準。尋優不會自己停：一直跑到你按終止尋優，或系統逐一掃描證明真的沒有沒試過的新組合、或跑出錯誤才停下，並明說原因與累計已試組數；停下後改好條件／方向或匯入資料再按，會接續試沒試過的組合，不重跑。抽樣一時挑不到不算試完，會改系統掃描接著找。</p>'+
-    (res&&res.baseFixedFlow&&res.baseConds
-      ?'<p class="small"><b>固定基礎'+(ao.running?"進行中":"（最近一次）")+'：</b>'+
-       esc(freqSwap(res.baseParams&&res.baseParams.rebalance))+'、'+
-       esc(res.baseConds.map(function(c){
-         return condLabel(c,res.baseParams); }).join("、"))+
-       '（不用先套用；這組不可拿掉，報告維持先前結果，套用定稿才覆蓋）</p>'
-      :"")+
-    (splitCfgOf(goalOf(st))
-      ?'<p class="small muted">訓練／驗證切分已開，切分日 '+fmtFullDate(splitCfgOf(goalOf(st)).date)+'：組合只跑訓練期挑最佳，鎖定後才跑驗證期對照。</p>':"")+
-    optMemoryStatusHTML(st)+
-    aiOptKeepCardHTML(st)+
+    '<span class="gemini-status'+(running?" on":"")+'">'+
+    (running?"貝氏＋遺傳真跑中…（同一趟接續，不重新載入）":"原條件固定，貝氏＋遺傳挑其他條件")+'</span></div>'+
     '<div class="field"><label for="aiOptDirection">給條件組合優化的方向（不用先套用）</label>'+
     '<input type="text" id="aiOptDirection" value="'+esc(ao.direction||"")+
     '" placeholder="例如：波段、籌碼、不要低波動（留空也可以）" autocomplete="off" '+
     'style="width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;font-size:15px">'+
-    '<div class="help">寫方向只引導 AI 優先挑哪一類條件組合，不用先套用最佳版、不會換掉目前最佳的基礎、報告不被改動；找到比原本更高的就顯示出來並 KEEP 住，不停、繼續找最高，可隨時終止；停下後再按尋優以目前最高年化為最低要求接續。只有明寫「成長股波段正式版」或「未命名1最佳候選」才換成該預設版基準。</div></div>'+
+    '<div class="help">寫方向只引導 AI 優先挑哪一類條件組合，不用先套用最佳版、不會換掉目前最佳的基礎、報告不被改動。</div></div>'+
     '<div class="gemini-actions">'+
     '<button type="button" class="btn primary" id="runAiOpt"'+
-    ((ao.running||ao.autoGoal||ui.btRunning||ui.autoOptLoop.running)
+    ((running||ui.btRunning||ui.autoOptLoop.running)
       ?' aria-disabled="true"':"")+'>'+
-    (ao.running||ao.autoGoal?"條件尋優進行中…（點我看進度與圖）"
+    (running?"條件尋優進行中…（進度與圖就在下方）"
       :"開始條件組合優化（不用一直按）")+'</button>'+
     '<button type="button" class="btn" id="runAiOptSingle"'+
-    ((ao.running||ao.autoGoal||ui.btRunning||ui.autoOptLoop.running)
+    ((running||ui.btRunning||ui.autoOptLoop.running)
       ?' aria-disabled="true"':"")+'>'+
     '只跑一輪（24 組）</button>'+
     aiOptStopBtnHTML()+
@@ -24799,41 +24866,31 @@ function aiOptPanelHTML(st){
       }
       return presetBtn("applyGrowthPreset","growth","成長股波段正式版")+
         presetBtn("applyCandidatePreset","candidate","未命名1最佳候選");
-    })()+
-    '<span class="small muted">一鍵套用會把條件與參數填入上方條件欄，已匯入股價資料庫就直接跑回測（比先前好直接套用，較差留一鍵套用按鈕）；營業利益成長需補充資料庫、稅後淨利成長需歷史基本面，未匯入會明說未納入。快捷選項（在進度與即時走勢圖下方）由 AI 依目前策略自動生成（含波段與趨勢），不是固定幾項；按「AI 重新生成快捷選項」換一組。</span></div>'+
+    })()+'</div>'+
     ((applyStatusCurrent(st)&&ui.applyStatus.kind==="preset")
       ?applyStatusHTML(st):"")+
-    /* 狀況與被擋下的原因就放在按鈕正下方（King 2026-12-21
-       手機版：以前放在 AI 快捷選項下方，按下去當下看不到，
-       像沒反應）；被擋下用警示框＋role=alert 明說沒開始。 */
-    (inlineActive
-      ?'<div id="aiOptLive">'+
-       (ao.progress?'<p class="small" id="aiOptProgress" role="status" style="margin:10px 0 0">'+esc(ao.progress)+'</p>':"")+
-       (ao.note?'<p class="small" id="aiOptNote" style="margin:10px 0 0">'+esc(ao.note)+'</p>':"")+
-       /* 手機版也要和電腦版一樣的即時曲線圖（King 2026-12-22）：
-          從字卡按的固定基礎尋優，進度與即時圖一樣排在這裡
-          按鈕正下方、尋優中每跑完一組持續更新，不可只有
-          文字進度、叫 King 回字卡下面找圖；完整結果（最高
-          年化字卡與結果列）仍在字卡下面展開。 */
-       aiOptLiveChartHTML(
-         (ui.baseOptInline&&ui.baseOptInline.resultsRef)||res,
-         ao.running||!!ao.autoGoal,true)+
-       '<p class="small" style="margin:10px 0 0"><b>完整結果（最高年化字卡與結果列）在你按的那張字卡下面</b>（'+
-       ((ao.running||ao.autoGoal)?"進行中即時更新":"已停下並展開")+
-       '，看完可以收摺起來）。</p>'+
-       '<div class="gemini-actions"><button type="button" class="btn primary" '+
-       'data-goto-base-opt-inline="1">回到字卡下面看'+((ao.running||ao.autoGoal)?"完整進度":"結果")+'</button></div></div>'
-      :'<div id="aiOptLive">'+
-       (ao.progress?'<p class="small" id="aiOptProgress" role="status" style="margin:10px 0 0">'+esc(ao.progress)+'</p>':"")+
-       (ao.note?(ao.noteKind==="blocked"
-         ?'<div class="auto-opt-warn" id="aiOptNote" role="alert" style="margin-top:10px">'+esc(ao.note)+'</div>'
-         :'<p class="small" id="aiOptNote" style="margin:10px 0 0">'+esc(ao.note)+'</p>'):"")+
-       /* 進度與即時走勢圖排按鈕正下方（King 2026-12-22：
-          原本在 AI 快捷選項下方，手機上要滑一整屏才看得到，
-          按了像沒有圖）；快捷選項移到圖的下方，內容不增減。 */
-       tableHTML+'</div>')+
-    quickGenHTML(st,"data-followup")+
-    fieldHTML+'</section>';
+    '<div id="aiOptLive">'+
+    (ao.progress?'<p class="small" id="aiOptProgress" role="status" style="margin:10px 0 0"><b>'+esc(ao.progress)+'</b></p>':"")+
+    (ao.note?(ao.noteKind==="blocked"
+      ?'<div class="auto-opt-warn" id="aiOptNote" role="alert" style="margin-top:10px">'+esc(ao.note)+'</div>'
+      :'<p class="small" id="aiOptNote" style="margin:10px 0 0">'+esc(ao.note)+'</p>'):"")+
+    aiOptResultsHTML(st,res,running)+
+    '</div>'+
+    (hasRows?aiOptKeepCardHTML(st,true):aiOptKeepCardHTML(st))+
+    '<details class="opt-rules"><summary>尋優規則、固定基礎與記憶（點開看）</summary>'+
+    '<p><b>條件組合優化</b>：原本條件整組固定，AI 把其他條件以不同子集加進來逐組真回測，按一次自動一輪一輪接著跑（每輪 24 組）；<b>全市場資料整趟只載入一次</b>，跑完一輪直接接下一輪，不重新載入、不關閉，<b>線圖累積一直跑</b>（已試組合都記住、不重跑）。<b>有比原本更高的組合，就顯示出來就好</b>（最高年化字卡與 KEEP 即時更新，同期 0050 年化只作對照），<b>不停下來，繼續跑，目標是找到最高報酬的組合</b>；<b>你沒有按套用也沒關係，系統先 KEEP 住目前最高這一組</b>，想停隨時按「終止尋優」，停下後再按尋優以目前最高年化為最低要求接續找更高，後面都沒有更高的，按 KEEP 列「回到KEEP住的這一組」就回到那一組條件組合（試過的組合不重跑）。<b>給方向不用先套用</b>：在上方方向欄寫波段／趨勢／成長／籌碼／價值等，或直接寫條件名（例如「不要低波動」），AI 就優先往那個方向挑組合，不會換掉目前最佳的基礎、也不會改動目前策略與報告；只有明寫「成長股波段正式版」或「未命名1最佳候選」才換成該預設版基準。尋優不會自己停：一直跑到你按終止尋優，或系統逐一掃描證明真的沒有沒試過的新組合、或跑出錯誤才停下，並明說原因與累計已試組數；停下後改好條件／方向或匯入資料再按，會接續試沒試過的組合，不重跑。抽樣一時挑不到不算試完，會改系統掃描接著找。一鍵套用預設版會把條件與參數填入上方條件欄，已匯入股價資料庫就直接跑回測；營業利益成長需補充資料庫、稅後淨利成長需歷史基本面，未匯入會明說未納入。AI 快捷選項在下方，由 AI 依目前策略自動生成（含波段與趨勢），不是固定幾項。</p>'+
+    (res&&res.baseFixedFlow&&res.baseConds
+      ?'<p class="small"><b>固定基礎'+(ao.running?"進行中":"（最近一次）")+'：</b>'+
+       esc(freqSwap(res.baseParams&&res.baseParams.rebalance))+'、'+
+       esc(res.baseConds.map(function(c){
+         return condLabel(c,res.baseParams); }).join("、"))+
+       '（不用先套用；這組不可拿掉，報告維持先前結果，套用定稿才覆蓋）</p>'
+      :"")+
+    (splitCfgOf(goalOf(st))
+      ?'<p class="small muted">訓練／驗證切分已開，切分日 '+fmtFullDate(splitCfgOf(goalOf(st)).date)+'：組合只跑訓練期挑最佳，鎖定後才跑驗證期對照。</p>':"")+
+    optMemoryStatusHTML(st)+
+    '</details>'+
+    quickGenHTML(st,"data-followup")+'</section>';
 }
 function dataQualityHTML(){
   var db=ui.priceDb||{};
@@ -25250,7 +25307,7 @@ function researchHTML(st){
       '報告維持先前結果；② 看完數字可以再加條件重新試跑，'+
       '或按「以目前整組為固定基礎，自動優化」，你選的條件全部固定、'+
       'AI 去組合其他條件（條件組合優化），跑出來的狀況與結果就'+
-      '出現在你按的那張字卡下面，跑完自動展開、看完可以收摺'+
+      '出現在下方「條件組合優化」區，進度、圖與結果只有那一份'+
       '起來；③ 優化結果可以帶回條件格、'+
       '再加你想固定的條件、再按一次優化；④ 覺得報酬率可以了，'+
       '再按「套用」才寫入策略與報告。</div>'+
@@ -31133,10 +31190,10 @@ function startBaseOptFlow(st,conds,params,anchorOpts){
     anchor.errorHTML='<p><b>尚未匯入股價資料庫，條件組合優化無法真跑</b>，'+
       '不會假裝有結果；這組沒有先套用，報告維持先前結果。'+
       '匯入股價資料庫後，在這張字卡再按一次「以這組為固定基礎，'+
-      '自動優化」即可，狀況與結果一樣出現在這張字卡下面。</p>'+
+      '自動優化」即可，進度、圖與結果在「條件組合優化」區。</p>'+
       '<div class="msg-actions"><button type="button" class="btn primary" '+
       'data-open-import="prices">匯入股價資料庫</button></div>';
-    showInline("尚未匯入股價資料庫，原因已展開在字卡下面");
+    showInline("尚未匯入股價資料庫，原因已展開在下面");
     return;
   }
   var split=splitConditions(fixed.conditions);
@@ -31149,12 +31206,12 @@ function startBaseOptFlow(st,conds,params,anchorOpts){
           "（"+esc(x.reason)+"）"; }).join("；")+
       '。匯入對應資料庫後，在這張字卡再按一次；這組沒有先套用，'+
       '報告維持先前結果。</p>';
-    showInline("有條件缺資料，原因已展開在字卡下面");
+    showInline("有條件缺資料，原因已展開在下面");
     return;
   }
   /* 留在 AI 研究原地跑：不切頁籤、不跳「AI 優化」頁籤；
      先在字卡下面展開進度區，再開始真跑。 */
-  showInline("已在這張字卡下面開始自動優化，跑完會展開結果");
+  showInline("已開始自動優化，進度與即時圖在條件組合優化區");
   var dirInp=document.getElementById("aiOptDirection");
   var done=runAiOptimization(st,dirInp?dirInp.value:"",{
     baseConditions:fixed.conditions,
@@ -31180,8 +31237,8 @@ function startBaseOptFlow(st,conds,params,anchorOpts){
       renderAll();
     }
     toast(anchor.phase==="done"
-      ?"尋優已停下，結果已在字卡下面展開，看完可收摺"
-      :"自動優化沒有跑成，原因已在字卡下面展開");
+      ?"尋優已停下，結果在條件組合優化區"
+      :"自動優化沒有跑成，原因已展開在下面");
   }
   if(done&&done.then) done.then(finishInline).catch(function(e){
     anchor.finalNote="條件組合優化沒有跑成："+
@@ -31189,7 +31246,7 @@ function startBaseOptFlow(st,conds,params,anchorOpts){
     anchor.phase="error"; anchor.open=true;
     anchor.finishedAt=Date.now();
     renderAll(); scrollBaseOptInline();
-    toast("自動優化沒有跑成，原因已在字卡下面展開");
+    toast("自動優化沒有跑成，原因已展開在下面");
   });
   else finishInline();
 }
@@ -31337,7 +31394,7 @@ document.addEventListener("click",function(e){
   if(col&&!col.disabled){
     e.stopPropagation();
     if(ui.baseOptInline) ui.baseOptInline.open=false;
-    renderContent(); scrollBaseOptInline();
+    renderContent();
     return;
   }
   var goInline=e.target.closest("[data-goto-base-opt-inline]");
@@ -31366,12 +31423,11 @@ document.addEventListener("click",function(e){
   var g=e.target.closest("[data-goto-ai-opt-panel]");
   if(g&&!g.disabled){
     e.stopPropagation();
-    if(ui.baseOptInline&&document.getElementById("baseOptInline")){
-      ui.baseOptInline.open=true; renderContent();
-      scrollBaseOptInline(); return;
-    }
-    var panel=document.getElementById("aiOptPanel");
-    if(panel) panel.scrollIntoView({behavior:"smooth",block:"start"});
+    if(ui.tab!=="research"){ ui.tab="research"; renderAll(); }
+    var live=document.getElementById("aiOptLive")||
+      document.getElementById("aiOptPanel");
+    if(live){ live.style.scrollMarginTop="76px";
+      live.scrollIntoView({behavior:"smooth",block:"start"}); }
     else toast("條件組合優化區塊在 AI 研究這一頁");
   }
 });
@@ -31755,7 +31811,7 @@ function runBacktestFlow(st,opts){
         '換股方式鎖定，AI 把其他所有有資料的條件組合加進來逐批真回測'+
         '（條件組合優化，就在這一頁原地開始，不跳到「AI 優化」頁籤，'+
         '那頁跑的是條件下的參數排列組合；跑出來的狀況與結果就'+
-        '出現在這張字卡下面，跑完自動展開、看完可以收摺起來）；'+
+        '出現在「條件組合優化」區，進度、圖與結果只有那一份）；'+
         '優化結果可以帶回條件格、'+
         '再加你想固定的條件、再按一次優化。'+
         '<b>覺得報酬率可以了</b>，再按「套用這一組」才寫入策略與報告。</p>'+
