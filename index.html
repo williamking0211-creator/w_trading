@@ -3532,46 +3532,88 @@ function toast(msg,ms){
 
 /* ---------- 指標計算（全部由匯入資料即時算） ---------- */
 /* 實際策略即時估值點（King 2026-12-22 指定「改到現在此時
-   此刻的時間的數值」）：報告淨值原本只算到最後收盤日
-   （例：12/21 建倉、12/22 盤中報告還停在 12/21–12/21），
-   即時價只更新持股頁。改為：實際策略的每一檔持股都有
-   比淨值末日更新的報價（富邦即時或已保存的最後報價）時，
-   在淨值末端接一個「此刻估值點」＝期末現金＋Σ每訊號股數
-   ×現價（與持股頁總市值＋現金同一口徑），0050 基準同
-   步接即時價；報告大數字、區間、曲線末端、體檢、每月
+   此刻的時間的數值」，同日再指定報告摘要、每月、交易紀錄
+   持有中與持股頁同一份即時價）：報告淨值原本只算到最後
+   收盤日（例：12/21 建倉、12/22 盤中報告還停在
+   12/21–12/21），即時價只更新持股頁。
+   查明報告頁會停在舊價的原因（舊寫法三道全有全無的門檻，
+   持股頁都沒有，所以持股即時、報告舊價）：
+   一、每一檔都要有比淨值末日更新的報價，任一檔缺價或
+       報價日等於淨值末日（同日盤中）就整點不接；
+   二、參數結束日停在建倉日（例：12/21）時，今天的報價
+       被結束日擋下；
+   三、回測紀錄缺期末現金就整點不接。
+   改為與持股頁共用同一份持股列（buildHoldRows）：每一檔
+   現價、現價日、市值都照持股明細那一列，估值點＝現金＋
+   持股頁總市值；至少一檔有淨值末日當天或之後的即時報價
+   就接上，缺新報價的檔照持股頁同一列的最後已知價估值
+   並計入 liveStaleCount 明說，不再整點消失。0050 基準
+   同步接即時價；報告大數字、區間、曲線末端、體檢、每月
    損益、策略清單全部走 filteredEquity，自動一起更新到
-   此刻，每 3 秒輪詢到新價就重算。只套實際跟單策略：
-   模擬策略是回測、尋優原版基準要與候選同一收盤口徑，
-   不混入盤中估值。估值點只在顯示時接上，不寫回 st.equity，
-   收盤匯入日K重跑後正式淨值自然取代。任一檔缺新報價就
-   整點不接，不拿舊價冒充此刻估值。 */
+   此刻。只套實際跟單策略：模擬策略是回測、尋優原版基準
+   要與候選同一收盤口徑，不混入盤中估值。估值點只在顯示
+   時接上，不寫回 st.equity，收盤匯入日K重跑後正式淨值
+   自然取代。未連線時 connected 為假，畫面明說非即時、
+   停在最後報價時刻，不把舊價講成現在。 */
 function liveEquityPoint(st,rows){
   if(!st||!st.isActual||!rows||!rows.length) return null;
-  var meta=st.backtestMeta;
-  if(!isFixedSharesMeta(meta)||meta.finalCash==null) return null;
   var holds=st.holdings||[];
   if(!holds.length) return null;
   var last=rows[rows.length-1];
   if(last.live) return null;
   var p=st.params||{};
+  /* 結束日早於淨值末日＝使用者在看歷史區間，不接即時點；
+     結束日等於或晚於淨值末日（實際策略常見的建倉日）不
+     擋今天的即時估值，實際策略就是要算到現在。 */
+  if(p.end&&p.end<last.date) return null;
   var qty=recordSharesOf(st);
   if(!(qty>0)) return null;
-  var mv=0, liveDate=null, allRealtime=true, staleCount=0;
-  for(var i=0;i<holds.length;i++){
-    var q=ui.apiQuotes&&ui.apiQuotes[holds[i].symbol];
-    if(!q||!(q.close>0)||!q.date||q.date<=last.date) return null;
-    if(p.end&&q.date>p.end) return null;
-    mv+=qty*q.close;
-    if(!liveDate||q.date>liveDate) liveDate=q.date;
-    if(!q.realtime) allRealtime=false;
+  /* 現金：回測紀錄的期末現金優先；紀錄缺期末現金時，用
+     淨值末端減持股期末價市值回推（持股期末價就是淨值
+     末日那天的價格），回推不出來（缺期末價或現金為負）
+     才不接，不編現金。 */
+  var meta=st.backtestMeta;
+  var cash=(isFixedSharesMeta(meta)&&meta.finalCash!=null)
+    ?meta.finalCash:null;
+  if(cash==null){
+    var endMv=0, endOk=true;
+    holds.forEach(function(h){
+      if(h.price!=null&&h.price>0) endMv+=qty*h.price;
+      else endOk=false;
+    });
+    if(endOk&&last.value-endMv>=-1)
+      cash=Math.max(0,last.value-endMv);
   }
-  holds.forEach(function(h){
-    var q=ui.apiQuotes[h.symbol];
-    if(q.date<liveDate) staleCount++;
+  if(cash==null) return null;
+  /* 與持股明細、交易紀錄持有中、每月損益共用同一份持股
+     列現價：市值直接用持股頁總市值，四處數字同一口徑。 */
+  var holdData=(typeof buildHoldRows==="function")
+    ?buildHoldRows(st):null;
+  if(!holdData||!holdData.rows.length) return null;
+  var mv=0, liveDate=null, allRealtime=true, staleCount=0,
+      anyLive=false, missingPrice=false;
+  holdData.rows.forEach(function(r){
+    if(r.price==null||!(r.price>0)||!r.priceDate){
+      /* 完全缺現價的檔不可當 0 元計入估值：整點不接，
+         報告停在最後淨值並由狀態列明說，不默默漏算。 */
+      allRealtime=false; missingPrice=true; return;
+    }
+    mv+=(r.mv!=null?r.mv:qty*r.price);
+    if(!liveDate||r.priceDate>liveDate) liveDate=r.priceDate;
+    var q=ui.apiQuotes&&ui.apiQuotes[r.h.symbol];
+    var rowLive=!!(q&&q.realtime&&q.close>0&&q.date&&
+      q.date===r.priceDate&&q.date>=last.date);
+    if(rowLive) anyLive=true;
+    else allRealtime=false;
+  });
+  if(missingPrice||!anyLive||!liveDate||liveDate<last.date)
+    return null;
+  holdData.rows.forEach(function(r){
+    if(!r.priceDate||r.priceDate<liveDate) staleCount++;
   });
   var bq=ui.apiQuotes&&ui.apiQuotes["0050"];
-  var bench=(bq&&bq.close>0&&bq.date>last.date&&bq.date<=liveDate)
-    ?bq.close:null;
+  var bench=(bq&&bq.close>0&&bq.date>=last.date&&
+    bq.date<=liveDate)?bq.close:null;
   /* 即時來源兩種：這台直連橋接（每 3 秒），或手機經私人
      倉庫收到電腦轉送的即時價（約每 10–30 秒，90 秒內有
      心跳才算連線中）。兩種都不是就明說停在最後報價時刻。 */
@@ -3580,8 +3622,8 @@ function liveEquityPoint(st,rows){
     liveRelayFresh();
   var connected=!!((direct||relay)&&
     liveDate===dateStr(new Date()));
-  return { date:liveDate, value:meta.finalCash+mv, bench:bench,
-    live:true, liveMv:mv, liveCash:meta.finalCash,
+  return { date:liveDate, value:cash+mv, bench:bench,
+    live:true, liveMv:mv, liveCash:cash,
     liveRealtime:allRealtime, liveConnected:connected,
     liveRelay:!!(relay&&connected),
     liveStaleCount:staleCount,
@@ -3598,7 +3640,14 @@ function filteredEquity(st){
   if(!rows.length&&st.isActual&&st.equity.length)
     rows=st.equity.slice();
   var live=liveEquityPoint(st,rows);
-  if(live) rows=rows.concat([live]);
+  if(live){
+    /* 同日盤中估值取代淨值末端那一天，不多接一天重複日期；
+       0050 即時價還沒收到時保留末端原基準，不整段消失。 */
+    if(rows.length>1&&live.date===rows[rows.length-1].date){
+      if(live.bench==null) live.bench=rows[rows.length-1].bench;
+      rows=rows.slice(0,-1).concat([live]);
+    }else rows=rows.concat([live]);
+  }
   return rows;
 }
 function computeMetrics(rows){
@@ -3728,8 +3777,44 @@ function liveAsOfText(m){
   if(m.liveConnected)
     return d+" 即時價"+(clock?"（最後更新 "+clock+"，每 3 秒更新）":"");
   if(m.liveRealtime)
-    return d+" 最後即時價"+(clock?"（"+clock+" 收到，未連線不會再跳動）":"");
-  return d+" 最新價"+(clock?"（"+clock+" 更新）":"");
+    return d+" 非即時・停在最後報價時刻"+
+      (clock?" "+clock:"")+"（未連線不會再跳動）";
+  return d+" 非即時・停在最後報價時刻"+
+    (clock?" "+clock:"");
+}
+/* 報告頁即時價狀態列（King 2026-12-22）：報告摘要、每月
+   損益、交易紀錄持有中與持股明細共用同一份現價（電腦
+   同步轉送或這台直連橋接）；狀態文字與持股頁同一支
+   livePriceStatus，未連線一律明說非即時、停在最後報價
+   時刻，不可持股頁即時、報告頁舊價還不講。只在實際
+   策略有持股時顯示，模擬回測報告不混入盤中狀態。 */
+function reportLivePriceEnd(st){
+  if(!st||!st.isActual||!(st.holdings||[]).length) return null;
+  var data=(typeof buildHoldRows==="function")
+    ?buildHoldRows(st):null;
+  return (data&&(data.priceEndDate||data.endDate))||
+    holdEndDate(st);
+}
+function reportLiveStatusHTML(st){
+  var priceEnd=reportLivePriceEnd(st);
+  if(!priceEnd||typeof livePriceStatus!=="function") return "";
+  var s=livePriceStatus(priceEnd);
+  return '<div class="live-status-line'+(s.fresh?"":" stale")+
+    '" role="status">'+esc(s.text)+
+    '報告摘要、每月損益與交易紀錄持有中都用同一份現價'+
+    '（與持股明細同一口徑）。</div>';
+}
+/* 每月／交易紀錄標題旁的短註：同一狀態、短版文字 */
+function reportLiveShortNote(st){
+  var priceEnd=reportLivePriceEnd(st);
+  if(!priceEnd||typeof livePriceStatus!=="function") return "";
+  var s=livePriceStatus(priceEnd);
+  if(s.kind==="relay") return "持有中照電腦同步即時價";
+  if(s.kind==="direct") return "持有中照即時價";
+  var at=ui.liveRelayAt||ui.apiQuotesAt||null;
+  return "持有中照現價（非即時・停在最後報價時刻"+
+    (priceEnd?" "+fmtShortDate(priceEnd):"")+
+    (at?" "+rtClock(at):"")+"）";
 }
 /* 交易筆數全站統一口徑：以「配對交易」計（一買一賣配成一筆，
    持有中未賣出也算一筆）；原始買賣紀錄筆數另列 rawCount，
@@ -4216,9 +4301,9 @@ function updateSourceUI(){
       (livePt?esc("・"+(livePt.liveConnected
         ?(livePt.liveRelay?"即時估值中（電腦同步，約每 10–30 秒更新）"
           :"即時估值中（每 3 秒更新）")
-        :"即時估值（最後報價 "+(livePt.liveAt?rtClock(livePt.liveAt):"")+"，非即時）"))
+        :"非即時・停在最後報價時刻 "+(livePt.liveAt?rtClock(livePt.liveAt):"")))
       :(apiLast&&apiLast>eqEnd
-      ?esc("・最新價 "+fmtShortDate(apiLast)):""));
+      ?esc("・最新價 "+fmtShortDate(apiLast)+"（非即時）"):""));
   }else{
     conn.innerHTML='<span class="dot off"></span>富邦 API 尚未連線';
     foot.innerHTML="資料來源："+esc(st.source||"富邦 API 資料庫（匯出匯入）")+"<br>"+esc(priceDbStatusText())+"<br>策略與資料保存在此瀏覽器";
@@ -4818,6 +4903,27 @@ function checkupHTML(st,m){
     ];
   }else{
     var alpha=m.benchCagr!=null? m.cagr-m.benchCagr:null;
+    /* 持有中未實現損益與每月／交易紀錄共用同一份配對與
+       同一份現價（displayPairs），報告摘要不再只列實現
+       損益、跟每月總計對不起來（King 2026-12-22）。勝率
+       與盈虧比仍只算已平倉，不拿未實現冒充勝率。 */
+    var openPairs=((st.trades||[]).length&&
+      typeof displayPairs==="function")
+      ?displayPairs(st).filter(function(x){ return !x.sellDate; })
+      :[];
+    var openKnown=openPairs.filter(function(x){
+      return x.pnl!=null&&isFinite(x.pnl); });
+    var openPnl=openKnown.length?openKnown.reduce(
+      function(a,x){ return a+x.pnl; },0):null;
+    var openMissing=openPairs.length-openKnown.length;
+    var openTxt=openPnl!=null
+      ?"持有中未實現損益 "+fmtSignedMoney(openPnl)+" 元"+
+        (openMissing?"（另有 "+fmtNum(openMissing)+
+          " 筆缺金額未計入）":"")+
+        "，照現價估計、已扣預估賣出成本，與下方每月總計、"+
+        "交易紀錄持有中同一數字"
+      :(openPairs.length?"持有中 "+fmtNum(openPairs.length)+
+        " 筆未實現損益無法計算（缺現價或進場價）":"");
     rows=[
       ["earn","賺多少？",
         metricsAnnLabel(m)+" "+fmtPct(m.cagr)+(alpha!=null?"，超額報酬 "+fmtPct(alpha):"")+"，累計 "+m.multiple.toFixed(2)+" 倍",
@@ -4845,16 +4951,21 @@ function checkupHTML(st,m){
         '<div><span>上漲月份</span><b>'+m.upMonths+" / "+m.monthsList.length+'</b></div></div>'],
       ["trade","常贏嗎？",
         ts.winRate!=null? "勝率 "+fmtPct(ts.winRate,0).replace("+","")+"，共 "+fmtNum(ts.count)+" 筆配對交易"
-          : (ts.count? "共 "+fmtNum(ts.count)+" 筆配對交易，未含實現損益" : "尚無配對交易"),
+          : (openPnl!=null? "持有中未實現損益 "+fmtSignedMoney(openPnl)+" 元，共 "+fmtNum(ts.count)+" 筆（尚無已平倉，勝率尚無）"
+            : (ts.count? "共 "+fmtNum(ts.count)+" 筆配對交易，未含實現損益" : "尚無配對交易")),
         ts.winRate==null?"na":(ts.winRate>=0.55?"good":(ts.winRate>=0.45?"ok":"warn")),
         ts.winRate!=null?
           "配對交易共 "+fmtNum(ts.count)+" 筆（已平倉 "+fmtNum(ts.closed)+" 筆、持有中 "+fmtNum(ts.open)+" 筆；原始買賣紀錄 "+fmtNum(ts.rawCount)+" 筆），平均獲利 "+fmtMoney(ts.avgWin)+" 元、平均虧損 "+fmtMoney(ts.avgLoss)+" 元"+
           (ts.payoff!=null?"，盈虧比 "+ts.payoff.toFixed(2):"")+"，實現損益合計 "+fmtMoney(ts.totalPnl)+" 元"+
-          (ts.pnlMissing?"（另有 "+fmtNum(ts.pnlMissing)+" 筆已平倉缺金額未計入，合計不完整；勝率只以有金額的 "+fmtNum(ts.pnlCount)+" 筆計）":"")+"。"+
+          (ts.pnlMissing?"（另有 "+fmtNum(ts.pnlMissing)+" 筆已平倉缺金額未計入，合計不完整；勝率只以有金額的 "+fmtNum(ts.pnlCount)+" 筆計）":"")+
+          (openTxt?"；"+openTxt:"")+"。"+
           '<div class="kv"><div><span>勝率</span><b>'+fmtPct(ts.winRate,0).replace("+","")+'</b></div>'+
           (ts.payoff!=null?'<div><span>盈虧比</span><b>'+ts.payoff.toFixed(2)+'</b></div>':"")+
-          '<div><span>實現損益'+(ts.pnlMissing?"（已知部分）":"")+'</span><b class="'+cls(ts.totalPnl)+'">'+fmtMoney(ts.totalPnl)+' 元</b></div></div>'
-          : (ts.count? "配對交易共 "+fmtNum(ts.count)+" 筆（已平倉 "+fmtNum(ts.closed)+" 筆、持有中 "+fmtNum(ts.open)+" 筆；原始買賣紀錄 "+fmtNum(ts.rawCount)+" 筆），但未含股數／價格／損益，勝率與盈虧比無法計算；目前持股見「持股」頁籤。"
+          '<div><span>實現損益'+(ts.pnlMissing?"（已知部分）":"")+'</span><b class="'+cls(ts.totalPnl)+'">'+fmtMoney(ts.totalPnl)+' 元</b></div>'+
+          (openPnl!=null?'<div><span>持有中未實現損益</span><b class="'+cls(openPnl)+'">'+fmtSignedMoney(openPnl)+' 元</b></div>':"")+"</div>"
+          : (ts.count? "配對交易共 "+fmtNum(ts.count)+" 筆（已平倉 "+fmtNum(ts.closed)+" 筆、持有中 "+fmtNum(ts.open)+" 筆；原始買賣紀錄 "+fmtNum(ts.rawCount)+" 筆）"+
+              (openTxt?"，"+openTxt+"。尚無已平倉有金額的紀錄，勝率與盈虧比尚無，不拿未實現損益冒充勝率。"
+                :"，但未含股數／價格／損益，勝率與盈虧比無法計算；目前持股見「持股」頁籤。")
                       : "匯入含「損益」欄位的交易紀錄後，這裡會計算勝率與盈虧比。")],
       ["cost","買得到嗎？",
         st.oos? "每次換倉成本 0.2%（已計入淨值），共切換 "+st.oos.switches+" 次"
@@ -5177,13 +5288,14 @@ function fmtHeatAmount(v){
 }
 function monthlyHTML(st,m){
   var amts=monthlyTradeAmounts(st,m);
+  var liveNote=reportLiveShortNote(st);
   var head='<section class="block"><div class="block-head"><h2>每月交易損益</h2>'+
     '<span class="note">'+(amts.monthsList.length?
       (amts.unknownMonths>0?
         amts.knownMonths+" 個月中 "+amts.upMonths+" 個月賺錢，"+
         amts.unknownMonths+" 個月無法計算":
         amts.monthsList.length+" 個月中 "+amts.upMonths+" 個月賺錢"):
-      "尚無資料")+'</span></div>';
+      "尚無資料")+(liveNote?"・"+esc(liveNote):"")+'</span></div>';
   if(!amts.monthsList.length)
     return head+'<div class="card empty"><h3>尚無資料</h3><p>跑回測或匯入交易紀錄後顯示。</p></div></section>';
   var years=amts.yearsList.slice().reverse();
@@ -5224,7 +5336,7 @@ function monthlyHTML(st,m){
         esc(yearAnnualTitle(y,ya,amts.capital))+
         '"><span class="yt-label">年化報酬率</span>'+
         '<span class="yt-val"><span class="amt">'+
-        (ya.gain==null?"無法計算":fmtHeatAmount(ya.gain))+'</span>'+
+        (ya.gain==null?"無法計算":fmtHeatAmount(ya.gain)+"萬")+'</span>'+
         '<span class="pct">'+fmtPct(ya.annRet)+'</span></span></div>';
     }
     grid+='</div>';
@@ -5363,7 +5475,7 @@ function monthlyHTML(st,m){
     '<div class="year-chips" role="group" aria-label="切換年份">'+chips+'</div></div>'+
     '<table><thead><tr><th>年月</th><th>損益率</th><th>損益金額</th><th>筆數</th></tr></thead>'+
     '<tbody>'+rows+'</tbody></table></div>';
-  return head+'<div class="card heat"><div class="hint">中間格子是每月損益金額，只顯示數字（1＝10000，0.1＝1000），點月份看該月紀錄與完整金額。最右欄：全年損益金額（同單位）與年化報酬率。</div>'+
+  return head+'<div class="card heat"><div class="hint">中間格子是每月損益金額，只顯示數字（1＝10000，0.1＝1000），點月份看該月紀錄與完整金額。最右欄：全年損益金額（萬）與年化報酬率。</div>'+
     grid+detail+monthRecon+total+reconTotal+list+'</div></section>';
 }
 
@@ -5894,8 +6006,10 @@ function tradesHTML(st){
     (sumBucket.missing>0?'<span class="trade-sum-eq">另有 '+
       fmtNum(sumBucket.missing)+' 筆缺金額</span>':"")+
     '</div>';
+  var tradeLiveNote=reportLiveShortNote(st);
   var head='<section class="block" id="tradesBlock"><div class="block-head trade-head"><h2>交易紀錄'+
     '<span class="trade-count">共 '+fmtNum(pairs.length)+' 筆</span></h2>'+
+    (tradeLiveNote?'<span class="note">'+esc(tradeLiveNote)+'</span>':"")+
     filterNote+'</div>'+
     unitSettingHTML("unitSettingTrades",true,st)+sumNote+
     ((st.trades&&st.trades.length)?cashCheckHTML(st,allPairs):"")+
@@ -8100,7 +8214,7 @@ function reportHTML(st){
   }else{
     hero='<section class="block">'+heroHTML(st,m)+'</section>';
   }
-  return hero+startInvestHTML(st)+privateSyncHTML()+rulesBarHTML(st)+splitReportHTML(st)+fixedSignalReportHTML(st)+checkupHTML(st,m)+monteCarloHTML(m)+monthlyHTML(st,m)+tradesHTML(st)+
+  return reportLiveStatusHTML(st)+hero+startInvestHTML(st)+privateSyncHTML()+rulesBarHTML(st)+splitReportHTML(st)+fixedSignalReportHTML(st)+checkupHTML(st,m)+monteCarloHTML(m)+monthlyHTML(st,m)+tradesHTML(st)+
     (ui.reportPro?oosExplainHTML(st,m)+backtestMetaHTML(st):"")+
     '<div class="pro-toggle"><button type="button" class="btn" id="proToggle">'+
     (ui.reportPro?"換回簡易版":"換成專業版")+'</button></div>'+
@@ -10625,11 +10739,7 @@ if(!token){
 ui.apiMsg="先貼上 FinMind 金鑰再按連線。金鑰在 FinMind 會員頁複製，不要貼到聊天。";
 ui.apiMsgErr=true; renderContent(); return;
 }
-var symbols=[];
-(st.holdings||[]).forEach(function(h){
-if(symbols.indexOf(h.symbol)<0) symbols.push(h.symbol);
-});
-if(symbols.indexOf("0050")<0) symbols.push("0050");
+var symbols=rtSubscribeSymbols(st);
 var base=(ui.priceDb&&ui.priceDb.last)
 ?parseDate(intToDateStr(ui.priceDb.last)):new Date();
 var startDate=dateStr(new Date(base.getTime()-14*86400000));
@@ -11240,6 +11350,21 @@ function rtTyping(){
 var ae=document.activeElement;
 return !!(ae&&(ae.id==="rtCode"||ae.id==="finmindToken"));
 }
+/* 即時訂閱清單：目前策略持股＋全部實際策略持股＋0050。
+   電腦在看模擬策略時，實際策略持股也要訂閱，轉送給手機
+   的即時價才含手機實際持股，不會手機報告缺價停在舊價
+   （King 2026-12-22 報告頁同一份即時價）。 */
+function rtSubscribeSymbols(st){
+var out=[];
+function add(sym){ if(sym&&out.indexOf(sym)<0) out.push(sym); }
+((st||active()).holdings||[]).forEach(function(h){ add(h.symbol); });
+(state.strategies||[]).forEach(function(x){
+if(x&&x.isActual) (x.holdings||[]).forEach(function(h){
+add(h.symbol); });
+});
+add("0050");
+return out;
+}
 function pollRtQuotes(){
 /* 實際策略當天建倉後持股換了新股票：自動補訂閱，不用重連，
    新持股現價與日期才會即時更新。每 10 次輪詢（約 30 秒）
@@ -11250,12 +11375,10 @@ ui.rtPollCount=(ui.rtPollCount||0)+1;
 var resendAll=(ui.rtPollCount%10===0);
 var needSyms=[];
 try{
-(active().holdings||[]).forEach(function(h){
-if(h.symbol&&(!ui.rtSymbols||!ui.rtSymbols[h.symbol]||resendAll)&&
-needSyms.indexOf(h.symbol)<0) needSyms.push(h.symbol);
+rtSubscribeSymbols(active()).forEach(function(sym){
+if((!ui.rtSymbols||!ui.rtSymbols[sym]||resendAll)&&
+needSyms.indexOf(sym)<0) needSyms.push(sym);
 });
-if((!ui.rtSymbols||!ui.rtSymbols["0050"]||resendAll)&&
-needSyms.indexOf("0050")<0) needSyms.push("0050");
 /* 個股抽屜開著的那檔也要訂閱：從交易紀錄點開非持股時，
    只訂閱持股永遠收不到這檔即時價，抽屜圖停在舊日
    （King 2026-12-22 標示不對查修） */
@@ -11337,11 +11460,7 @@ if(!/^[A-Z0-9]{8}$/.test(code)){
 ui.rtMsg="先輸入黑色視窗顯示的 8 碼配對碼，再按連線。還沒跑橋接程式的話，先按上面藍色按鈕下載。";
 ui.rtMsgErr=true; renderContent(); return;
 }
-var symbols=[];
-(st.holdings||[]).forEach(function(h){
-if(symbols.indexOf(h.symbol)<0) symbols.push(h.symbol);
-});
-if(symbols.indexOf("0050")<0) symbols.push("0050");
+var symbols=rtSubscribeSymbols(st);
 ui.rtBusy=true; ui.rtMsgErr=false;
 ui.rtMsg="連線中：向本機橋接訂閱 "+symbols.length+" 檔即時價…";
 renderContent();
@@ -11552,7 +11671,13 @@ ui.liveRelayAppliedAt=payload.updatedAt;
 var freshNow=liveRelayFresh();
 var freshChanged=freshNow!==!!ui.liveRelayFreshShown;
 ui.liveRelayFreshShown=freshNow;
-if((changed||freshChanged)&&!rtTyping()&&
+/* 新一包轉送價即使價格沒變也要重繪報告／持股：狀態列的
+   最後報價時刻與連線狀態要跟著新包更新，不停在舊時刻
+   （King 2026-12-22 報告頁同一份即時價）。同一包重複
+   輪詢不重繪，避免畫面一直跳。 */
+var newPayload=payload.updatedAt!==(ui.liveRelayShownAt||0);
+ui.liveRelayShownAt=payload.updatedAt;
+if((changed||freshChanged||newPayload)&&!rtTyping()&&
 (ui.tab==="holdings"||ui.tab==="report")){
 renderContent(); renderSidebar();
 }
@@ -14055,6 +14180,7 @@ function optMemoryTriedSet(bucket){
 function optMemoryRecord(st,bucket,triedSet,sig,version,genome){
   if(!bucket||!sig) return false;
   var h=optHashText(sig);
+  var isNewSig=!(triedSet&&triedSet[h]);
   if(triedSet&&!triedSet[h]){
     triedSet[h]=true;
     bucket.tried.push(h);
@@ -14113,8 +14239,48 @@ function optMemoryRecord(st,bucket,triedSet,sig,version,genome){
       isBest=true;
     }
   }
+  /* 累計分布（King 查核 1347 組無最佳）：試過組數含無交易／
+     跳過，只有跑出年化的才可能成為最佳；分布存進記憶，
+     狀態列照實顯示，不只寫「還沒有最佳組合紀錄」。 */
+  if(isNewSig&&version&&version.status){
+    if(!bucket.stats) bucket.stats={done:0,notrade:0,skipped:0,gated:0};
+    if(bucket.stats[version.status]!=null)
+      bucket.stats[version.status]++;
+  }
   bucket.updatedAt=Date.now();
   return isBest;
+}
+/* 最佳版被擋下的原因（King 查核）：bucket.best 存在卻不能
+   當本輪基礎時，狀態列要講明原始年化與原因，不可靜默消失
+   變成「還沒有最佳組合紀錄」。檢查與 optMemoryBestVersion
+   同一組。 */
+function optMemoryBestRejectReason(bucket,baseConds,baseParams,goal){
+  if(!bucket||!bucket.best||!bucket.best.metrics||
+     bucket.best.metrics.cagr==null) return "";
+  var best=bucket.best;
+  if(!Array.isArray(best.conditions)||!best.conditions.length)
+    return "紀錄裡的最佳版沒有條件，無法當基礎";
+  if(best.conditions.length>MAX_CONDITIONS)
+    return "紀錄裡的最佳版有 "+best.conditions.length+
+      " 個條件，超過上限 "+MAX_CONDITIONS+" 個";
+  var conds=cloneCondList(best.conditions);
+  var params=Object.assign({},best.params,{
+    start:baseParams.start||"",end:baseParams.end||"",
+    capital:baseParams.capital||1000000});
+  if((params.holdingsCount||10)>(goal.holdingsCap||30))
+    return "紀錄裡的最佳版抱 "+(params.holdingsCount||10)+
+      " 檔，超過目前持股上限 "+(goal.holdingsCap||30)+" 檔";
+  var viol=candidateFixedViolation(
+    {conditions:conds,params:params},baseConds,baseParams);
+  if(viol) return "紀錄裡的最佳版不符合目前固定條件（"+viol+"）";
+  var missing=(baseConds||[]).filter(function(bc){
+    return !fixedCondMatch(conds,bc.id); });
+  if(missing.length)
+    return "紀錄裡的最佳版缺目前基礎條件「"+
+      missing.map(function(bc){
+        var d=condById(bc.id); return d?d.name:bc.id;
+      }).join("、")+"」";
+  return "";
 }
 /* 上次最佳版（本輪基礎）：先檢查還符不符合現在的固定條件、
    鎖定換股與持股上限，不符合就不用，不硬套。 */
@@ -14808,6 +14974,27 @@ function aiOptBenchCagr(res){
       bench=benchCagrFromEquity(row.equityLite); });
   return bench;
 }
+/* 最高年化算不出來時照實講分布（King 查核 1347 組顯示
+   「—」）：這一趟跑出年化／無交易／跳過各幾組、基準版
+   狀態，不只顯示一個「—」。 */
+function aiOptNoBestText(res){
+  var rows=(res&&res.rows)||[];
+  var done=0,notrade=0,skip=0,baseNote="";
+  rows.forEach(function(r,i){
+    if(r.fromMemory) return;
+    if(r.status==="done") done++;
+    else if(r.status==="notrade") notrade++;
+    else if(r.status==="skipped") skip++;
+    if(i===0&&r.status!=="done")
+      baseNote="基準版這一趟"+(r.status==="notrade"?"無交易":"被跳過")+
+        "，所以沒有基準年化可顯示（基準有登記、試過不重跑；"+
+        "原因："+(r.note||"見結果列")+"）";
+  });
+  return "（這一趟累計跑出年化 "+done+" 組、無交易 "+notrade+
+    " 組、跳過 "+skip+" 組；試過組數含無交易與跳過，"+
+    "只有跑出年化的才可能成為最佳"+
+    (baseNote?"；"+baseNote:"")+"）";
+}
 function aiOptBestCagr(res){
   var best=(res&&res.thresholdCagr!=null)?res.thresholdCagr:null;
   ((res&&res.rows)||[]).forEach(function(row){
@@ -15156,7 +15343,7 @@ function runAiOptimization(st,direction,opts){
       if(ui.aiOpt.stopRequested){
         finishAuto("已終止尋優：這次自動跑了 "+goal.roundsDone+
           " 輪，"+triedTxt+"，目前最高年化 "+
-          (best!=null?fmtPct(best):"—")+
+          (best!=null?fmtPct(best):"—"+aiOptNoBestText(res))+
           (bench!=null?"，同期 0050 年化（"+period+"）"+
             fmtPct(bench)+"（只作對照）":"")+
           "。"+betterTxt+keepTxt+
@@ -15171,7 +15358,7 @@ function runAiOptimization(st,direction,opts){
       if(res.exhausted){
         finishAuto("先停下：可排列組合的新條件子集已接近試完"+
           "（目前固定條件與資料支援範圍內），目前最高年化 "+
-          (best!=null?fmtPct(best):"—")+
+          (best!=null?fmtPct(best):"—"+aiOptNoBestText(res))+
           (bench!=null?"，同期 0050 年化（"+period+"）"+
             fmtPct(bench)+"（只作對照）":"")+
           "。"+betterTxt+keepTxt+
@@ -15202,7 +15389,7 @@ function runAiOptimization(st,direction,opts){
       }
       ui.aiOpt.note="條件尋優進行中（找最高報酬組合）：已跑完 "+
         goal.roundsDone+" 輪（"+triedTxt+"），目前最高年化 "+
-        (best!=null?fmtPct(best):"—")+
+        (best!=null?fmtPct(best):"—"+aiOptNoBestText(res))+
         (bench!=null?"，同期 0050 年化（"+period+"）"+
           fmtPct(bench)+"（只作對照）":"")+
         "。"+betterTxt+
@@ -15270,6 +15457,9 @@ function updateOptProgressDOM(){
   if(a&&ui.aiOpt){ a.textContent=ui.aiOpt.progress||""; done=true; }
   var c=document.getElementById("aiOptChartProgress");
   if(c&&ui.aiOpt){ c.textContent=ui.aiOpt.progress||""; done=true; }
+  document.querySelectorAll(".ai-opt-chart-progress").forEach(
+    function(el){ if(ui.aiOpt){ el.textContent=ui.aiOpt.progress||"";
+      done=true; } });
   var b=document.getElementById("baseOptProgress");
   if(b&&ui.aiOpt){ b.textContent=ui.aiOpt.progress||"全市場真跑中…";
     done=true; }
@@ -15680,6 +15870,7 @@ function runAiOptimizationOnce(st,direction,opts){
       optMemoryRecord(st,bucket,triedSet,baseRow._sig,{
         conditions:baseRow.conditions,params:baseRow.params,
         metrics:baseRow.status==="done"?baseRow.metrics:null,
+        status:baseRow.status,
         avgHoldDays:baseRow.avgHoldDays,label:"基準版"},
         {t:"c",ids:[]});
       save();
@@ -15859,15 +16050,18 @@ function runAiOptimizationOnce(st,direction,opts){
             params:cand.params},false)
           .then(function(row){
             var wasThreshold=thresholdCagr;
+            /* 交代門檻是硬條件：違反回撤／勝率門檻的組先判，
+               不登記為最佳（試過仍記錄、不重跑）。 */
+            var gateV=instructionGateViolation(row.metrics,
+              dirRestrictions);
             optMemoryRecord(st,bucket,triedSet,row._sig,{
               conditions:row.conditions,params:row.params,
-              metrics:row.status==="done"?row.metrics:null,
+              metrics:(row.status==="done"&&!gateV)?row.metrics:null,
+              status:(row.status==="done"&&gateV)?"gated":row.status,
               avgHoldDays:row.avgHoldDays,
               label:"第"+runNo+"次排列組合・"+cand.name},
               cand._genome);
             newTriedCount++;
-            var gateV=instructionGateViolation(row.metrics,
-              dirRestrictions);
             if(row.status==="done"&&row.metrics&&gateV){
               row.note=(row.note?row.note+"；":"")+
                 "年化 "+fmtPct(row.metrics.cagr)+" 但"+gateV+
@@ -18261,6 +18455,7 @@ function runAutoOptLoop(st,rounds,opts){
         optMemoryRecord(st,bucket,tried,cfgSignature(base.cfg),{
           conditions:origConds,params:origParams,
           metrics:base.metrics,avgHoldDays:base.avgHoldDays,
+          status:"done",
           label:"原版"},{t:"p",v:baseGenomeV});
         if(prevBest&&prevBestCagr>base.metrics.cagr+1e-9){
           session.best={conditions:prevBest.conditions,
@@ -18593,6 +18788,7 @@ function runAutoOptLoop(st,rounds,opts){
                     conditions:candidate.conditions,
                     params:candidate.params,
                     metrics:res.status==="done"?res.metrics:null,
+                    status:res.status,
                     avgHoldDays:res.avgHoldDays,
                     label:"第 "+roundNo+" 回合・"+picked.cat.name+
                       "・"+candidate.name},
@@ -19100,7 +19296,7 @@ function autoOptLiveChartHTML(){
    紫虛線最近試跑的那一組、灰虛線 0050，同起點正規化。
    上次最佳版是上次結果、本輪不重跑，沒有淨值可畫，只在
    說明裡寫它的年化門檻，不假裝有線。 */
-function aiOptLiveChartHTML(res,running){
+function aiOptLiveChartHTML(res,running,noProgressId){
   var rows=(res&&res.rows)||[];
   var baseIdx=-1;
   rows.forEach(function(row,i){
@@ -19111,7 +19307,7 @@ function aiOptLiveChartHTML(res,running){
     return '<div class="opt-live-chart" aria-label="即時走勢圖">'+
       '<h4>即時走勢圖（條件組合優化'+(running?'進行中':'')+'）</h4>'+
       (running
-        ?'<p class="live-note" role="status"><b id="aiOptChartProgress">'+
+        ?'<p class="live-note" role="status"><b'+(noProgressId?' class="ai-opt-chart-progress"':' id="aiOptChartProgress"')+'>'+
          esc(ui.aiOpt.progress||"正在載入全市場資料…")+'</b></p>'+
          '<p class="live-note">圖就在這裡：第一組（基準版）跑完後，'+
          '這裡立刻出現會跑的折線圖（藍線目前最佳、橘線基準版、'+
@@ -22674,6 +22870,23 @@ function optMemoryStatusHTML(st){
     var bucket=optMemoryBucket(st,key,false);
     if(!bucket||!bucket.runCount) return "";
     var best=optMemoryBestVersion(bucket,baseConds,baseParams,goal);
+    var hist=Array.isArray(bucket.history)?bucket.history:[];
+    var histValid=hist.filter(function(e){
+      return e.y!=null&&isFinite(e.y); }).length;
+    var statsTxt="";
+    if(bucket.stats&&(bucket.stats.done||bucket.stats.notrade||
+        bucket.stats.skipped||bucket.stats.gated))
+      statsTxt='；累計分布：跑出年化 '+bucket.stats.done+
+        ' 組、無交易 '+bucket.stats.notrade+' 組、跳過 '+
+        bucket.stats.skipped+' 組'+
+        (bucket.stats.gated?'、交代門檻擋下 '+bucket.stats.gated+' 組':"");
+    else if(hist.length)
+      statsTxt='；保留的歷史紀錄 '+hist.length+' 組裡，跑出年化 '+
+        histValid+' 組、無交易／跳過 '+(hist.length-histValid)+' 組';
+    var rejectReason=best?"":optMemoryBestRejectReason(
+      bucket,baseConds,baseParams,goal);
+    var rawBest=(!best&&bucket.best&&bucket.best.metrics&&
+      bucket.best.metrics.cagr!=null)?bucket.best:null;
     return '<p class="small" style="margin:0 0 10px"><b>條件組合優化記憶：</b>已跑 '+
       bucket.runCount+' 次、累計試過 '+bucket.tried.length+
       ' 組條件組合（試過的不重跑；貝氏＋遺傳歷史依據 '+
@@ -22684,7 +22897,17 @@ function optMemoryStatusHTML(st){
         esc(appliedCondsText(best.conditions,best.params))+
         '），下次貝氏＋遺傳引擎從這一組與歷史好壞出發挑新條件組合，目標高於 '+
         fmtPct(best.metrics.cagr)
-        :'；目前還沒有最佳組合紀錄')+'。</p>';
+        :(rawBest
+          ?'；紀錄裡有最佳年化 <b class="'+cls(rawBest.metrics.cagr)+'">'+
+           fmtPct(rawBest.metrics.cagr)+'</b>，但'+
+           esc(rejectReason||"不符合目前基礎")+
+           '，所以不能當這一輪的基礎／最低要求，也不會拿它冒充目前最佳'+
+           statsTxt
+          :'；目前還沒有最佳組合紀錄'+statsTxt+
+           '。試過組數含無交易與跳過的組合，只有跑出年化的組合'+
+           '才可能成為最佳；基準版若也無交易或被跳過，就沒有基準'+
+           '年化可顯示（原因寫在下方進度／結果列），不是基準沒登記'))+
+      '。</p>';
   }catch(e){ return ""; }
 }
 /* 固定基礎自動優化字卡下方展開區（King 定版）：在圖一字卡
@@ -23202,11 +23425,22 @@ function aiOptPanelHTML(st){
        手機版：以前放在 AI 快捷選項下方，按下去當下看不到，
        像沒反應）；被擋下用警示框＋role=alert 明說沒開始。 */
     (inlineActive
-      ?'<p class="small" style="margin:10px 0 0"><b>這次固定基礎自動優化的狀況與結果在你按的那張字卡下面</b>（'+
-       ((ao.running||ao.autoGoal)?"進行中，進度在那裡即時更新":"已停下並展開")+
-       '，看完可以收摺起來），這裡不重複顯示。</p>'+
+      ?'<div id="aiOptLive">'+
+       (ao.progress?'<p class="small" id="aiOptProgress" role="status" style="margin:10px 0 0">'+esc(ao.progress)+'</p>':"")+
+       (ao.note?'<p class="small" id="aiOptNote" style="margin:10px 0 0">'+esc(ao.note)+'</p>':"")+
+       /* 手機版也要和電腦版一樣的即時曲線圖（King 2026-12-22）：
+          從字卡按的固定基礎尋優，進度與即時圖一樣排在這裡
+          按鈕正下方、尋優中每跑完一組持續更新，不可只有
+          文字進度、叫 King 回字卡下面找圖；完整結果（最高
+          年化字卡與結果列）仍在字卡下面展開。 */
+       aiOptLiveChartHTML(
+         (ui.baseOptInline&&ui.baseOptInline.resultsRef)||res,
+         ao.running||!!ao.autoGoal,true)+
+       '<p class="small" style="margin:10px 0 0"><b>完整結果（最高年化字卡與結果列）在你按的那張字卡下面</b>（'+
+       ((ao.running||ao.autoGoal)?"進行中即時更新":"已停下並展開")+
+       '，看完可以收摺起來）。</p>'+
        '<div class="gemini-actions"><button type="button" class="btn primary" '+
-       'data-goto-base-opt-inline="1">回到字卡下面看'+((ao.running||ao.autoGoal)?"進度":"結果")+'</button></div>'
+       'data-goto-base-opt-inline="1">回到字卡下面看'+((ao.running||ao.autoGoal)?"完整進度":"結果")+'</button></div></div>'
       :'<div id="aiOptLive">'+
        (ao.progress?'<p class="small" id="aiOptProgress" role="status" style="margin:10px 0 0">'+esc(ao.progress)+'</p>':"")+
        (ao.note?(ao.noteKind==="blocked"
