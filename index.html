@@ -2621,7 +2621,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-16">2026.12.23-16</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-17">2026.12.23-17</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2653,7 +2653,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-16">2026.12.23-16</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-17">2026.12.23-17</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -6541,6 +6541,64 @@ function leadingGapDiagText(diag){
   }
   return parts.join("。")+"。";
 }
+
+/* 未實現集中查核（King 2026-12-23 截圖問「這樣的結果對嗎」：
+   2016–2025 每月多是小額虧損、2026 年 12 月一格 +743.0、
+   全年 +741.4 萬／+1405%）：每月口徑已平倉歸賣出月份、
+   持有中未實現歸現價月份。沒有停利出場時贏家一直抱到
+   期末，獲利全累積在持有中未實現、一次歸進最後一個月，
+   前面月份只剩停損出場的已平倉小額虧損，看起來像前面
+   十年都在賠、最後一個月暴賺，其實不是那個月賺的。
+   持有中未實現占總損益過半時明說拆解：已平倉合計、
+   未實現合計與檔數、最早買進日、該月與該年數字含多年
+   累積未實現；沒有停利就明說贏家抱到期末的原因；有停利
+   卻有持股未實現報酬遠超過停利門檻還沒賣，屬不一致、
+   明說請重跑，不把異常結果當正常。 */
+function monthlyConcentrationNote(amts,meta){
+  if(!amts||!amts.total||amts.total.gain==null) return "";
+  if(!amts.monthsList||amts.monthsList.length<12) return "";
+  var openPnl=0,openKnown=0,openN=0,earliestBuy=null,maxOpenRet=null;
+  (amts.pairs||[]).forEach(function(x){
+    if(x.sellDate) return;
+    openN++;
+    if(x.pnl!=null&&isFinite(x.pnl)){ openPnl+=x.pnl; openKnown++; }
+    if(x.buyDate&&(!earliestBuy||x.buyDate<earliestBuy))
+      earliestBuy=x.buyDate;
+    if(x.ret!=null&&isFinite(x.ret)&&
+        (maxOpenRet==null||x.ret>maxOpenRet)) maxOpenRet=x.ret;
+  });
+  if(!openN||!openKnown) return "";
+  var totalGain=amts.total.gain;
+  if(Math.abs(openPnl)<Math.abs(totalGain)*0.5) return "";
+  var closedGain=totalGain-openPnl;
+  var lastKey=amts.monthsList[amts.monthsList.length-1];
+  var lastBucket=amts.byKey[lastKey]||{};
+  var takePct=(meta&&meta.takeProfit>0)?meta.takeProfit:0;
+  var txt='未實現集中查核：總損益 '+fmtSignedMoney(totalGain)+
+    ' 元裡，已平倉合計 '+fmtSignedMoney(closedGain)+' 元（'+
+    fmtNum(amts.total.closed)+' 筆），持有中未實現損益 '+
+    fmtSignedMoney(openPnl)+' 元（'+fmtNum(openN)+' 檔'+
+    (earliestBuy?'，最早 '+fmtFullDate(earliestBuy)+' 買進':'')+
+    '）。每月口徑把持有中未實現全歸在現價月份，所以 '+
+    lastKey.replace("-"," 年 ")+' 月那一格'+
+    (lastBucket.gain!=null?'（'+fmtSignedMoney(lastBucket.gain)+
+      ' 元）':'')+'與該年年化含多年累積的未實現損益，'+
+    '不是那個月／那一年交易賺的；前面月份的小額數字是'+
+    '已平倉（多半停損出場）合計。';
+  if(!takePct)
+    txt+='這次回測沒有停利出場，賺錢的股票不會賣、一直抱到'+
+      '期末，獲利全留在未實現；想讓獲利逐月實現，'+
+      '加停利或移動停利條件再重跑。';
+  else if(maxOpenRet!=null&&maxOpenRet*100>takePct*2)
+    txt+='⚠ 這次回測有停利 +'+takePct+'%，但持有中有未實現'+
+      '報酬已達 +'+Math.round(maxOpenRet*100)+'% 還沒賣出，'+
+      '與停利設定不一致，這份結果不可直接採信，請重跑一次'+
+      '回測；重跑後仍這樣，把持股明細截圖給助理查。';
+  else
+    txt+='停利 +'+takePct+'% 有在執行，持有中是還沒漲到'+
+      '停利、也沒跌到停損的部位。';
+  return txt;
+}
 function monthlyHTML(st,m){
   var amts=monthlyTradeAmounts(st,m);
   var liveNote=reportLiveShortNote(st);
@@ -6694,8 +6752,12 @@ function monthlyHTML(st,m){
               '%、最高收盤 +'+x.maxClosePct+'%';
           }).join("；")+
           (lh.length>5?"；等共 "+fmtNum(lh.length)+" 筆":"")+
-          '。出場條件逐日檢查過，價格一直卡在停損與停利之間、'+
-          '收盤也沒跌到時間停損門檻以下，所以沒觸發；'+
+          '。出場條件逐日檢查過，'+
+          (meta3&&meta3.takeProfit>0
+            ?'價格一直卡在停損與停利之間、收盤也沒跌到'+
+             '時間停損門檻以下，所以沒觸發；'
+            :'這次沒有停利出場，賺錢的部位不會賣、抱到期末，'+
+             '期間最高收盤就是未實現獲利的來源；')+
           '想避免抱太久，可加最長持有上限或收緊時間停損門檻再重跑。</p>';
       }else if(!meta3||!meta3.longHolds){
         var oldLong=(st.holdings||[]).filter(function(h){
@@ -6731,8 +6793,21 @@ function monthlyHTML(st,m){
            (noExit?'目前也沒有設固定出場。':''))+
         '</p>';
     }
+    if(!(openN>0&&closedN===0)){
+      var concTxt=monthlyConcentrationNote(amts,meta);
+      if(concTxt)
+        reconNote+='<p class="small" style="font-weight:700">'+
+          esc(concTxt)+'</p>';
+    }
   })();
   head+=reconNote;
+  var openByMonth={};
+  (amts.pairs||[]).forEach(function(x){
+    if(x.sellDate||!x.amountMonth) return;
+    var ob=openByMonth[x.amountMonth]||
+      (openByMonth[x.amountMonth]={pnl:0,n:0});
+    ob.n++; if(x.pnl!=null&&isFinite(x.pnl)) ob.pnl+=x.pnl;
+  });
   var years=amts.yearsList.slice().reverse();
   var maxAbs=Math.max.apply(null,amts.monthsList.map(function(k){
     var r=amts.byKey[k].ret; return r==null?0:Math.abs(r); }).concat([0.03]));
@@ -6754,7 +6829,11 @@ function monthlyHTML(st,m){
         var cellTxt=fmtHeatAmount(a.gain);
         var cellTitle=y+' 年 '+mo+' 月：'+
           (a.gain==null?"無法計算":fmtSignedMoney(a.gain)+' 元')+
-          '・'+fmtPct(a.ret)+'・'+fmtNum(a.count)+' 筆';
+          '・'+fmtPct(a.ret)+'・'+fmtNum(a.count)+' 筆'+
+          (openByMonth[key]
+            ?'（含持有中未實現 '+fmtSignedMoney(openByMonth[key].pnl)+
+             ' 元・'+fmtNum(openByMonth[key].n)+' 檔，多年累積'+
+             '歸在現價月份，不是該月交易賺的）':"");
         grid+='<button type="button" class="heat-cell'+sel+'" data-month="'+key+'" data-mo="'+mo+'月" '+
           'data-sort-value="'+(a.gain==null?"":a.gain)+'" aria-label="'+esc(cellTitle)+'" '+
           'style="background:'+heatColor(a.ret||0,maxAbs)+'" title="'+esc(cellTitle)+'">'+
@@ -13608,7 +13687,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-16";
+var APP_VERSION="2026.12.23-17";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -22675,6 +22754,56 @@ function monthlyAggSyntheticTest(){
     aggClosedCount:agg?agg.closedCount:null}};
 }
 window.__wproMonthlyAggTest=monthlyAggSyntheticTest;
+/* 合成測試（King 2026-12-23「這樣的結果對嗎」）：重現截圖
+   型態——已平倉多年小額虧損、持有中未實現 +743 萬全歸
+   最後一個月。查核文字必須拆出已平倉／未實現、明說不是
+   該月賺的、沒有停利時明說贏家抱到期末；有停利 +16% 卻
+   持股未實現 +500% 時必須警示不一致；未實現不占多數時
+   不出聲，不吵正常結果。 */
+function monthlyConcentrationSyntheticTest(){
+  function mkAmts(openPnl,openRet){
+    var pairs=[],byKey={},months=[];
+    for(var y=2016;y<=2026;y++) for(var mo=1;mo<=12;mo++){
+      var k=y+"-"+String(mo).padStart(2,"0");
+      months.push(k);
+      byKey[k]={gain:-10000,count:1,closed:1,open:0};
+    }
+    byKey["2026-12"]={gain:openPnl-10000,count:21,closed:1,open:20};
+    for(var i=0;i<20;i++)
+      pairs.push({symbol:"11"+(10+i),sellDate:null,
+        buyDate:"2017-03-15",pnl:openPnl/20,ret:openRet,
+        amountMonth:"2026-12"});
+    var closedGain=-10000*months.length;
+    return {pairs:pairs,byKey:byKey,monthsList:months,
+      total:{gain:closedGain+openPnl,closed:months.length,open:20}};
+  }
+  var noTake=monthlyConcentrationNote(mkAmts(7430000,9.5),
+    {takeProfit:0});
+  var withTake=monthlyConcentrationNote(mkAmts(7430000,5),
+    {takeProfit:16});
+  var normal=monthlyConcentrationNote(mkAmts(50000,0.1),
+    {takeProfit:0});
+  var checks={};
+  checks.splitsClosedAndOpen=
+    noTake.indexOf("已平倉合計")>=0&&
+    noTake.indexOf("持有中未實現損益")>=0&&
+    noTake.indexOf("7,430,000")>=0;
+  checks.saysNotThatMonth=
+    noTake.indexOf("不是那個月")>=0;
+  checks.noTakeExplainsHold=
+    noTake.indexOf("沒有停利出場")>=0&&
+    noTake.indexOf("抱到期末")>=0;
+  checks.takeInconsistentWarns=
+    withTake.indexOf("不一致")>=0&&
+    withTake.indexOf("不可直接採信")>=0;
+  checks.normalSilent=normal==="";
+  var ok=Object.keys(checks).every(function(k){ return checks[k]; });
+  return {ok:ok,checks:checks,evidence:{noTake:noTake,
+    withTake:withTake,normal:normal}};
+}
+window.__wproMonthlyConcentrationTest=
+  monthlyConcentrationSyntheticTest;
+
 function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var cfg=btConfig(st,{conditions:conditions,params:params});
   if(!cfg.used.length||cfg.skipped.length){
