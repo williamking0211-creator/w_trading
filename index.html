@@ -79,7 +79,11 @@ a{color:var(--red-dark)}
   padding:11px 10px;border-radius:12px;text-align:left;
 }
 .strategy-item:hover{background:#eef0ee}
-.strategy-item.on{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+/* 電腦版使用中策略底色加深（King 2026-12-22）：左欄底色是
+   #f6f7f6，使用中改深一階的灰綠底＋內框，一眼看得出目前
+   操作的是哪一支；文字與走勢圖維持原色、對比足夠。 */
+.strategy-item.on{background:#dde4dc;box-shadow:inset 0 0 0 1.5px #b9c4b8,0 1px 4px rgba(0,0,0,.08)}
+.strategy-item.on:hover{background:#d3ddd2}
 .strategy-item .sname{display:block;font-weight:600;font-size:14.5px;line-height:1.35;overflow-wrap:anywhere}
 .strategy-item .ssub{display:block;font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .strategy-item .sann{text-align:right}
@@ -2049,19 +2053,18 @@ tr.applied-row td{background:#e9f7ef}
    King 2026-12-21 手機回報：左側欄還在、內容被擠窄、找不到策略。
    1020px 以下一律手機版型：收起左側欄，底部膠囊導覽，
    「我的策略」清單卡片放在內容最上方，點一支就看持股與報告。 */
-/* 報告頁只顯示目前操作的策略（King 2026-12-22）：左欄與手機
-   上方的其他策略卡在報告頁收起，只留目前這支＋切換入口；
-   其他頁籤（持股／AI 研究／AI 優化／程式）清單照常顯示，
-   切換策略去「我的策略」（策略庫）頁，那裡全部策略都在。 */
+/* 報告頁只顯示目前操作的策略（King 2026-12-22 定版）：
+   只有手機版（1020px 以下、上方策略卡）這樣做，報告頁
+   只留目前使用的一支＋切換入口；電腦版左欄維持原狀，
+   全部策略照常顯示、排序照常，使用中那支底色加深
+   （見 .strategy-item.on）。其他頁籤清單照常顯示，
+   切換策略去「我的策略」（策略庫）頁，那裡全部都在。 */
 .switch-strategy-btn{display:none}
-body.tab-report .strategy-item:not(.on),
-body.tab-report .mobile-strategies button.mstrat:not(.on){display:none !important}
-body.tab-report .strategy-list .switch-strategy-btn{
-  display:block;width:100%;margin-top:8px;padding:11px 12px;
-  border:1.5px dashed var(--line);border-radius:12px;background:transparent;
-  font-weight:700;font-size:14px;color:var(--ink);cursor:pointer}
-body.tab-report .mobile-strategies button.switch-strategy-btn{display:block}
-body.tab-report .side-tools .sort-wrap{display:none}
+@media (max-width:1020px){
+  body.tab-report .mobile-strategies button.mstrat:not(.on){display:none !important}
+  body.tab-report .mobile-strategies button.switch-strategy-btn{display:block}
+  body.tab-report .mobile-strategies #mobileNew{display:none !important}
+}
 .mobile-strategies .mstrat-head .head-report{display:none}
 body.tab-report .mobile-strategies .mstrat-head .head-all{display:none}
 body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
@@ -14366,6 +14369,25 @@ function optEvalCacheMap(){
     optEvalCache.map={};
   return optEvalCache.map;
 }
+/* 套用對帳資料（King 2026-12-22 回報：套用尋優結果後，
+   報告年化與字卡年化不一樣）：尋優每一列除了年化，還要
+   記下當下真正進引擎的有效參數（btConfig 合併後的
+   cfg.params，不是只記候選 params）、期間、股票池檔數、
+   日曆股票、交易筆數、未納入條件與資料版本。套用時用
+   有效參數原樣寫入，跑完再跟報告逐項對帳；對不起來
+   明說哪一項不同，不再默默顯示另一個數字。 */
+function metaLiteOf(result,cfg){
+  if(!result||!result.meta) return null;
+  return {periodStart:result.meta.periodStart||null,
+    periodEnd:result.meta.periodEnd||null,
+    universeCount:result.meta.universeCount||null,
+    calendarSymbol:result.meta.calendarSymbol||null,
+    tradesTotal:result.meta.tradesTotal||0,
+    used:(result.meta.used||[]).slice(),
+    skipped:(result.meta.skipped||[]).slice(),
+    dataStamp:optDbStamp(),
+    dataLast:(ui.priceDb&&ui.priceDb.last)||null};
+}
 function loadUniverseForOpt(need,onProgress){
   need=need||{};
   var keys2=["chip","hist","extra","capital","director","dividend"];
@@ -14404,8 +14426,12 @@ function loadUniverseForOptFresh(need,onProgress){
           if(!stock) return null;
           if(!stock.name&&summaries[sym])
             stock.name=summaries[sym].name||"";
+          /* 最高價 h 也要帶：關鍵K條件用最高／最低價判突破，
+             尋優少了 h 會退回收盤價、跟報告全資料跑出的
+             數字不同（套用對帳查修）。 */
           var slim={symbol:stock.symbol,name:stock.name||"",
-            dates:stock.dates,c:stock.c,o:stock.o,l:stock.l,v:stock.v};
+            dates:stock.dates,c:stock.c,o:stock.o,h:stock.h,
+            l:stock.l,v:stock.v};
           var loads=[];
           if(need.chip) loads.push(chipDbGet(sym).then(function(x){
             slim.chip=x||null; }).catch(function(){ slim.chip=null; }));
@@ -14438,13 +14464,21 @@ function loadUniverseForOptFresh(need,onProgress){
       });
     });
     return chain.then(function(){
-      var calPick=pickCalendarEntry(stocks.map(function(x){
-        return {symbol:x.symbol,
-          first:x.dates&&x.dates.length?x.dates[0]:null,
-          last:x.dates&&x.dates.length?x.dates[x.dates.length-1]:null,
-          count:x.dates?x.dates.length:0}; }));
-      var calSymbol=calPick?calPick.symbol:
-        (stocks[0]&&stocks[0].symbol);
+      /* 日曆股票與報告同一挑法（先看股價庫摘要，報告
+         runBacktestFlow 也是 pickCalendarSymbol(摘要)）：
+         兩邊挑到不同日曆，逐日訊號日就不同、套用後
+         數字會對不起來。摘要缺失才退回實際載入的股票。 */
+      var calSymbol=pickCalendarSymbol(
+        (ui.priceDb&&ui.priceDb.summaries)||{});
+      if(!calSymbol||!bySymbol[calSymbol]){
+        var calPick=pickCalendarEntry(stocks.map(function(x){
+          return {symbol:x.symbol,
+            first:x.dates&&x.dates.length?x.dates[0]:null,
+            last:x.dates&&x.dates.length?x.dates[x.dates.length-1]:null,
+            count:x.dates?x.dates.length:0}; }));
+        calSymbol=calPick?calPick.symbol:
+          (stocks[0]&&stocks[0].symbol);
+      }
       return {stocks:stocks,bySymbol:bySymbol,
         calendarStock:bySymbol[calSymbol]};
     });
@@ -15205,7 +15239,12 @@ function runAiOptimizationOnce(st,direction,opts){
     var cfg=btConfig(st,{conditions:v.conditions,
       params:evalParams(v.params)});
     var row={group:v.group,name:v.name,conditions:v.conditions,
-      params:v.params,status:"done",note:"",metrics:null,
+      params:v.params,
+      /* 有效參數結束日還原全期間：切分模式尋優只跑訓練期
+         （end=trainEnd），套用時不可把報告截到訓練期末。 */
+      effectiveParams:Object.assign(cloneJSON(cfg.params),
+        {end:(v.params&&v.params.end)||""}),
+      metaLite:null,status:"done",note:"",metrics:null,
       avgHoldings:null,avgEligible:null,avgHoldDays:null,best:false,
       _sig:cfgSignature(cfg)};
     /* 接續下一輪時基準版已在累積的線圖裡：沿用那一列，
@@ -15235,6 +15274,7 @@ function runAiOptimizationOnce(st,direction,opts){
       row.avgHoldings=hit.avgHoldings;
       row.avgEligible=hit.avgEligible; row.avgHoldDays=hit.avgHoldDays;
       row.tradesTotal=hit.tradesTotal;
+      row.metaLite=hit.metaLite||null;
       if(hit.status==="notrade"){
         row.status="notrade";
         row.note=(row.note?row.note+"；":"")+(hit.note||"無交易");
@@ -15269,6 +15309,7 @@ function runAiOptimizationOnce(st,direction,opts){
       row.avgEligible=result.meta.avgEligible;
       row.avgHoldDays=result.meta.avgHoldDays;
       row.tradesTotal=result.meta.tradesTotal||0;
+      row.metaLite=metaLiteOf(result,cfg);
       if(!(result.meta.tradesTotal>0)){
         row.status="notrade"; row.metrics=null;
         row.note=(row.note?row.note+"；":"")+
@@ -15285,6 +15326,7 @@ function runAiOptimizationOnce(st,direction,opts){
         avgHoldings:row.avgHoldings,
         avgEligible:row.avgEligible,avgHoldDays:row.avgHoldDays,
         status:row.status,tradesTotal:row.tradesTotal,
+        metaLite:row.metaLite,
         note:row.note,fromRun:runNo};
       renderContent();
       if(isBase&&row.status==="notrade"&&optUni){
@@ -15777,7 +15819,15 @@ function cfgSignature(cfg){
     th:[cfg.peMax,cfg.yieldMin,cfg.roeMin,cfg.pbMax,
         cfg.opGrowthMin,cfg.netGrowthMin,cfg.grossMarginMin,cfg.growthRateMin,
         cfg.opMarginMin,cfg.lowDebtMax,cfg.insiderMin,
-        cfg.smallCapMaxYi,cfg.largeCapMinYi]
+        cfg.smallCapMaxYi,cfg.largeCapMinYi],
+    /* 關鍵K參數與暖身天數也要進快取鍵：少了這幾項，
+       不同關鍵K參數的組合會沿用同一份舊結果，
+       字卡年化就不是這一組真正跑出的數字。 */
+    key:[cfg.keyMaDays,cfg.keyWindowDays,
+        cfg.keyStopBelowPct,cfg.keyExitMaDays],
+    lookback:cfg.lookback,
+    rank:[cfg.rankByVol?1:0,cfg.rankByRevYoy?1:0,
+        cfg.rankByRevYoy3m?1:0]
   });
 }
 function aiOptScore(metrics,avgHoldDays,goal){
@@ -16604,7 +16654,7 @@ function conditionFunnel(st,uni,conditions,params){
       (skipped?"；未列入通過率："+skipped:"")+"。";
   }).catch(function(){ return ""; });
 }
-function runVariantOnUniverse(st,uni,conditions,params,cache){
+function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd){
   var cfg=btConfig(st,{conditions:conditions,params:params});
   if(!cfg.used.length||cfg.skipped.length){
     var reasons=cfg.skipped.map(function(x){
@@ -16633,6 +16683,11 @@ function runVariantOnUniverse(st,uni,conditions,params,cache){
     var noTrade=!(result.meta.tradesTotal>0);
     var stopStats=stopOverStatsFromTrades(result.trades,cfg);
     var out={status:noTrade?"notrade":(m?"done":"skipped"),cfg:cfg,
+      /* 有效參數結束日還原全期間（切分只跑訓練期時
+         params.end 是訓練期末，套用不可截斷報告）。 */
+      effectiveParams:Object.assign(cloneJSON(cfg.params),
+        {end:(fullEnd!==undefined?fullEnd:(params&&params.end))||""}),
+      metaLite:metaLiteOf(result,cfg),
       metrics:(!noTrade&&m)?{cagr:m.cagr,sharpe:m.sharpe,maxDD:m.maxDD,benchCagr:m.benchCagr,
         total:m.total,byYear:m.byYear,startDate:m.startDate,endDate:m.endDate,vol:m.vol,
         worstRet:stopStats.worstRet,winRate:stopStats.winRate,
@@ -17878,7 +17933,7 @@ function runAutoOptLoop(st,rounds,opts){
       loop.progress="讓 AI 自動優化：先回測原版基準（"+st.name+"）"+
         (splitCfg?"，只跑訓練期（至 "+splitCfg.trainEnd+"）":"")+"…";
       renderContent();
-      return runVariantOnUniverse(st,uni,origConds,evalParams(origParams),cache)
+      return runVariantOnUniverse(st,uni,origConds,evalParams(origParams),cache,origParams.end)
       .then(function(base){
         if(base.status==="notrade"){
           return conditionFunnel(st,uni,origConds,evalParams(origParams))
@@ -18217,7 +18272,8 @@ function runAutoOptLoop(st,rounds,opts){
                   "…（可隨時停止，正在跑的這一回合會跑完才停）";
                 renderContent();
                 return runVariantOnUniverse(st,uni,candidate.conditions,
-                  evalParams(candidate.params),cache).then(function(res){
+                  evalParams(candidate.params),cache,
+                  candidate.params.end).then(function(res){
                   var score=res.status==="done"
                     ?aiOptScore(res.metrics,res.avgHoldDays,goal):null;
                   var sub={name:candidate.name,status:res.status,
@@ -18290,6 +18346,8 @@ function runAutoOptLoop(st,rounds,opts){
                 session.pool.push({
                   conditions:cloneCondList(top.candidate.conditions),
                   params:Object.assign({},top.candidate.params),
+                  effectiveParams:top.result.effectiveParams||null,
+                  metaLite:top.result.metaLite||null,
                   metrics:top.result.metrics,
                   avgHoldDays:top.result.avgHoldDays,
                   score:top.score,
@@ -18299,6 +18357,8 @@ function runAutoOptLoop(st,rounds,opts){
                   session.best={
                     conditions:cloneCondList(top.candidate.conditions),
                     params:Object.assign({},top.candidate.params),
+                    effectiveParams:top.result.effectiveParams||null,
+                    metaLite:top.result.metaLite||null,
                     metrics:top.result.metrics,
                     avgHoldDays:top.result.avgHoldDays,
                     avgHoldings:top.result.avgHoldings,
@@ -18479,8 +18539,18 @@ function runAppliedBestBacktest(target,mode){
     if(html.indexOf("回測完成")>=0){
       session.appliedBacktestDone=true;
       session.applyBacktestMsg="";
+      /* 套用對帳：最佳版顯示年化（切分時是訓練期，改比
+         鎖定後全期間）與報告重跑年化逐項比，不一致明說。 */
+      var reconSrc=(session.split&&session.validation&&
+          session.validation.best&&session.validation.best.full)
+        ?session.validation.best.full
+        :(!session.split&&session.best?session.best.metrics:null);
+      var recon=applyReconText(target,
+        {sourceMetrics:reconSrc,
+         sourceMeta:session.best?session.best.metaLite:null});
       loop.note="最佳版已"+(mode==="new"?"另存新策略":"套用")+
-        "並回測完成，報告頁顯示的是最佳版結果。";
+        "並回測完成，報告頁顯示的是最佳版結果。"+
+        (recon?recon.text:"");
       state.activeId=target.id;
       ui.tab="report"; ui.monthFilter=null; ui.tradePage=1;
       ui.hoverIdx=null;
@@ -18521,7 +18591,8 @@ function applyAutoOptBest(mode){
   var target;
   if(mode==="new"){
     target=newStrategy(uniqueStrategyName(session.strategyName+" 最佳版"));
-    target.params=Object.assign({},orig.params,session.best.params);
+    target.params=Object.assign({},orig.params,
+      session.best.effectiveParams||session.best.params);
     target.research={conditions:cloneCondList(session.best.conditions),
       chat:[],goal:JSON.parse(JSON.stringify(goalOf(orig)))};
     target.source="AI 自動優化最佳版（"+session.best.label+
@@ -18530,7 +18601,8 @@ function applyAutoOptBest(mode){
   }else{
     target=orig;
     researchOf(target).conditions=cloneCondList(session.best.conditions);
-    Object.assign(target.params,session.best.params);
+    Object.assign(target.params,
+      session.best.effectiveParams||session.best.params);
   }
   enforceRebalanceLock(target.params,orig.params);
   goalOf(target).rebalance=target.params.rebalance;
@@ -21293,7 +21365,7 @@ function runOptTry(st){
     t.progress="自己試一版：回測試算版中"+
       (split?"（只跑訓練期）":"")+"…";renderContent();
     var evalP=split?Object.assign({},params,{end:split.trainEnd}):params;
-    return runVariantOnUniverse(st,uni,conds,evalP,{});
+    return runVariantOnUniverse(st,uni,conds,evalP,{},params.end);
   }).then(function(res){
     t.running=false;t.progress="";
     if(res.status!=="done"){t.error=res.note;renderContent();return;}
@@ -22412,6 +22484,32 @@ function applyRowPhase(st,res,idx){
     return null;
   return a.phase;
 }
+/* 套用登記表（King 2026-12-22 套用對帳查修）：按鈕以前
+   只帶列編號，按下時去 ui.aiOpt.results.rows[編號] 找那一列；
+   畫面顯示的是字卡下方展開區的舊結果、而目前結果已換成
+   新一趟時，編號會指到別組，套下去的就不是字卡那一組。
+   改成顯示時就把這一列的條件、有效參數、年化與對帳
+   資料登記起來，按下照登記內容套用，不再靠編號猜。 */
+function registerAiRowApply(st,res,idx){
+  var row=res&&res.rows?res.rows[idx]:null;
+  if(!row) return "";
+  if(!ui.aiRowApply) ui.aiRowApply={};
+  var entry={strategyId:st.id,idx:idx,resultsRef:res,
+    conditions:cloneCondList(row.conditions),
+    params:cloneJSON(row.effectiveParams||row.params||{}),
+    metrics:row.metrics?cloneJSON(row.metrics):null,
+    metaLite:row.metaLite?cloneJSON(row.metaLite):null,
+    sourceSplit:!!(res&&res.split),
+    label:"編號 "+(idx+1)+"・"+row.group+"・"+row.name,
+    group:row.group,name:row.name};
+  var raw=JSON.stringify({s:st.id,c:entry.conditions,
+    p:entry.params,l:entry.label});
+  var h=5381;
+  for(var i=0;i<raw.length;i++) h=((h<<5)+h+raw.charCodeAt(i))>>>0;
+  var key="ar"+h.toString(36)+"-"+raw.length;
+  ui.aiRowApply[key]=entry;
+  return key;
+}
 function aiApplyBtnHTML(st,res,idx,text,clsName,style){
   var phase=applyRowPhase(st,res,idx);
   var a=applyStatusCurrent(st);
@@ -22426,6 +22524,7 @@ function aiApplyBtnHTML(st,res,idx,text,clsName,style){
     label="⚠ 再試一次套用並回測";
   }
   return '<button type="button" class="'+cls+'" data-ai-apply="'+idx+'"'+
+    ' data-ai-apply-key="'+registerAiRowApply(st,res,idx)+'"'+
     (style?' style="'+style+'"':"")+(dis?" disabled":"")+
     (phase==="running"?' aria-live="polite"':"")+'>'+label+'</button>';
 }
@@ -22619,7 +22718,15 @@ function aiOptResultsHTML(st,res,running){
           :(topIsKeep?'・已KEEP住（沒套用也留著）':'・已選出'))+'</div>'+
         '<div class="bc-num num '+cls(tm.cagr)+'">'+fmtPct(tm.cagr)+'</div>'+
         bestVersionDetailHTML(top)+
-        '<div class="best-version-note">尚未套用時，報告與交易紀錄仍是先前結果；按「套用最高年化版並回測」後，報告才會換成這一組。</div></div>'+
+        '<div class="best-version-note">尚未套用時，報告與交易紀錄仍是先前結果；按「套用最高年化版並回測」後，報告才會換成這一組。'+
+        (top.metaLite
+          ?'這一組尋優對帳基準：期間 '+esc(top.metaLite.periodStart||"—")+
+           ' 至 '+esc(top.metaLite.periodEnd||"—")+'・股票池 '+
+           fmtNum(top.metaLite.universeCount||0)+' 檔・交易 '+
+           fmtNum(top.metaLite.tradesTotal||0)+' 筆；套用重跑後會自動對帳，'+
+           '年化／期間／股票池／交易筆數不一致會明說哪一項不同。'
+          :'這一組是舊紀錄、沒有對帳基準，套用重跑後只比年化與最大回撤。')+
+        '</div></div>'+
         '<div class="bc-main"><div class="bc-name">編號 '+(topIdx+1)+'・'+esc(top.group)+'・'+esc(top.name)+'</div>'+
         (function(){ var bc=aiOptBenchCagr(res);
           return bc==null?"":'<div class="bc-sub"><b>同期 0050 年化'+
@@ -22640,6 +22747,7 @@ function aiOptResultsHTML(st,res,running){
         '<div class="bc-actions">'+
         aiApplyBtnHTML(st,res,topIdx,"套用最高年化版並回測","bc-apply")+
         '<button type="button" class="btn" data-ai-tobuilder="'+topIdx+'"'+
+        ' data-ai-apply-key="'+registerAiRowApply(st,res,topIdx)+'"'+
         (topBusy?" disabled":"")+'>帶回條件格再調整（不套用）</button>'+
         (running?aiOptStopBtnHTML():"")+'</div>'+
         /* 繼續優化＋回到 KEEP（King 定版）：不用先套用，
@@ -22676,9 +22784,13 @@ function aiOptResultsHTML(st,res,running){
                   '字卡並 KEEP 住，不停下來，繼續跑找最高報酬組合；'+
                   '想停隨時按上方「終止尋優」，停下後這一組還在，'+
                   '可套用、帶回條件格，或再按繼續優化接續找更高。'
-                 :'不用先套用：'+(keepTop
+                 :'不用先套用：'+(keepTop&&topIsKeep
                    ?'這一組已 KEEP 住，再按繼續優化以 KEEP 年化'
-                   :'以目前最佳年化')+(res.split?"（訓練期）":"")+
+                   :(keepTop
+                     ?'KEEP 住的是另一組（年化 '+fmtPct(floorCagr)+
+                      '），這一組年化 '+fmtPct(tm.cagr)+
+                      ' 還沒超過 KEEP、不會取代 KEEP；再按繼續優化以 KEEP 年化'
+                     :'以目前最佳年化'))+(res.split?"（訓練期）":"")+
                   ' <b class="'+cls(floorCagr)+'">'+fmtPct(floorCagr)+
                   '</b> 為最低要求接續找更高，沿用這次的固定原條件、'+
                   '試過的組合不重跑，報告、持股與交易紀錄不被改動；'+
@@ -22699,6 +22811,7 @@ function aiOptResultsHTML(st,res,running){
           label:"編號 "+(i+1)+"・"+row.group+"・"+row.name,
           applyHTML:aiApplyBtnHTML(st,res,i,"套用這一版並回測","btn primary")+' '+
             '<button type="button" class="btn" data-ai-tobuilder="'+i+'"'+
+            ' data-ai-apply-key="'+registerAiRowApply(st,res,i)+'"'+
             (ui.btRunning?" disabled":"")+'>帶回條件格再調整（不套用）</button>'};
       }),res.split?"訓練期":"全期間");
     }
@@ -24407,18 +24520,34 @@ function bindResearch(st){
   document.querySelectorAll("[data-ai-apply]").forEach(function(b){
     b.addEventListener("click",function(){
       var idx=+b.getAttribute("data-ai-apply");
-      var rows=(ui.aiOpt.results&&ui.aiOpt.results.rows)||[];
-      var row=rows[idx];
-      if(!row) return;
-      if(row.conditions.length>MAX_CONDITIONS)
+      /* 照顯示時登記的這一列套用，不靠編號去目前結果找
+         （舊結果與新一趟結果編號會指到不同組）。 */
+      var entry=(ui.aiRowApply||{})[
+        b.getAttribute("data-ai-apply-key")];
+      if(!entry){
+        var rows=(ui.aiOpt.results&&ui.aiOpt.results.rows)||[];
+        var row=rows[idx];
+        if(!row){ toast("這一組已不在目前工作階段，請重跑尋優後再套用"); return; }
+        entry={strategyId:st.id,idx:idx,
+          resultsRef:ui.aiOpt.results,
+          conditions:cloneCondList(row.conditions),
+          params:cloneJSON(row.effectiveParams||row.params||{}),
+          metrics:row.metrics?cloneJSON(row.metrics):null,
+          metaLite:row.metaLite?cloneJSON(row.metaLite):null,
+          label:"編號 "+(idx+1)+"・"+row.group+"・"+row.name,
+          group:row.group,name:row.name};
+      }
+      if(entry.conditions.length>MAX_CONDITIONS)
         toast("條件超過 "+MAX_CONDITIONS+" 個，只保留前 "+MAX_CONDITIONS+" 個套用");
       applyVersionOneClick({strategyId:st.id,
-        conditions:row.conditions.slice(0,MAX_CONDITIONS),
-        params:row.params,
-        label:"編號 "+(idx+1)+"・"+row.group+"・"+row.name,
-        applyMeta:{kind:"ai-row",idx:idx,
-          resultsRef:ui.aiOpt.results},
-        source:"條件組合優化變體定稿一鍵套用（"+row.group+"・"+row.name+"）"});
+        conditions:entry.conditions.slice(0,MAX_CONDITIONS),
+        params:entry.params,
+        sourceMetrics:entry.metrics,sourceMeta:entry.metaLite,
+        sourceSplit:!!entry.sourceSplit,
+        label:entry.label,
+        applyMeta:{kind:"ai-row",idx:entry.idx,
+          resultsRef:entry.resultsRef},
+        source:"條件組合優化變體定稿一鍵套用（"+entry.group+"・"+entry.name+"）"});
     });
   });
   document.querySelectorAll("[data-ai-tobuilder]").forEach(function(b){
@@ -24427,16 +24556,20 @@ function bindResearch(st){
         toast("回測或 AI 優化進行中，先等它完成"); return;
       }
       var idx=+b.getAttribute("data-ai-tobuilder");
-      var rows=(ui.aiOpt.results&&ui.aiOpt.results.rows)||[];
-      var row=rows[idx];
-      if(!row) return;
+      var entry=(ui.aiRowApply||{})[
+        b.getAttribute("data-ai-apply-key")];
+      var row=entry||((ui.aiOpt.results&&
+        ui.aiOpt.results.rows)||[])[idx];
+      if(!row){ toast("這一組已不在目前工作階段，請重跑尋優後再帶回"); return; }
       /* 帶回條件格再調整（King 定版）：不套用、不覆蓋報告。
          這一組全部標固定基礎，你再加的條件按優化時也一起固定，
-         AI 只能再組合其他條件、不可拿掉這些。 */
+         AI 只能再組合其他條件、不可拿掉這些。照登記內容
+         帶回，不靠編號去目前結果找（同套用對帳查修）。 */
       var conds=cloneJSON(row.conditions).slice(0,MAX_CONDITIONS);
       conds.forEach(function(c){ c.baseFixed=true; });
       r.conditions=conds;
-      Object.assign(st.params,cloneJSON(row.params||{}));
+      Object.assign(st.params,cloneJSON(
+        row.effectiveParams||row.params||{}));
       enforceFixedEffective(r.conditions,st.params);
       st.code=generatedCode(st);
       ui.researchSel=null; ui.lastTrial=null;
@@ -28476,7 +28609,10 @@ function versionApplyBtnHTML(strategyId,version,label,source,text,clsName){
   var key=versionApplyKey(strategyId,version,label);
   ui.versionApply[key]={strategyId:strategyId,
     conditions:cloneCondList(version.conditions),
-    params:Object.assign({},version.params||{}),
+    params:Object.assign({},version.effectiveParams||
+      version.params||{}),
+    sourceMetrics:version.metrics?cloneJSON(version.metrics):null,
+    sourceMeta:version.metaLite?cloneJSON(version.metaLite):null,
     label:label||"",source:source||"",applyKey:key};
   var busy=ui.btRunning||ui.autoOptLoop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
     ui.fixedSignal.running;
@@ -28501,6 +28637,87 @@ function versionApplyBtnHTML(strategyId,version,label,source,text,clsName){
     esc(appliedCondsText(version.conditions,version.params))+
     '）：全部條件依序填入上方條件格，覆蓋目前策略的條件與參數，自動跑回測並跳報告頁">'+
     btnText+'</button>';
+}
+/* 套用後對帳（King 2026-12-22：套用圖二 +22.1%，報告
+   卻顯示 +12.4%，問資料是否正確）：套用重跑完成後，
+   把來源（尋優字卡）年化／最大回撤／期間／股票池／
+   交易筆數／未納入條件／資料版本，與報告這次重跑的
+   同口徑數字逐項比。一致就明說對帳一致；不一致就
+   明說差多少、哪一項不同，不再默默顯示另一個數字
+   讓 King 猜。回傳 {ok,text}，沒有來源年化回 null。 */
+function applyReconText(st,entry){
+  var src=entry&&entry.sourceMetrics;
+  if(!src||src.cagr==null||!isFinite(src.cagr)) return null;
+  var m=computeMetrics(st.equity);
+  if(!m||m.cagr==null) return null;
+  if(entry.sourceSplit)
+    return {ok:true,text:"來源年化 "+fmtPct(src.cagr)+
+      " 是訓練期數字（切分模式只用訓練期選版），報告"+
+      "大卡是全期間連續持有年化 "+fmtPct(m.cagr)+
+      "，兩段期間不同、本來就不會一樣，不可直接比；"+
+      "驗證期對照看報告「訓練期／驗證期」表。"};
+  var meta=st.backtestMeta||{};
+  var sm=entry.sourceMeta||null;
+  var diffs=[];
+  var cagrDiff=Math.abs(m.cagr-src.cagr);
+  if(cagrDiff>0.0005)
+    diffs.push("年化不同（來源 "+fmtPct(src.cagr)+
+      "、報告重跑 "+fmtPct(m.cagr)+"，差 "+
+      (cagrDiff*100).toFixed(1)+" 個百分點）");
+  if(src.maxDD!=null&&m.maxDD!=null&&
+     Math.abs(m.maxDD-src.maxDD)>0.0005)
+    diffs.push("最大回撤不同（來源 "+fmtPct(src.maxDD)+
+      "、報告重跑 "+fmtPct(m.maxDD)+"）");
+  if(sm){
+    if(sm.periodStart&&meta.periodStart&&
+       sm.periodStart!==meta.periodStart)
+      diffs.push("期間起點不同（來源 "+sm.periodStart+
+        "、報告 "+meta.periodStart+"）");
+    if(sm.periodEnd&&meta.periodEnd&&
+       sm.periodEnd!==meta.periodEnd)
+      diffs.push("期間終點不同（來源 "+sm.periodEnd+
+        "、報告 "+meta.periodEnd+"）");
+    if(sm.universeCount&&meta.universeCount&&
+       sm.universeCount!==meta.universeCount)
+      diffs.push("股票池檔數不同（來源 "+
+        fmtNum(sm.universeCount)+" 檔、報告 "+
+        fmtNum(meta.universeCount)+" 檔）");
+    if(sm.calendarSymbol&&meta.calendarSymbol&&
+       sm.calendarSymbol!==meta.calendarSymbol)
+      diffs.push("交易日曆股票不同（來源 "+
+        sm.calendarSymbol+"、報告 "+meta.calendarSymbol+"）");
+    if(sm.tradesTotal!=null&&meta.tradesTotal!=null&&
+       sm.tradesTotal!==meta.tradesTotal)
+      diffs.push("交易筆數不同（來源 "+
+        fmtNum(sm.tradesTotal)+" 筆、報告 "+
+        fmtNum(meta.tradesTotal)+" 筆）");
+    if(sm.dataStamp&&sm.dataStamp!==optDbStamp())
+      diffs.push("資料版本已變（尋優當下與套用當下的"+
+        "資料庫匯入狀態不同，可能是中間匯入了新資料）");
+    if(sm.dataLast&&ui.priceDb&&ui.priceDb.last&&
+       sm.dataLast!==ui.priceDb.last)
+      diffs.push("股價資料最新日已變（來源當下至 "+
+        intToDateStr(sm.dataLast)+"、目前至 "+
+        intToDateStr(ui.priceDb.last)+"）");
+  }
+  if(meta.skipped&&meta.skipped.length)
+    diffs.push("報告這次有條件未納入回測（"+
+      meta.skipped.join("；")+"），來源尋優時有納入");
+  var disp=computeMetrics(filteredEquity(st));
+  if(disp&&disp.cagr!=null&&Math.abs(disp.cagr-m.cagr)>0.0005)
+    diffs.push("報告大卡顯示期間與全期間不同（大卡 "+
+      fmtPct(disp.cagr)+"、全期間重跑 "+fmtPct(m.cagr)+
+      "，看報告上方期間篩選與參數起訖日）");
+  if(!diffs.length)
+    return {ok:true,text:"對帳一致：來源年化 "+
+      fmtPct(src.cagr)+"、套用重跑年化 "+fmtPct(m.cagr)+
+      "，期間、股票池與交易筆數都相同，報告數字就是"+
+      "這一組的數字。"};
+  return {ok:false,text:"⚠ 對帳不一致："+diffs.join("；")+
+    "。報告顯示的是這次用目前資料與參數重跑的數字，"+
+    "來源年化是尋優當下跑出的數字；先看上面哪一項"+
+    "不同（資料更新／條件未納入／期間不同），不要把"+
+    "兩個數字當同一口徑比。"};
 }
 function applyVersionOneClick(entry){
   if(!entry) return;
@@ -28565,18 +28782,26 @@ function applyVersionOneClick(entry){
   runBacktestFlow(st).then(function(html){
     st.updatedAt=Date.now(); save();
     if(html.indexOf("回測完成")>=0){
-      if(ui.applyStatus) ui.applyStatus.phase="done";
+      var recon=applyReconText(st,entry);
+      if(ui.applyStatus){
+        ui.applyStatus.phase="done";
+        if(recon) ui.applyStatus.msg=recon.text;
+      }
       pushChat(st,"bot",null,'<p><b>已一鍵套用「'+
         esc(entry.label||"這一版")+'」並回測完成</b>，'+esc(condsText)+
         '，已全部填入「AI 研究」上方條件格。'+(rebNote?esc(rebNote):"")+'報告、持股與'+
         '交易紀錄已更新為這一版結果。</p>'+
+        (recon?'<p'+(recon.ok?'':' style="color:var(--red-dark);font-weight:700"')+
+          '>'+esc(recon.text)+'</p>':"")+
         '<div class="msg-actions"><button type="button" '+
         'class="btn primary" data-goto-report="1">看完整報告</button></div>');
       save();
       ui.tab="report"; ui.monthFilter=null; ui.tradePage=1;
       ui.hoverIdx=null;
       renderAll(); window.scrollTo(0,0);
-      toast("已一鍵套用並回測完成，看報告");
+      toast(recon&&!recon.ok
+        ?"已套用並回測完成，但對帳不一致，原因在研究對話"
+        :"已一鍵套用並回測完成，看報告",5200);
     }else{
       if(ui.applyStatus){ ui.applyStatus.phase="error";
         ui.applyStatus.msg="報告仍是套用前的舊結果，不要當成這一版績效；"+
@@ -29147,6 +29372,8 @@ document.addEventListener("click",function(e){
     applyVersionOneClick({strategyId:keepSt.id,
       conditions:cloneJSON(keep.conditions),
       params:cloneJSON(keep.params||{}),
+      sourceMetrics:keep.metrics?cloneJSON(keep.metrics):null,
+      sourceMeta:keep.dataLast?{dataLast:keep.dataLast}:null,
       label:"KEEP住的這一組",
       applyMeta:{kind:"ai-keep"},
       source:"條件組合優化KEEP組合一鍵套用（年化 "+
