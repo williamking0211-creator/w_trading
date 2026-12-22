@@ -4998,16 +4998,21 @@ function yearAnnualTitle(y,ya,capital){
   return y+' 年年化報酬率 '+fmtPct(ya.annRet)+'・損益 '+
     fmtSignedMoney(ya.gain)+' 元・'+fmtNum(ya.count)+' 筆';
 }
-/* 熱力圖中間格子顯示金額（King 2026-12-22 定版）：每月
-   損益金額本身，萬／億／元帶單位，不再顯示損益率裸數字；
-   損益率留在懸停說明與下方每月損益表。格子窄，單位不加
-   空格；完整元數在 title 與點選明細。 */
+/* 熱力圖中間格子顯示金額（King 2026-12-22 定版）：只顯示
+   數字、不帶單位，1＝10000、0.1＝1000（一位小數）；金額
+   太小一位小數會變 0.0 時改顯示兩位小數，不把小額損益
+   顯示成 0。完整元數在 title 與點選明細，損益率留在懸停
+   說明與下方每月損益表。 */
 function fmtHeatAmount(v){
   if(v==null||!isFinite(v)) return "—";
-  var sign=v>0?"+":(v<0?"-":""), a=Math.abs(v);
-  if(a>=1e8) return sign+(a/1e8).toFixed(2)+"億";
-  if(a>=1e4) return sign+(a/1e4).toFixed(1)+"萬";
-  return sign+fmtNum(Math.round(a))+"元";
+  var sign=v>0?"+":(v<0?"-":""), w=Math.abs(v)/1e4;
+  var txt=w.toFixed(1);
+  if(txt==="0.0"&&w>0){ txt=w.toFixed(2);
+    if(txt==="0.00") txt=w.toFixed(3);
+    if(txt==="0.000") txt=w.toFixed(4); }
+  var parts=txt.split(".");
+  parts[0]=parts[0].replace(/\B(?=(\d{3})+(?!\d))/g,",");
+  return sign+parts.join(".");
 }
 function monthlyHTML(st,m){
   var amts=monthlyTradeAmounts(st,m);
@@ -5058,7 +5063,7 @@ function monthlyHTML(st,m){
         esc(yearAnnualTitle(y,ya,amts.capital))+
         '"><span class="yt-label">年化報酬率</span>'+
         '<span class="yt-val"><span class="amt">'+
-        (ya.gain==null?"無法計算":fmtWan(ya.gain))+'</span>'+
+        (ya.gain==null?"無法計算":fmtHeatAmount(ya.gain))+'</span>'+
         '<span class="pct">'+fmtPct(ya.annRet)+'</span></span></div>';
     }
     grid+='</div>';
@@ -5192,7 +5197,7 @@ function monthlyHTML(st,m){
     '<div class="year-chips" role="group" aria-label="切換年份">'+chips+'</div></div>'+
     '<table><thead><tr><th>年月</th><th>損益率</th><th>損益金額</th><th>筆數</th></tr></thead>'+
     '<tbody>'+rows+'</tbody></table></div>';
-  return head+'<div class="card heat"><div class="hint">中間格子是每月損益金額（萬／元），點月份看該月紀錄與完整金額。最右欄：年化報酬率。</div>'+
+  return head+'<div class="card heat"><div class="hint">中間格子是每月損益金額，只顯示數字（1＝10000，0.1＝1000），點月份看該月紀錄與完整金額。最右欄：全年損益金額（同單位）與年化報酬率。</div>'+
     grid+detail+monthRecon+total+reconTotal+list+'</div></section>';
 }
 
@@ -10192,8 +10197,8 @@ return '<div class="api-panel" id="apiPanel" aria-label="連 API 更新資料教
 '<h4>方法一：富邦即時行情（盤中即時更新持股，推薦）</h4>'+
 '<p>公開網頁不能直接登入你的富邦帳戶，所以即時行情這樣接：<b>你的電腦跑一支小程式（橋接）登入富邦</b>，這一頁再連你的電腦拿即時價。金鑰與憑證只在你電腦輸入，不進網頁、不進 GitHub，只查行情、不下單。</p>'+
 '<ol>'+
-'<li>按下面藍色大按鈕下載橋接程式 <b>v4</b>（v4 多傳報價日期，持股日期照富邦報價日更新、不會停在舊收盤日；舊版 v3 也能連，但不帶日期、頁面以今天計，建議換 v4），把檔案移到 <code>C:\\Wpro</code>。</li>'+
-'<li>在 <code>C:\\Wpro</code> 開啟 PowerShell，貼上 <code>node WPro_富邦即時橋接_v4.js</code> 按 Enter，照畫面輸入登入 ID、API 金鑰、憑證檔路徑、憑證密碼（輸入不會顯示）。</li>'+
+'<li>按下面藍色大按鈕下載橋接程式 <b>v5</b>（v5 修復 v4 一直斷線重連、驗證成功洗版、訂閱不到即時價的問題，持股日期照富邦報價日更新、不會停在舊收盤日；舊版黑色視窗請先關閉，不要同時跑兩支），把檔案移到 <code>C:\\Wpro</code>。</li>'+
+'<li>在 <code>C:\\Wpro</code> 開啟 PowerShell，貼上 <code>node WPro_富邦即時橋接_v5.js</code> 按 Enter，照畫面輸入登入 ID、API 金鑰、憑證檔路徑、憑證密碼（輸入不會顯示）。</li>'+
 '<li>登入成功後，黑色視窗會顯示<b>8 碼配對碼</b>。回到這一頁，把配對碼填到下方欄位，按「連富邦即時行情」。</li>'+
 '<li>連上後目前持股 '+nHold+' 檔＋0050 的即時價每 3 秒更新一次，地圖色塊、總市值、未實現損益一起動。盤中不要關閉黑色視窗；收盤後在黑色視窗按 Ctrl+C 結束即可。</li>'+
 '</ol>'+
@@ -10328,24 +10333,27 @@ renderContent(); updateSourceUI();
 }
 /* ---------- 富邦即時行情（本機橋接） ----------
    公開靜態頁不能登入富邦帳戶：King 電腦跑橋接程式
-   （WPro_富邦即時橋接_v4.js）登入富邦訂閱即時成交，
+   （WPro_富邦即時橋接_v5.js）登入富邦訂閱即時成交，
    這一頁連 127.0.0.1:8765 拿即時價，配對碼防其他網站亂連。
    即時價與報價日期保存到本機，重整／切換策略不退回舊
    收盤日；地圖／市值／未實現損益走同一套 buildHoldRows。 */
 function rtBridgeScript(){
 return [
-"// W Pro 交易系統 — 富邦即時行情橋接程式 v4（Node.js 版）",
+"// W Pro 交易系統 — 富邦即時行情橋接程式 v5（Node.js 版）",
 "// 在你自己的電腦執行：登入富邦 API 訂閱即時成交價，",
 "// 再把即時價提供給同一台電腦開啟的 W Pro 網頁。",
 "// 只查詢行情、不下單。金鑰與憑證密碼執行時輸入（不顯示、不寫入任何檔案）。",
 "//",
 "// 用法（在 C:\\Wpro 資料夾開啟 PowerShell）：",
-"//   node WPro_富邦即時橋接_v4.js",
+"//   node WPro_富邦即時橋接_v5.js",
 "// 登入成功後畫面會顯示 8 碼配對碼，回到 W Pro 持股頁",
 "// 「連 API 更新」輸入配對碼，按「連富邦即時行情」。",
 "// 盤中不要關閉這個視窗；收盤後按 Ctrl+C 結束。",
 "// SDK 位置預設 C:\\Wpro\\fubon-neo-2.5.0.nodejs\\fubon-neo-2.5.0\\package",
 "// 不同位置可用環境變數 FUBON_SDK_PATH 指定。",
+"// v5 修復：v4 斷線會疊加重連、驗證成功洗版、每 5 秒斷線",
+"// 重連、訂閱不到即時價；v5 同一時間只連一條、未驗證不訂閱，",
+"// 斷線期間改用 REST 報價每 20 秒刷新墊底。舊版黑色視窗請先關閉。",
 "const http = require(\"http\");",
 "const fs = require(\"fs\");",
 "const readline = require(\"readline\");",
@@ -10404,7 +10412,7 @@ return [
 "  }",
 "  return null;",
 "}",
-"// v4：同時帶報價日期／參考價／昨收／漲跌幅，網頁持股日期照富邦報價日更新",
+"// 同時帶報價日期／參考價／昨收／漲跌幅，網頁持股日期照富邦報價日更新",
 "function extractQuote(resp) {",
 "  const q = (resp && resp.data) || resp || {};",
 "  const num = (v) => { const n = Number(v); return n > 0 ? n : null; };",
@@ -10440,6 +10448,9 @@ return [
 "    [(() => { const md = { webSocketClient: { stock: \"OK\" } };",
 "      const c = md.webSocketClient || md.websocketClient || md.websocket_client;",
 "      return c && c.stock; })(), \"OK\"],",
+"    [fmtArg({ code: 1006 }).includes(\"1006\"), true],",
+"    [fmtArg(new Error(\"斷線測試\")), \"斷線測試\"],",
+"    [fmtArg(null), \"\"],",
 "  ];",
 "  for (const [got, want] of cases) {",
 "    if (got !== want) { console.error(\"自我測試失敗：\" + got + \" != \" + want); process.exit(1); }",
@@ -10455,25 +10466,63 @@ return [
 "let reststock = null;",
 "let wsConnected = false;",
 "let printedRawQuote = false;",
+"let wsState = \"idle\";       // idle／connecting／connected／waiting",
+"let reconnectTimer = null;  // 同一時間只排一條重連",
+"let authTimer = null;       // 驗證逾時計時",
+"let reconnectDelay = 5000;  // 重連間隔，連續失敗逐次拉長（上限 30 秒）",
+"const lastRestSeedAt = {};  // 代號 -> 上次 REST 報價時間",
 "",
 "function log(msg) {",
 "  console.log(\"[\" + new Date().toLocaleTimeString(\"zh-TW\", { hour12: false }) + \"] \" + msg);",
 "}",
 "",
+"function fmtArg(v) {",
+"  if (v == null) return \"\";",
+"  if (v instanceof Error) return v.message || String(v);",
+"  if (typeof v === \"object\") {",
+"    try { return JSON.stringify(v).slice(0, 200); } catch (e) { return String(v); }",
+"  }",
+"  return String(v);",
+"}",
+"",
+"// 只排一條重連：重複的斷線事件直接忽略，不疊加連線。",
+"// v4 每收到一次斷線就排一次重連、重連前又呼叫 disconnect()，",
+"// disconnect 又觸發斷線事件，連線越疊越多、互相踢掉，",
+"// 變成驗證成功洗版＋每 5 秒斷線重連、永遠訂閱不到。",
+"function scheduleReconnect(reason) {",
+"  if (reconnectTimer) return;",
+"  wsConnected = false;",
+"  wsState = \"waiting\";",
+"  sent.clear();",
+"  if (authTimer) { clearTimeout(authTimer); authTimer = null; }",
+"  const delay = reconnectDelay;",
+"  reconnectDelay = Math.min(reconnectDelay * 2, 30000);",
+"  log(\"即時行情斷線（\" + (reason || \"富邦主動斷線\") + \"），\" +",
+"    Math.round(delay / 1000) + \" 秒後自動重連\");",
+"  reconnectTimer = setTimeout(() => {",
+"    reconnectTimer = null;",
+"    connectWs();",
+"  }, delay);",
+"}",
+"",
 "function trySubscribe() {",
-"  if (!ws) return;",
+"  // 未收到富邦驗證成功（authenticated）絕不訂閱：",
+"  // 對還沒連上的連線送訂閱，會把連線弄斷（v4 斷線循環主因之一）",
+"  if (!ws || !wsConnected) return;",
 "  const fresh = [...wanted].filter((s) => !sent.has(s));",
 "  if (!fresh.length) return;",
+"  const sentNow = [];",
 "  // 逐檔訂閱（官方文件格式：channel + 單一 symbol）",
 "  for (const sym of fresh) {",
 "    try {",
 "      ws.subscribe({ channel: \"trades\", symbol: sym });",
 "      sent.add(sym);",
+"      sentNow.push(sym);",
 "    } catch (e) {",
-"      log(sym + \" 訂閱失敗：\" + (e && e.message ? e.message : e));",
+"      log(sym + \" 訂閱失敗：\" + fmtArg(e));",
 "    }",
 "  }",
-"  if (fresh.length) log(\"已送出訂閱即時成交：\" + fresh.join(\"、\") + \"（等富邦回覆訂閱成功）\");",
+"  if (sentNow.length) log(\"已送出訂閱即時成交：\" + sentNow.join(\"、\") + \"（等富邦回覆訂閱成功）\");",
 "}",
 "",
 "// 先用 REST 抓一次最後成交價墊底，盤中再由 WebSocket 逐筆更新",
@@ -10487,6 +10536,7 @@ return [
 "    return;",
 "  }",
 "  if (!reststock) return;",
+"  lastRestSeedAt[symbol] = Date.now();",
 "  Promise.resolve()",
 "    .then(() => reststock.intraday.quote({ symbol }))",
 "    .then((resp) => {",
@@ -10499,7 +10549,10 @@ return [
 "      if (eq.price || eq.referencePrice || eq.previousClose) {",
 "        const cur = quotes[symbol] || { price: null, bid: null, ask: null, volume: null, time: Date.now() };",
 "        if (eq.date) cur.date = eq.date;",
-"        if (!cur.price && eq.price) cur.price = eq.price;",
+"        // REST 報價可刷新舊價；但不蓋掉 15 秒內剛到的即時成交價",
+"        const wsFresh = cur.wsTime && Date.now() - cur.wsTime < 15000;",
+"        if (eq.price && !wsFresh) cur.price = eq.price;",
+"        cur.time = Date.now();",
 "        if (eq.referencePrice) cur.referencePrice = eq.referencePrice;",
 "        if (eq.previousClose) cur.previousClose = eq.previousClose;",
 "        if (eq.changePercent != null) cur.changePercent = eq.changePercent;",
@@ -10515,6 +10568,7 @@ return [
 "    const sym = String(s || \"\").trim().toUpperCase();",
 "    if (!validSymbol(sym)) continue;",
 "    if (!wanted.has(sym)) { wanted.add(sym); added.push(sym); seedQuote(sym); }",
+"    else if (!quotes[sym] || Date.now() - (lastRestSeedAt[sym] || 0) > 20000) seedQuote(sym);",
 "  }",
 "  trySubscribe();",
 "  return added;",
@@ -10527,7 +10581,12 @@ return [
 "  }",
 "  if (!msg || typeof msg !== \"object\") return;",
 "  if (msg.event === \"authenticated\") {",
+"    if (wsConnected) return; // 重複驗證訊息忽略，不洗版、不重複訂閱",
 "    wsConnected = true;",
+"    wsState = \"connected\";",
+"    reconnectDelay = 5000;",
+"    if (authTimer) { clearTimeout(authTimer); authTimer = null; }",
+"    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }",
 "    log(\"富邦即時行情連線驗證成功\");",
 "    trySubscribe();",
 "    return;",
@@ -10544,6 +10603,7 @@ return [
 "        ask: Number(d.ask) > 0 ? Number(d.ask) : null,",
 "        volume: Number(d.size || d.volume) > 0 ? Number(d.size || d.volume) : null,",
 "        time: Date.now(),",
+"        wsTime: Date.now(),",
 "      });",
 "    }",
 "    return;",
@@ -10559,15 +10619,24 @@ return [
 "}",
 "",
 "function connectWs() {",
+"  // 同一時間只准一條連線：連線中或已連上就不再重複 connect",
+"  if (!ws || wsState === \"connecting\" || wsState === \"connected\") return;",
+"  wsState = \"connecting\";",
 "  try {",
 "    const r = ws.connect();",
 "    if (r && typeof r.catch === \"function\")",
-"      r.catch((e) => log(\"即時行情連線失敗：\" + (e && e.message ? e.message : e)));",
+"      r.catch((e) => scheduleReconnect(\"連線失敗：\" + fmtArg(e)));",
 "  } catch (e) {",
-"    log(\"即時行情連線失敗：\" + (e && e.message ? e.message : e));",
+"    scheduleReconnect(\"連線失敗：\" + fmtArg(e));",
+"    return;",
 "  }",
-"  // 正常會收到 authenticated 事件才訂閱；5 秒還沒收到就直接試訂閱一次",
-"  setTimeout(() => { if (!wsConnected) trySubscribe(); }, 5000);",
+"  // 15 秒還沒驗證成功就視為這條連線失敗、排程重連；",
+"  // 不像 v4 那樣 5 秒就搶先訂閱（連線還沒好就送訂閱會斷線）",
+"  if (authTimer) clearTimeout(authTimer);",
+"  authTimer = setTimeout(() => {",
+"    authTimer = null;",
+"    if (wsState === \"connecting\") scheduleReconnect(\"15 秒未收到富邦驗證成功\");",
+"  }, 15000);",
 "}",
 "",
 "function startServer() {",
@@ -10596,7 +10665,7 @@ return [
 "    }",
 "    failCount = 0;",
 "    if (req.method === \"GET\" && req.url === \"/ping\") {",
-"      send(200, { ok: true, version: \"v4\", connected: wsConnected, mock: MOCK });",
+"      send(200, { ok: true, version: \"v5\", connected: wsConnected, mock: MOCK });",
 "      return;",
 "    }",
 "    if (req.method === \"GET\" && req.url === \"/quotes\") {",
@@ -10629,7 +10698,7 @@ return [
 "  server.listen(PORT, \"127.0.0.1\", () => {",
 "    console.log(\"\");",
 "    console.log(\"========================================\");",
-"    console.log(\"  W Pro 富邦即時橋接已啟動（v4）\");",
+"    console.log(\"  W Pro 富邦即時橋接已啟動（v5）\");",
 "    console.log(\"  配對碼：\" + CODE.slice(0, 4) + \"-\" + CODE.slice(4));",
 "    console.log(\"  回到 W Pro 持股頁「連 API 更新」，\");",
 "    console.log(\"  輸入配對碼後按「連富邦即時行情」。\");",
@@ -10640,7 +10709,7 @@ return [
 "}",
 "",
 "(async () => {",
-"  console.log(\"WPro_富邦即時橋接_v4（只查詢行情、不下單）\");",
+"  console.log(\"WPro_富邦即時橋接_v5（只查詢行情、不下單）\");",
 "  if (MOCK) {",
 "    console.log(\"模擬模式：不登入富邦，即時價是假的，只供測試網頁連線。\");",
 "    wsConnected = true;",
@@ -10692,15 +10761,25 @@ return [
 "  }",
 "  ws.on(\"message\", handleWsMessage);",
 "  ws.on(\"disconnect\", (code, message) => {",
-"    wsConnected = false;",
-"    sent.clear();",
-"    log(\"即時行情斷線（\" + code + \" \" + (message || \"\") + \"），5 秒後自動重連\");",
-"    setTimeout(() => {",
-"      try { ws.disconnect(); } catch (e) { /* 重置狀態，忽略錯誤 */ }",
-"      connectWs();",
-"    }, 5000);",
+"    // 重複斷線事件忽略；不在這裡呼叫 ws.disconnect()，",
+"    // 那會再觸發斷線事件、把重連疊加成斷線循環（v4 主因）",
+"    if (reconnectTimer) return;",
+"    const reason = [fmtArg(code), fmtArg(message)].filter(Boolean).join(\" \");",
+"    scheduleReconnect(reason);",
 "  });",
-"  ws.on(\"error\", (e) => log(\"即時行情錯誤：\" + (e && e.message ? e.message : e)));",
+"  ws.on(\"error\", (e) => {",
+"    // 只記錄、不在這裡重連：重連交給 disconnect／驗證逾時統一排程，",
+"    // 避免 error＋disconnect 各排一次、疊出兩條連線",
+"    log(\"即時行情錯誤：\" + fmtArg(e));",
+"  });",
+"  // 即時連線斷線期間，每 20 秒用 REST 報價刷新價格墊底，",
+"  // 畫面不會停在舊價；逐檔錯開送，避免一次全擠出去",
+"  setInterval(() => {",
+"    if (wsConnected) return;",
+"    [...wanted].forEach((sym, i) => {",
+"      setTimeout(() => { if (!wsConnected) seedQuote(sym); }, i * 300);",
+"    });",
+"  }, 20000);",
 "  connectWs();",
 "  startServer();",
 "})().catch((e) => {",
@@ -10715,10 +10794,10 @@ var blob=new Blob(["\ufeff"+rtBridgeScript()],
 {type:"text/plain;charset=utf-8"});
 var a=document.createElement("a");
 a.href=URL.createObjectURL(blob);
-a.download="WPro_富邦即時橋接_v4.js";
+a.download="WPro_富邦即時橋接_v5.js";
 document.body.appendChild(a); a.click(); a.remove();
 setTimeout(function(){ URL.revokeObjectURL(a.href); },2000);
-ui.rtMsg="橋接程式 v4 已下載。把它移到 C:\\Wpro，在 PowerShell 貼上 node WPro_富邦即時橋接_v4.js 執行，登入後把黑色視窗的配對碼填回來。";
+ui.rtMsg="橋接程式 v5 已下載。把它移到 C:\\Wpro，在 PowerShell 貼上 node WPro_富邦即時橋接_v5.js 執行，登入後把黑色視窗的配對碼填回來。";
 ui.rtMsgErr=false;
 toast("富邦即時橋接程式已下載");
 renderContent();
@@ -10754,8 +10833,7 @@ var changed=false, count=0, latestDate=null;
 Object.keys(quotes||{}).forEach(function(sym){
 var q=quotes[sym], price=q?+q.price:0;
 if(!(price>0)) return;
-count++;
-/* 報價日期照富邦回傳（橋接 v4）；舊版橋接不帶日期才以今天計。
+/* 報價日期照富邦回傳（橋接 v5）；舊版橋接不帶日期才以今天計。
    日期比今天晚或格式不對不採用，避免把舊價標成今天。 */
 var qDate=(q.date&&/^\d{4}-\d{2}-\d{2}$/.test(q.date)&&q.date<=today)
 ?q.date:today;
@@ -10763,6 +10841,7 @@ var qInt=ymdIntFromStr(qDate);
 if(!latestDate||qDate>latestDate) latestDate=qDate;
 var prev=ui.apiQuotes[sym];
 if(prev&&prev.date&&prev.date>qDate) return;
+count++;
 var refP=(q.referencePrice>0)?+q.referencePrice:null;
 var prevP=(q.previousClose>0)?+q.previousClose:null;
 var chgP=(q.changePercent!=null&&isFinite(+q.changePercent))
@@ -10802,13 +10881,20 @@ return !!(ae&&(ae.id==="rtCode"||ae.id==="finmindToken"));
 }
 function pollRtQuotes(){
 /* 實際策略當天建倉後持股換了新股票：自動補訂閱，不用重連，
-   新持股現價與日期才會即時更新 */
+   新持股現價與日期才會即時更新。每 10 次輪詢（約 30 秒）
+   把目前持股＋0050 全部重送一次訂閱：橋接程式重跑後訂閱
+   清單是空的，網頁若只記得「已訂閱」就永遠不會重送、價格
+   停在舊價（King 2026-12-22 查修）。 */
+ui.rtPollCount=(ui.rtPollCount||0)+1;
+var resendAll=(ui.rtPollCount%10===0);
 var needSyms=[];
 try{
 (active().holdings||[]).forEach(function(h){
-if(h.symbol&&!(ui.rtSymbols&&ui.rtSymbols[h.symbol])&&
+if(h.symbol&&(!ui.rtSymbols||!ui.rtSymbols[h.symbol]||resendAll)&&
 needSyms.indexOf(h.symbol)<0) needSyms.push(h.symbol);
 });
+if((!ui.rtSymbols||!ui.rtSymbols["0050"]||resendAll)&&
+needSyms.indexOf("0050")<0) needSyms.push("0050");
 }catch(e){}
 var pre=needSyms.length
 ?rtFetch("/subscribe",{method:"POST",body:{symbols:needSyms}})
@@ -10820,15 +10906,29 @@ needSyms.forEach(function(sym){ ui.rtSymbols[sym]=true; });
 return pre.then(function(){ return rtFetch("/quotes"); }).then(function(json){
 var changed=applyRtQuotes(json.quotes||{});
 ui.rtLastAt=Date.now();
+var prevWs=ui.rtWsConnected;
+ui.rtWsConnected=!!json.connected;
+if(ui.rtWsConnected){
 ui.rtMsgErr=false;
 ui.rtMsg="富邦即時連線中：已收到 "+ui.rtCount+" 檔即時價"+
 (ui.rtQuoteDate?"（報價日期 "+fmtFullDate(ui.rtQuoteDate)+"）":"")+
 "，最後更新 "+rtClock(ui.rtLastAt)+"（每 3 秒自動更新，持股日期與現價同步更新）。";
+}else{
+/* 橋接連得上不等於富邦即時連得上：斷線重連中要明說，
+   不可把舊價講成即時價（King 2026-12-22 查修） */
+ui.rtMsgErr=true;
+ui.rtMsg="已連上本機橋接，但富邦即時行情目前斷線重連中：畫面是最後收到的價格"+
+(ui.rtQuoteDate?"（報價日期 "+fmtFullDate(ui.rtQuoteDate)+"）":"")+
+"，不是盤中即時價。橋接會自動重連；若黑色視窗一直印斷線重連，請關閉舊視窗，改下載 v5 橋接程式重跑。";
+}
 var el=document.getElementById("rtStatus");
-if(el){ el.textContent=ui.rtMsg; el.className="api-status ok"; }
-if(changed&&!rtTyping()&&(ui.tab==="holdings"||ui.tab==="report"))
+if(el){ el.textContent=ui.rtMsg;
+el.className="api-status "+(ui.rtMsgErr?"err":"ok"); }
+if((changed||prevWs!==ui.rtWsConnected)&&!rtTyping()&&
+(ui.tab==="holdings"||ui.tab==="report"))
 renderContent();
 }).catch(function(e){
+ui.rtWsConnected=false;
 disconnectFubonRealtime(true);
 ui.rtMsg="富邦即時連線中斷："+((e&&e.message)||"連不到本機橋接程式")+
 "。確認黑色視窗還開著，再按「連富邦即時行情」重連；畫面保留最後即時價。";
@@ -10854,15 +10954,17 @@ ui.rtBusy=true; ui.rtMsgErr=false;
 ui.rtMsg="連線中：向本機橋接訂閱 "+symbols.length+" 檔即時價…";
 renderContent();
 rtFetch("/subscribe",{method:"POST",body:{symbols:symbols}})
-.then(function(){
+.then(function(json){
 ui.rtBusy=false; ui.rtConnected=true;
+ui.rtWsConnected=!!(json&&json.connected);
+ui.rtPollCount=0;
 ui.rtSymbols={};
 symbols.forEach(function(sym){ ui.rtSymbols[sym]=true; });
 if(ui.rtTimer) clearInterval(ui.rtTimer);
 ui.rtTimer=setInterval(pollRtQuotes,3000);
 return pollRtQuotes();
 }).then(function(){
-toast("已連上富邦即時行情");
+toast(ui.rtWsConnected?"已連上富邦即時行情":"已連上橋接，富邦即時行情重連中");
 renderContent();
 }).catch(function(e){
 ui.rtBusy=false; ui.rtConnected=false;
@@ -10876,7 +10978,7 @@ renderContent();
 }
 function disconnectFubonRealtime(silent){
 if(ui.rtTimer){ clearInterval(ui.rtTimer); ui.rtTimer=null; }
-ui.rtConnected=false;
+ui.rtConnected=false; ui.rtWsConnected=false;
 if(!silent){
 ui.rtMsg="已停止即時更新。畫面保留最後即時價與報價日期（已保存，重整不會退回舊收盤日）；盤中要再更新就重新連線。";
 ui.rtMsgErr=false;
@@ -10936,7 +11038,7 @@ return r.mapRet>a.mapRet?r:a;}):null;
 var periodLabel=(HOLD_PERIODS.filter(function(x){
 return x[0]===period;})[0]||["",""])[1];
 var bigLabel=period==="d1"
-?(ui.rtConnected&&priceEnd===dateStr(new Date())
+?(ui.rtConnected&&ui.rtWsConnected&&priceEnd===dateStr(new Date())
   ?"加權漲跌・富邦即時價（"+fmtShortDate(priceEnd)+"，每 3 秒更新）"
   :"加權漲跌・最新一日（資料到 "+(priceEnd?fmtShortDate(priceEnd):"—")+" 收盤）")
 :(period==="cum"?"進場以來加權報酬":"期間加權報酬（"+periodLabel+"）");
@@ -11007,7 +11109,7 @@ var mapSection='<section class="block">'+assetSummary+
 :'<span class="hm-tag">'+daysTo+' 天後換股</span>'):"")+
 (priceEnd&&data.endDate&&priceEnd>data.endDate
 ?'<span class="hm-tag">最新價已更新・回測期末 '+fmtShortDate(data.endDate)+'</span>':"")+
-(ui.rtConnected?'<span class="hm-tag">富邦即時連線中・每 3 秒更新</span>':"")+
+(ui.rtConnected?(ui.rtWsConnected?'<span class="hm-tag">富邦即時連線中・每 3 秒更新</span>':'<span class="hm-tag">橋接已連・富邦即時重連中，價格可能不是即時</span>'):"")+
 '<span style="margin-left:auto;display:inline-flex;gap:8px;flex-wrap:wrap">'+
 '<button type="button" class="hm-share" id="logoOptBtn" aria-pressed="'+
 (stockLogoOptedIn()?"true":"false")+
