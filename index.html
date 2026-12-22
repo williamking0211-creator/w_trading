@@ -3505,6 +3505,55 @@ function toast(msg,ms){
 }
 
 /* ---------- 指標計算（全部由匯入資料即時算） ---------- */
+/* 實際策略即時估值點（King 2026-12-22 指定「改到現在此時
+   此刻的時間的數值」）：報告淨值原本只算到最後收盤日
+   （例：12/21 建倉、12/22 盤中報告還停在 12/21–12/21），
+   即時價只更新持股頁。改為：實際策略的每一檔持股都有
+   比淨值末日更新的報價（富邦即時或已保存的最後報價）時，
+   在淨值末端接一個「此刻估值點」＝期末現金＋Σ每訊號股數
+   ×現價（與持股頁總市值＋現金同一口徑），0050 基準同
+   步接即時價；報告大數字、區間、曲線末端、體檢、每月
+   損益、策略清單全部走 filteredEquity，自動一起更新到
+   此刻，每 3 秒輪詢到新價就重算。只套實際跟單策略：
+   模擬策略是回測、尋優原版基準要與候選同一收盤口徑，
+   不混入盤中估值。估值點只在顯示時接上，不寫回 st.equity，
+   收盤匯入日K重跑後正式淨值自然取代。任一檔缺新報價就
+   整點不接，不拿舊價冒充此刻估值。 */
+function liveEquityPoint(st,rows){
+  if(!st||!st.isActual||!rows||!rows.length) return null;
+  var meta=st.backtestMeta;
+  if(!isFixedSharesMeta(meta)||meta.finalCash==null) return null;
+  var holds=st.holdings||[];
+  if(!holds.length) return null;
+  var last=rows[rows.length-1];
+  if(last.live) return null;
+  var p=st.params||{};
+  var qty=recordSharesOf(st);
+  if(!(qty>0)) return null;
+  var mv=0, liveDate=null, allRealtime=true, staleCount=0;
+  for(var i=0;i<holds.length;i++){
+    var q=ui.apiQuotes&&ui.apiQuotes[holds[i].symbol];
+    if(!q||!(q.close>0)||!q.date||q.date<=last.date) return null;
+    if(p.end&&q.date>p.end) return null;
+    mv+=qty*q.close;
+    if(!liveDate||q.date>liveDate) liveDate=q.date;
+    if(!q.realtime) allRealtime=false;
+  }
+  holds.forEach(function(h){
+    var q=ui.apiQuotes[h.symbol];
+    if(q.date<liveDate) staleCount++;
+  });
+  var bq=ui.apiQuotes&&ui.apiQuotes["0050"];
+  var bench=(bq&&bq.close>0&&bq.date>last.date&&bq.date<=liveDate)
+    ?bq.close:null;
+  var connected=!!(ui.rtConnected&&ui.rtWsConnected&&
+    liveDate===dateStr(new Date()));
+  return { date:liveDate, value:meta.finalCash+mv, bench:bench,
+    live:true, liveMv:mv, liveCash:meta.finalCash,
+    liveRealtime:allRealtime, liveConnected:connected,
+    liveStaleCount:staleCount,
+    liveAt:ui.rtLastAt||ui.apiQuotesAt||null };
+}
 function filteredEquity(st){
   var p=st.params, rows=st.equity.slice();
   if(p.start) rows=rows.filter(function(r){ return r.date>=p.start; });
@@ -3513,7 +3562,9 @@ function filteredEquity(st){
      淨值日期是最新交易日，照開始日篩會整段不見；顯示
      最新交易日的當天資訊並在訊息明說資料日，不留空白。 */
   if(!rows.length&&st.isActual&&st.equity.length)
-    return st.equity.slice();
+    rows=st.equity.slice();
+  var live=liveEquityPoint(st,rows);
+  if(live) rows=rows.concat([live]);
   return rows;
 }
 function computeMetrics(rows){
@@ -3532,7 +3583,16 @@ function computeMetrics(rows){
      成本），不可把一天成本複利換算成年化 -38% 之類的假年化；
      cagr 先等於累計，畫面標「當天累計、年化尚無」。 */
   var sameDay=Math.round((d1-d0)/86400000)===0;
-  var cagr=sameDay?total:Math.pow(last.value/first.value,1/years)-1;
+  /* 即時估值點接上後期間只有 1–6 天時，大數字列累計報酬、
+     不換算年化（King 2026-12-22）：1 天累計 +0.5% 換算年化
+     是 (1.005)^365−1≈+517% 的假數字，和當天 0 天不換算同一
+     道理；滿 7 天後照定版列換算年化並同時給累計與天數。
+     cagr 先等於累計，畫面標「累計報酬（即時估值）」。 */
+  var live=!!last.live;
+  var shortCum=live&&!sameDay&&
+    Math.round((d1-d0)/86400000)<7;
+  var cagr=(sameDay||shortCum)?total
+    :Math.pow(last.value/first.value,1/years)-1;
   var benchCagr=null, benchTotal=null;
   /* 大盤基準照日期對齊：0050 資料比其他股票晚一天時，期末列
      bench 可能是空值，改用序列裡第一筆／最後一筆有基準的列
@@ -3545,7 +3605,8 @@ function computeMetrics(rows){
     benchTotal=benchLast.bench/benchFirst.bench-1;
     var benchYears=Math.max((parseDate(benchLast.date)-
       parseDate(benchFirst.date))/86400000/365.25,1/365.25);
-    benchCagr=Math.pow(benchLast.bench/benchFirst.bench,1/benchYears)-1;
+    benchCagr=shortCum?benchTotal
+      :Math.pow(benchLast.bench/benchFirst.bench,1/benchYears)-1;
   }else if(benchFirst&&benchLast&&sameDay){
     benchTotal=0; benchCagr=0;
   }
@@ -3590,6 +3651,11 @@ function computeMetrics(rows){
     }
   }
   return { rows:rows, years:years, sameDay:sameDay,
+    live:live, shortCum:shortCum,
+    liveAt:live?last.liveAt:null,
+    liveConnected:live?!!last.liveConnected:false,
+    liveRealtime:live?!!last.liveRealtime:false,
+    liveStaleCount:live?(last.liveStaleCount||0):0,
     days:Math.round((d1-d0)/86400000),
     total:total, cagr:cagr, benchCagr:benchCagr, benchTotal:benchTotal,
     maxDD:maxDD, ddSeries:ddSeries, peakIdx:peakIdx, troughIdx:troughIdx, recoverDays:recoverDays,
@@ -3613,7 +3679,19 @@ function metricsPeriodText(m){
 }
 function metricsAnnLabel(m){
   if(m&&m.sameDay) return "當天累計";
+  if(m&&m.shortCum) return "累計報酬（即時估值）";
   return metricsShort(m)?"換算年化":"年化報酬";
+}
+/* 即時估值時刻文字：連線中＝此刻（每 3 秒更新），未連線＝
+   最後收到報價的時刻，不把舊價講成現在（King 定版誠實標示） */
+function liveAsOfText(m){
+  var d=fmtShortDate(m.endDate);
+  var clock=m.liveAt?rtClock(m.liveAt):"";
+  if(m.liveConnected)
+    return d+" 即時價"+(clock?"（最後更新 "+clock+"，每 3 秒更新）":"");
+  if(m.liveRealtime)
+    return d+" 最後即時價"+(clock?"（"+clock+" 收到，未連線不會再跳動）":"");
+  return d+" 最新價"+(clock?"（"+clock+" 更新）":"");
 }
 /* 交易筆數全站統一口徑：以「配對交易」計（一買一賣配成一筆，
    持有中未賣出也算一筆）；原始買賣紀錄筆數另列 rawCount，
@@ -3994,6 +4072,8 @@ function renderSidebar(){
     var ann=mAnn?mAnn.cagr:null;
     var annTip=mAnn?(mAnn.sameDay
       ?"當天開始建倉，累計報酬 "+fmtPct(mAnn.total)+"，年化尚無（期間 0 天不換算年化）"
+      :mAnn.shortCum
+      ?"累計報酬 "+fmtPct(mAnn.total)+"（"+liveAsOfText(mAnn)+"估值，期間 "+metricsPeriodText(mAnn)+"太短不換算年化）"
       :metricsShort(mAnn)
       ?"期間 "+metricsPeriodText(mAnn)+"，累計報酬 "+fmtPct(mAnn.total)+"，換算年化 "+fmtPct(ann)
       :"期間"+metricsPeriodText(mAnn)+"，累計報酬 "+fmtPct(mAnn.total)+"，年化報酬 "+fmtPct(ann)):"";
@@ -4003,7 +4083,7 @@ function renderSidebar(){
       (st.equity.length?"・"+fmtNum(st.equity.length)+" 個交易日淨值":"・尚無資料")+'</span></span>'+
       sparkline(st)+
       '<span class="sann"><b class="'+cls(ann)+' num">'+(ann==null?"—":fmtPct(ann))+'</b><span>'+
-      (mAnn&&mAnn.sameDay?"當天累計":(mAnn&&metricsShort(mAnn)?"換算年化":"年化"))+'</span></span>'+
+      (mAnn&&mAnn.sameDay?"當天累計":(mAnn&&mAnn.shortCum?"累計・即時":(mAnn&&metricsShort(mAnn)?"換算年化":"年化")))+'</span></span>'+
     '</button>';
   }).join("");
   /* 手機「我的策略」清單：實際策略排最前，其次有報告／持股的，
@@ -4027,7 +4107,7 @@ function renderSidebar(){
       var hasEq=st.equity&&st.equity.length;
       var holdN=st.holdings?st.holdings.length:0;
       var sub=hasEq
-        ?"報告 "+fmtShortDate(st.equity[0].date)+" 至 "+fmtShortDate(st.equity[st.equity.length-1].date)+"・持股 "+holdN+" 檔"
+        ?"報告 "+fmtShortDate(st.equity[0].date)+" 至 "+fmtShortDate(mAnn?mAnn.endDate:st.equity[st.equity.length-1].date)+(mAnn&&mAnn.live?"（即時估值）":"")+"・持股 "+holdN+" 檔"
         :(holdN?"持股 "+holdN+" 檔・尚無報告淨值":"尚無報告與持股（這支還沒跑出資料）");
       var badge=st.isActual?'<span class="mstrat-badge">實際跟單</span>'
         :(st.seedId?'<span class="mstrat-badge seed">範例</span>':"");
@@ -4035,7 +4115,7 @@ function renderSidebar(){
         '<span class="mstrat-main"><span class="mstrat-name">'+esc(st.name)+badge+'</span>'+
         '<span class="mstrat-sub" style="display:block">'+esc(sub)+'</span></span>'+
         '<span class="mstrat-ann"><b class="'+cls(ann)+' num">'+(ann==null?"—":fmtPct(ann))+'</b><span>'+
-        (mAnn&&mAnn.sameDay?"當天累計":"年化")+'</span></span></button>';
+        (mAnn&&mAnn.sameDay?"當天累計":(mAnn&&mAnn.shortCum?"累計・即時":"年化"))+'</span></span></button>';
     }).join("")+
     '<button type="button" id="mobileNew" class="mstrat-new">＋ 新增策略</button></div>';
   document.getElementById("strategyTitle").textContent=active().name;
@@ -4054,7 +4134,13 @@ function renderSidebar(){
 function updateSourceUI(){
   var st=active();
   var has=st.equity&&st.equity.length;
-  var period=has? fmtShortDate(st.equity[0].date)+" 至 "+fmtShortDate(st.equity[st.equity.length-1].date) : "";
+  /* 實際策略即時估值：頂欄期間與狀態點跟報告同一末端日期，
+     不再左邊寫 12/21 至 12/21、右邊另寫最新價 12/22 讓 King 猜 */
+  var feRows=has?filteredEquity(st):[];
+  var livePt=(feRows.length&&feRows[feRows.length-1].live)
+    ?feRows[feRows.length-1]:null;
+  var periodEnd=has?(livePt?livePt.date:st.equity[st.equity.length-1].date):"";
+  var period=has? fmtShortDate(st.equity[0].date)+" 至 "+fmtShortDate(periodEnd) : "";
   var src=st.source||"富邦 API 資料庫";
   var conn=document.getElementById("sideConn"), foot=document.getElementById("sideSource");
   var sub=document.getElementById("subSrc"), pill=document.getElementById("subPill");
@@ -4066,7 +4152,7 @@ function updateSourceUI(){
       "<br>資料期間："+period+"<br>"+esc(priceDbStatusText())+"<br>策略與資料保存在此瀏覽器";
     sub.textContent="資料來源："+src;
     var apiLast=apiLatestDate();
-    var eqEnd=st.equity[st.equity.length-1].date;
+    var eqEnd=periodEnd;
     var dbLast=(ui.priceDb&&ui.priceDb.last)
       ?intToDateStr(ui.priceDb.last):"";
     var expectDay=(typeof expectedLatestTradingDay==="function")
@@ -4082,8 +4168,10 @@ function updateSourceUI(){
     }
     pill.innerHTML='<span class="dot '+(stale?"off":"ok")+'"></span>'+
       esc(period+staleNote)+
-      (apiLast&&apiLast>eqEnd
-      ?esc("・最新價 "+fmtShortDate(apiLast)):"");
+      (livePt?esc("・"+(livePt.liveConnected?"即時估值中（每 3 秒更新）"
+        :"即時估值（最後報價 "+(livePt.liveAt?rtClock(livePt.liveAt):"")+"）"))
+      :(apiLast&&apiLast>eqEnd
+      ?esc("・最新價 "+fmtShortDate(apiLast)):""));
   }else{
     conn.innerHTML='<span class="dot off"></span>富邦 API 尚未連線';
     foot.innerHTML="資料來源："+esc(st.source||"富邦 API 資料庫（匯出匯入）")+"<br>"+esc(priceDbStatusText())+"<br>策略與資料保存在此瀏覽器";
@@ -4551,7 +4639,10 @@ function heroHTML(st,m){
   var readout;
   if(ui.hoverIdx!=null){
     var r=m.rows[ui.hoverIdx], base=m.rows[0].value;
-    readout="<b>"+fmtShortDate(r.date)+"</b>　累計 "+fmtPct(r.value/base-1)+"　淨值 "+(r.value/base).toFixed(2)+" 倍　回撤 "+fmtPct(m.ddSeries[ui.hoverIdx]);
+    readout="<b>"+fmtShortDate(r.date)+(r.live?"（即時估值）":"")+"</b>　累計 "+fmtPct(r.value/base-1)+"　淨值 "+(r.value/base).toFixed(2)+" 倍　回撤 "+fmtPct(m.ddSeries[ui.hoverIdx]);
+  }else if(m.live){
+    var lr=m.rows[m.rows.length-1], lbase=m.rows[0].value;
+    readout="<b>"+fmtShortDate(lr.date)+" 即時估值</b>　累計 "+fmtPct(lr.value/lbase-1)+"　總資產 "+fmtNum(Math.round(lr.value))+" 元　↔ 拖曳或點按可看任一天";
   }else{
     readout="↔ 拖曳或點按可看任一天";
   }
@@ -4575,27 +4666,45 @@ function heroHTML(st,m){
     Math.pow(rows1y[rows1y.length-1].value/rows1y[0].value,
       1/years1y)-1:null;
   var short=metricsShort(m), days=metricsDays(m), sameDay=!!m.sameDay;
+  var liveRow=m.live?m.rows[m.rows.length-1]:null;
   var yearNote=(ui.yearSel&&m.byYear[ui.yearSel]!=null)?
     ' '+ui.yearSel+' 年報酬 <b class="'+cls(m.byYear[ui.yearSel])+'">'+
     fmtPct(m.byYear[ui.yearSel])+'</b>。':"";
   var rangeLabel=fmtShortDate(m.startDate)+" – "+fmtShortDate(m.endDate);
   return '<div class="hero'+(neg?" neg":"")+'">'+
-    '<div class="label">'+(sameDay?"當天累計報酬（剛建倉，年化尚無）":(short?"換算年化（期間不到一年）":"年化報酬"))+'</div>'+
-    '<div class="range num">'+esc(rangeLabel)+'</div>'+
+    '<div class="label">'+(sameDay?"當天累計報酬（剛建倉，年化尚無）":(m.shortCum?"累計報酬（到現在・即時估值）":(short?"換算年化（期間不到一年）":"年化報酬")))+(m.live&&!m.shortCum?"（含即時估值）":"")+'</div>'+
+    '<div class="range num">'+esc(rangeLabel)+(m.live?"・即時估值":"")+'</div>'+
     '<div class="big '+(neg?"down":"up")+' num">'+fmtPct(m.cagr).replace("%",'<span class="pct">%</span>')+
-      (m.benchCagr!=null?'<span class="bench">- - - '+esc(st.benchName||"大盤")+' '+(sameDay?"當天累計 ":(short?"換算年化 ":""))+fmtPct(m.benchCagr)+'</span>':"")+'</div>'+
-    (sameDay?'<p class="sentence">這是<b>當天（'+esc(fmtFullDate(m.endDate))+'）開始</b>的資訊：總資產 <b>'+
+      (m.benchCagr!=null?'<span class="bench">- - - '+esc(st.benchName||"大盤")+' '+(sameDay?"當天累計 ":(m.shortCum?"同期累計 ":(short?"換算年化 ":"")))+fmtPct(m.benchCagr)+'</span>':"")+'</div>'+
+    (m.live?'<p class="sentence">這是從 <b>'+esc(fmtFullDate(m.startDate))+
+      ' 開始</b>、到<b>'+(m.liveConnected?"現在":"最後報價時刻")+'（'+
+      esc(liveAsOfText(m))+'）</b>的估值：總資產 <b>'+
+      fmtNum(Math.round(liveRow.value))+' 元</b>（現金 '+
+      fmtNum(Math.round(liveRow.liveCash))+' 元＋持股市值 '+
+      fmtNum(Math.round(liveRow.liveMv))+' 元），累計報酬 <b class="'+
+      cls(m.total)+'">'+fmtPct(m.total)+'</b>，持股 <b>'+
+      fmtNum((st.holdings||[]).length)+' 檔</b>'+
+      (m.benchTotal!=null?'。同期'+esc(st.benchName||"大盤")+'累計 <b class="'+
+        cls(m.benchTotal)+'">'+fmtPct(m.benchTotal)+'</b>'
+        :'。'+esc(st.benchName||"大盤")+'即時價還沒收到，基準停在最後收盤')+
+      (m.liveStaleCount?'。其中 '+fmtNum(m.liveStaleCount)+
+        ' 檔還沒收到今天的報價，照最後報價估值':"")+
+      (m.shortCum?'。期間 '+fmtNum(days)+' 天太短，只列累計報酬、不換算年化（把一兩天的漲跌複利換算成年化會變成誇張的假數字）'
+        :'。期間 '+fmtNum(days)+' 天，換算年化 '+fmtPct(m.cagr)+'（短期間換算，僅供參考）')+
+      (m.liveConnected?'。盤中還沒收盤，這是此刻估值、不是收盤淨值；價格每 3 秒更新，收盤後匯入日K重跑，正式收盤淨值會取代這個估值點。</p>'
+        :'。目前沒有連上即時行情，數字停在最後收到的報價；盤中要更新到此刻，先到持股頁按「連 API 更新」連富邦即時行情。</p>'):
+    sameDay?'<p class="sentence">這是<b>當天（'+esc(fmtFullDate(m.endDate))+'）開始</b>的資訊：總資產 <b>'+
       fmtNum(Math.round(m.rows[m.rows.length-1].value))+' 元</b>，累計報酬 <b class="'+cls(m.total)+'">'+
       fmtPct(m.total)+'</b>（主要是當天買進成本），持股 <b>'+fmtNum((st.holdings||[]).length)+
       ' 檔</b>'+(st.backtestMeta&&st.backtestMeta.finalCash!=null?'、現金 <b>'+
       fmtNum(Math.round(st.backtestMeta.finalCash))+' 元</b>':"")+
-      '。期間 0 天不換算年化；之後每個交易日更新，報告與持股就從今天往後累計，不沿用原模擬策略的舊報告。</p>':
+      '。期間 0 天不換算年化；盤中連富邦即時行情，報告就更新到此刻的估值，收盤匯入日K後變正式淨值，不沿用原模擬策略的舊報告。</p>':
     short?'<p class="sentence">這段期間 <b>'+fmtNum(days)+' 天</b>，累計報酬 <b class="'+
       cls(m.total)+'">'+fmtPct(m.total)+'</b>，換算年化 <b class="'+cls(m.cagr)+'">'+
       fmtPct(m.cagr)+'</b>（把這 '+fmtNum(days)+' 天的報酬按複利換算成一年；期間短，換算後數字會放大，僅供換算參考）'+
       (m.benchTotal!=null?'。同期'+esc(st.benchName||"大盤")+'累計 <b class="'+cls(m.benchTotal)+'">'+
         fmtPct(m.benchTotal)+'</b>，換算年化 <b class="'+cls(m.benchCagr)+'">'+fmtPct(m.benchCagr)+'</b>':"")+'。</p>':"")+
-    (sameDay?"":'<p class="sentence">'+m.yearsList.length+' 個曆年中有 '+m.upYears+' 年上漲。從高點最深跌過 '+
+    (sameDay||m.shortCum?"":'<p class="sentence">'+m.yearsList.length+' 個曆年中有 '+m.upYears+' 年上漲。從高點最深跌過 '+
       fmtPct(Math.abs(m.maxDD)).replace("+","")+'。'+
       (cagr1y!=null?'近一年年化 <b class="'+cls(cagr1y)+'">'+fmtPct(cagr1y)+'</b>。':"")+
       yearNote+'</p>')+
@@ -4607,6 +4716,7 @@ function heroHTML(st,m){
     '<div class="year-blocks">'+yearBlocks+'</div>'+
     '<div class="hero-foot"><span class="hero-src">資料來源：'+esc(st.source||"富邦 API 資料庫")+
       '・'+fmtShortDate(m.startDate)+' 至 '+fmtShortDate(m.endDate)+
+      (m.live?'（'+esc(liveAsOfText(m))+'估值）':"")+
       (st.benchName?'・大盤基準 '+esc(st.benchName):"")+'</span>'+
       '<div class="scale-seg" role="group" aria-label="區間切換">'+
       [[null,"全部"],[5,"近5年"],[1,"近1年"]].map(function(o){
@@ -4620,7 +4730,9 @@ function heroHTML(st,m){
     '<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700;color:var(--red-dark)">怎麼算的</summary>'+
     '<p class="small muted" style="line-height:1.8">年化報酬＝（期末淨值／期初淨值）^(1／年數)−1，年數以實際天數÷365.25 計；'+
     (sameDay?'當天剛建倉，期間 0 天，只列累計報酬、不換算年化；把一天的買進成本複利換算成年化會變成誇張的假數字。':
+    m.shortCum?'這段只有 '+fmtNum(days)+' 天，只列累計報酬、不換算年化；把一兩天的漲跌複利換算成年化會變成誇張的假數字，滿 7 天後才列換算年化。':
     short?'這段只有 '+fmtNum(days)+' 天，換算年化＝（1＋累計報酬 '+fmtPct(m.total)+'）^(365.25÷'+fmtNum(days)+')−1＝'+fmtPct(m.cagr)+'，大盤基準同樣換算。期間越短，換算後放大越多，不代表一年真的會賺這麼多。':"")+
+    (m.live?'曲線最後一點是即時估值：期末現金＋每檔持股股數×現價，與持股頁總市值＋現金同一口徑，0050 基準同步用即時價；估值點只顯示、不寫回回測紀錄，收盤匯入日K重跑後由正式收盤淨值取代。':"")+
     (neg?'綠線':'紅線')+'是策略、灰色虛線是大盤基準，兩者都歸一到期初＝1。下方綠色區塊是回撤（離前高多遠）。近一年年化用最近約一年淨值以日曆年換算，整段不到一年時不另列。點年度色塊看該年報酬，拖曳曲線看任一天的累計報酬與回撤。</p></details>'+
   '</div>';
 }
@@ -4660,13 +4772,13 @@ function checkupHTML(st,m){
     rows=[
       ["earn","賺多少？",
         metricsAnnLabel(m)+" "+fmtPct(m.cagr)+(alpha!=null?"，超額報酬 "+fmtPct(alpha):"")+"，累計 "+m.multiple.toFixed(2)+" 倍",
-        m.cagr>=0.15?"good":(m.cagr>=0.05?"ok":"warn"),
-        "回測期間 "+fmtShortDate(m.startDate)+" 至 "+fmtShortDate(m.endDate)+"（"+metricsPeriodText(m)+"），累計報酬 "+fmtPct(m.total)+
-        (metricsShort(m)?"，換算年化 "+fmtPct(m.cagr)+"（短期間換算，僅供參考）":"")+
+        m.shortCum?"ok":(m.cagr>=0.15?"good":(m.cagr>=0.05?"ok":"warn")),
+        (m.live?"期間 ":"回測期間 ")+fmtShortDate(m.startDate)+" 至 "+fmtShortDate(m.endDate)+"（"+metricsPeriodText(m)+(m.live?"，末端即時估值":"")+"），累計報酬 "+fmtPct(m.total)+
+        (m.shortCum?"，期間太短不換算年化":(metricsShort(m)?"，換算年化 "+fmtPct(m.cagr)+"（短期間換算，僅供參考）":""))+
         (m.benchTotal!=null?"，同期"+(st.benchName||"大盤")+"累計 "+fmtPct(m.benchTotal):"（未匯入大盤序列）")+"。"+
         '<div class="kv"><div><span>'+metricsAnnLabel(m)+'</span><b class="'+cls(m.cagr)+'">'+fmtPct(m.cagr)+'</b></div>'+
         '<div><span>累計報酬</span><b class="'+cls(m.total)+'">'+fmtPct(m.total)+'</b></div>'+
-        (alpha!=null?'<div><span>超額報酬（年化）</span><b class="'+cls(alpha)+'">'+fmtPct(alpha)+'</b></div>':"")+"</div>"],
+        (alpha!=null?'<div><span>超額報酬（'+(m.shortCum?"累計":"年化")+'）</span><b class="'+cls(alpha)+'">'+fmtPct(alpha)+'</b></div>':"")+"</div>"],
       ["fall","跌多深？",
         "最大回撤 "+fmtPct(m.maxDD)+(m.recoverDays!=null?"，約 "+Math.round(m.recoverDays/30.4)+" 個月回到前高":"，尚未回到前高"),
         m.maxDD>=-0.15?"good":(m.maxDD>=-0.30?"ok":"warn"),
@@ -4720,11 +4832,11 @@ function checkupHTML(st,m){
     '</div>';
   }).join("");
   var verdict=m?('<p style="margin:0;padding:16px 20px 4px;line-height:1.8"><b>總評：</b>'+
-    (counts.warn===0?"五項體檢沒有紅燈，年化 "+fmtPct(m.cagr)+"、最大回撤 "+fmtPct(m.maxDD)+
+    (counts.warn===0?"五項體檢沒有紅燈，"+metricsAnnLabel(m)+" "+fmtPct(m.cagr)+"、最大回撤 "+fmtPct(m.maxDD)+
       "，可以往下看蒙地卡羅與每月交易損益確認最糟情況抱不抱得住。"
-      :counts.warn<=2?"有 "+counts.warn+" 項要留意（見下方標示），年化 "+fmtPct(m.cagr)+
+      :counts.warn<=2?"有 "+counts.warn+" 項要留意（見下方標示），"+metricsAnnLabel(m)+" "+fmtPct(m.cagr)+
       "、最大回撤 "+fmtPct(m.maxDD)+"，先確認留意項目能不能接受再定稿。"
-      :"多項體檢亮紅燈，年化 "+fmtPct(m.cagr)+"、最大回撤 "+fmtPct(m.maxDD)+
+      :"多項體檢亮紅燈，"+metricsAnnLabel(m)+" "+fmtPct(m.cagr)+"、最大回撤 "+fmtPct(m.maxDD)+
       "，建議回到 AI 研究調整條件或用自動優化比較變體，不要直接定稿。")+'</p>'):"";
   return '<section class="block"><div class="block-head"><h2>策略體檢</h2><span class="note">'+summary+'</span></div>'+
     '<div class="card">'+verdict+body+'</div></section>';
@@ -5097,13 +5209,18 @@ function monthlyHTML(st,m){
      跟上方淨值年化對起來。期末資產＝起始本金＋交易損益總計，
      投資年數＝淨值起訖的日曆年數，與 computeMetrics 同一口徑。 */
   var tradeAnn=null, equityEndScaled=null, reconDiff=null;
-  if(m&&m.sameDay&&t.gain!=null&&amts.capital>0)
+  if(m&&(m.sameDay||m.shortCum)&&t.gain!=null&&amts.capital>0)
     tradeAnn=t.gain/amts.capital;
   else if(m&&m.years>0&&t.gain!=null&&amts.capital>0&&
      amts.capital+t.gain>0)
     tradeAnn=Math.pow((amts.capital+t.gain)/amts.capital,
       1/m.years)-1;
-  if(st.equity&&st.equity.length&&amts.basis)
+  /* 即時估值時交易損益含此刻未實現，淨值末端也要用估值點
+     對帳，不拿昨收淨值比今天損益誤報差額（King 2026-12-22） */
+  if(m&&m.live&&m.rows.length&&amts.basis)
+    equityEndScaled=m.rows[m.rows.length-1].value*
+      (amts.basis.scale||1);
+  else if(st.equity&&st.equity.length&&amts.basis)
     equityEndScaled=st.equity[st.equity.length-1].value*
       (amts.basis.scale||1);
   if(equityEndScaled!=null&&t.gain!=null)
@@ -5118,7 +5235,7 @@ function monthlyHTML(st,m){
       '<div class="sub">已平倉 '+fmtNum(t.closed)+' 筆・持有中 '+fmtNum(t.open)+' 筆</div></div>'+
     '<div class="md-item"><div class="k">'+(m?metricsAnnLabel(m):"年化報酬")+'</div><div class="v num '+cls(tradeAnn)+'">'+
       (tradeAnn==null?"無法計算":fmtPct(tradeAnn))+'</div>'+
-      '<div class="sub">'+(m?(m.sameDay?"當天剛建倉，年化尚無":metricsShort(m)?(metricsPeriodText(m)+"累計換算"):("約 "+m.years.toFixed(2)+" 年")):"")+'</div></div>'+
+      '<div class="sub">'+(m?(m.sameDay?"當天剛建倉，年化尚無":m.shortCum?(metricsPeriodText(m)+"累計，期間太短不換算年化"):metricsShort(m)?(metricsPeriodText(m)+"累計換算"):("約 "+m.years.toFixed(2)+" 年")):"")+'</div></div>'+
     '<div class="md-item"><div class="k">起始本金</div><div class="v num">'+fmtNum(Math.round(amts.capital))+' 元</div></div>'+
   '</div>';
   var rLines=[];
@@ -6196,12 +6313,17 @@ function startInvestHTML(st){
   if(isActualStrategy(st))
     nowLine+="；這支是實際跟單策略"+(st.actualFromName?
       "（複製自「"+esc(st.actualFromName)+"」，原模擬策略保留不動）":"");
-  if(meta&&meta.periodStart)
+  if(meta&&meta.periodStart){
+    var siRows=filteredEquity(st);
+    var siLive=(siRows.length&&siRows[siRows.length-1].live)
+      ?siRows[siRows.length-1]:null;
     nowLine+="；目前報告結果："+esc(fmtFullDate(meta.periodStart))+
-      " 至 "+esc(fmtFullDate(meta.periodEnd))+"・持股 "+
+      " 至 "+esc(fmtFullDate(siLive?siLive.date:meta.periodEnd))+
+      (siLive?"（即時估值）":"")+"・持股 "+
       fmtNum((st.holdings||[]).length)+" 檔"+
       (meta.finalCash!=null?"・現金 "+fmtNum(Math.round(meta.finalCash))+" 元":"")+
       (meta.actualStartOnly?"（當天空手待建倉，舊模擬報告不沿用）":"");
+  }
   var mismatch=meta&&((meta.start!=null&&String(meta.start||"")!==String(p.start||""))||
     (meta.capital>0&&Math.round(meta.capital)!==capital));
   var msg=(ui.startInvestMsg&&ui.startInvestMsg.id===st.id)
@@ -7925,7 +8047,7 @@ function reportHTML(st){
     (ui.reportPro?"換回簡易版":"換成專業版")+'</button></div>'+
     '<div class="footer-note">W Pro 交易系統・資料來源：'+esc(st.source||"富邦 API 資料庫")+
     (st.benchName?"・大盤基準 "+esc(st.benchName):"")+
-    (m?"・資料期間 "+fmtShortDate(m.startDate)+" 至 "+fmtShortDate(m.endDate):"")+
+    (m?"・資料期間 "+fmtShortDate(m.startDate)+" 至 "+fmtShortDate(m.endDate)+(m.live?"（末端即時估值）":""):"")+
     '<br>回測與試算皆以資料即時計算，不代表未來績效，非投資建議。</div>';
 }
 
@@ -8061,7 +8183,7 @@ function hydrateStockLogos(root){
    資料只用已匯入的資料庫（股價／歷史基本面／基本面快照／籌碼／
    補充），哪個資料庫沒匯入或查無此檔，就在該段明說缺什麼，
    不編數字。紅漲綠跌照台股慣例。 */
-var stockPanelState={sym:null,name:"",range:126,price:null,seq:0,
+var stockPanelState={sym:null,name:"",range:126,price:null,priceRaw:null,seq:0,
   chartMode:"marks",tvExch:"TWSE",focusBuy:null,focusSell:null,win:null,
   tf:"D",view:null,
   emaOn:{5:false,10:false,20:true,60:true,120:true,
@@ -8294,7 +8416,63 @@ function closeStockPanel(){
 }
 function spRerenderPrice(){
   var sec=document.getElementById("spPriceSec");
-  if(sec) sec.innerHTML=spPriceSectionHTML(stockPanelState.price);
+  if(sec){
+    stockPanelState.price=spMergeLivePrice(
+      stockPanelState.priceRaw,stockPanelState.sym);
+    sec.innerHTML=spPriceSectionHTML(stockPanelState.price);
+  }
+}
+/* 個股抽屜即時價併入 K 線（King 2026-12-22 回報抽屜還是
+   12/18 資訊）：抽屜原本只讀股價資料庫，資料庫這檔只到
+   12/18 就整張圖停在 12/18，現價、EMA、讀數全是舊的。
+   改把已收到的報價（富邦即時／FinMind 最新收盤）併進來：
+   比資料庫新的日期補一根（只有成交價，開高低先等於即時
+   價、量 0，畫面明說待收盤匯入，不編造開高低量），
+   EMA／VEGAS、現價、漲跌、持有中損益全部含今天即時價，
+   每 3 秒輪詢到新價抽屜跟著跳。資料庫已有當天 K 線時
+   只更新收盤與高低範圍，不蓋掉正式開高低量。 */
+function spMergeLivePrice(price,sym){
+  var aq=ui.apiQuotes&&ui.apiQuotes[sym];
+  if(!aq||!(aq.close>0)||!aq.date) return price;
+  var quoteRows=(aq.rows||[]).filter(function(r){
+    return r&&r.d&&r.c>0; }).slice();
+  var curInt=ymdIntFromStr(aq.date);
+  if(curInt&&!quoteRows.some(function(r){return r.d===curInt;}))
+    quoteRows.push({d:curInt,c:aq.close});
+  quoteRows.sort(function(a,b){return a.d-b.d;});
+  var hasDb=!!(price&&price.dates&&price.dates.length);
+  var dates=hasDb?Array.prototype.slice.call(price.dates):[];
+  var o=hasDb?Array.prototype.slice.call(price.o):[];
+  var h=hasDb?Array.prototype.slice.call(price.h):[];
+  var l=hasDb?Array.prototype.slice.call(price.l):[];
+  var c=hasDb?Array.prototype.slice.call(price.c):[];
+  var v=hasDb?Array.prototype.slice.call(price.v):[];
+  var liveDates={}, appended=false;
+  quoteRows.forEach(function(r){
+    var lastInt=dates.length?dates[dates.length-1]:null;
+    if(lastInt==null||r.d>lastInt){
+      dates.push(r.d); o.push(r.c); h.push(r.c); l.push(r.c);
+      c.push(r.c); v.push(0); liveDates[r.d]=true; appended=true;
+    }else if(r.d===lastInt&&aq.realtime&&r.d===curInt){
+      c[c.length-1]=r.c;
+      if(r.c>h[h.length-1]) h[h.length-1]=r.c;
+      if(r.c<l[l.length-1]) l[l.length-1]=r.c;
+      liveDates[r.d]=true; appended=true;
+    }
+  });
+  if(!appended&&hasDb) return price;
+  var out=Object.assign({},price||{},
+    {dates:dates,o:o,h:h,l:l,c:c,v:v,liveDates:liveDates});
+  out.liveQuote={date:aq.date,close:aq.close,
+    realtime:!!aq.realtime,source:aq.source||"",
+    referencePrice:aq.referencePrice||null,
+    prevClose:aq.prevClose||null,
+    changePercent:(aq.changePercent!=null&&
+      isFinite(aq.changePercent))?aq.changePercent:null,
+    connected:!!(ui.rtConnected&&ui.rtWsConnected&&
+      aq.date===dateStr(new Date())),
+    at:ui.rtLastAt||ui.apiQuotesAt||null};
+  return out;
 }
 /* 日K聚合周K／月K：開＝區間首日開、高低＝區間極值、
    收＝區間末日收、量＝區間總量；pc＝上一根聚合收盤 */
@@ -8486,6 +8664,8 @@ function openStockPanel(sym,name,focus){
   ]).then(function(res){
     if(seq!==stockPanelState.seq) return;
     var price=res[0], hist=res[1], chip=res[2], extra=res[3];
+    stockPanelState.priceRaw=price;
+    price=spMergeLivePrice(price,sym);
     stockPanelState.price=price;
     if(price&&price.dates&&price.dates.length){
       var fp=spFocusPair(spTradePairs(sym).pairs);
@@ -8504,9 +8684,10 @@ function openStockPanel(sym,name,focus){
       spFundSectionHTML(hist,extra,fund)+
       spRevenueSectionHTML(hist,fund)+
       spInstSectionHTML(chip,extra)+
-      '<p class="sp-note">資料來源：本頁已匯入的股價／歷史基本面／'+
-      '基本面快照／籌碼／補充資料庫，皆為匯入當下快照，非即時行情；'+
-      '更新資料後重新點開即顯示新值。買賣日期、持有區間陰影、箭頭與紅賺綠賠虛線'+
+      '<p class="sp-note">資料來源：K 線與現價為本頁已匯入的股價資料庫'+
+      '加上已收到的最新報價（富邦即時行情連線中每 3 秒更新到此刻，'+
+      '未連線停在最後報價時刻並明說）；歷史基本面／基本面快照／籌碼／'+
+      '補充資料庫為匯入當下快照。買賣日期、持有區間陰影、箭頭與紅賺綠賠虛線'+
       '畫在本頁「買賣標記」圖；TradingView 為次要分頁，台股嵌入常不可用，原因見該分頁說明。</p>'+
       '</div>';
     hydrateStockLogos(panel);
@@ -8549,6 +8730,12 @@ function spReadoutHTML(b){
           fmtNum(b["ema"+d[0]],2);
       }).join("・");
     return txt?"<br>"+label+txt:"";
+  }
+  if(b.live){
+    return "<b>"+dateTxt+"</b>　即時價 <b>"+fmtNum(b.c,2)+"</b>"+
+      (chg!=null?'　<span class="'+cls(chg)+'"><b>'+fmtPct(chg,2)+"</b></span>":"")+
+      "（盤中，開高低量待收盤匯入）"+
+      emaLine(SP_EMA_DEFS,"")+emaLine(SP_VEGAS_DEFS,"VEGAS ");
   }
   return "<b>"+dateTxt+"</b>　開 "+fmtNum(b.o,2)+"・高 "+fmtNum(b.h,2)+
     "・低 "+fmtNum(b.l,2)+"・收 <b>"+fmtNum(b.c,2)+"</b>"+
@@ -8695,9 +8882,9 @@ function spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,chartStats){
   if(chartStats){
     html+='<p class="sp-note">'+
       (chartStats.pending>0
-        ?'<b>有 '+fmtNum(chartStats.pending)+' 筆買／賣日期晚於'+
-          '股價資料最新日'+(lastDateStr?" "+esc(fmtShortDate(lastDateStr)):"")+
-          '，當天 K 線還沒匯入，箭頭先標在最新一根 K 線上並註明'+
+        ?'<b>有 '+fmtNum(chartStats.pending)+' 筆買／賣當天的 K 線'+
+          '還沒匯入（股價資料最新到'+(lastDateStr?" "+esc(fmtShortDate(lastDateStr)):"")+
+          '），箭頭先標在最接近的一根 K 線上並註明'+
           '「待更新K線」；匯入新股價資料後，標記會移到買／賣'+
           '當天那根 K 線。</b>'
         :"")+
@@ -8806,8 +8993,13 @@ function spPriceSectionHTML(price){
   var priceRow="";
   if(hasPrice){
     var n0=price.dates.length;
+    var lq=(price.liveQuote&&price.liveQuote.date===lastDateStr)
+      ?price.liveQuote:null;
     var prevC=n0>1?price.c[n0-2]:null;
-    var chg0=prevC?lastC/prevC-1:null;
+    var refC=lq?((lq.referencePrice>0)?lq.referencePrice
+      :((lq.prevClose>0)?lq.prevClose:prevC)):prevC;
+    var chg0=refC?lastC/refC-1
+      :(lq&&lq.changePercent!=null?lq.changePercent/100:null);
     var spLim=(typeof dayLimitCls==="function")?dayLimitCls(chg0):"";
     priceRow='<div class="sp-price-row"><span class="sp-price-wrap '+
       spLim+'"><span class="sp-price num '+cls(chg0)+'">'+
@@ -8816,9 +9008,15 @@ function spPriceSectionHTML(price){
         fmtPct(chg0,2)+
         (spLim==="limit-up"?" 漲停":(spLim==="limit-down"?" 跌停":""))+
         '</span>':"")+'</span>'+
-      '<span class="sp-asof">'+spDateText(price.dates[n0-1])+' 收盤'+
-      (price.v[n0-1]>0?'・成交量 '+fmtNum(Math.round(price.v[n0-1]/1000))+' 張':"")+
-      '（本機資料庫）</span></div>';
+      '<span class="sp-asof">'+(lq
+        ?spDateText(price.dates[n0-1])+(lq.connected
+          ?' 即時價'+(lq.at?' '+rtClock(lq.at):"")+'（富邦即時行情，每 3 秒更新）'
+          :(lq.realtime
+            ?' 最後即時價'+(lq.at?'（'+rtClock(lq.at)+' 收到，未連線）':"")
+            :' 最新收盤（'+esc(lq.source||"最新報價")+'）'))
+        :spDateText(price.dates[n0-1])+' 收盤'+
+          (price.v[n0-1]>0?'・成交量 '+fmtNum(Math.round(price.v[n0-1]/1000))+' 張':"")+
+          '（本機資料庫）')+'</span></div>';
   }
   if(stockPanelState.chartMode==="tv"){
     stockPanelState.chart=null;
@@ -8856,6 +9054,8 @@ function spPriceSectionHTML(price){
   /* 先聚合到目前時框，EMA／VEGAS 以該時框收盤計算；
      期數大於根數時該線無值（例如月K的 676EMA），按鈕明說資料不足 */
   var agg=spAggregate(price,tf);
+  if(tf==="D"&&price.liveDates)
+    agg.forEach(function(b){ if(price.liveDates[b.d]) b.live=true; });
   var total=agg.length;
   var closes=agg.map(function(b){ return b.c; });
   var emas={};
@@ -8890,7 +9090,7 @@ function spPriceSectionHTML(price){
       vol+=agg[k].v||0;
     }
     var bar={d0:agg[i].d0,d:agg[j].d,o:agg[i].o,h:hi,l:lo,
-      c:agg[j].c,v:vol,pc:agg[i].pc};
+      c:agg[j].c,v:vol,pc:agg[i].pc,live:!!agg[j].live};
     SP_ALL_EMA_DEFS.forEach(function(d){ bar["ema"+d[0]]=emas[d[0]][j]; });
     bars.push(bar);
   }
@@ -8926,12 +9126,19 @@ function spPriceSectionHTML(price){
     var sellAggRaw=x.sellDate?aggIdxFor(x.sellDate):total-1;
     var buyAfterLast=buyAggRaw>=total;
     var sellAfterLast=!!x.sellDate&&sellAggRaw>=total;
+    /* 買／賣當天沒有 K 線（資料庫這檔缺那幾天、只有今天
+       即時價補上）：標記落在下一根，標籤要註明待更新K線，
+       不讓箭頭看起來像買在今天（King 2026-12-22） */
+    var buyGap=!buyAfterLast&&buyAggRaw>=0&&buyAggRaw<total&&
+      agg[buyAggRaw].d0>ymdIntFromStr(x.buyDate);
+    var sellGap=!!x.sellDate&&!sellAfterLast&&sellAggRaw>=0&&
+      sellAggRaw<total&&agg[sellAggRaw].d0>ymdIntFromStr(x.sellDate);
     var buyAgg=buyAfterLast?total-1:buyAggRaw;
     var sellAgg=sellAfterLast?total-1:sellAggRaw;
     if(buyAgg>=endExcl||sellAgg<start||sellAgg<buyAgg){
       outside++; return;
     }
-    if(buyAfterLast||sellAfterLast) pending++;
+    if(buyAfterLast||sellAfterLast||buyGap||sellGap) pending++;
     var buyIn=buyAgg>=start&&buyAgg<endExcl;
     var sellIn=sellAgg>=start&&sellAgg<endExcl;
     var bi=Math.max(0,Math.min(bars.length-1,
@@ -8955,8 +9162,8 @@ function spPriceSectionHTML(price){
     var pnl=spPairPnl(x,lastC);
     var sign=pnl!=null?pnl:(r!=null?r:(bp>0&&sp>0?sp-bp:null));
     marks.push({pair:x,focus:x===focus,bi:bi,si:si,bx:bx,sx:sx,
-      buyIn:buyIn,sellIn:sellIn,buyAfterLast:buyAfterLast,
-      sellAfterLast:sellAfterLast,bp:bp,sp:sp,p1:p1,p2:p2,ret:r,
+      buyIn:buyIn,sellIn:sellIn,buyAfterLast:buyAfterLast||buyGap,
+      sellAfterLast:sellAfterLast||sellGap,bp:bp,sp:sp,p1:p1,p2:p2,ret:r,
       color:(sign==null||sign===0)?"#8a8f8a"
         :(sign>0?"#E5484D":"#0E9F6E")});
   });
@@ -9013,7 +9220,8 @@ function spPriceSectionHTML(price){
       '" fill="#bcd6f7" opacity="0.45"/>';
   });
   bars.forEach(function(b,idx){
-    var up=b.c>=b.o, col=up?"#E5484D":"#0E9F6E", x=X(idx);
+    var up=b.live&&b.pc>0?b.c>=b.pc:b.c>=b.o,
+      col=up?"#E5484D":"#0E9F6E", x=X(idx);
     svg+='<line x1="'+x.toFixed(1)+'" y1="'+Y(b.h).toFixed(1)+'" x2="'+
       x.toFixed(1)+'" y2="'+Y(b.l).toFixed(1)+'" stroke="'+col+
       '" stroke-width="1"/>';
@@ -9239,6 +9447,12 @@ function spPriceSectionHTML(price){
       return '<button type="button" data-sp-range="'+r[0]+'"'+
         (!win&&!stockPanelState.view&&range===r[0]?' class="on"':"")+'>'+r[1]+'</button>';
     }).join("")+'</div>'+
+    (tf==="D"&&price.liveDates&&price.liveDates[price.dates[price.dates.length-1]]
+      ?'<p class="sp-note">最後一根是<b>'+esc(fmtShortDate(lastDateStr))+
+        (price.liveQuote&&price.liveQuote.connected
+          ?' 即時價（盤中，每 3 秒更新）':' 最後報價')+
+        '</b>：只有成交價，開高低與成交量要等收盤匯入日K才有，'+
+        '這根先以即時價畫；EMA 與 VEGAS 通道已含今天即時價。</p>':"")+
     (tf!=="D"?'<p class="sp-note">'+SP_TF_LABEL[tf]+'由本機日K聚合（'+
       fmtNum(total)+' 根）；EMA 與 VEGAS 通道以'+unit+
       '收盤計算，期數大於根數的線無值、按鈕標資料不足。'+
@@ -10200,7 +10414,7 @@ return '<div class="api-panel" id="apiPanel" aria-label="連 API 更新資料教
 '<li>按下面藍色大按鈕下載橋接程式 <b>v5</b>（v5 修復 v4 一直斷線重連、驗證成功洗版、訂閱不到即時價的問題，持股日期照富邦報價日更新、不會停在舊收盤日；舊版黑色視窗請先關閉，不要同時跑兩支），把檔案移到 <code>C:\\Wpro</code>。</li>'+
 '<li>在 <code>C:\\Wpro</code> 開啟 PowerShell，貼上 <code>node WPro_富邦即時橋接_v5.js</code> 按 Enter，照畫面輸入登入 ID、API 金鑰、憑證檔路徑、憑證密碼（輸入不會顯示）。</li>'+
 '<li>登入成功後，黑色視窗會顯示<b>8 碼配對碼</b>。回到這一頁，把配對碼填到下方欄位，按「連富邦即時行情」。</li>'+
-'<li>連上後目前持股 '+nHold+' 檔＋0050 的即時價每 3 秒更新一次，地圖色塊、總市值、未實現損益一起動。盤中不要關閉黑色視窗；收盤後在黑色視窗按 Ctrl+C 結束即可。</li>'+
+'<li>連上後目前持股 '+nHold+' 檔＋0050 的即時價每 3 秒更新一次，地圖色塊、總市值、未實現損益一起動，<b>實際策略的報告也更新到此刻</b>：總資產、累計報酬、區間與曲線末端都算到現在這一刻（盤中估值，不是收盤淨值），個股圖最後一根與 EMA 也含今天即時價。盤中不要關閉黑色視窗；收盤後在黑色視窗按 Ctrl+C 結束即可。</li>'+
 '</ol>'+
 '<button type="button" class="btn-download-setup" data-download-rt-bridge>⬇ 下載富邦即時橋接程式</button>'+
 '<div class="api-row">'+
@@ -10238,7 +10452,7 @@ esc(ui.apiMsg)+'</p>':'<p class="api-status" id="apiStatus"></p>')+
 '<button type="button" class="btn-download-setup" data-download-auto-update>⬇ 下載自動更新設定檔</button>'+
 '<div class="api-row"><button type="button" class="btn" data-copy-auto-update-command>複製 PowerShell 指令</button>'+
 '<button type="button" class="btn primary" data-open-import="prices">打開完整教學（第 2、3 步）</button></div>'+
-'<p>自動匯入後到「AI 研究」重跑回測，報告與持股日期就會更新到最新交易日。只用方法一、二不會改回測淨值與全市場資料庫。</p>'+
+'<p>自動匯入後到「AI 研究」重跑回測，報告與持股日期就會更新到最新交易日。方法一的即時價會即時更新實際策略報告的估值到此刻（不寫回回測紀錄，收盤匯入日K重跑後由正式收盤淨值取代）；方法一、二都不會改全市場資料庫。</p>'+
 '<p class="small muted" style="margin:0">富邦 API 需要憑證檔登入，公開網頁不能直接連你的帳戶，所以全市場更新走本機工具；FinMind 金鑰只用來抓公開股價，不會下單。</p>'+
 '</div>';
 }
@@ -10912,7 +11126,7 @@ if(ui.rtWsConnected){
 ui.rtMsgErr=false;
 ui.rtMsg="富邦即時連線中：已收到 "+ui.rtCount+" 檔即時價"+
 (ui.rtQuoteDate?"（報價日期 "+fmtFullDate(ui.rtQuoteDate)+"）":"")+
-"，最後更新 "+rtClock(ui.rtLastAt)+"（每 3 秒自動更新，持股日期與現價同步更新）。";
+"，最後更新 "+rtClock(ui.rtLastAt)+"（每 3 秒自動更新，持股現價、實際策略報告估值與個股圖一起更新到此刻）。";
 }else{
 /* 橋接連得上不等於富邦即時連得上：斷線重連中要明說，
    不可把舊價講成即時價（King 2026-12-22 查修） */
@@ -10925,8 +11139,23 @@ var el=document.getElementById("rtStatus");
 if(el){ el.textContent=ui.rtMsg;
 el.className="api-status "+(ui.rtMsgErr?"err":"ok"); }
 if((changed||prevWs!==ui.rtWsConnected)&&!rtTyping()&&
-(ui.tab==="holdings"||ui.tab==="report"))
+(ui.tab==="holdings"||ui.tab==="report")){
 renderContent();
+/* 清單年化／累計與頂欄期間跟報告同一估值末端，一起更新，
+   不留左欄舊數字（King 2026-12-22 即時估值） */
+renderSidebar();
+}
+/* 個股抽屜開著且這檔價格變了：抽屜現價、K 線最後一根、
+   EMA 一起更新到此刻，不停在開啟當下的舊價 */
+if(changed&&stockPanelState.sym){
+var spPanel=document.getElementById("stockPanel");
+var spQ=ui.apiQuotes[stockPanelState.sym];
+if(spPanel&&spPanel.classList.contains("on")&&spQ&&
+stockPanelState.liveShownPrice!==spQ.close){
+stockPanelState.liveShownPrice=spQ.close;
+spRerenderPrice();
+}
+}
 }).catch(function(e){
 ui.rtWsConnected=false;
 disconnectFubonRealtime(true);
@@ -10980,9 +11209,9 @@ function disconnectFubonRealtime(silent){
 if(ui.rtTimer){ clearInterval(ui.rtTimer); ui.rtTimer=null; }
 ui.rtConnected=false; ui.rtWsConnected=false;
 if(!silent){
-ui.rtMsg="已停止即時更新。畫面保留最後即時價與報價日期（已保存，重整不會退回舊收盤日）；盤中要再更新就重新連線。";
+ui.rtMsg="已停止即時更新。畫面保留最後即時價與報價日期（已保存，重整不會退回舊收盤日），報告估值停在最後報價時刻並明說；盤中要再更新就重新連線。";
 ui.rtMsgErr=false;
-renderContent();
+renderContent(); renderSidebar();
 }
 }
 function holdingsHTML(st){
@@ -22759,7 +22988,7 @@ function researchHTML(st){
     return '<button type="button" class="example-card" data-example="'+s.id+'">'+
       '<div class="ex-name">'+esc(s.name)+'</div>'+
       (m?'<div class="ex-ann num '+cls(m.cagr)+'">'+fmtPct(m.cagr)+'</div>'+
-        '<div class="ex-sub">年化報酬・夏普 '+(m.sharpe==null?"—":m.sharpe.toFixed(2))+
+        '<div class="ex-sub">'+metricsAnnLabel(m)+'・夏普 '+(m.sharpe==null?"—":m.sharpe.toFixed(2))+
         '<br>最大回撤 <span class="'+cls(m.maxDD)+'">'+fmtPct(m.maxDD)+'</span>・波動率 '+fmtPct(m.vol).replace("+","")+'</div>'
         :'<div class="ex-ann" style="color:#b9beb9">—</div><div class="ex-sub">尚無淨值資料，匯入後即時計算</div>')+
       '</button>';
