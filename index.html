@@ -3472,6 +3472,20 @@ function parseDate(s){
 function dateStr(d){
   return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 }
+/* 前一個平日（週一至週五）日期：判斷即時價的前一筆歷史收盤
+   是不是真的前一交易日。股價庫只到 12/18、今天 12/22 即時價
+   直接接上去時，中間缺了 12/21 收盤，拿 12/18 收盤算「今天
+   漲跌」會把多日漲幅算成一天（King 2026-12-22 持股地圖
+   創見寫 +9.79% 漲停、明細現價卻是 +1.96%）；這種缺口一律
+   不用歷史前一筆推算當日漲跌，改用報價帶的參考價／昨收，
+   都沒有就明說無資料、不編數字。 */
+function prevWeekdayDateStr(s){
+  var d=parseDate(s);
+  if(!d) return null;
+  do{ d=new Date(d.getTime()-86400000); }
+  while(d.getDay()===0||d.getDay()===6);
+  return dateStr(d);
+}
 /* 持有中天數統一口徑（King 2026-12-21 更正）：還沒賣出的部位
    天數算到「今天」，不是只算到最新股價日。買進當天就算持有
    第 1 天（King 指定），不再顯示 0 天：12/21 當天買進是
@@ -3770,7 +3784,11 @@ function metricsAnnLabel(m){
    最後收到報價的時刻，不把舊價講成現在（King 定版誠實標示） */
 function liveAsOfText(m){
   var d=fmtShortDate(m.endDate);
-  var clock=m.liveAt?rtClock(m.liveAt):"";
+  /* 時刻只在報價時刻就是估值日當天才顯示，別天的時刻
+     寫在估值日後面會對不起來（King 2026-12-22 查修）。 */
+  var clock=(m.liveAt&&m.endDate&&
+    dateStr(new Date(m.liveAt))===m.endDate)
+    ?rtClock(m.liveAt):"";
   if(m.liveConnected&&m.liveRelay)
     return d+" 電腦同步即時價"+(clock?"（最後報價 "+clock+
       "，經私人倉庫轉送，約每 10–30 秒更新）":"");
@@ -3812,9 +3830,11 @@ function reportLiveShortNote(st){
   if(s.kind==="relay") return "持有中照電腦同步即時價";
   if(s.kind==="direct") return "持有中照即時價";
   var at=ui.liveRelayAt||ui.apiQuotesAt||null;
+  var atClock=(at&&priceEnd&&dateStr(new Date(at))===priceEnd)
+    ?rtClock(at):null;
   return "持有中照現價（非即時・停在最後報價時刻"+
     (priceEnd?" "+fmtShortDate(priceEnd):"")+
-    (at?" "+rtClock(at):"")+"）";
+    (atClock?" "+atClock:"")+"）";
 }
 /* 交易筆數全站統一口徑：以「配對交易」計（一買一賣配成一筆，
    持有中未賣出也算一筆）；原始買賣紀錄筆數另列 rawCount，
@@ -9230,6 +9250,12 @@ function spPriceSectionHTML(price){
     var lq=(price.liveQuote&&price.liveQuote.date===lastDateStr)
       ?price.liveQuote:null;
     var prevC=n0>1?price.c[n0-2]:null;
+    /* 即時價接在股價庫缺口後面（庫缺前一交易日收盤）又沒有
+       參考價／昨收時，不拿更早的收盤算當日漲跌，避免抽屜
+       跟持股地圖一樣把多日漲幅寫成今天（King 2026-12-22）。 */
+    if(lq&&lq.realtime&&!(lq.referencePrice>0)&&!(lq.prevClose>0)&&
+      n0>1&&intToDateStr(price.dates[n0-2])!==prevWeekdayDateStr(lastDateStr))
+      prevC=null;
     var refC=lq?((lq.referencePrice>0)?lq.referencePrice
       :((lq.prevClose>0)?lq.prevClose:prevC)):prevC;
     var chg0=refC?lastC/refC-1
@@ -10096,26 +10122,40 @@ price=aq.close; priceDate=aq.date;
 /* 當日漲跌（現價紅漲綠跌用）：優先用富邦參考價（除權息日
    漲跌停以參考價為準），其次昨收；都沒有就不編數字。
    漲跌停判定與持股地圖同一門檻：|漲跌|>=9.5%（台股 10% 限幅、
-   跳動單位取整後實際約 9.5%–10%）。 */
+   跳動單位取整後實際約 9.5%–10%）。
+   查修（King 2026-12-22「加權漲跌・今天最後報價（非即時，
+   停在 09:57:08）」）：明細現價用參考價算 +1.96%，地圖卻
+   拿股價庫最後一筆（12/18）收盤接今天即時價算出 +9.79%
+   漲停，同一檔兩種漲跌。原因是股價庫缺 12/21 收盤時，
+   歷史前一筆不是前一交易日。所以即時報價沒有參考價／
+   昨收時，歷史或報價日價的前一筆若不是前一個平日，
+   就不推算當日漲跌（寧可無資料，不把多日漲幅算成今天）；
+   純股價庫收盤（沒有即時報價接在後面）照舊用前一筆，
+   連假後第一天不被誤殺。 */
 var dayChg=null, prevClose=null;
 if(price!=null&&priceDate){
-  if(aq&&aq.date===priceDate){
+  var aqToday=!!(aq&&aq.date===priceDate);
+  var gapRisk=!!(aqToday&&aq.realtime);
+  var prevWeekday=prevWeekdayDateStr(priceDate);
+  if(aqToday){
     var ref=(aq.referencePrice>0)?aq.referencePrice
       :((aq.prevClose>0)?aq.prevClose:null);
     if(ref){ prevClose=ref; dayChg=price/ref-1; }
     else if(aq.changePercent!=null&&isFinite(aq.changePercent)
       &&price===aq.close) dayChg=aq.changePercent/100;
   }
-  if(dayChg==null&&hist&&hist.dates&&hist.dates.length){
-    var hi=hist.dates.indexOf(ymdIntFromStr(priceDate));
-    if(hi>0&&hist.c[hi-1]>0){
-      prevClose=hist.c[hi-1]; dayChg=price/prevClose-1;
+  if(dayChg==null&&aqToday&&aq.rows&&aq.rows.length>1){
+    var aLast=aq.rows[aq.rows.length-1], aPrev=aq.rows[aq.rows.length-2];
+    if(aLast.d===ymdIntFromStr(priceDate)&&aPrev.c>0&&
+      !(gapRisk&&intToDateStr(aPrev.d)!==prevWeekday)){
+      prevClose=aPrev.c; dayChg=price/aPrev.c-1;
     }
   }
-  if(dayChg==null&&aq&&aq.date===priceDate&&aq.rows&&aq.rows.length>1){
-    var aLast=aq.rows[aq.rows.length-1], aPrev=aq.rows[aq.rows.length-2];
-    if(aLast.d===ymdIntFromStr(priceDate)&&aPrev.c>0){
-      prevClose=aPrev.c; dayChg=price/aPrev.c-1;
+  if(dayChg==null&&hist&&hist.dates&&hist.dates.length){
+    var hi=hist.dates.indexOf(ymdIntFromStr(priceDate));
+    if(hi>0&&hist.c[hi-1]>0&&
+      !(gapRisk&&intToDateStr(hist.dates[hi-1])!==prevWeekday)){
+      prevClose=hist.c[hi-1]; dayChg=price/prevClose-1;
     }
   }
 }
@@ -10235,6 +10275,34 @@ var HOLD_PERIODS=[["cum","累計"],["d1","1日"],["d5","5日"],["d20","20日"],
 ["d60","60日"],["half","半年"],["y1","1年"],["ytd","今年"]];
 function holdRet(r,period,endDate){
 if(period==="cum") return r.cumPct;
+if(period==="d1"){
+/* 盤中／最新一日漲跌與持股明細現價同一口徑：用報價參考價
+   算的 dayChg，不再拿歷史收盤序列的前一筆硬算。股價庫缺
+   中間交易日時（例：庫到 12/18、今天即時價接上去），舊
+   寫法把 12/18→今天的多日漲幅算成今天漲跌，地圖寫漲停、
+   明細寫 +1.96%，加權漲跌也跟著錯（King 2026-12-22）。
+   現價日不是最新一日（還沒收到最新一日報價）的檔不計入
+   今天加權，回傳無資料、地圖灰色並在摘要明說幾檔未計入，
+   不拿舊日漲跌冒充今天。 */
+if(endDate&&r.priceDate&&r.priceDate!==endDate) return null;
+if(r.dayChg!=null) return r.dayChg;
+var hist1=ui.holdHist[r.h.symbol];
+if(!hist1||!hist1.dates.length) return null;
+var endInt1=endDate?ymdIntFromStr(endDate)
+:(r.priceDate?ymdIntFromStr(r.priceDate):null);
+if(endInt1&&hist1.dates[hist1.dates.length-1]!==endInt1)
+return null;
+var n1=hist1.dates.length;
+if(n1<=1||!(hist1.c[n1-1]>0)||!(hist1.c[n1-2]>0)) return null;
+/* 即時價接在缺口後面、又沒有參考價可算 dayChg 時，
+   歷史前一筆不是前一個平日就不推算，不把多日漲幅
+   算成今天（與 buildHoldRows 的 dayChg 同一守門）。 */
+var aq1=ui.apiQuotes&&ui.apiQuotes[r.h.symbol];
+if(aq1&&aq1.realtime&&aq1.date===(endDate||r.priceDate)&&
+intToDateStr(hist1.dates[n1-2])!==prevWeekdayDateStr(endDate||r.priceDate))
+return null;
+return hist1.c[n1-1]/hist1.c[n1-2]-1;
+}
 var hist=ui.holdHist[r.h.symbol];
 if(!hist||!hist.dates.length) return null;
 var endInt=endDate?ymdIntFromStr(endDate):hist.dates[hist.dates.length-1];
@@ -10508,8 +10576,11 @@ var cashPct=data.cash!=null&&data.denom>0?data.cash/data.denom:0;
 var notes=["色塊照盤中地圖邏輯：面積＝持股市值比重、依產業分組；紅漲綠跌，顏色越深漲跌越大（目前期間最深約 ±"+Math.round(maxEdge*100)+"%），漲停／跌停另有標籤，灰色＝無資料。"];
 if(period!=="cum"&&missing)
 notes.push(missing+" 檔查不到"+(period==="d1"?"最新一日漲跌":"股價歷史")+
-"（未匯入股價資料庫、期間不足，或還沒連 API 更新），"+
-"地圖以灰色顯示、報酬不編數字；匯入股價資料庫或按「連 API 更新」後自動補上。");
+(period==="d1"
+?"（還沒收到最新一日報價、報價沒有參考價可算當日漲跌，或未匯入股價資料庫），"+
+"地圖以灰色顯示、不計入持股加權漲跌、報酬不編數字；收到新報價或匯入股價資料庫後自動補上。"
+:"（未匯入股價資料庫、期間不足，或還沒連 API 更新），"+
+"地圖以灰色顯示、報酬不編數字；匯入股價資料庫或按「連 API 更新」後自動補上。"));
 if(period!=="cum"&&!missing)
 notes.push("期間報酬為個股收盤價漲跌（不論進場日），以股價資料庫計算；"+
 "半年以 126 個交易日、1 年以 252 個交易日計，今年以去年最後收盤起算。");
@@ -11563,6 +11634,24 @@ text:"非即時・現價停在最後報價時刻 "+
 (ui.liveRelayQuoteDate?fmtFullDate(ui.liveRelayQuoteDate)+" ":"")+
 (clock||"")+"，之後沒有收到電腦的新報價"+
 "（電腦頁面或橋接可能已關閉）。電腦重新連上橋接後，這台會自動接著更新。"};
+/* 本機已有今天的最後報價（例：先前收到轉送價、或資料庫
+   同步帶來的今天報價快照存著 09:57:08），但新的轉送價
+   還沒進來（轉送檔還不存在／同步失敗）時，狀態列要跟
+   下方「今天最後報價（非即時，停在 09:57:08）」同一句話：
+   明說停在今天最後報價時刻、之後沒有新報價。舊寫法只看
+   轉送錯誤，寫成「電腦還沒上傳即時價，手機才收得到盤中
+   價」，跟畫面已有今天價格互相矛盾（King 2026-12-22）。 */
+if(priceEnd===today&&at&&dateStr(new Date(at))===today){
+var staleReason=ui.liveRelayErr?ui.liveRelayErr
+:(!syncConfigured()
+?"這台還沒設定共用資料庫，收不到電腦的新即時價；手機連不到電腦橋接"+
+"（橋接只連得到電腦自己），要先在兩台設定同一組共用資料庫，"+
+"電腦連上橋接後即時價會自動轉送過來。"
+:"正在等電腦上傳新的即時價（電腦需開著 W Pro 並連上富邦橋接）。");
+return {kind:"relay-stale",fresh:false,
+text:"非即時・現價停在今天最後報價時刻 "+clock+
+"，之後沒有收到新的報價。"+staleReason};
+}
 if(!syncConfigured())
 return {kind:"nosync",fresh:false,
 text:"非即時・現價為 "+(dateTxt||"最後已知日")+" 的價格。"+
@@ -11710,7 +11799,7 @@ return applyLiveRelayPayload(payload);
 }).catch(function(e){
 ui.liveRelayPolling=false;
 var msg=(e&&e.status===404)
-?"電腦還沒上傳即時價：電腦需開著 W Pro、連上富邦橋接，並設定同一組共用資料庫，手機才收得到盤中價。"
+?"電腦還沒上傳新的即時價：電腦需開著 W Pro、連上富邦橋接，並設定同一組共用資料庫，手機才會接著收到盤中價。"
 :("同步電腦即時價失敗："+syncErrorText(e));
 if(ui.liveRelayErr!==msg){ ui.liveRelayErr=msg;
 if(ui.tab==="holdings"||ui.tab==="report") renderContent(); }
@@ -11784,18 +11873,34 @@ return r.mapRet>a.mapRet?r:a;}):null;
 var periodLabel=(HOLD_PERIODS.filter(function(x){
 return x[0]===period;})[0]||["",""])[1];
 var liveStatus=livePriceStatus(priceEnd);
+/* 大數字是這支策略持股依市值加權的漲跌，不是加權指數，
+   標籤寫明「持股加權漲跌」不讓 King 誤會（2026-12-22）。
+   「停在時刻」只在最後報價時刻就是最新價日當天才顯示：
+   apiQuotesAt 是這台最後一次收到任一檔報價的時刻，若是
+   別天的時刻，寫出來會跟「今天最後報價」對不起來。 */
+var lastQuoteAt=ui.liveRelayAt||ui.apiQuotesAt||null;
+var lastQuoteClock=(lastQuoteAt&&priceEnd&&
+dateStr(new Date(lastQuoteAt))===priceEnd)
+?rtClock(lastQuoteAt):null;
 var bigLabel=period==="d1"
 ?(liveStatus.kind==="direct"
-  ?"加權漲跌・富邦即時價（"+fmtShortDate(priceEnd)+"，每 3 秒更新）"
+  ?"持股加權漲跌・富邦即時價（"+fmtShortDate(priceEnd)+"，每 3 秒更新）"
   :(liveStatus.kind==="relay"
-    ?"加權漲跌・電腦同步即時價（"+fmtShortDate(priceEnd)+
-      "，最後報價 "+rtClock(ui.liveRelayAt)+"）"
+    ?"持股加權漲跌・電腦同步即時價（"+fmtShortDate(priceEnd)+
+      (lastQuoteClock?"，最後報價 "+lastQuoteClock:"")+"）"
     :(priceEnd===dateStr(new Date())
-      ?"加權漲跌・今天最後報價（非即時，停在 "+
-        ((ui.liveRelayAt||ui.apiQuotesAt)
-          ?rtClock(ui.liveRelayAt||ui.apiQuotesAt):"—")+"）"
-      :"加權漲跌・最新一日（資料到 "+(priceEnd?fmtShortDate(priceEnd):"—")+" 收盤）")))
-:(period==="cum"?"進場以來加權報酬":"期間加權報酬（"+periodLabel+"）");
+      ?"持股加權漲跌・今天最後報價（非即時"+
+        (lastQuoteClock?"，停在 "+lastQuoteClock:"")+"）"
+      :"持股加權漲跌・最新一日（資料到 "+(priceEnd?fmtShortDate(priceEnd):"—")+" 收盤）")))
+:(period==="cum"?"持股進場以來加權報酬":"持股期間加權報酬（"+periodLabel+"）");
+/* 盤中還沒收到最新一日報價（或算不出當日漲跌）的檔不計入
+   加權，摘要明說幾檔未計入，不拿舊日漲跌冒充今天。 */
+var staleRetCount=period==="d1"?rows.length-withRet.length:0;
+var staleRetNote=staleRetCount>0
+?("另有 "+staleRetCount+" 檔"+
+(priceEnd===dateStr(new Date())
+?"還沒收到今天報價":"沒有最新一日漲跌資料")+
+"，未計入加權。"):"";
 var histLoading=ui.holdHistLoading&&
 Object.keys(ui.holdHistLoading).length>0;
 var sentence;
@@ -11808,7 +11913,7 @@ else
 sentence=gain+" 檔上漲、"+loss+" 檔下跌"+(flat?"、"+flat+" 檔平盤":"")+
 (best?"，"+esc(best.h.name||best.h.symbol)+
 (best.mapRet>0?"漲最多 ":"跌最少 ")+
-fmtPct(best.mapRet,period==="d1"?2:1):"")+"。";
+fmtPct(best.mapRet,period==="d1"?2:1):"")+"。"+staleRetNote;
 }else if(histLoading){
 sentence="最新一日漲跌載入中…";
 }else if(period==="cum"){
