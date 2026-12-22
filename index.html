@@ -2517,7 +2517,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-33">2026.12.22-33</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-34">2026.12.22-34</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2549,7 +2549,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-33">2026.12.22-33</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-34">2026.12.22-34</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -2838,7 +2838,8 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
 "use strict";
 /* ================= W Pro 交易系統（GitHub Pages 靜態版） =================
    資料來源：富邦 API 資料庫匯出（淨值序列／交易紀錄／持股），
-   由使用者匯入後保存在瀏覽器 localStorage，所有指標即時計算。 */
+   由使用者匯入後保存在此瀏覽器（策略完整版存 IndexedDB、
+   localStorage 留備份，見 save() 上方說明），所有指標即時計算。 */
 var LS_KEY = "wpro_trading_github_v1";
 /* King 定版（2026-12-21）：買賣單位可切換整張／零股。
    整張＝進場訊號買 1 張 1,000 股；零股＝進場訊號買自訂股數
@@ -3650,11 +3651,7 @@ function extendSeedEquity(x){
   if(changed||priceFixed) x.updatedAt=Date.now();
   return changed||priceFixed;
 }
-function loadState(){
-  try{
-    var raw = localStorage.getItem(LS_KEY);
-    if(raw){
-      var s = JSON.parse(raw);
+function normalizeState(s){
       if(s && Array.isArray(s.strategies) && s.strategies.length){
         /* 修復重複 id：id 重複會讓切換策略跳到第一支同 id 的策略 */
         var seenIds={};
@@ -3743,6 +3740,14 @@ function loadState(){
           s.activeId = s.strategies[0].id;
         return s;
       }
+  return null;
+}
+function loadState(){
+  try{
+    var raw = localStorage.getItem(LS_KEY);
+    if(raw){
+      var s = normalizeState(JSON.parse(raw));
+      if(s) return s;
     }
   }catch(e){}
   var first = buildSeedStrategy();
@@ -3781,10 +3786,280 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   tradeEst:{}, tradeEstTried:{}, priceCheckCache:{}, priceCheckTried:{},
   market:{status:"waiting"}, industryPeriod:1, industrySel:null, briefAi:null };
 
-function save(){
-  try{ localStorage.setItem(LS_KEY, JSON.stringify(state)); }
-  catch(e){ toast("瀏覽器儲存空間不足，資料可能未保存"); }
+/* ---------- 策略保存：IndexedDB 為主、localStorage 備份 ----------
+   King 2026-12-22 截圖「瀏覽器儲存空間不足，資料可能未保存」。
+   查明用量來源：策略整包（每支的淨值序列＋交易紀錄＋尋優
+   記憶 tried/history＋研究對話）原本全擠在 localStorage 一個
+   項目，上限約 5MB，策略一多、尋優跑久就爆，整包存不進去。
+   股價等資料庫本來就在 IndexedDB，不佔這個上限。
+   改法：完整版存 IndexedDB（容量大得多）當主存；localStorage
+   同步留一份備份，塞不下就逐級瘦身（先裁尋優歷史與對話，
+   再裁可重建的快照，最後只留策略定義／條件／參數／KEEP／
+   持股，報告明細重跑回測可還原）。策略、KEEP、設定在任何
+   一級都不裁。開頁先讀 localStorage 立刻顯示，再讀 IndexedDB
+   比對 savedAt，較新（或 localStorage 是瘦身版）就換上完整版；
+   比對完成前不寫 IndexedDB，避免拿舊備份蓋掉新完整版。
+   兩邊都存不下時明說哪一項沒存與處理方式，並標記未保存、
+   之後每次操作與關頁前自動重試，不默默遺失。 */
+var STATE_DB_NAME="wpro_state_db_v1";
+var stateDbChecked=false, stateDbReady=null, stateDbBlocked=false;
+var stateSavePending=null, stateSaveWriting=false, stateSaveDirty=false;
+var stateQuotaNoted=false, stateFailNoted=false, stateRetryTimer=null;
+var stateInitialJson=null;
+function stateDbOpen(){
+  return new Promise(function(resolve,reject){
+    if(!window.indexedDB){ reject(new Error("不支援 IndexedDB")); return; }
+    var req=window.indexedDB.open(STATE_DB_NAME,1);
+    req.onupgradeneeded=function(){
+      if(!req.result.objectStoreNames.contains("kv"))
+        req.result.createObjectStore("kv",{keyPath:"key"});
+    };
+    req.onsuccess=function(){ resolve(req.result); };
+    req.onerror=function(){ reject(req.error||new Error("開啟策略資料庫失敗")); };
+  });
 }
+function stateDbGet(){
+  return stateDbOpen().then(function(db){
+    return new Promise(function(resolve,reject){
+      var rq=db.transaction("kv","readonly").objectStore("kv").get("state");
+      rq.onsuccess=function(){ db.close(); resolve(rq.result||null); };
+      rq.onerror=function(){ db.close(); reject(rq.error||new Error("讀取策略資料庫失敗")); };
+    });
+  });
+}
+function stateDbPut(json,savedAt){
+  return stateDbOpen().then(function(db){
+    return new Promise(function(resolve,reject){
+      var tx=db.transaction("kv","readwrite");
+      tx.objectStore("kv").put({key:"state",savedAt:savedAt,json:json});
+      tx.oncomplete=function(){ db.close(); resolve(); };
+      tx.onerror=function(){ db.close(); reject(tx.error||new Error("寫入策略資料庫失敗")); };
+      tx.onabort=function(){ db.close(); reject(tx.error||new Error("寫入策略資料庫中斷")); };
+    });
+  });
+}
+/* localStorage 備份瘦身（只裁備份副本，畫面與 IndexedDB 完整版不動）：
+   第 1 級裁尋優歷史與研究對話；第 2 級再裁可重建快照、尋優
+   歷史全清（最佳版與 KEEP 保留）；第 3 級只留策略定義／
+   條件／參數／KEEP／持股，淨值與交易紀錄重跑回測還原。 */
+function slimStateJson(level){
+  var copy=JSON.parse(JSON.stringify(state));
+  copy.lsSlim=level;
+  (copy.strategies||[]).forEach(function(x){
+    if(x.optMemory&&x.optMemory.contexts)
+      Object.keys(x.optMemory.contexts).forEach(function(k){
+        var b=x.optMemory.contexts[k]||{};
+        if(Array.isArray(b.tried))
+          b.tried=level>=2?[]:b.tried.slice(-800);
+        if(Array.isArray(b.history))
+          b.history=level>=2?[]:b.history.slice(-120);
+        if(level>=2) delete b.condUsage;
+      });
+    if(x.research&&Array.isArray(x.research.chat))
+      x.research.chat=x.research.chat.slice(level>=2?-6:-12);
+    if(level>=2){ delete x.appliedSnapshot; delete x.fixedSignal; }
+    if(level>=3){ x.equity=[]; x.trades=[]; }
+  });
+  return JSON.stringify(copy);
+}
+function updateSavedNote(text){
+  ui.savedNote=text;
+  var sn=document.getElementById("savedNote");
+  if(sn) sn.textContent=text;
+}
+function saveFailToast(what){
+  toast("儲存空間不足，"+what+"這次沒有保存。處理方式：到「服務中心」看儲存用量並清除尋優歷史快取，或刪掉不用的舊策略，再操作一次就會自動重存；不要清瀏覽器網站資料，那會連策略一起刪掉。",9000);
+}
+function flushStateDbSave(){
+  if(stateSaveWriting||!stateSavePending||stateDbBlocked) return;
+  var job=stateSavePending; stateSavePending=null; stateSaveWriting=true;
+  stateDbPut(job.json,job.savedAt).then(function(){
+    stateSaveWriting=false;
+    var wasFailNoted=stateFailNoted; stateFailNoted=false;
+    if(!stateSavePending){
+      stateSaveDirty=false;
+      updateSavedNote("已儲存 "+new Date().toLocaleTimeString("zh-TW",
+        {hour:"2-digit",minute:"2-digit"}));
+    }
+    if(job.lsLevel>0&&!stateQuotaNoted){
+      stateQuotaNoted=true;
+      toast("瀏覽器一般儲存空間已滿：策略、KEEP 與設定完整版已改存進資料庫空間（IndexedDB），localStorage 只留瘦身備份，不會遺失。用量明細在「服務中心」。",7000);
+    }else if(wasFailNoted&&job.lsLevel===4){
+      toast("完整版已保存到資料庫空間，策略、KEEP 與設定都在。",6000);
+    }
+    flushStateDbSave();
+  }).catch(function(){
+    stateSaveWriting=false; stateSaveDirty=true;
+    if(job.lsLevel>0) updateSavedNote("⚠ 完整版尚未保存");
+    /* IndexedDB 也存不下：localStorage 備份若是瘦身版，明說
+       完整版沒存到、裁了什麼；備份是完整版就不用吵。 */
+    if(job.lsLevel>0&&!stateFailNoted){
+      stateFailNoted=true;
+      toast("儲存空間不足：策略、KEEP 與設定已存進瘦身備份，但完整版（尋優歷史、研究對話、報告明細）這次沒存到。到「服務中心」清除尋優歷史快取或刪掉不用的舊策略後，再操作一次就會自動重存。",9000);
+    }
+    if(!stateRetryTimer)
+      stateRetryTimer=setTimeout(function(){
+        stateRetryTimer=null;
+        if(stateSaveDirty&&!stateSavePending) save();
+      },20000);
+  });
+}
+function save(){
+  state.savedAt=Date.now();
+  var json;
+  try{ json=JSON.stringify(state); }
+  catch(e){ toast("策略資料無法序列化，這次沒有保存；請重新整理後再試。",7000); return; }
+  /* localStorage 同步備份：完整版塞不下就逐級瘦身重試 */
+  var lsLevel=0;
+  try{ localStorage.setItem(LS_KEY,json); }
+  catch(e){
+    lsLevel=4;
+    for(var lv=1;lv<=3;lv++){
+      try{ localStorage.setItem(LS_KEY,slimStateJson(lv)); lsLevel=lv; break; }
+      catch(e2){}
+    }
+  }
+  if(lsLevel===4){
+    /* localStorage 連瘦身版都存不下：先標未保存，等 IndexedDB
+       寫入結果，成功會改回「已儲存」並通知，不先下結論。 */
+    stateSaveDirty=true;
+    updateSavedNote("⚠ 尚未保存：儲存空間不足");
+    if(stateDbBlocked&&!stateFailNoted){
+      stateFailNoted=true; saveFailToast("策略、KEEP 與設定"); }
+  }else if(lsLevel>0&&stateDbBlocked){
+    /* 資料庫空間讀不到被封鎖、備份又是瘦身版：完整版確定
+       沒存到，明說，不顯示已儲存。 */
+    stateSaveDirty=true;
+    updateSavedNote("⚠ 完整版尚未保存");
+    if(!stateFailNoted){
+      stateFailNoted=true;
+      toast("策略資料庫空間讀不到，完整版（尋優歷史、研究對話、報告明細）這次沒有保存；策略、KEEP 與設定在瘦身備份裡。重新整理頁面再試一次，不要清瀏覽器網站資料。",9000);
+    }
+  }else if(lsLevel>0){
+    updateSavedNote("儲存中…（備份已瘦身）");
+  }else{
+    updateSavedNote("已儲存 "+new Date().toLocaleTimeString("zh-TW",
+      {hour:"2-digit",minute:"2-digit"}));
+  }
+  stateSavePending={json:json,savedAt:state.savedAt,lsLevel:lsLevel};
+  if(stateDbChecked) flushStateDbSave();
+}
+function stripSavedAt(json){
+  try{ var o=JSON.parse(json); delete o.savedAt; delete o.lsSlim;
+    return JSON.stringify(o); }catch(e){ return json; }
+}
+/* 開頁讀 IndexedDB 完整版：比 localStorage 新、或 localStorage
+   是瘦身備份，就換上完整版重繪；使用者已先改了東西就不換，
+   以使用者剛改的為準。讀不到就封鎖寫入，不拿舊備份蓋新版。 */
+function initStateDb(){
+  if(stateDbReady) return stateDbReady;
+  try{ stateInitialJson=stripSavedAt(JSON.stringify(state)); }catch(e){}
+  stateDbReady=stateDbGet().then(function(rec){
+    stateDbChecked=true;
+    var adopted=false;
+    if(rec&&rec.json){
+      var idbState=null;
+      try{ idbState=JSON.parse(rec.json); }catch(e){}
+      var userChanged=false;
+      try{ userChanged=!!stateInitialJson&&
+        stripSavedAt(JSON.stringify(state))!==stateInitialJson; }catch(e){}
+      if(idbState&&Array.isArray(idbState.strategies)&&
+         idbState.strategies.length&&!userChanged&&
+         ((rec.savedAt||0)>(state.savedAt||0)||state.lsSlim)){
+        var norm=normalizeState(idbState);
+        if(norm){
+          state=norm; adopted=true;
+          state.strategies.forEach(ensureAppliedSnapshot);
+          renderAll();
+        }
+      }
+    }
+    if(adopted) save(); else flushStateDbSave();
+  }).catch(function(){
+    stateDbChecked=true; stateDbBlocked=true; stateSavePending=null;
+    if(state.lsSlim)
+      toast("策略資料庫空間讀不到，目前顯示的是瘦身備份（策略、KEEP、設定都在，尋優歷史與報告明細可能不完整）。重新整理頁面再試一次，不要清瀏覽器網站資料。",9000);
+  });
+  return stateDbReady;
+}
+/* 其他 localStorage 項目（模擬帳戶／排程／報告／總管）共用：
+   存不下先裁最舊紀錄重試，還是存不下明說哪一項沒存。 */
+function saveLocalItem(key,value,label,trim){
+  try{ localStorage.setItem(key,JSON.stringify(value)); return value; }
+  catch(e){
+    if(trim){
+      var t=trim(value);
+      try{
+        localStorage.setItem(key,JSON.stringify(t));
+        toast("儲存空間不足，"+label+"已自動裁掉最舊紀錄後保存；策略與 KEEP 不受影響。",6000);
+        return t;
+      }catch(e2){}
+    }
+    saveFailToast(label);
+    return value;
+  }
+}
+/* 儲存用量明細（服務中心）：localStorage 各項目＋策略整包
+   來源拆分，讓 King 看得出空間吃在哪。 */
+var storageUsageCache={at:0,text:""};
+function fmtBytes(n){
+  if(n>=1048576) return (n/1048576).toFixed(2)+" MB";
+  if(n>=1024) return Math.round(n/1024)+" KB";
+  return n+" B";
+}
+function storageUsageText(){
+  var now=Date.now();
+  if(storageUsageCache.text&&now-storageUsageCache.at<5000)
+    return storageUsageCache.text;
+  function len(v){ try{ return JSON.stringify(v||null).length*2; }
+    catch(e){ return 0; } }
+  var eq=0,tr=0,mem=0,chat=0;
+  (state.strategies||[]).forEach(function(x){
+    eq+=len(x.equity); tr+=len(x.trades);
+    mem+=len(x.optMemory);
+    chat+=len(x.research&&x.research.chat);
+  });
+  var lsTotal=0,lsState=0;
+  try{
+    for(var i=0;i<localStorage.length;i++){
+      var k=localStorage.key(i),v=localStorage.getItem(k)||"";
+      lsTotal+=(k.length+v.length)*2;
+      if(k===LS_KEY) lsState=(k.length+v.length)*2;
+    }
+  }catch(e){}
+  var text="策略完整版存資料庫空間（IndexedDB，約 "+
+    fmtBytes(len(state))+"），localStorage 只留備份（"+
+    fmtBytes(lsState)+(state.lsSlim?"，瘦身版":"")+
+    "）；localStorage 全部項目共 "+fmtBytes(lsTotal)+
+    "（上限約 5 MB）。策略整包來源：淨值序列 "+fmtBytes(eq)+
+    "、交易紀錄 "+fmtBytes(tr)+"、尋優記憶 "+fmtBytes(mem)+
+    "、研究對話 "+fmtBytes(chat)+
+    "。股價等資料庫本來就在 IndexedDB，不佔 localStorage 上限。";
+  storageUsageCache={at:now,text:text};
+  return text;
+}
+/* 清除可重建的尋優歷史快取：已試組合與學習歷史清掉，
+   KEEP、最佳版、策略與設定全保留；之後尋優可能重試舊組合。 */
+function clearOptHistoryCache(){
+  var n=0;
+  (state.strategies||[]).forEach(function(x){
+    if(x.optMemory&&x.optMemory.contexts)
+      Object.keys(x.optMemory.contexts).forEach(function(k){
+        var b=x.optMemory.contexts[k]||{};
+        n+=(b.tried||[]).length+(b.history||[]).length;
+        b.tried=[]; b.history=[]; delete b.condUsage;
+      });
+  });
+  storageUsageCache={at:0,text:""};
+  save();
+  return n;
+}
+window.addEventListener("beforeunload",function(){
+  if(stateSaveDirty) save();
+});
+document.addEventListener("visibilitychange",function(){
+  if(document.hidden&&stateSaveDirty) save();
+});
 function active(){
   for(var i=0;i<state.strategies.length;i++)
     if(state.strategies[i].id===state.activeId) return state.strategies[i];
@@ -12745,7 +13020,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.22-33";
+var APP_VERSION="2026.12.22-34";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -16181,8 +16456,8 @@ function optMemoryRecord(st,bucket,triedSet,sig,version,genome){
   if(triedSet&&!triedSet[h]){
     triedSet[h]=true;
     bucket.tried.push(h);
-    if(bucket.tried.length>6000)
-      bucket.tried=bucket.tried.slice(bucket.tried.length-6000);
+    if(bucket.tried.length>4000)
+      bucket.tried=bucket.tried.slice(bucket.tried.length-4000);
   }
   if(version&&Array.isArray(version.conditions)){
     if(!bucket.condUsage) bucket.condUsage={};
@@ -16191,7 +16466,8 @@ function optMemoryRecord(st,bucket,triedSet,sig,version,genome){
   }
   /* 貝氏＋遺傳歷史：每一組試過的組合基因＋年化都記住，
      下次挑組合時貝氏依好壞推測、遺傳拿好組合交叉變異。
-     上限 600 組，超過保留年化前 300 與最近 300。 */
+     上限 400 組，超過保留年化前 200 與最近 200（2026-12-22
+     儲存空間不足後瘦身，KEEP 與最佳版不受影響）。 */
   if(genome){
     if(!Array.isArray(bucket.history)) bucket.history=[];
     /* 學習值：無交易／無效組以前存 null，被歷史過濾掉，
@@ -16216,13 +16492,13 @@ function optMemoryRecord(st,bucket,triedSet,sig,version,genome){
       if(gy!=null) existing.y=gy;
     }else{
       bucket.history.push({h:h,g:genome,y:gy});
-      if(bucket.history.length>600){
+      if(bucket.history.length>400){
         var keep={};
         bucket.history.slice().sort(function(a,b){
           return ((b.y==null?-Infinity:b.y)-
                   (a.y==null?-Infinity:a.y));
-        }).slice(0,300).forEach(function(e){ keep[e.h]=true; });
-        bucket.history.slice(-300).forEach(function(e){
+        }).slice(0,200).forEach(function(e){ keep[e.h]=true; });
+        bucket.history.slice(-200).forEach(function(e){
           keep[e.h]=true; });
         bucket.history=bucket.history.filter(function(e){
           return keep[e.h]; });
@@ -27450,6 +27726,14 @@ function pushChat(st,role,text,html){
     ?{role:"user",text:text,ts:Date.now()}
     :{role:"bot",html:html,ts:Date.now()});
   if(r.chat.length>60) r.chat=r.chat.slice(r.chat.length-60);
+  /* 總量上限：單則回覆 HTML 很大時，60 則也可能吃掉數百 KB；
+     超過約 15 萬字元就裁最舊的，至少保留最近 10 則。 */
+  var chatChars=0;
+  r.chat.forEach(function(m){ chatChars+=(m.html||m.text||"").length; });
+  while(chatChars>150000&&r.chat.length>10){
+    var dropped=r.chat.shift();
+    chatChars-=(dropped.html||dropped.text||"").length;
+  }
 }
 /* 訊息時間：2026年12月21日 11:14:05；舊紀錄沒有時間戳
    就明說未記錄，不拿現在時間冒充舊回覆時間 */
@@ -37653,8 +37937,13 @@ function loadPaper(){
   return paperCache;
 }
 function savePaper(){
-  try{ localStorage.setItem(PAPER_KEY,JSON.stringify(loadPaper())); }
-  catch(e){ toast("瀏覽器儲存空間不足，模擬帳戶可能未保存"); }
+  var p=loadPaper();
+  saveLocalItem(PAPER_KEY,p,"模擬帳戶",function(v){
+    var c=JSON.parse(JSON.stringify(v));
+    if(c.orders&&c.orders.length>200) c.orders=c.orders.slice(-200);
+    if(c.fills&&c.fills.length>500) c.fills=c.fills.slice(-500);
+    return c;
+  });
 }
 function paperName(symbol){
   var s=(ui.priceDb&&ui.priceDb.summaries||{})[symbol];
@@ -38230,16 +38519,18 @@ function loadSchedules(){
   return schedCache;
 }
 function saveSchedules(){
-  try{ localStorage.setItem(SCHED_KEY,JSON.stringify(loadSchedules())); }
-  catch(e){ toast("瀏覽器儲存空間不足，排程可能未保存"); }
+  saveLocalItem(SCHED_KEY,loadSchedules(),"排程",null);
 }
 function loadReports(){
   if(!reportsCache) reportsCache=loadJSONList(REPORTS_KEY);
   return reportsCache;
 }
 function saveReports(){
-  try{ localStorage.setItem(REPORTS_KEY,JSON.stringify(loadReports())); }
-  catch(e){ toast("瀏覽器儲存空間不足，報告可能未保存"); }
+  var list=loadReports();
+  if(list.length>60){ list=list.slice(0,60); reportsCache=list; }
+  reportsCache=saveLocalItem(REPORTS_KEY,list,"研究報告",function(v){
+    return v.slice(0,Math.max(10,Math.floor(v.length/2)));
+  });
 }
 function loadManagerChat(){
   if(!managerCache) managerCache=loadJSONList(MANAGER_KEY);
@@ -38248,8 +38539,8 @@ function loadManagerChat(){
 function saveManagerChat(){
   var list=loadManagerChat();
   if(list.length>80) managerCache=list.slice(-80);
-  try{ localStorage.setItem(MANAGER_KEY,JSON.stringify(managerCache)); }
-  catch(e){ toast("瀏覽器儲存空間不足，總管對話可能未保存"); }
+  managerCache=saveLocalItem(MANAGER_KEY,managerCache,"總管對話",
+    function(v){ return v.slice(-40); });
 }
 function strategyById(id){
   for(var i=0;i<state.strategies.length;i++)
@@ -39157,6 +39448,12 @@ function serviceStatusHTML(){
     " 支有淨值序列。基本面快照只做最新選股；歷史基本面（FinMind）、籌碼、補充資料、股本、董監持股與現金股利匯入後，營收／估值／ROE、法人買超、毛利率／負債比／自由現金流／融資／大戶（外資近似）、大型／小型股（市值近似）、董監持股高與現金股利調高條件可回測，未納入時明說。",
     '<span class="status-badge local">保存在此瀏覽器</span>',
     '<button type="button" class="btn" data-go="library">到策略庫</button>');
+  rows+=row("儲存空間用量",
+    esc(storageUsageText())+"存不下時系統會明說哪一項沒存，不會默默遺失策略、KEEP 或設定。",
+    '<span class="status-badge '+(state.lsSlim?"wait":"ok")+'">'+
+      (state.lsSlim?"備份已瘦身":"保存正常")+'</span>',
+    '<button type="button" class="btn" id="svcClearOptCache">'+
+      (ui.optCacheClearArmed?"再按一次確認清除":"清除尋優歷史快取")+'</button>');
   rows+=row("模擬帳戶",
     "紙上交易：初始資金 "+fmtNum(paper.capital)+" 元，持股 "+
     Object.keys(paper.positions).length+" 檔，成交 "+paper.fills.length+
@@ -39184,6 +39481,9 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+  ["儲存空間不足修復","2026年12月22日",[
+    "查明原因：策略整包（淨值、交易紀錄、尋優記憶、研究對話）全擠在 localStorage 一個項目，上限約 5 MB，策略多、尋優久就存不進去。改為完整版存 IndexedDB 資料庫空間，localStorage 只留備份，塞不下自動逐級瘦身（裁尋優歷史、對話與可重建快照），策略、KEEP 與設定任何一級都不裁；既有資料開頁自動遷移、不遺失。",
+    "尋優歷史上限瘦身（已試組合 6,000→4,000、學習歷史 600→400），研究對話加總量上限，研究報告保留最近 60 份。保存失敗明說哪一項沒存與處理方式並自動重試；服務中心新增「儲存空間用量」明細與「清除尋優歷史快取」按鈕（保留 KEEP 與最佳版）。"]],
   ["歷史基本面資料庫（FinMind）","2026年12月19日",[
     "匯入視窗新增「歷史基本面資料庫」：fetch_finmind.js 輸出的多份 wpro_歷史基本面_XX.json 一次全選匯入 IndexedDB，顯示進度、檔數與月營收年月範圍，可清除、重開保留；正式產業分類一併存起，產業資訊熱力圖改用正式產業分類（有匯入時）。",
     "回測引擎納入歷史基本面條件並防偷看未來：營收年增／月增只用已公布營收（營收年月次月 11 日起可用）、低本益比／高殖利率用訊號日當日或之前最近一筆估值、ROE 高用近四季稅後淨利合計／最新權益（財報公布日以季底＋45 天、年報＋90 天估計，明說是估計）。條件標示改為「歷史基本面可回測」（有匯入時），無匯入明說需匯入歷史基本面；基本面快照仍只做最新選股清單。資料目錄與服務中心同步狀態。"]],
@@ -39313,6 +39613,20 @@ function serviceHTML(){
 function bindService(){
   document.querySelectorAll("[data-svc-tab]").forEach(function(b){
     b.addEventListener("click",function(){ ui.svcTab=b.getAttribute("data-svc-tab"); renderContent(); });
+  });
+  var clearCache=document.getElementById("svcClearOptCache");
+  if(clearCache) clearCache.addEventListener("click",function(){
+    if(!ui.optCacheClearArmed){
+      ui.optCacheClearArmed=true; renderContent();
+      toast("清除尋優歷史快取：已試組合與學習歷史清掉，KEEP、最佳版、策略與設定全保留。再按一次確認。",6000);
+      setTimeout(function(){ ui.optCacheClearArmed=false;
+        if(ui.tab==="service") renderContent(); },6000);
+      return;
+    }
+    ui.optCacheClearArmed=false;
+    var n=clearOptHistoryCache();
+    toast("已清除尋優歷史快取 "+fmtNum(n)+" 筆，KEEP 與最佳版保留；之後尋優可能重試舊組合。",6000);
+    renderContent();
   });
   var test=document.getElementById("svcGeminiTest");
   if(test) test.addEventListener("click",function(){
@@ -40577,6 +40891,7 @@ try{
     }
   }
 }catch(e){}
+initStateDb();
 save();
 renderAll();
 var fundDbReady=loadFundDb().then(function(){ renderAll(); renderFundSummary(); });
@@ -40598,7 +40913,8 @@ loadPriceDbMeta().then(function(){ renderAll(); renderPriceSummary();
   checkSchedulesDue(true);
   /* 等籌碼／基本面等資料庫都載入完才自動更新實際策略，
      避免條件因資料未載入被跳過、寫入少條件的結果 */
-  auxDbReady.then(function(){ autoUpdateReportsToLatest("開頁檢查"); });
+  Promise.all([auxDbReady,stateDbReady||Promise.resolve()])
+    .then(function(){ autoUpdateReportsToLatest("開頁檢查"); });
   /* 資料庫自動同步：全部資料庫摘要載入完就檢查，電腦自動
      上傳匯入的同一組、手機自動下載，不用 King 找按鈕 */
   Promise.all([auxDbReady,fundDbReady]).then(function(){
