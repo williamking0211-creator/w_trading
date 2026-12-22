@@ -2240,7 +2240,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-14">2026.12.22-14</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-15">2026.12.22-15</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2272,7 +2272,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-14">2026.12.22-14</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-15">2026.12.22-15</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -2380,6 +2380,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
     </div>
     <div class="format-box" id="formatBox"></div>
     <div id="priceImportSection" style="display:none">
+      <div id="priceCoverageBox"></div>
       <section class="auto-update" aria-labelledby="autoUpdateTitle">
         <h3 id="autoUpdateTitle">連富邦 API 自動抓股價（只設定一次）</h3>
         <p>設定好之後，你的電腦會在<strong>週一至週五下午 3:30</strong>自動登入富邦 API、抓全市場最新股價到 <code>C:\Wpro\data</code>；你再開啟 W Pro，頁面會自動檢查並匯入新資料，不必每天手動跑程式、選檔案。</p>
@@ -4448,8 +4449,8 @@ function updateSourceUI(){
     sub.textContent="資料來源："+src;
     var apiLast=apiLatestDate();
     var eqEnd=periodEnd;
-    var dbLast=(ui.priceDb&&ui.priceDb.last)
-      ?intToDateStr(ui.priceDb.last):"";
+    var dbLast=(ui.priceDb&&(ui.priceDb.lastMode||ui.priceDb.last))
+      ?intToDateStr(ui.priceDb.lastMode||ui.priceDb.last):"";
     var expectDay=(typeof expectedLatestTradingDay==="function")
       ?expectedLatestTradingDay():"";
     var staleNote="", stale=false;
@@ -6626,7 +6627,7 @@ function actualCopyOf(st){
 }
 function startInvestHTML(st){
   var p=st.params, meta=st.backtestMeta;
-  var latest=(ui.priceDb&&ui.priceDb.last)?intToDateStr(ui.priceDb.last):"";
+  var latest=(ui.priceDb&&(ui.priceDb.lastMode||ui.priceDb.last))?intToDateStr(ui.priceDb.lastMode||ui.priceDb.last):"";
   var first=(ui.priceDb&&ui.priceDb.first)?intToDateStr(ui.priceDb.first):"";
   var today=dateStr(new Date());
   var dateVal=p.start||today||latest||"";
@@ -6733,7 +6734,7 @@ function applyStartInvest(panel){
   if(!date||!parseDate(date)) return fail("先填開始投資日期。");
   if(!isFinite(capital)||capital<1000)
     return fail("資金規模要填至少 1,000 元的數字。");
-  var latest=(ui.priceDb&&ui.priceDb.last)?intToDateStr(ui.priceDb.last):"";
+  var latest=(ui.priceDb&&(ui.priceDb.lastMode||ui.priceDb.last))?intToDateStr(ui.priceDb.lastMode||ui.priceDb.last):"";
   var todayStr=dateStr(new Date());
   if(date>todayStr)
     return fail("開始日期 "+fmtFullDate(date)+" 是未來日期，還沒有行情可算；"+
@@ -6921,7 +6922,7 @@ function maybeAutoUpdateActual(reason){
       ui.autoOptLoop.running||ui.fixedSignal.running) return false;
   if(!ui.priceDb||ui.priceDb.status!=="ready"||!ui.priceDb.count||
       !ui.priceDb.last) return false;
-  var latest=intToDateStr(ui.priceDb.last);
+  var latest=intToDateStr(ui.priceDb.lastMode||ui.priceDb.last);
   var targets=state.strategies.filter(function(st){
     if(!isActualStrategy(st)||!st.params||!st.params.start) return false;
     if(st.params.end&&st.params.end<latest) return false;
@@ -6972,7 +6973,7 @@ function maybeAutoUpdateStaleReport(reason){
       ui.autoOptLoop.running||ui.fixedSignal.running) return false;
   if(!ui.priceDb||ui.priceDb.status!=="ready"||!ui.priceDb.count||
       !ui.priceDb.last) return false;
-  var latest=intToDateStr(ui.priceDb.last);
+  var latest=intToDateStr(ui.priceDb.lastMode||ui.priceDb.last);
   var st=active();
   if(!st||st.isActual||st.seedId||st.oos) return false;
   var meta=st.backtestMeta;
@@ -7302,6 +7303,8 @@ function dbSyncLocalInfo(){
   return { counts:counts, stampsByKey:stampsByKey,
     priceCount:counts.price,
     priceLast:(ui.priceDb&&ui.priceDb.last)||null,
+    priceModeLast:(ui.priceDb&&ui.priceDb.lastMode)||null,
+    priceModeCount:(ui.priceDb&&ui.priceDb.lastModeCount)||0,
     stamp:stamps.length?Math.max.apply(null,stamps):0,
     loading:loading };
 }
@@ -7847,6 +7850,8 @@ function uploadDatabasesToPrivate(opts){
     var manifest={version:2,dbVersion:dbVersion,
       uploadedAt:new Date().toISOString(),
       localStamp:local.stamp,priceLast:local.priceLast,
+      priceModeLast:local.priceModeLast||null,
+      priceModeCount:local.priceModeCount||0,
       databases:[],totalParts:0,totalRecords:0};
     var chain=Promise.resolve();
     dbSyncList().forEach(function(info){
@@ -7919,6 +7924,7 @@ function uploadDatabasesToPrivate(opts){
     ui.dbSyncRemote={uploadedAt:manifest.uploadedAt,
       dbVersion:manifest.dbVersion,totalParts:manifest.totalParts,
       priceLast:manifest.priceLast||null,
+      priceModeLast:manifest.priceModeLast||null,
       databases:manifest.databases.map(function(d){
         return {key:d.key,label:d.label,
           stockCount:d.stockCount,recordCount:d.recordCount}; })};
@@ -8089,6 +8095,7 @@ function downloadDatabasesFromPrivate(opts){
       ui.dbSyncRemote={uploadedAt:manifest.uploadedAt,
         dbVersion:manifest.dbVersion,totalParts:manifest.totalParts,
         priceLast:manifest.priceLast||null,
+      priceModeLast:manifest.priceModeLast||null,
         databases:manifest.databases.map(function(d){
           return {key:d.key,label:d.label,
             stockCount:d.stockCount,recordCount:d.recordCount}; })};
@@ -8102,8 +8109,10 @@ function downloadDatabasesFromPrivate(opts){
       var names=manifest.databases.map(function(d){
         return d.label+" "+fmtNum(d.stockCount||d.recordCount)+" 檔";
       }).join("、");
-      var dbLast=(ui.priceDb&&ui.priceDb.last)
-        ?"，股價資料至 "+fmtFullDate(intToDateStr(ui.priceDb.last))
+      var dbLast=(ui.priceDb&&(ui.priceDb.lastMode||ui.priceDb.last))
+        ?"，股價多數檔至 "+fmtFullDate(intToDateStr(ui.priceDb.lastMode||ui.priceDb.last))+
+         (priceDbCoverageNote(ui.priceDb,true)
+          ?"。"+priceDbCoverageNote(ui.priceDb,true):"")
         :"";
       dbSyncSetMsg("資料庫已下載到這台（"+names+dbLast+
         "），和電腦同一組。這台現在可以選條件、跑回測、" +
@@ -8141,6 +8150,7 @@ function autoDbSyncCheck(reason){
       uploadedAt:manifest.uploadedAt,dbVersion:manifest.dbVersion,
       totalParts:manifest.totalParts,
       priceLast:manifest.priceLast||null,
+      priceModeLast:manifest.priceModeLast||null,
       databases:(manifest.databases||[]).map(function(d){
         return {key:d.key,label:d.label,
           stockCount:d.stockCount,recordCount:d.recordCount}; })
@@ -8181,17 +8191,21 @@ function autoDbSyncCheck(reason){
 }
 function dbSyncStatusText(){
   var local=dbSyncLocalInfo();
+  var localMiss=(typeof priceDbCoverageNote==="function")
+    ?priceDbCoverageNote(ui.priceDb,true):"";
   var localTxt=local.priceCount
     ?"這台已有股價資料庫 "+fmtNum(local.priceCount)+" 檔"+
-      (local.priceLast?"（至 "+
-        fmtFullDate(intToDateStr(local.priceLast))+"）":"")
+      ((local.priceModeLast||local.priceLast)?"（多數檔至 "+
+        fmtFullDate(intToDateStr(local.priceModeLast||local.priceLast))+"）":"")+
+      (localMiss?"。"+localMiss:"")
     :"這台還沒有股價資料庫";
   var remote=ui.dbSyncRemote;
   var remoteTxt=remote
     ?"私有倉庫已有資料庫（"+fmtSyncTime(remote.uploadedAt)+
       " 上傳，共 "+fmtNum(remote.totalParts||0)+" 份"+
-      (remote.priceLast?"，股價至 "+
-        fmtFullDate(intToDateStr(remote.priceLast)):"")+"）"
+      ((remote.priceModeLast||remote.priceLast)?"，股價多數檔至 "+
+        fmtFullDate(intToDateStr(remote.priceModeLast||remote.priceLast))+
+        (remote.priceModeLast?"":"（舊清單以任一檔最大值計，實際以電腦畫面為準）"):"")+"）"
     :(syncConfigured()
       ?"私有倉庫資料庫狀態尚未檢查（開頁自動檢查）"
       :"尚未設定共用資料庫");
@@ -8923,7 +8937,10 @@ function spMergeLivePrice(price,sym){
      「12/21怎麼沒有開高低收」），不只寫待匯入讓他猜是
      資料庫缺還是程式沒讀到。 */
   var dbLastInt=hasDb?dates[dates.length-1]:null;
-  var dbMarketLastInt=(ui.priceDb&&ui.priceDb.last)?ui.priceDb.last:null;
+  /* 全市場日用多數檔實際到達日，不用任一檔最大值：
+     全庫都缺 12/21 時不可誤判這檔個別缺（2026-12-22） */
+  var dbMarketLastInt=(ui.priceDb&&(ui.priceDb.lastMode||ui.priceDb.last))
+    ?(ui.priceDb.lastMode||ui.priceDb.last):null;
   /* 同日多個已知價只留優先序最高的一個 */
   var byDate={};
   points.forEach(function(pt){
@@ -8962,7 +8979,12 @@ function spMergeLivePrice(price,sym){
        缺哪天，查詢列與圖下說明明說並給補匯入方式 */
     if(todayInt&&di<todayInt) missingFormalDates[di]=true;
   });
-  if(!changed&&hasDb) return price;
+  if(!changed&&hasDb){
+    price.dbLastInt=dbLastInt;
+    price.dbMarketLastInt=dbMarketLastInt;
+    price.missingFormalDates=missingFormalDates;
+    return price;
+  }
   var out=Object.assign({},price||{},
     {dates:dates,o:o,h:h,l:l,c:c,v:v,
      liveDates:liveDates,liveUpdatedDates:liveUpdatedDates,
@@ -9311,12 +9333,12 @@ function spFormalFreshText(dbLastInt,marketLastInt,missInts,full){
     "（"+fmtShortDate(intToDateStr(dbLastInt))+
     " 那根有開高低收）";
   var scope=(marketLastInt&&marketLastInt>dbLastInt)
-    ?"；全市場資料庫已到 "+fmtShortDate(intToDateStr(marketLastInt))+
+    ?"；全市場多數檔已到 "+fmtShortDate(intToDateStr(marketLastInt))+
      "，是這檔個別缺、不是整庫只到 "+
      fmtShortDate(intToDateStr(dbLastInt))
     :(marketLastInt
-      ?"；全市場資料庫也只到 "+fmtShortDate(intToDateStr(marketLastInt))+
-       "，全庫還沒更新到較新的交易日"
+      ?"；全市場多數檔也只到 "+fmtShortDate(intToDateStr(marketLastInt))+
+       "，是全庫缺較新的交易日K線、不是這檔個別缺"
       :"");
   var missPart=missing.length
     ?"，缺 "+missTxt+wknd+"，所以缺的那幾天沒有開高低收"+
@@ -9324,8 +9346,8 @@ function spFormalFreshText(dbLastInt,marketLastInt,missInts,full){
     :"";
   if(!full) return head+scope+missPart;
   return head+scope+missPart+
-    "。補匯入／同步：電腦版到「匯入資料」重新匯入全市場日K"+
-    "（或等週一至週五下午自動抓取後開頁自動匯入）；"+
+    "。補匯入／同步：電腦版到「匯入資料→股價資料庫」照最上方"+
+    "補抓步驟立刻抓一次再匯入（不要只等下午自動抓取）；"+
     "手機版等電腦匯入後，經共用資料庫同步下載到手機；"+
     "匯入／同步後重開抽屜，缺的那幾天自動顯示開高低收與成交量。"+
     ((marketLastInt&&marketLastInt>dbLastInt)
@@ -10119,6 +10141,15 @@ function spPriceSectionHTML(price){
     (tf==="D"?(function(){
       var miss=Object.keys(price.missingFormalDates||{})
         .map(Number).sort(function(a,b){return a-b;});
+      /* 沒有已知價插點時也要明說全庫缺哪天（King 核對全檔
+         都缺 12/21）：這檔正式K與全市場多數檔都早於預期
+         最新交易日，就把缺口列出來，不讓圖默默停在舊日 */
+      if(!miss.length&&price.dbLastInt&&price.dbMarketLastInt&&
+         price.dbMarketLastInt<=price.dbLastInt&&
+         typeof expectedLatestTradingDay==="function"){
+        var expInt=ymdIntFromStr(expectedLatestTradingDay());
+        if(expInt&&expInt>price.dbLastInt) miss=[expInt];
+      }
       var html="";
       if(miss.length){
         html+='<p class="sp-note"><b>'+
@@ -11145,13 +11176,15 @@ ui.holdHistKey="";
 }).catch(function(){});
 }
 function apiPanelHTML(st,data){
-var dbLast=(ui.priceDb&&ui.priceDb.last)?intToDateStr(ui.priceDb.last):null;
+var dbLast=(ui.priceDb&&(ui.priceDb.lastMode||ui.priceDb.last))?intToDateStr(ui.priceDb.lastMode||ui.priceDb.last):null;
+var dbCov=(typeof priceDbCoverageNote==="function")?priceDbCoverageNote(ui.priceDb,true):"";
 var apiLast=apiLatestDate();
 var nHold=(st.holdings||[]).length;
 return '<div class="api-panel" id="apiPanel" aria-label="連 API 更新資料教學">'+
 '<h3>連 API 更新資料（為什麼只到 '+(dbLast?fmtShortDate(dbLast):"匯入日")+'？）</h3>'+
 '<p>這一頁是靜態網頁，股價資料庫是你之前匯入的快照，最新日就是匯入檔的最後一天'+
-(dbLast?'（目前股價資料庫到 <b>'+esc(fmtFullDate(dbLast))+'</b>':'')+
+(dbLast?'（目前股價資料庫多數檔到 <b>'+esc(fmtFullDate(dbLast))+'</b>':'')+
+(dbCov?'。<b>'+esc(dbCov)+'</b>':'')+
 (data.endDate?'、回測算到 <b>'+esc(fmtFullDate(data.endDate))+'</b>':'')+
 '），不會自己往後更新。要更新有三條路，照步驟做：</p>'+
 '<h4>方法一：富邦即時行情（盤中即時更新持股，推薦）</h4>'+
@@ -12168,7 +12201,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.22-14";
+var APP_VERSION="2026.12.22-15";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -24899,8 +24932,8 @@ function dataQualityHTML(){
      "月營收次月 11 日後才可用；補充財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日）；估值、融資券、外資持股取訊號日當日或之前最近一筆。例外：股本與董監是最新快照回推全期間，有前視限制，相關條件已標明近似／快照。"],
     ["存活偏誤","要注意",
      "股票池是目前上市櫃名單，已下市股票不在資料裡，絕對報酬與年化會高估，只有相對比較較可信。四碼普通股預設還排除 00／91 開頭。"],
-    ["資料即時性",db.count?"股價至 "+fmtShortDate(intToDateStr(db.last)):"尚未匯入股價庫",
-     db.count?("股價庫最新交易日 "+intToDateStr(db.last)+"，是日 K 收盤資料、沒有盤中即時價；基本面與補充資料以各資料庫產生日期為準，過期請重跑下載工具再匯入。")
+    ["資料即時性",db.count?"股價多數檔至 "+fmtShortDate(intToDateStr(db.lastMode||db.last))+(priceDbCoverageNote(db,false)?"・"+priceDbCoverageNote(db,false):""):"尚未匯入股價庫",
+     db.count?("股價庫多數檔最新交易日 "+intToDateStr(db.lastMode||db.last)+"，是日 K 收盤資料、沒有盤中即時價；"+(priceDbCoverageNote(db,true)||"")+"基本面與補充資料以各資料庫產生日期為準，過期請重跑下載工具再匯入。")
        :"尚未匯入股價資料庫，回測與 AI 優化都無法真跑；匯入後這裡會顯示最新交易日。"],
     ["流動性與滑價","滑價已計入",
      "回測以訊號日收盤價成交，滑價依參數計入買賣成本（買賣各一次）；但低流動性與漲跌停無法成交仍未計。用「流動性前 50%」（60 日平均成交值）或「成交量足夠」門檻可降低實際成交困難，但不能消除。"],
@@ -26926,11 +26959,29 @@ function refreshPriceDbState(meta){
   var symbols=(meta&&meta.symbols)||{};
   var codes=Object.keys(symbols);
   var totalRows=0, first=null, last=null;
+  /* 全庫最新日不可只取任一檔最大值（King 2026-12-22 核對
+     全部都缺 12/21 K 線，畫面卻寫資料到 12/21）：少數檔
+     有較新日期、或舊摘要殘留時，最大值會誤報整庫已更新，
+     K 線抽屜還誤判成「這檔個別缺」。改同時算每檔最後正式
+     K 日的分布：lastMode＝最多檔到達的那天（全庫實際日期，
+     畫面以它為準）、lastModeCount＝到那天的檔數、
+     lastMaxCount＝到最大值那天的檔數。last 仍保留最大值
+     給回測日曆等引擎用途，顯示一律用 lastMode。 */
+  var lastDist={};
   codes.forEach(function(code){
     var s=symbols[code];
     totalRows+=s.count||0;
     if(s.first&&(first==null||s.first<first)) first=s.first;
     if(s.last&&(last==null||s.last>last)) last=s.last;
+    if(s.last) lastDist[s.last]=(lastDist[s.last]||0)+1;
+  });
+  var lastMode=null,lastModeCount=0;
+  Object.keys(lastDist).forEach(function(k){
+    var d=+k;
+    if(lastDist[k]>lastModeCount||
+       (lastDist[k]===lastModeCount&&lastMode!=null&&d>lastMode)){
+      lastMode=d; lastModeCount=lastDist[k];
+    }
   });
   var newUpdatedAt=(meta&&meta.updatedAt)||null;
   if(!ui.priceDb||ui.priceDb.updatedAt!==newUpdatedAt){
@@ -26940,6 +26991,8 @@ function refreshPriceDbState(meta){
   }
   ui.priceDb={ status:codes.length?"ready":"empty", count:codes.length,
     totalRows:totalRows, first:first, last:last,
+    lastMode:lastMode,lastModeCount:lastModeCount,
+    lastMaxCount:last?(lastDist[last]||0):0,lastDist:lastDist,
     has0050:!!symbols["0050"], updatedAt:newUpdatedAt,
     summaries:symbols };
   /* 股價庫日期一變，範例策略報告日期自動延伸到最新日 */
@@ -26971,13 +27024,49 @@ function loadPriceDbMeta(){
     return ui.priceDb;
   });
 }
+/* 全庫缺哪幾個交易日K線：以多數檔實際到達日（lastMode）
+   比對預期最新交易日，中間平日就是全庫缺的日子（週末休市
+   不算；國定假日無法預知，文字會明說以平日計）。 */
+function priceDbMissingInts(db){
+  db=db||ui.priceDb;
+  if(!db||!db.count||!db.lastMode) return [];
+  var exp=(typeof expectedLatestTradingDay==="function")
+    ?ymdIntFromStr(expectedLatestTradingDay()):null;
+  if(!exp||exp<=db.lastMode) return [];
+  return spMissingWeekdayInts(db.lastMode,exp);
+}
+function priceDbCoverageNote(db,full){
+  db=db||ui.priceDb;
+  if(!db||!db.count||!db.lastMode) return "";
+  var miss=priceDbMissingInts(db);
+  var minority=(db.last&&db.last>db.lastMode)
+    ?"；僅 "+fmtNum(db.lastMaxCount||0)+" 檔到 "+
+     fmtShortDate(intToDateStr(db.last))+
+     "，不代表全庫已更新到那天":"";
+  if(!miss.length)
+    return full&&minority
+      ?"多數 "+fmtNum(db.lastModeCount)+" 檔到 "+
+       fmtShortDate(intToDateStr(db.lastMode))+minority:"";
+  var missTxt=miss.slice(-6).map(function(di){
+      return fmtShortDate(intToDateStr(di)); }).join("、")+
+    (miss.length>6?" 等 "+miss.length+" 個交易日":"");
+  if(!full) return "全庫缺 "+missTxt+" K線";
+  return "注意：全庫缺 "+missTxt+" 交易日K線（多數 "+
+    fmtNum(db.lastModeCount)+" 檔只到 "+
+    fmtShortDate(intToDateStr(db.lastMode))+minority+
+    "）。補抓步驟在「匯入資料→股價資料庫」最上方，"+
+    "電腦補抓匯入後會自動同步到手機。";
+}
 function priceDbStatusText(){
   var db=ui.priceDb;
   if(!db||db.status==="loading") return "股價資料庫讀取中…";
   if(db.status==="error") return "股價資料庫讀取失敗："+(db.error||"");
   if(!db.count) return "尚未匯入股價資料庫";
+  var mode=db.lastMode||db.last;
+  var note=priceDbCoverageNote(db,false);
   return "股價資料庫已匯入 "+fmtNum(db.count)+" 檔・"+fmtNum(db.totalRows)+" 筆日K・"+
-    fmtShortDate(intToDateStr(db.first))+" 至 "+fmtShortDate(intToDateStr(db.last))+
+    fmtShortDate(intToDateStr(db.first))+" 至 "+fmtShortDate(intToDateStr(mode))+
+    "（多數檔）"+(note?"・"+note:"")+
     (db.has0050?"・含 0050 基準":"・缺 0050 基準");
 }
 
@@ -27279,17 +27368,26 @@ function checkAutoUpdateFolder(interactive){
       var db=ui.priceDb;
       if(signature===au.signature){
         au.busy=false;
-        setAutoUpdateStatus("股價資料已是最新，資料到 "+
-          (db&&db.last?fmtFullDate(intToDateStr(db.last)):"目前匯入日")+
-          "。富邦排程抓到新檔後，這裡會自動匯入。",false);
+        var missNote=priceDbCoverageNote(db,true);
+        if(missNote){
+          setAutoUpdateStatus("C:\\Wpro\\data 的股價檔沒有更新，"+
+            missNote+"代表富邦抓取還沒跑、跑失敗，或抓到的檔案仍缺最新日；"+
+            "請照下方補抓步驟在電腦立刻抓一次。",true);
+        }else{
+          setAutoUpdateStatus("股價資料已是最新，多數檔資料到 "+
+            (db&&(db.lastMode||db.last)?fmtFullDate(intToDateStr(db.lastMode||db.last)):"目前匯入日")+
+            "。富邦排程抓到新檔後，這裡會自動匯入。",false);
+        }
         return false;
       }
       if(!au.signature&&db&&db.count&&db.updatedAt&&newest<=db.updatedAt){
         au.signature=signature; au.lastImportedMtime=newest; au.busy=false;
         return saveAutoUpdateFolder().then(function(){
-          setAutoUpdateStatus("已記住 C:\\Wpro\\data；目前檔案和已匯入股價相同，資料到 "+
-            (db.last?fmtFullDate(intToDateStr(db.last)):"目前匯入日")+
-            "。之後有新檔會自動匯入。",false);
+          var missNote2=priceDbCoverageNote(db,true);
+          setAutoUpdateStatus("已記住 C:\\Wpro\\data；目前檔案和已匯入股價相同，多數檔資料到 "+
+            ((db.lastMode||db.last)?fmtFullDate(intToDateStr(db.lastMode||db.last)):"目前匯入日")+
+            "。"+(missNote2?missNote2+"請照下方補抓步驟在電腦立刻抓一次。"
+              :"之後有新檔會自動匯入。"),!!missNote2);
           return false;
         });
       }
@@ -27307,9 +27405,12 @@ function checkAutoUpdateFolder(interactive){
         }
         au.signature=signature; au.lastImportedMtime=newest;
         return saveAutoUpdateFolder().then(function(){
-          var latest=ui.priceDb&&ui.priceDb.last?
-            fmtFullDate(intToDateStr(ui.priceDb.last)):"最新交易日";
-          setAutoUpdateStatus("自動匯入完成，股價資料已更新到 "+latest+"。",false);
+          var latest=ui.priceDb&&(ui.priceDb.lastMode||ui.priceDb.last)?
+            fmtFullDate(intToDateStr(ui.priceDb.lastMode||ui.priceDb.last)):"最新交易日";
+          var missNote3=priceDbCoverageNote(ui.priceDb,true);
+          setAutoUpdateStatus("自動匯入完成，多數檔股價資料到 "+latest+"。"+
+            (missNote3?" "+missNote3+"這批檔案仍缺那幾天，請照下方補抓步驟重新抓。":""),
+            !!missNote3);
           toast("股價資料已自動更新到 "+latest);
           return true;
         });
@@ -27413,10 +27514,14 @@ function importPriceFiles(fileList){
   return chain.then(function(){
     ui.priceImport.busy=false;
     var db=ui.priceDb;
+    var covNote=priceDbCoverageNote(db,true);
     var msg="匯入完成：本次處理 "+fmtNum(doneStocks)+" 檔，資料庫目前共 "+fmtNum(db.count)+
       " 檔、"+fmtNum(db.totalRows)+" 筆日K"+
-      (db.count?"，日期 "+fmtShortDate(intToDateStr(db.first))+" 至 "+fmtShortDate(intToDateStr(db.last)):"")+
-      (db.has0050?"，含 0050 基準。":"，注意：還沒有 0050，大盤基準會缺。");
+      (db.count?"，日期 "+fmtShortDate(intToDateStr(db.first))+" 至 "+
+       fmtShortDate(intToDateStr(db.lastMode||db.last))+"（多數檔）":"")+
+      (db.has0050?"，含 0050 基準。":"，注意：還沒有 0050，大盤基準會缺。")+
+      (covNote?" "+covNote+"這次匯入的檔案仍缺那幾天，"+
+       "請照上方補抓步驟在電腦重新抓一次再匯入，不要只重匯同一批檔案。":"");
     if(errors.length) msg+=" 有 "+errors.length+" 個問題："+errors.slice(0,5).join("；")+
       (errors.length>5?"…（其餘略）":"");
     ui.priceImport.msg=msg;
@@ -27456,7 +27561,204 @@ function clearPriceDbFlow(){
     });
   }).catch(function(e){ toast("清除失敗："+((e&&e.message)||"")); });
 }
+
+/* 全庫缺最新交易日K線時的補抓區（King 2026-12-22 核對
+   全檔都缺 12/21）：畫面以多數檔實際K線日期為準明說缺哪
+   天，並給電腦一步一步補抓（既有富邦 runner 立刻跑、
+   檢查工具先驗檔案日期、匯入後自動同步手機）。
+   不貼金鑰、不截登入區。 */
+var FETCH_NOW_COMMAND='powershell -ExecutionPolicy Bypass -File "C:\\Wpro\\WPro_每日自動抓股價.ps1"';
+function copyFetchNowCommand(){
+  function done(){
+    setAutoUpdateStatus("立刻抓取指令已複製。開啟 PowerShell 貼上按 Enter，"+
+      "等它跑完再回來按「立即檢查並自動匯入」。",false);
+    toast("立刻抓取指令已複製");
+  }
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(FETCH_NOW_COMMAND).then(done).catch(function(){
+      setAutoUpdateStatus("複製失敗，請手動複製補抓步驟第 1 步的指令。",true);
+    });
+  }else{
+    var ta=document.createElement("textarea");
+    ta.value=FETCH_NOW_COMMAND; document.body.appendChild(ta);
+    ta.select();
+    try{ document.execCommand("copy"); done(); }
+    catch(e){ setAutoUpdateStatus("複製失敗，請手動複製補抓步驟第 1 步的指令。",true); }
+    ta.remove();
+  }
+}
+function priceCheckerScript(){
+  return String.raw`// W Pro 檢查股價檔日期工具 v1（2026-12-22）
+ // 只讀 C:\Wpro\data 的 wpro_股價資料庫_XX.json，印出每檔
+ // 最後一根正式K日期的分布，確認全市場是否缺最新交易日。
+ // 不登入、不需要金鑰、不改任何檔案。
+ // 用法：把本檔移到 C:\Wpro，PowerShell 貼上：
+ //   node C:\Wpro\WPro_檢查股價檔日期.js
+const fs = require("fs");
+const path = require("path");
+const dir = process.argv[2] || "C:\\Wpro\\data";
+function normDate(v) {
+  const s = String(v == null ? "" : v).trim().replace(/\//g, "-");
+  const m = s.match(/^(\d{4})-?(\d{1,2})-?(\d{1,2})/);
+  if (!m) return null;
+  return m[1] + "-" + String(+m[2]).padStart(2, "0") + "-" +
+    String(+m[3]).padStart(2, "0");
+}
+function rowDate(r) {
+  if (Array.isArray(r)) return normDate(r[0]);
+  if (r && typeof r === "object")
+    return normDate(r["日期"] || r.date || r["交易日"] || r["時間"]);
+  return null;
+}
+let files = [];
+try {
+  files = fs.readdirSync(dir).filter(function (n) {
+    return /^wpro_股價資料庫(?:_\d+)?\.json$/i.test(n);
+  }).sort();
+} catch (e) {
+  console.log("讀不到資料夾 " + dir + "：" + e.message);
+  console.log("請確認股價檔在 C:\\Wpro\\data，或在指令後面加上資料夾路徑。");
+  process.exit(1);
+}
+if (!files.length) {
+  console.log(dir + " 裡沒有 wpro_股價資料庫_XX.json，富邦抓取可能還沒跑或輸出到別的資料夾。");
+  process.exit(1);
+}
+const dist = {};
+let total = 0, noDate = 0;
+files.forEach(function (name) {
+  const full = path.join(dir, name);
+  let root;
+  try { root = JSON.parse(fs.readFileSync(full, "utf8")); }
+  catch (e) {
+    console.log(name + "：讀取失敗（" + e.message + "），可能還在寫入，等抓取跑完再檢查。");
+    return;
+  }
+  const stocks = root["股票"] || root.stocks || root.data || root;
+  let cnt = 0, fileMax = null;
+  Object.keys(stocks || {}).forEach(function (code) {
+    const rows = stocks[code];
+    if (!Array.isArray(rows) || !rows.length) return;
+    let mx = null;
+    rows.forEach(function (r) {
+      const d = rowDate(r);
+      if (d && (!mx || d > mx)) mx = d;
+    });
+    if (!mx) { noDate++; return; }
+    cnt++; total++;
+    dist[mx] = (dist[mx] || 0) + 1;
+    if (!fileMax || mx > fileMax) fileMax = mx;
+  });
+  const mt = fs.statSync(full).mtime;
+  console.log(name + "：" + cnt + " 檔，檔內最新正式K " +
+    (fileMax || "無") + "，檔案修改時間 " + mt.toLocaleString("zh-TW"));
+});
+const dates = Object.keys(dist).sort();
+console.log("");
+console.log("全部共 " + total + " 檔" +
+  (noDate ? "（另有 " + noDate + " 檔讀不到日期）" : "") +
+  "，每檔最後正式K日期分布：");
+dates.slice(-8).forEach(function (d) {
+  console.log("  到 " + d + "：" + dist[d] + " 檔");
+});
+let mode = null, modeCount = 0;
+dates.forEach(function (d) {
+  if (dist[d] > modeCount) { mode = d; modeCount = dist[d]; }
+});
+const now = new Date();
+const exp = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+if (now.getHours() * 60 + now.getMinutes() < 15 * 60 + 30)
+  exp.setDate(exp.getDate() - 1);
+while (exp.getDay() === 0 || exp.getDay() === 6)
+  exp.setDate(exp.getDate() - 1);
+const expStr = exp.getFullYear() + "-" +
+  String(exp.getMonth() + 1).padStart(2, "0") + "-" +
+  String(exp.getDate()).padStart(2, "0");
+console.log("多數檔到 " + mode + "（" + modeCount + " 檔）；預期最新交易日 " +
+  expStr + "（平日 15:30 後算當天，國定假日請自行扣除）。");
+if (mode && mode < expStr) {
+  console.log("結論：全市場缺 " + expStr + " 附近交易日的正式K（多數檔只到 " +
+    mode + "）。請在電腦重新抓一次再匯入 W Pro；重匯同一批檔案不會補上。");
+} else {
+  console.log("結論：多數檔已到預期最新交易日，檔案本身沒有缺最新日；" +
+    "若 W Pro 畫面仍停在舊日，是還沒匯入這批檔案或手機還沒同步下載。");
+}
+`+"\n";
+}
+function downloadPriceChecker(){
+  var blob=new Blob(["\ufeff"+priceCheckerScript()],
+    {type:"text/plain;charset=utf-8"});
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="WPro_檢查股價檔日期.js";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); },2000);
+  setAutoUpdateStatus("檢查工具已下載。把它移到 C:\\Wpro，PowerShell 貼上 "+
+    "node C:\\Wpro\\WPro_檢查股價檔日期.js 按 Enter，看它印多數檔到哪天。",false);
+  toast("檢查股價檔日期工具已下載");
+}
+function renderPriceCoverageBox(){
+  var el=document.getElementById("priceCoverageBox");
+  if(!el) return;
+  var db=ui.priceDb;
+  if(!db||!db.count){ el.innerHTML=""; return; }
+  var note=priceDbCoverageNote(db,true);
+  var miss=priceDbMissingInts(db);
+  if(!miss.length){
+    el.innerHTML='<section class="auto-update" aria-label="股價K線覆蓋檢查">'+
+      '<h3>股價K線覆蓋檢查</h3><p>多數 '+fmtNum(db.lastModeCount||0)+
+      ' 檔正式K到 <b>'+esc(fmtFullDate(intToDateStr(db.lastMode||db.last)))+
+      '</b>，沒有缺預期最新交易日。'+
+      (note?esc(note):"")+'</p>'+
+      '<div class="auto-update-actions">'+
+      '<button type="button" class="btn" data-download-price-checker>'+
+      '下載檢查股價檔日期工具（電腦用）</button></div></section>';
+    return;
+  }
+  var missTxt=miss.map(function(di){
+    return fmtShortDate(intToDateStr(di)); }).join("、");
+  el.innerHTML='<section class="auto-update" aria-label="全庫缺最新交易日K線補抓步驟">'+
+    '<h3>全庫缺 '+esc(missTxt)+' 交易日K線：電腦補抓步驟</h3>'+
+    '<p><b>'+esc(note)+'</b></p>'+
+    '<p>原因先講清楚：這批匯入檔案裡多數檔的最後一根正式K只到 '+
+    esc(fmtShortDate(intToDateStr(db.lastMode)))+'，'+esc(missTxt)+
+    ' 那根不在檔案裡，所以重匯同一批檔案、或等手機同步，都不會補上；'+
+    '要先在電腦重新抓到含 '+esc(missTxt)+' 的新檔案，再匯入。</p>'+
+    '<ol>'+
+    '<li>電腦開啟 PowerShell，貼上這一行按 Enter，立刻用既有富邦設定抓一次'+
+    '（只查行情、不下單；金鑰與憑證密碼只在你電腦，不貼聊天、不截登入區）：'+
+    '<code class="command">'+esc(FETCH_NOW_COMMAND)+'</code>'+
+    '若顯示找不到這個檔案，代表自動更新還沒設定完成，先照下方「連富邦 API '+
+    '自動抓股價」下載設定檔 v2 設定一次，設定最後問立即試跑時輸入 Y。</li>'+
+    '<li>等黑色視窗跑完，看最後幾行是否寫抓取完成；失敗就看 '+
+    '<code>C:\\Wpro\\data\\自動更新紀錄.txt</code> 最後幾行，'+
+    '只截錯誤那幾行給助理，不要截登入區、不要貼金鑰。</li>'+
+    '<li>先驗檔案真的有新日期：按下方「下載檢查工具」，移到 '+
+    '<code>C:\\Wpro</code> 後在 PowerShell 貼上 '+
+    '<code>node C:\\Wpro\\WPro_檢查股價檔日期.js</code>，'+
+    '它會印多數檔到哪天；多數檔到 '+esc(missTxt)+' 才算抓到。'+
+    '若仍只到 '+esc(fmtShortDate(intToDateStr(db.lastMode)))+
+    '，等當天 17:30 後再抓一次（日K資料更新較晚），不要一直重匯舊檔。</li>'+
+    '<li>回到這一頁按下方「立即檢查並自動匯入」（已選過 '+
+    '<code>C:\\Wpro\\data</code> 資料夾時），或手動選 '+
+    '<code>C:\\Wpro\\data</code> 全部 wpro_股價資料庫_XX.json 匯入。'+
+    '匯入完成看本區變成「沒有缺預期最新交易日」，K 線抽屜重開就會有 '+
+    esc(missTxt)+' 開高低收。</li>'+
+    '<li>電腦匯入後會自動上傳到私人倉庫，手機開 W Pro 會自動下載同一組；'+
+    '手機到報告頁展開「共用資料庫」確認「股價多數檔至」已到 '+
+    esc(missTxt)+'。手機不用自己抓、不用匯入。</li>'+
+    '</ol>'+
+    '<div class="auto-update-actions">'+
+    '<button type="button" class="btn primary" data-copy-fetch-now>'+
+    '1. 複製立刻抓取指令</button>'+
+    '<button type="button" class="btn" data-download-price-checker>'+
+    '下載檢查股價檔日期工具</button>'+
+    '<button type="button" class="btn" data-check-auto-folder>'+
+    '立即檢查並自動匯入</button>'+
+    '</div></section>';
+}
 function renderPriceSummary(){
+  renderPriceCoverageBox();
   var el=document.getElementById("priceSummary");
   if(!el) return;
   var db=ui.priceDb, q=(ui.priceSearch||"").trim();
@@ -33065,7 +33367,7 @@ function catalogDatasets(){
      desc:"上市櫃普通股＋ETF 的還原股價日K，由你在自己電腦用富邦 API（fetch_all.js）下載後匯入。看盤三頁、回測引擎與模擬帳戶估值都用這份資料；金鑰與憑證不離開你的電腦；資料存在此瀏覽器 IndexedDB，設定共用資料庫後經私人倉庫與另一台裝置共用同一組。",
      kv:[["涵蓋檔數",db.count?fmtNum(db.count)+" 檔":"—"],
          ["日K筆數",db.count?fmtNum(db.totalRows)+" 筆":"—"],
-         ["日期範圍",db.count?fmtShortDate(intToDateStr(db.first))+" 至 "+fmtShortDate(intToDateStr(db.last)):"2010 年起（下載後匯入）"],
+         ["日期範圍",db.count?fmtShortDate(intToDateStr(db.first))+" 至 "+fmtShortDate(intToDateStr(db.lastMode||db.last))+"（多數檔）"+(priceDbCoverageNote(db,false)?"・"+priceDbCoverageNote(db,false):""):"2010 年起（下載後匯入）"],
          ["大盤基準",db.count?(db.has0050?"含 0050 元大台灣50":"缺 0050，基準會缺"):"—"],
          ["來源","富邦 API（本機 fetch_all.js 下載）"],
          ["更新方式","重跑 fetch_all.js 後重新匯入 JSON，逐檔覆蓋更新"],
@@ -33263,7 +33565,7 @@ function catalogHTML(){
     '<button type="button" class="btn" data-open-import="dividend">匯入現金股利</button></div></div>'+dbStatusOverviewHTML("Catalog");
   var metrics='<div class="sum-grid watch-metrics">'+
     '<div class="card sum-card"><div class="k">可用資料集</div><div class="v num">'+ready+' <span class="small muted">/ '+sets.length+'</span></div><div class="s">其餘為規劃中，尚未匯入</div></div>'+
-    '<div class="card sum-card"><div class="k">股價資料庫</div><div class="v num">'+(db.count?fmtNum(db.count)+' <span class="small muted">檔</span>':"尚未匯入")+'</div><div class="s">'+(db.count?fmtShortDate(intToDateStr(db.first))+" 至 "+fmtShortDate(intToDateStr(db.last)):"跑 fetch_all.js 下載後匯入")+'</div></div>'+
+    '<div class="card sum-card"><div class="k">股價資料庫</div><div class="v num">'+(db.count?fmtNum(db.count)+' <span class="small muted">檔</span>':"尚未匯入")+'</div><div class="s">'+(db.count?fmtShortDate(intToDateStr(db.first))+" 至 "+fmtShortDate(intToDateStr(db.lastMode||db.last))+"（多數檔）"+(priceDbCoverageNote(db,false)?"・"+priceDbCoverageNote(db,false):""):"跑 fetch_all.js 下載後匯入")+'</div></div>'+
     '<div class="card sum-card"><div class="k">日K總筆數</div><div class="v num">'+(db.count?fmtNum(db.totalRows):"—")+'</div><div class="s">還原股價・存於此瀏覽器 IndexedDB</div></div></div>';
   var cards=sets.map(function(s){
     var open=!!ui.catalogOpen[s.id];
@@ -36161,6 +36463,9 @@ document.addEventListener("click",function(e){
   if(e.target.closest("[data-download-rt-bridge]")) downloadRtBridge();
   else if(e.target.closest("[data-download-auto-update]")) downloadAutoUpdateSetup();
   else if(e.target.closest("[data-copy-auto-update-command]")) copyAutoUpdateCommand();
+  else if(e.target.closest("[data-copy-fetch-now]")) copyFetchNowCommand();
+  else if(e.target.closest("[data-download-price-checker]")) downloadPriceChecker();
+  else if(e.target.closest("[data-check-auto-folder]")) checkAutoUpdateFolder(true);
 });
 document.getElementById("copyAutoUpdateCommand").addEventListener("click",copyAutoUpdateCommand);
 document.getElementById("chooseAutoUpdateFolder").addEventListener("click",chooseAutoUpdateFolder);
