@@ -2609,7 +2609,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-10">2026.12.23-10</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-12">2026.12.23-12</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2641,7 +2641,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-10">2026.12.23-10</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-12">2026.12.23-12</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -6286,6 +6286,32 @@ function fmtHeatAmount(v){
   parts[0]=parts[0].replace(/\B(?=(\d{3})+(?!\d))/g,",");
   return sign+parts.join(".");
 }
+/* 前段空白查核（King 2026-12-23 截圖：2015–2019 每月全 0、
+   2020 年 8 月才有第一筆損益，問「這樣的回測正確嗎」）：
+   每月金額加總正確不代表前段有驗證到條件。基本面條件缺
+   歷史資料時股票直接判不符合（histPass 缺資料回 false），
+   資料涵蓋不到的年份會整段沒成交、每月全 0，全期間年化
+   含這段空手期被稀釋。算出第一筆買進日與空白月數，
+   每月損益與固定參數卡都明說，不讓人誤會那幾年跑過。 */
+function firstBuyDateOf(st){
+  var meta=(st&&st.backtestMeta)||null;
+  if(meta&&meta.firstBuyDate) return meta.firstBuyDate;
+  var first=null;
+  ((st&&st.trades)||[]).forEach(function(t){
+    if(t&&t.side==="buy"&&t.date&&(!first||t.date<first))
+      first=t.date; });
+  return first;
+}
+function leadingGapMonths(st,m){
+  var firstBuy=firstBuyDateOf(st);
+  var start=(m&&m.startDate)||
+    (st&&st.equity&&st.equity.length?st.equity[0].date:null);
+  if(!firstBuy||!start) return null;
+  var days=(Date.parse(firstBuy)-Date.parse(start))/86400000;
+  if(!isFinite(days)||days<365) return null;
+  return {start:start,firstBuy:firstBuy,
+    months:Math.round(days/30.4375),days:Math.round(days)};
+}
 function monthlyHTML(st,m){
   var amts=monthlyTradeAmounts(st,m);
   var liveNote=reportLiveShortNote(st);
@@ -6322,6 +6348,56 @@ function monthlyHTML(st,m){
         '⚠ 交易紀錄只保存最近 '+fmtNum(meta.tradesStored)+'／'+
         fmtNum(meta.tradesTotal)+' 筆原始買賣，每月損益只含保存下來的紀錄，'+
         '早期月份不完整；重跑回測並減少交易筆數（拉長換股間隔）可保存完整。</p>';
+    /* 前段空白查核：第一筆損益月份之前整段每月 0 筆時明說
+       原因與影響（King 2026-12-23 截圖 2015/1–2020/7 全 0） */
+    (function(){
+      var firstCountKey=null, gapMonths=0;
+      for(var gi=0;gi<amts.monthsList.length;gi++){
+        if(amts.byKey[amts.monthsList[gi]].count>0){
+          firstCountKey=amts.monthsList[gi]; gapMonths=gi; break; }
+      }
+      if(!firstCountKey||gapMonths<12) return;
+      var firstBuy=firstBuyDateOf(st);
+      var meta2=st.backtestMeta||null;
+      var effAnn=null;
+      if(firstBuy&&amts.total.gain!=null&&amts.capital>0&&
+         amts.capital+amts.total.gain>0){
+        var endD=(m&&m.endDate)||
+          amts.monthsList[amts.monthsList.length-1]+"-28";
+        var yrs=(Date.parse(endD)-Date.parse(firstBuy))/
+          (365.25*86400000);
+        if(isFinite(yrs)&&yrs>0.5)
+          effAnn=Math.pow((amts.capital+amts.total.gain)/
+            amts.capital,1/yrs)-1;
+      }
+      reconNote+='<p class="small" style="color:var(--red-dark);font-weight:700">'+
+        '⚠ 前段空白查核：'+
+        amts.monthsList[0].replace("-"," 年 ")+' 月至 '+
+        amts.monthsList[gapMonths-1].replace("-"," 年 ")+' 月共 '+
+        fmtNum(gapMonths)+' 個月沒有任何一筆賣出，第一筆損益歸在 '+
+        firstCountKey.replace("-"," 年 ")+' 月（每月照賣出月份歸月'+
+        (firstBuy?'，第一筆買進 '+fmtFullDate(firstBuy):'')+
+        '）。每月金額加總本身正確，但這段期間策略沒有成交，'+
+        '不能當成那幾年已驗證過這組條件。常見原因是基本面條件'+
+        '要的歷史資料還沒涵蓋到那幾年（例如月營收年增要去年同月、'+
+        '稅後淨利成長要連續 8 季，缺資料的股票直接判不符合），'+
+        '也可能是條件太嚴真的沒訊號。'+
+        (meta2&&meta2.firstEligibleDate
+          ?'這次回測第一個有符合股票的訊號日是 '+
+           fmtFullDate(meta2.firstEligibleDate)+'，之前 '+
+           fmtNum(meta2.leadingZeroEligibleRebalances||0)+
+           ' 次換股符合檔數都是 0。'
+          :'重跑一次回測會記錄第一個有符合股票的訊號日，'+
+           '可分清是資料涵蓋不足還是條件太嚴。')+
+        '全期間年化含這段空手期、會被稀釋'+
+        (effAnn!=null
+          ?'；只算第一筆買進之後到期末，年化約 '+fmtPct(effAnn)+
+           '（僅供對照，與全期間年化不同口徑、不可混比，'+
+           '主成績仍看全期間）'
+          :'')+
+        '。要看乾淨的長期間成績，請補抓更早的基本面資料，'+
+        '或把回測開始日改到資料涵蓋之後再重跑。</p>';
+    })();
     var closedN=amts.total.closed, openN=amts.total.open;
     if(openN>0&&closedN===0&&amts.monthsList.length>12){
       var p=st.params||{};
@@ -13209,7 +13285,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-10";
+var APP_VERSION="2026.12.23-12";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -15149,6 +15225,27 @@ function fixedParamReportHTML(st){
       esc(snap.join('、'))+'，該資料是匯入當下快照、無歷史日期，'+
       '全期間套用同一值回推過去；這一項不能宣稱完全不看未來，'+
       '其餘訊號仍照固定規則不改。</div>':"")+
+    (function(){
+      var gap=leadingGapMonths(st,m);
+      if(!gap) return "";
+      var meta3=st.backtestMeta||null;
+      return '<div class="oos-limit"><b>前段無成交：</b>回測從 '+
+        esc(fmtFullDate(gap.start))+' 起算，但第一筆買進在 '+
+        esc(fmtFullDate(gap.firstBuy))+'，中間約 '+
+        fmtNum(gap.months)+' 個月沒有成交'+
+        (meta3&&meta3.firstEligibleDate
+          ?'（第一個有符合股票的訊號日 '+
+           esc(fmtFullDate(meta3.firstEligibleDate))+'，之前 '+
+           fmtNum(meta3.leadingZeroEligibleRebalances||0)+
+           ' 次換股符合檔數都是 0）'
+          :'')+
+        '。常見原因是基本面歷史資料還沒涵蓋到前段年份、'+
+        '缺資料直接判不符合，也可能是條件太嚴沒訊號；'+
+        '全期間年化含這段空手期、會被稀釋，不能講成從 '+
+        esc(fmtFullDate(gap.start))+' 起就驗證過這組條件。'+
+        '補抓更早的基本面資料，或把回測開始日改到資料涵蓋'+
+        '之後重跑，數字才乾淨。</div>';
+    })()+
     '<div class="oos-limit"><b>注意：</b>股票池是目前上市櫃名單，'+
     '含存活者偏差，絕對報酬會高估；過去績效不代表未來，'+
     '非投資建議。</div></div></section>';
@@ -21799,6 +21896,141 @@ function liveRelaySyntheticTest(){
   return {ok:ok,checks:checks};
 }
 window.__wproLiveRelayTest=liveRelaySyntheticTest;
+/* 合成測試（King 2026-12-23 查證）：固定條件有風報比
+   模式（停損8%・2倍），回測是否真的當出場硬條件執行。
+   三組真跑引擎：只有風報比、King 固定五條件（單筆
+   最多賠8%＋流動性門檻嚴＋支撐壓力＋時間停損＋風報
+   比）、固定五拿掉風報比。逐筆查出場理由與觸發價：
+   風報比停利+16% 觸發價＝進場價×1.16；單筆最多賠
+   觸發價含成本比風報比停損價高、下跌先觸發；拿掉
+   風報比就沒有停利。只用合成資料，不碰使用者策略。 */
+function riskRewardSyntheticTest(){
+  var dates=[],d=new Date(2018,0,1);
+  while(d<new Date(2024,0,1)){
+    if(d.getDay()!==0&&d.getDay()!==6)
+      dates.push(d.getFullYear()*10000+(d.getMonth()+1)*100+
+        d.getDate());
+    d.setDate(d.getDate()+1);
+  }
+  function mk(symbol,fn,vol){
+    var c=[],o=[],h=[],l=[],v=[];
+    dates.forEach(function(dt,i){
+      var p=fn(i);
+      c.push(p); o.push(p); h.push(p*1.002); l.push(p*0.998);
+      v.push(vol);
+    });
+    return {symbol:symbol,name:symbol,dates:dates.slice(),
+      c:c,o:o,h:h,l:l,v:v};
+  }
+  function warm(i){ return 100+5*Math.sin(i/3); }
+  var stocks=[
+    mk("0050",function(i){ return 80*Math.pow(1.0002,i); },9000000),
+    mk("1111",function(i){ return i<200?warm(i):
+      106*Math.pow(1.012,i-200); },5000000),
+    mk("2222",function(i){ return i<200?warm(i):
+      106*Math.pow(0.985,i-200); },5000000),
+    mk("3333",function(){ return 50; },100000),
+    mk("4444",function(){ return 50; },100000),
+    mk("5555",function(){ return 50; },100000),
+    mk("6666",function(){ return 50; },100000)];
+  var bySymbol={};
+  stocks.forEach(function(x){ bySymbol[x.symbol]=x; });
+  var uni={stocks:stocks,bySymbol:bySymbol,
+    calendarStock:bySymbol["0050"]};
+  function run(condIds,stamp){
+    var conditions=condIds.map(function(id){ return {id:id}; });
+    var params=Object.assign(defaultParams(),{
+      start:"",end:"",capital:10000000,holdingsCount:2,
+      rebalance:"daily",stopLoss:0,takeProfit:0,
+      stopLossNetCap:0,trailingStop:0,trailingArm:0,
+      timeStopDays:0,exitBelowQuarter:false,exitModel:"",
+      exRrStop:8,riskRewardMultiple:2,exNetCapPct:8,
+      exTimeDays:20,exTimeReturn:0,srDays:20,srBufferPct:1,
+      liquidityDays:60,breakoutDays:20});
+    var st={params:params,
+      research:{conditions:conditions,chat:[]}};
+    var cfg=btConfig(st,{conditions:conditions,params:params});
+    return runBacktestCore({cfg:cfg,
+      calendarStock:uni.calendarStock,
+      benchStock:bySymbol["0050"],universe:uni,
+      maskStamp:stamp,abortCagr:null,onProgress:function(){},
+      forEachStock:function(cb){
+        var ch=Promise.resolve();
+        stocks.forEach(function(s){
+          ch=ch.then(function(){ cb(s); }); });
+        return ch;
+      },
+      getStock:function(sym){
+        return Promise.resolve(bySymbol[sym]||null); }
+    }).then(function(res){ return {cfg:cfg,res:res}; });
+  }
+  function sellsOf(r){
+    return r.res.trades.filter(function(t){
+      return t.side==="sell"; })
+      .sort(function(a,b){ return a.date<b.date?-1:1; });
+  }
+  function buysOf(r){
+    return r.res.trades.filter(function(t){
+      return t.side==="buy"; })
+      .sort(function(a,b){ return a.date<b.date?-1:1; });
+  }
+  return run(["breakout","exRiskReward"],"rr-test-a")
+  .then(function(a){
+    return run(["liquidityTop50","exNetCap","exSr",
+      "exTimeStop","exRiskReward","breakout"],"rr-test-b")
+    .then(function(b){
+      return run(["liquidityTop50","exNetCap","exSr",
+        "exTimeStop","breakout"],"rr-test-c")
+      .then(function(c){
+        var checks={};
+        checks.rrOnlyStop8Take16=a.cfg.stopLoss===8&&
+          a.cfg.takeProfit===16&&
+          a.cfg.takeSource==="風報比模式";
+        var aTake=sellsOf(a).filter(function(t){
+          return t.reason==="風報比模式停利+16%"; })[0];
+        checks.rrTakeReasonAndTrigger=!!aTake&&
+          aTake.stopTrigger!=null;
+        var aStop=sellsOf(a).filter(function(t){
+          return /風報比模式停損-8%/.test(t.reason); })[0];
+        checks.rrStopReasonAndTrigger=!!aStop&&
+          aStop.stopTrigger!=null;
+        checks.kingFixedTake16FromRR=b.cfg.takeProfit===16&&
+          b.cfg.takeSource==="風報比模式"&&
+          b.cfg.stopLossNetCap===8;
+        var bTake=sellsOf(b).filter(function(t){
+          return t.reason==="風報比模式停利+16%"; })[0];
+        checks.kingFixedRRTakeSells=!!bTake;
+        var bStop=sellsOf(b).filter(function(t){
+          return /單筆最多賠8%停損/.test(t.reason); })[0];
+        var bBuy=buysOf(b)[0];
+        checks.netCapStopBindsBeforeRR=!!bStop&&!!bBuy&&
+          bStop.stopTrigger>bBuy.price*0.92;
+        checks.noRRNoTakeProfit=c.cfg.takeProfit===0&&
+          !sellsOf(c).some(function(t){
+            return /停利\+16%/.test(t.reason); });
+        checks.definitionsActual=b.res.meta.definitions
+          .some(function(x){
+            return x.indexOf("風報比模式本次回測實際套用")>=0&&
+              x.indexOf("停利 16%")>=0&&
+              x.indexOf("單筆最多賠")>=0; });
+        checks.usedListsRR=b.res.meta.used.some(function(x){
+          return x.indexOf("風報比模式（停損8%・2倍）")>=0; });
+        var ok=Object.keys(checks).every(function(k){
+          return checks[k]; });
+        return {ok:ok,checks:checks,evidence:{
+          rrOnly:{stopLoss:a.cfg.stopLoss,
+            takeProfit:a.cfg.takeProfit,
+            firstTake:aTake||null,firstStop:aStop||null},
+          kingFixed:{takeProfit:b.cfg.takeProfit,
+            takeSource:b.cfg.takeSource,
+            firstTake:bTake||null,firstStop:bStop||null,
+            firstBuy:bBuy||null},
+          noRR:{takeProfit:c.cfg.takeProfit}}};
+      });
+    });
+  });
+}
+window.__wproRiskRewardTest=riskRewardSyntheticTest;
 function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var cfg=btConfig(st,{conditions:conditions,params:params});
   if(!cfg.used.length||cfg.skipped.length){
@@ -35221,12 +35453,19 @@ function btConfig(st,overrides){
     cfg.exitSet[EXIT_COND_MODEL[cid]]=true; });
   if(cfg.exitModel) cfg.exitSet[cfg.exitModel]=true;
   var hasExitCond=exitCondIds.length>0;
+  /* 停損／停利記來源條件（King 2026-12-23 查證風報比）：
+     多個出場條件合併取最緊停損、最先停利後，交易紀錄
+     出場理由要寫得出是哪個條件觸發（例：風報比模式
+     停利+16%），不然卡上有風報比、回測紀錄看不到，
+     無法核對有沒有真的套用。 */
   var initStops=[], takePcts=[], trailRules=[], timeRules=[],
       maExitList=[], netCaps=[];
+  function pushStop(pct,src){ initStops.push({pct:pct,src:src||""}); }
+  function pushTake(pct,src){ takePcts.push({pct:pct,src:src||""}); }
   if(!hasExitCond){
-    if(cfg.stopLoss>0) initStops.push(cfg.stopLoss);
+    if(cfg.stopLoss>0) pushStop(cfg.stopLoss,"");
     if(cfg.stopLossNetCap>0) netCaps.push(cfg.stopLossNetCap);
-    if(cfg.takeProfit>0) takePcts.push(cfg.takeProfit);
+    if(cfg.takeProfit>0) pushTake(cfg.takeProfit,"");
     if(cfg.trailingStop>0) trailRules.push(
       {arm:cfg.trailingArm||0,stop:cfg.trailingStop,
        label:"移動停利"});
@@ -35238,31 +35477,32 @@ function btConfig(st,overrides){
        label:"分批停利剩餘部位移動停利"});
   }else{
     if(cfg.exitSet.fixed){
-      initStops.push(cfg.exFixedStop); takePcts.push(cfg.exFixedTake); }
-    if(cfg.exitSet.breakeven) initStops.push(cfg.exBeStop);
+      pushStop(cfg.exFixedStop,"固定停損停利");
+      pushTake(cfg.exFixedTake,"固定停損停利"); }
+    if(cfg.exitSet.breakeven) pushStop(cfg.exBeStop,"保本移動");
     if(cfg.exitSet.trailing){
-      initStops.push(cfg.exTrailInitStop);
+      pushStop(cfg.exTrailInitStop,"移動停利");
       trailRules.push({arm:cfg.exTrailArm,stop:cfg.exTrailStop,
         label:"移動停利"}); }
     if(cfg.exitSet.maExit) maExitList.push(cfg.exMaDays);
     if(cfg.exitSet.timeStop) timeRules.push(
       {days:cfg.exTimeDays,ret:cfg.exTimeReturn});
     if(cfg.exitSet.partial){
-      initStops.push(cfg.exPartialStop);
+      pushStop(cfg.exPartialStop,"分批停利");
       trailRules.push({arm:cfg.partialGainPct,
         stop:cfg.partialTrailPct,
         label:"分批停利剩餘部位移動停利"}); }
     if(cfg.exitSet.netCap){
-      initStops.push(8); netCaps.push(cfg.exNetCapPct); }
+      pushStop(8,"單筆最多賠"); netCaps.push(cfg.exNetCapPct); }
     if(cfg.exitSet.riskReward){
-      initStops.push(cfg.exRrStop);
-      takePcts.push(Math.round(cfg.exRrStop*
-        cfg.riskRewardMultiple*100)/100); }
+      pushStop(cfg.exRrStop,"風報比模式");
+      pushTake(Math.round(cfg.exRrStop*
+        cfg.riskRewardMultiple*100)/100,"風報比模式"); }
     /* 舊模型因條件選滿搬不進來時，照舊參數補上它的出場 */
     if(cfg.exitModel){
-      if(cfg.stopLoss>0) initStops.push(cfg.stopLoss);
+      if(cfg.stopLoss>0) pushStop(cfg.stopLoss,"");
       if(cfg.stopLossNetCap>0) netCaps.push(cfg.stopLossNetCap);
-      if(cfg.takeProfit>0) takePcts.push(cfg.takeProfit);
+      if(cfg.takeProfit>0) pushTake(cfg.takeProfit,"");
       if(cfg.trailingStop>0) trailRules.push(
         {arm:cfg.trailingArm||0,stop:cfg.trailingStop,
          label:"移動停利"});
@@ -35274,9 +35514,18 @@ function btConfig(st,overrides){
          label:"分批停利剩餘部位移動停利"});
     }
   }
-  cfg.initStopPct=initStops.length?Math.min.apply(null,initStops):0;
+  cfg.initStopPct=initStops.length?Math.min.apply(null,
+    initStops.map(function(x){ return x.pct; })):0;
   cfg.netCapPct=netCaps.length?Math.min.apply(null,netCaps):0;
-  cfg.takeProfitPct=takePcts.length?Math.min.apply(null,takePcts):0;
+  cfg.takeProfitPct=takePcts.length?Math.min.apply(null,
+    takePcts.map(function(x){ return x.pct; })):0;
+  /* 最緊停損／最先停利的來源（同值並列都寫） */
+  cfg.stopSource=initStops.filter(function(x){
+    return x.pct===cfg.initStopPct&&x.src; })
+    .map(function(x){ return x.src; }).join("＋");
+  cfg.takeSource=takePcts.filter(function(x){
+    return x.pct===cfg.takeProfitPct&&x.src; })
+    .map(function(x){ return x.src; }).join("＋");
   cfg.trailRules=trailRules; cfg.timeRules=timeRules;
   cfg.maExitList=maExitList;
   /* 有效值回寫 cfg 欄位：報告 meta／簽章／白話說明同一口徑 */
@@ -35412,6 +35661,35 @@ function btDefinitions(cfg){
       var emDef=exitModelDef(EXIT_COND_MODEL[cid]);
       if(emDef) defs.push("出場條件（停損/利頁籤）："+emDef.name+
         "。"+emDef.desc);
+      /* 風報比寫本次實際數字（King 2026-12-23 查證）：
+         不是只列在條件卡，引擎照這組觸發價真出場，
+         交易紀錄出場理由寫得出風報比模式停利。 */
+      if(cid==="exRiskReward"){
+        var rrTake=Math.round(cfg.exRrStop*
+          cfg.riskRewardMultiple*100)/100;
+        var rrText="風報比模式本次回測實際套用：停損 "+
+          cfg.exRrStop+"%（觸發價＝進場價×"+
+          (Math.round((1-cfg.exRrStop/100)*10000)/10000)+
+          "，盤中最低價跌到就以觸發價出場、開盤跳空跌破以開盤價出場）、停利 "+
+          rrTake+"%（停損距離 "+cfg.exRrStop+"%×"+
+          cfg.riskRewardMultiple+" 倍，觸發價＝進場價×"+
+          (Math.round((1+rrTake/100)*10000)/10000)+
+          "，開盤或收盤漲到就出場），交易紀錄出場理由會寫「風報比模式停利+"+
+          rrTake+"%」";
+        if(cfg.exitSet&&cfg.exitSet.netCap&&cfg.netCapPct>0){
+          var ncTrig=(1+cfg.costs.buy)*
+            (1-cfg.netCapPct/100)/(1-cfg.costs.sell);
+          if(ncTrig>1-cfg.exRrStop/100)
+            rrText+="；同時選了單筆最多賠 "+cfg.netCapPct+
+              "%，它的觸發價含買賣成本（進場價×"+
+              (Math.round(ncTrig*10000)/10000)+
+              "）比風報比停損觸發價高，下跌時會先觸發，"+
+              "停損出場理由寫「單筆最多賠"+cfg.netCapPct+
+              "%停損」，風報比的停利 +"+rrTake+
+              "% 仍照常觸發";
+        }
+        defs.push(rrText);
+      }
     });
     if(cfg.exitCondIds.length>1)
       defs.push("多個出場條件同時選：任一先觸發就出場，不等其他條件；"+
@@ -36726,14 +37004,21 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       var stopList=[];
       if(cfg.stopLoss>0||cfg.stopLossNetCap>0){
         var gTrig=cfg.stopLoss>0?pos.entryPrice*(1-cfg.stopLoss/100):0;
+        var netCapBinds=false;
         if(cfg.stopLossNetCap>0){
           var nTrig=pos.entryPrice*(1+buyCost)*
             (1-cfg.stopLossNetCap/100)/(1-sellCost);
-          if(nTrig>gTrig) gTrig=nTrig;
+          if(nTrig>gTrig){ gTrig=nTrig; netCapBinds=true; }
         }
+        /* 出場理由寫明觸發的條件（King 2026-12-23 查證）：
+           單筆最多賠的觸發價含成本、比同%數的價格停損
+           （例風報比停損8%）高，會先觸發，理由就寫單筆
+           最多賠；價格停損先到才寫它的來源條件。 */
         if(gTrig>0) stopList.push({price:gTrig,general:true,
-          reason:cfg.stopLossNetCap>0
-            ?"停損-"+cfg.stopLossNetCap+"%":"停損-"+cfg.stopLoss+"%"});
+          reason:netCapBinds
+            ?"單筆最多賠"+cfg.stopLossNetCap+"%停損"
+            :((cfg.stopSource?cfg.stopSource:"")+
+              "停損-"+cfg.stopLoss+"%")});
       }
       if(cfg.exitSet.breakeven&&pos.beArmed)
         stopList.push({price:pos.entryPrice,reason:"保本移動出場"});
@@ -36763,8 +37048,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         stopList.forEach(function(ms){
           if(ms.price>0&&(!topStop||ms.price>topStop.price)) topStop=ms; });
         if(topStop&&dayOpen<topStop.price-1e-9)
-          openExit(topStop.price,topStop.general
-            ?"停損跳空出場":topStop.reason+"跳空出場");
+          openExit(topStop.price,topStop.reason+"跳空出場");
         if(!reason&&pos.keyStop!=null&&dayOpen<pos.keyStop)
           openExit(pos.keyStop,"跌破關鍵K停損價");
         if(!reason&&cfg.exitSet.confirmK&&pos.confirmStop!=null&&
@@ -36826,7 +37110,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         /* 停利目標開盤跳空漲破：以開盤價賣（實際成交價） */
         if(!reason&&cfg.takeProfit>0&&
             dayOpen>=pos.entryPrice*(1+cfg.takeProfit/100)){
-          reason="停利+"+cfg.takeProfit+"%"; exitPrice=dayOpen;
+          reason=(cfg.takeSource?cfg.takeSource:"")+
+            "停利+"+cfg.takeProfit+"%"; exitPrice=dayOpen;
           exitDetail={stopTrigger:pos.entryPrice*(1+cfg.takeProfit/100),
             exitOpen:dayOpen,exitLow:dayLow,
             exitPrevClose:pos.prevClose,gapDown:false};
@@ -36879,7 +37164,9 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         }
       }
       /* 停損已在上方盤中觸發檢查，不再等收盤 */
-      if(!reason&&cfg.takeProfit>0&&price>=pos.entryPrice*(1+cfg.takeProfit/100)) reason="停利+"+cfg.takeProfit+"%";
+      if(!reason&&cfg.takeProfit>0&&price>=pos.entryPrice*(1+cfg.takeProfit/100))
+        reason=(cfg.takeSource?cfg.takeSource:"")+
+          "停利+"+cfg.takeProfit+"%";
       if(!reason&&cfg.trailRules&&cfg.trailRules.length){
         for(var tri=0;tri<cfg.trailRules.length&&!reason;tri++){
           var tr=cfg.trailRules[tri];
@@ -37569,6 +37856,17 @@ function runBacktestCore(opts){
       }
       var avgEligible=eligibleCounts.length?
         eligibleCounts.reduce(function(a,b){return a+b;},0)/eligibleCounts.length:0;
+      /* 前段空白查核（King 2026-12-23）：記錄第一個有符合
+         股票的訊號日、之前幾次換股符合檔數為 0、第一筆
+         買進日，報告才能分清資料涵蓋不足與條件太嚴，
+         不把整段沒成交的年份講成已驗證 */
+      var firstEligibleK=-1;
+      for(var fek=0;fek<eligibleCounts.length;fek++){
+        if(eligibleCounts[fek]>0){ firstEligibleK=fek; break; } }
+      var firstBuyTrade=null;
+      for(var fbt=0;fbt<sim.trades.length;fbt++){
+        if(sim.trades[fbt].side==="buy"){
+          firstBuyTrade=sim.trades[fbt]; break; } }
       var result={ equity:sim.equity,trades:sim.trades,holdings:sim.holdings,
         meta:{ ranAt:new Date().toISOString(),
           universeCount:scanned, calendarSymbol:calStock.symbol,
@@ -37582,6 +37880,11 @@ function runBacktestCore(opts){
           avgHoldings:sim.avgHoldings, avgCashRatio:sim.avgCashRatio,
           avgHoldDays:sim.avgHoldDays, slippage:cfg.slippage, finalCash:sim.finalCash,
           avgEligible:avgEligible, everHeldCount:symbols.length,
+          firstEligibleDate:firstEligibleK>=0?
+            intToDateStr(calDates[rebIdxList[firstEligibleK]]):null,
+          leadingZeroEligibleRebalances:firstEligibleK>=0?
+            firstEligibleK:eligibleCounts.length,
+          firstBuyDate:firstBuyTrade?firstBuyTrade.date:null,
           tradesTotal:sim.trades.length,
           capital:cfg.capital, start:cfg.start||"", initialAtStart:!!cfg.initialAtStart,
           effectiveStart:rebIdxList.length?intToDateStr(calDates[rebIdxList[0]]):(cfg.start||""),
@@ -37590,6 +37893,8 @@ function runBacktestCore(opts){
           benchSymbol:benchStock?benchStock.symbol:null,
           stopLoss:cfg.stopLoss, stopLossNetCap:cfg.stopLossNetCap,
           takeProfit:cfg.takeProfit,
+          stopSource:cfg.stopSource||"", takeSource:cfg.takeSource||"",
+          exitCondIds:(cfg.exitCondIds||[]).slice(),
           trailingStop:cfg.trailingStop, trailingArm:cfg.trailingArm,
           timeStopDays:cfg.timeStopDays, timeStopReturn:cfg.timeStopReturn,
           maxHoldDays:cfg.maxHoldDays, slowDays:cfg.slowDays,
@@ -39208,15 +39513,17 @@ function backtestMetaHTML(st){
     (meta.skipped.length?'<li><b>未納入條件：</b>'+meta.skipped.map(esc).join("；")+
       '。未納入的條件不可解讀為已驗證；基本面快照無歷史，只能做最新選股，不能回測，歷史基本面需匯入 FinMind 資料後才進回測。</li>':"")+
     meta.definitions.map(function(d){ return '<li>'+esc(d)+'。</li>'; }).join("")+
-    '<li><b>進出場：</b>訊號日收盤選股並以收盤價成交；停損 '+(meta.stopLoss?meta.stopLoss+"%":"未設")+
-    '、停利 '+(meta.takeProfit?meta.takeProfit+"%":"未設")+'、移動停利 '+
+    '<li><b>進出場：</b>訊號日收盤選股並以收盤價成交；停損 '+(meta.stopLoss?meta.stopLoss+"%"+(meta.stopSource?"（"+esc(meta.stopSource)+"）":""):"未設")+
+    (meta.stopLossNetCap?'、單筆最多賠 '+meta.stopLossNetCap+'%（含成本觸發價）':"")+
+    '、停利 '+(meta.takeProfit?meta.takeProfit+"%"+(meta.takeSource?"（"+esc(meta.takeSource)+"）":""):"未設")+'、移動停利 '+
     (meta.trailingStop?meta.trailingStop+"%"+(meta.trailingArm?"（漲到 +"+meta.trailingArm+"% 後啟動）":""):"未設")+
     (timeStopText(meta)?'、'+esc(timeStopText(meta)):"")+
+    '，停損盤中最低價跌到觸發價出場（開盤跳空跌破以開盤價）、停利開盤或收盤漲到觸發價出場、均線／指標／時損以收盤判斷，交易紀錄出場理由寫明觸發的條件'+
     (meta.rebalance==="daily"
-      ?'，以收盤價判斷出場；不定期（逐日訊號）模式每天收盤檢查條件，持股未滿上限才依排序遞補進場，不等換股日，已持有者不因條件不符合自動賣出。'+
+      ?'；不定期（逐日訊號）模式每天收盤檢查條件，持股未滿上限才依排序遞補進場，不等換股日，已持有者不因條件不符合自動賣出。'+
         ((!meta.stopLoss&&!meta.takeProfit&&!meta.trailingStop&&!meta.exitBelowQuarter&&!timeStopText(meta))
           ?'本版未設停損／停利／移動停利／時損／跌破均線出場，進場後持有到期末，空位才遞補新訊號。':"")
-      :'，以收盤價判斷出場，賣出後現金等下次換股，不遞補。')+'</li>'+
+      :'，賣出後現金等下次換股，不遞補。')+'</li>'+
     '<li><b>成本：</b>'+(meta.buyCostPct!=null
       ?'跟參數一致：'+esc(costText({feeRate:meta.feeRate,
           feeDiscount:meta.feeDiscount,taxRate:meta.taxRate,
