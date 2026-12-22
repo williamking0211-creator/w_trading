@@ -1404,6 +1404,10 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 .hm-head h2{font-size:21px;font-weight:700;margin:0}
 .hm-tag{background:var(--green-soft);color:var(--green-dark);border-radius:999px;
   padding:3px 12px;font-size:13px;font-weight:700;white-space:nowrap}
+.live-status-line{margin:2px 0 10px;padding:8px 12px;border-radius:10px;
+  background:var(--green-soft);color:var(--green-dark);font-size:13.5px;
+  font-weight:600;line-height:1.6;overflow-wrap:anywhere}
+.live-status-line.stale{background:#fdf3e3;color:#8a5a00}
 .hm-share{margin-left:auto;border:1px solid var(--line);background:#fff;border-radius:999px;
   padding:7px 16px;font-weight:600;font-size:14px;min-height:38px;display:inline-flex;gap:7px;align-items:center}
 .hm-share:hover{border-color:#c9cdc9;background:#fafbfa}
@@ -3568,13 +3572,21 @@ function liveEquityPoint(st,rows){
   var bq=ui.apiQuotes&&ui.apiQuotes["0050"];
   var bench=(bq&&bq.close>0&&bq.date>last.date&&bq.date<=liveDate)
     ?bq.close:null;
-  var connected=!!(ui.rtConnected&&ui.rtWsConnected&&
+  /* 即時來源兩種：這台直連橋接（每 3 秒），或手機經私人
+     倉庫收到電腦轉送的即時價（約每 10–30 秒，90 秒內有
+     心跳才算連線中）。兩種都不是就明說停在最後報價時刻。 */
+  var direct=!!(ui.rtConnected&&ui.rtWsConnected);
+  var relay=!direct&&typeof liveRelayFresh==="function"&&
+    liveRelayFresh();
+  var connected=!!((direct||relay)&&
     liveDate===dateStr(new Date()));
   return { date:liveDate, value:meta.finalCash+mv, bench:bench,
     live:true, liveMv:mv, liveCash:meta.finalCash,
     liveRealtime:allRealtime, liveConnected:connected,
+    liveRelay:!!(relay&&connected),
     liveStaleCount:staleCount,
-    liveAt:ui.rtLastAt||ui.apiQuotesAt||null };
+    liveAt:direct?(ui.rtLastAt||ui.apiQuotesAt||null)
+      :(ui.liveRelayAt||ui.apiQuotesAt||null) };
 }
 function filteredEquity(st){
   var p=st.params, rows=st.equity.slice();
@@ -3676,6 +3688,7 @@ function computeMetrics(rows){
     live:live, shortCum:shortCum,
     liveAt:live?last.liveAt:null,
     liveConnected:live?!!last.liveConnected:false,
+    liveRelay:live?!!last.liveRelay:false,
     liveRealtime:live?!!last.liveRealtime:false,
     liveStaleCount:live?(last.liveStaleCount||0):0,
     days:Math.round((d1-d0)/86400000),
@@ -3709,6 +3722,9 @@ function metricsAnnLabel(m){
 function liveAsOfText(m){
   var d=fmtShortDate(m.endDate);
   var clock=m.liveAt?rtClock(m.liveAt):"";
+  if(m.liveConnected&&m.liveRelay)
+    return d+" 電腦同步即時價"+(clock?"（最後報價 "+clock+
+      "，經私人倉庫轉送，約每 10–30 秒更新）":"");
   if(m.liveConnected)
     return d+" 即時價"+(clock?"（最後更新 "+clock+"，每 3 秒更新）":"");
   if(m.liveRealtime)
@@ -4197,8 +4213,10 @@ function updateSourceUI(){
     }
     pill.innerHTML='<span class="dot '+(stale?"off":"ok")+'"></span>'+
       esc(period+staleNote)+
-      (livePt?esc("・"+(livePt.liveConnected?"即時估值中（每 3 秒更新）"
-        :"即時估值（最後報價 "+(livePt.liveAt?rtClock(livePt.liveAt):"")+"）"))
+      (livePt?esc("・"+(livePt.liveConnected
+        ?(livePt.liveRelay?"即時估值中（電腦同步，約每 10–30 秒更新）"
+          :"即時估值中（每 3 秒更新）")
+        :"即時估值（最後報價 "+(livePt.liveAt?rtClock(livePt.liveAt):"")+"，非即時）"))
       :(apiLast&&apiLast>eqEnd
       ?esc("・最新價 "+fmtShortDate(apiLast)):""));
   }else{
@@ -4720,8 +4738,10 @@ function heroHTML(st,m){
         ' 檔還沒收到今天的報價，照最後報價估值':"")+
       (m.shortCum?'。期間 '+fmtNum(days)+' 天太短，只列累計報酬、不換算年化（把一兩天的漲跌複利換算成年化會變成誇張的假數字）'
         :'。期間 '+fmtNum(days)+' 天，換算年化 '+fmtPct(m.cagr)+'（短期間換算，僅供參考）')+
-      (m.liveConnected?'。盤中還沒收盤，這是此刻估值、不是收盤淨值；價格每 3 秒更新，收盤後匯入日K重跑，正式收盤淨值會取代這個估值點。</p>'
-        :'。目前沒有連上即時行情，數字停在最後收到的報價；盤中要更新到此刻，先到持股頁按「連 API 更新」連富邦即時行情。</p>'):
+      (m.liveConnected?(m.liveRelay
+        ?'。盤中還沒收盤，這是此刻估值、不是收盤淨值；手機經私人倉庫接收電腦轉送的即時價，約每 10–30 秒更新（不是逐秒），收盤後匯入日K重跑，正式收盤淨值會取代這個估值點。</p>'
+        :'。盤中還沒收盤，這是此刻估值、不是收盤淨值；價格每 3 秒更新，收盤後匯入日K重跑，正式收盤淨值會取代這個估值點。</p>')
+        :'。目前沒有連上即時行情，數字停在最後收到的報價、不是現在的價格；電腦版到持股頁按「連 API 更新」連富邦即時行情，手機版連不到電腦橋接，要靠兩台設定同一組共用資料庫、由電腦轉送即時價過來。</p>'):
     sameDay?'<p class="sentence">這是<b>當天（'+esc(fmtFullDate(m.endDate))+'）開始</b>的資訊：總資產 <b>'+
       fmtNum(Math.round(m.rows[m.rows.length-1].value))+' 元</b>，累計報酬 <b class="'+cls(m.total)+'">'+
       fmtPct(m.total)+'</b>（主要是當天買進成本），持股 <b>'+fmtNum((st.holdings||[]).length)+
@@ -7910,7 +7930,14 @@ function privateSyncHTML(){
     '<br><b>不共用、各自獨立：</b>策略新增／刪除／改名、條件與參數、套用、'+
     '回測結果、報告／持股／交易紀錄、實際跟單與 AI 研究對話，'+
     '都只存在各自裝置。電腦改策略不會改到手機，手機改也不會改到電腦。'+
-    '富邦金鑰／憑證、Gemini 金鑰與配對碼也不同步。</div>'+
+    '富邦金鑰／憑證、Gemini 金鑰與配對碼也不同步。'+
+    '<br><b>即時價轉送（手機看盤中價靠這個）：</b>電腦版連上富邦橋接後，'+
+    '會把即時價快照寫到同一個私人倉庫的 <code>wpro-live-quotes.json</code>'+
+    '（只有股票代號與公開報價，沒有股數、成本與策略；最快每 20 秒一次），'+
+    '手機版每 10 秒自動讀取套用，約每 10–30 秒跟著更新。'+
+    '手機連不到電腦橋接（橋接只連得到電腦自己），所以手機不要按「連富邦即時行情」，'+
+    '只要兩台設定同一組共用資料庫、電腦頁面與黑色視窗保持開著即可。'+
+    '超過 90 秒沒有新報價，手機會明說停在最後報價時刻，不把舊價講成現在。</div>'+
     '<ol class="si-help" style="padding-left:20px">'+
     '<li>GitHub 右上「＋」→ New repository，名稱例如 <code>wpro-private-sync</code>，選 <b>Private</b>，按 Create repository。</li>'+
     '<li>GitHub 頭像 → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token；Repository access 只選剛建的私有倉庫，Permissions 的 Contents 選 Read and write。</li>'+
@@ -7997,6 +8024,7 @@ document.addEventListener("click",function(e){
          策略操作留在這台裝置，不上傳也不下載覆蓋。 */
       ui.syncMsg="設定已儲存，正在檢查共用資料庫…";
       ui.syncMsgErr=false; renderContent();
+      if(typeof pollLiveRelay==="function") pollLiveRelay();
       autoDbSyncCheck("儲存設定後").then(function(){
         if(!ui.dbSyncBusy&&!ui.dbSyncMsg){
           ui.syncMsg="設定已儲存。資料庫已是同一組；策略操作只留在這台裝置。";
@@ -8021,7 +8049,9 @@ document.addEventListener("click",function(e){
       SYNC_LEGACY_KEYS.forEach(function(k){
         localStorage.removeItem(k); });
     }catch(err){}
-    ui.syncMsg="已清除這台裝置的共用資料庫權杖與設定；這台的策略不受影響。";
+    ui.liveRelayAt=null; ui.liveRelayHeartbeatAt=null;
+    ui.liveRelayConnected=false; ui.liveRelayErr="";
+    ui.syncMsg="已清除這台裝置的共用資料庫權杖與設定；這台的策略不受影響，也收不到電腦轉送的即時價了。";
     ui.syncMsgErr=false; renderContent(); return;
   }
 });
@@ -8543,9 +8573,14 @@ function spMergeLivePrice(price,sym){
     prevClose:aq.prevClose||null,
     changePercent:(aq.changePercent!=null&&
       isFinite(aq.changePercent))?aq.changePercent:null,
-    connected:!!(ui.rtConnected&&ui.rtWsConnected&&
+    connected:!!(((ui.rtConnected&&ui.rtWsConnected)||
+      (typeof liveRelayFresh==="function"&&liveRelayFresh()))&&
       aq.date===dateStr(new Date())),
-    at:ui.rtLastAt||ui.apiQuotesAt||null};
+    relay:!!(!(ui.rtConnected&&ui.rtWsConnected)&&
+      typeof liveRelayFresh==="function"&&liveRelayFresh()),
+    at:(ui.rtConnected&&ui.rtWsConnected)
+      ?(ui.rtLastAt||ui.apiQuotesAt||null)
+      :(ui.liveRelayAt||ui.apiQuotesAt||null)};
   else delete out.liveQuote;
   return out;
 }
@@ -8768,7 +8803,7 @@ function openStockPanel(sym,name,focus){
       spInstSectionHTML(chip,extra)+
       '<p class="sp-note">資料來源：K 線與現價為本頁已匯入的股價資料庫'+
       '加上已知價位（買／賣價、持股現價與已收到的最新報價；'+
-      '富邦即時行情連線中每 3 秒更新到此刻，未連線停在最後已知價'+
+      '富邦即時行情連線中每 3 秒更新到此刻，手機經私人倉庫接收電腦轉送的即時價（約每 10–30 秒），未連線停在最後已知價'+
       '並明說來源）；歷史基本面／基本面快照／籌碼／'+
       '補充資料庫為匯入當下快照。買賣日期、持有區間陰影、箭頭與紅賺綠賠虛線'+
       '畫在本頁「買賣標記」圖；TradingView 為次要分頁，台股嵌入常不可用，原因見該分頁說明。</p>'+
@@ -9095,7 +9130,9 @@ function spPriceSectionHTML(price){
         '</span>':"")+'</span>'+
       '<span class="sp-asof">'+(lq
         ?spDateText(price.dates[n0-1])+(lq.connected
-          ?' 即時價'+(lq.at?' '+rtClock(lq.at):"")+'（富邦即時行情，每 3 秒更新）'
+          ?' 即時價'+(lq.at?' '+rtClock(lq.at):"")+(lq.relay
+            ?'（電腦同步即時價，約每 10–30 秒更新）'
+            :'（富邦即時行情，每 3 秒更新）')
           :(lq.realtime
             ?' 最後即時價'+(lq.at?'（'+rtClock(lq.at)+' 收到，未連線）':"")
             :' 最新收盤（'+esc(lq.source||"最新報價")+'）'))
@@ -9544,12 +9581,14 @@ function spPriceSectionHTML(price){
       ?'<p class="sp-note">最後一根是<b>'+esc(fmtShortDate(lastDateStr))+' '+
         esc((price.pointSources||{})[price.dates[price.dates.length-1]]||"即時價")+
         (price.liveQuote&&price.liveQuote.connected
-          ?'（盤中，每 3 秒更新）':"")+
+          ?(price.liveQuote.relay
+            ?'（盤中，電腦同步即時價，約每 10–30 秒更新）'
+            :'（盤中，每 3 秒更新）'):"")+
         '</b>：當天正式 K 線還沒匯入，只有已知價，開高低與成交量'+
         '要等收盤匯入日K才有，先以已知價畫在正確日期，買進箭頭'+
         '落在買進日；EMA 與 VEGAS 通道已含這個已知價。'+
         (price.liveQuote&&price.liveQuote.connected?""
-          :'要看到今天盤中價，先到持股頁連富邦即時行情。')+'</p>':"")+
+          :'要看到今天盤中價：電腦版到持股頁連富邦即時行情；手機版連不到電腦橋接，要靠兩台設定同一組共用資料庫、由電腦轉送即時價。')+'</p>':"")+
     (tf!=="D"?'<p class="sp-note">'+SP_TF_LABEL[tf]+'由本機日K聚合（'+
       fmtNum(total)+' 根）；EMA 與 VEGAS 通道以'+unit+
       '收盤計算，期數大於根數的線無值、按鈕標資料不足。'+
@@ -10506,12 +10545,13 @@ return '<div class="api-panel" id="apiPanel" aria-label="連 API 更新資料教
 (data.endDate?'、回測算到 <b>'+esc(fmtFullDate(data.endDate))+'</b>':'')+
 '），不會自己往後更新。要更新有三條路，照步驟做：</p>'+
 '<h4>方法一：富邦即時行情（盤中即時更新持股，推薦）</h4>'+
-'<p>公開網頁不能直接登入你的富邦帳戶，所以即時行情這樣接：<b>你的電腦跑一支小程式（橋接）登入富邦</b>，這一頁再連你的電腦拿即時價。金鑰與憑證只在你電腦輸入，不進網頁、不進 GitHub，只查行情、不下單。</p>'+
+'<p>公開網頁不能直接登入你的富邦帳戶，所以即時行情這樣接：<b>你的電腦跑一支小程式（橋接）登入富邦，電腦版這一頁連本機橋接拿即時價</b>。金鑰與憑證只在你電腦輸入，不進網頁、不進 GitHub，只查行情、不下單。<b>手機版連不到電腦橋接</b>（橋接位址是「看頁面的這台裝置自己」，手機上就是手機自己、沒有橋接程式），手機不要按下面連線；手機的盤中價改由電腦經私人倉庫轉送，照第 5 步設定。</p>'+
 '<ol>'+
 '<li>按下面藍色大按鈕下載橋接程式 <b>v5</b>（v5 修復 v4 一直斷線重連、驗證成功洗版、訂閱不到即時價的問題，持股日期照富邦報價日更新、不會停在舊收盤日；舊版黑色視窗請先關閉，不要同時跑兩支），把檔案移到 <code>C:\\Wpro</code>。</li>'+
 '<li>在 <code>C:\\Wpro</code> 開啟 PowerShell，貼上 <code>node WPro_富邦即時橋接_v5.js</code> 按 Enter，照畫面輸入登入 ID、API 金鑰、憑證檔路徑、憑證密碼（輸入不會顯示）。</li>'+
 '<li>登入成功後，黑色視窗會顯示<b>8 碼配對碼</b>。回到這一頁，把配對碼填到下方欄位，按「連富邦即時行情」。</li>'+
-'<li>連上後目前持股 '+nHold+' 檔＋0050 的即時價每 3 秒更新一次，地圖色塊、總市值、未實現損益一起動，<b>實際策略的報告也更新到此刻</b>：總資產、累計報酬、區間與曲線末端都算到現在這一刻（盤中估值，不是收盤淨值），個股圖最後一根與 EMA 也含今天即時價。盤中不要關閉黑色視窗；收盤後在黑色視窗按 Ctrl+C 結束即可。</li>'+
+'<li>連上後電腦版目前持股 '+nHold+' 檔＋0050 的即時價每 3 秒更新一次，地圖色塊、總市值、未實現損益一起動，<b>實際策略的報告也更新到此刻</b>：總資產、累計報酬、區間與曲線末端都算到現在這一刻（盤中估值，不是收盤淨值），個股圖最後一根與 EMA 也含今天即時價。盤中不要關閉黑色視窗、也不要關電腦版頁面；收盤後在黑色視窗按 Ctrl+C 結束即可。</li>'+
+'<li><b>手機版看即時價</b>：電腦與手機先在下方「共用資料庫」設定同一組私人倉庫與權杖。電腦連上橋接後會把即時價快照（只有代號與公開報價）寫到私人倉庫，手機每 10 秒自動讀取，持股現價、總市值、未實現損益與實際策略報告約每 10–30 秒跟著更新（經轉送、不是逐秒）。電腦頁面或橋接關掉後，手機會明說停在最後報價時刻，不會把舊價當現在。</li>'+
 '</ol>'+
 '<button type="button" class="btn-download-setup" data-download-rt-bridge>⬇ 下載富邦即時橋接程式</button>'+
 '<div class="api-row">'+
@@ -10524,6 +10564,8 @@ return '<div class="api-panel" id="apiPanel" aria-label="連 API 更新資料教
 '</div>'+
 (ui.rtMsg?'<p class="api-status '+(ui.rtMsgErr?"err":"ok")+'" id="rtStatus">'+
 esc(ui.rtMsg)+'</p>':'<p class="api-status" id="rtStatus"></p>')+
+'<p class="api-status '+(livePriceStatus(apiLast).fresh?"ok":"err")+'">'+
+esc(livePriceStatus(apiLast).text)+'</p>'+
 '<p class="small muted">第一次連線時瀏覽器若跳出「存取本機網路」要按允許。連不到時先確認黑色視窗還開著、配對碼沒打錯。非交易時間連上只會拿到最後成交價，不會跳動。這支橋接程式尚未用你的真實帳戶盤中驗證：第一次盤中連線請確認黑色視窗有出現「訂閱成功」、持股價格會跳動；若不會跳，把黑色視窗的訊息截圖給助理（不要截登入輸入區）。</p>'+
 '<h4>方法二：FinMind 直接連（更新持股最新收盤，馬上看）</h4>'+
 '<ol>'+
@@ -11138,7 +11180,8 @@ var d=new Date(ts);
 function p(n){ return (n<10?"0":"")+n; }
 return p(d.getHours())+":"+p(d.getMinutes())+":"+p(d.getSeconds());
 }
-function applyRtQuotes(quotes){
+function applyRtQuotes(quotes,opts){
+opts=opts||{};
 var today=dateStr(new Date());
 var changed=false, count=0, latestDate=null;
 Object.keys(quotes||{}).forEach(function(sym){
@@ -11161,10 +11204,16 @@ if(prev&&prev.realtime&&prev.date===qDate&&prev.close===price
 &&(prev.referencePrice||null)===refP
 &&(prev.prevClose||null)===prevP) return;
 var rows=(prev&&prev.rows)?prev.rows.filter(function(r){ return r.d!==qInt; }):[];
+/* 電腦轉送的快照帶最近幾筆日價（手機沒有歷史時算當日漲跌用） */
+(q.rows||[]).forEach(function(r){
+if(r&&r.d&&r.c>0&&r.d!==qInt&&
+!rows.some(function(x){ return x.d===r.d; }))
+rows.push({d:r.d,c:+r.c});
+});
 rows.push({d:qInt,c:price});
 rows.sort(function(a,b){ return a.d-b.d; });
 ui.apiQuotes[sym]={date:qDate,close:price,rows:rows.slice(-40),
-source:"富邦即時行情",realtime:true,
+source:opts.source||"富邦即時行情",realtime:true,
 referencePrice:refP||(prev&&prev.date===qDate?prev.referencePrice:null),
 prevClose:prevP||(prev&&prev.date===qDate?prev.prevClose:null),
 changePercent:chgP};
@@ -11178,11 +11227,12 @@ hist.dates.push(qInt); hist.c.push(price);
 }
 changed=true;
 });
-ui.rtCount=count; ui.rtQuoteDate=latestDate;
+if(!opts.relay){ ui.rtCount=count; ui.rtQuoteDate=latestDate; }
 if(changed){
 /* 即時價保存到本機：重整頁面、切換策略後持股日期與現價
-   不會退回舊收盤日；下次連上再即時更新（King 指定） */
-ui.apiQuotesAt=Date.now(); saveApiQuotes();
+   不會退回舊收盤日；下次連上再即時更新（King 指定）。
+   轉送價的時刻照電腦最後報價時刻，不用手機收到時間冒充。 */
+ui.apiQuotesAt=opts.at||Date.now(); saveApiQuotes();
 }
 return changed;
 }
@@ -11240,6 +11290,11 @@ ui.rtMsg="已連上本機橋接，但富邦即時行情目前斷線重連中：�
 (ui.rtQuoteDate?"（報價日期 "+fmtFullDate(ui.rtQuoteDate)+"）":"")+
 "，不是盤中即時價。橋接會自動重連；若黑色視窗一直印斷線重連，請關閉舊視窗，改下載 v5 橋接程式重跑。";
 }
+/* 電腦連上橋接就把即時價轉送給手機（私人倉庫快照）；
+   富邦斷線的那一刻也寫一份「已斷線」，手機才會立刻
+   明說停在最後報價時刻、不繼續當即時價。 */
+if(ui.rtWsConnected) publishLiveRelay(true,false);
+else if(prevWs) publishLiveRelay(false,true);
 var el=document.getElementById("rtStatus");
 if(el){ el.textContent=ui.rtMsg;
 el.className="api-status "+(ui.rtMsgErr?"err":"ok"); }
@@ -11265,9 +11320,10 @@ spRerenderPrice();
 }
 }).catch(function(e){
 ui.rtWsConnected=false;
+publishLiveRelay(false,true);
 disconnectFubonRealtime(true);
 ui.rtMsg="富邦即時連線中斷："+((e&&e.message)||"連不到本機橋接程式")+
-"。確認黑色視窗還開著，再按「連富邦即時行情」重連；畫面保留最後即時價。";
+"。確認黑色視窗還開著，再按「連富邦即時行情」重連；畫面保留最後即時價，手機也會停在最後報價時刻並明說。";
 ui.rtMsgErr=true;
 renderContent();
 });
@@ -11307,12 +11363,13 @@ ui.rtBusy=false; ui.rtConnected=false;
 var m=(e&&e.message)||"";
 ui.rtMsg=(m.indexOf("配對碼")>=0)
 ?"配對碼不正確：對照黑色視窗顯示的 8 碼再輸入一次（每次重跑橋接程式配對碼都會換；猜錯 5 次會鎖 5 分鐘）。"
-:"連不到本機橋接程式。照順序檢查：1. 黑色視窗還開著、已登入成功並顯示配對碼；2. 配對碼沒打錯；3. 瀏覽器跳出「存取本機網路」時要按允許。";
+:"連不到這台裝置上的橋接程式（橋接位址是「看頁面的這台裝置自己」）。電腦版照順序檢查：1. 黑色視窗還開著、已登入成功並顯示配對碼；2. 配對碼沒打錯；3. 瀏覽器跳出「存取本機網路」時要按允許。手機版連不到電腦橋接是正常的，不要在手機按連線：先在兩台設定同一組共用資料庫，電腦連上橋接後即時價會自動轉送到手機。";
 ui.rtMsgErr=true;
 renderContent();
 });
 }
 function disconnectFubonRealtime(silent){
+if(!silent) publishLiveRelay(false,true);
 if(ui.rtTimer){ clearInterval(ui.rtTimer); ui.rtTimer=null; }
 ui.rtConnected=false; ui.rtWsConnected=false;
 if(!silent){
@@ -11321,6 +11378,234 @@ ui.rtMsgErr=false;
 renderContent(); renderSidebar();
 }
 }
+
+/* ---------- 手機即時價轉送（King 2026-12-22：手機版股價沒有即時更新） ----------
+   查明原因：橋接程式在電腦上，網頁連的是 127.0.0.1:8765，
+   那是「看頁面的這台裝置自己」；手機的 127.0.0.1 是手機
+   自己、沒有橋接，永遠連不到電腦。私人倉庫同步原本只同步
+   匯入的資料庫（匯入時間變了才上傳），盤中即時價不在同步
+   範圍，所以手機一直停在最後同步到的收盤價。
+   修法：電腦版連上橋接後，把即時價快照（只有代號與公開
+   報價，沒有股數／成本／策略）寫到同一個 GitHub 私人倉庫
+   的 wpro-live-quotes.json（價格有變最快每 20 秒寫一次，
+   沒變每 60 秒寫一次心跳）；手機版每 10 秒讀一次套用，
+   約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
+   橋接連線中、兩台都設定同一組共用資料庫。超過 90 秒沒有
+   新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
+var LIVE_RELAY_FILE="wpro-live-quotes.json";
+var LIVE_RELAY_PUBLISH_MS=20000;
+var LIVE_RELAY_HEARTBEAT_MS=60000;
+var LIVE_RELAY_POLL_MS=10000;
+var LIVE_RELAY_FRESH_MS=90000;
+function liveDirectConnected(){
+return !!(ui.rtConnected&&ui.rtWsConnected);
+}
+function liveRelayFresh(){
+return !!(ui.liveRelayConnected&&ui.liveRelayHeartbeatAt&&
+ui.liveRelayQuoteDate===dateStr(new Date())&&
+Date.now()-ui.liveRelayHeartbeatAt<=LIVE_RELAY_FRESH_MS&&
+ui.liveRelayHeartbeatAt-Date.now()<=5*60*1000);
+}
+/* 現價新鮮度唯一口徑：持股頁狀態列、連 API 面板共用，
+   未連線一律明說停在最後報價時刻，不把舊價講成現在。 */
+function livePriceStatus(priceEnd){
+var today=dateStr(new Date());
+var at=liveDirectConnected()?(ui.rtLastAt||ui.apiQuotesAt||null)
+:(ui.liveRelayAt||ui.apiQuotesAt||null);
+var clock=at?rtClock(at):"";
+var dateTxt=priceEnd?fmtFullDate(priceEnd):"";
+if(liveDirectConnected()&&priceEnd===today){
+var pub=ui.liveRelayPubErr
+?("手機同步失敗："+ui.liveRelayPubErr+"。修好前手機停在最後報價時刻。")
+:(syncConfigured()
+?"即時價同步給手機中（約每 10–30 秒，經私人倉庫轉送；手機也要設定同一組共用資料庫）。"
+:"尚未設定共用資料庫，手機收不到這台的即時價（兩台設定同一組共用資料庫後自動轉送）。");
+return {kind:"direct",fresh:true,
+text:"富邦即時連線中・現價為今天盤中即時價"+
+(clock?"（最後更新 "+clock+"，每 3 秒更新）":"")+"。"+pub};
+}
+if(liveDirectConnected())
+return {kind:"direct-wait",fresh:false,
+text:"富邦即時連線中，但今天還沒收到成交報價：現價停在 "+
+(dateTxt||"最後已知日")+" 的價格，等今天第一筆報價進來就更新。"};
+if(ui.rtConnected&&!ui.rtWsConnected)
+return {kind:"reconnect",fresh:false,
+text:"橋接已連、富邦即時行情斷線重連中：現價停在最後收到的報價"+
+(dateTxt?"（"+dateTxt+(clock?" "+clock:"")+"）":"")+
+"，不是盤中即時價。"};
+if(liveRelayFresh()&&priceEnd===today)
+return {kind:"relay",fresh:true,
+text:"電腦即時價同步中・現價為今天盤中價（最後報價 "+
+(clock||"—")+"，經私人倉庫轉送，約每 10–30 秒更新，不是逐秒）。"};
+if(ui.liveRelayAt&&(!priceEnd||!ui.liveRelayQuoteDate||
+priceEnd<=ui.liveRelayQuoteDate))
+return {kind:"relay-stale",fresh:false,
+text:"非即時・現價停在最後報價時刻 "+
+(ui.liveRelayQuoteDate?fmtFullDate(ui.liveRelayQuoteDate)+" ":"")+
+(clock||"")+"，之後沒有收到電腦的新報價"+
+"（電腦頁面或橋接可能已關閉）。電腦重新連上橋接後，這台會自動接著更新。"};
+if(!syncConfigured())
+return {kind:"nosync",fresh:false,
+text:"非即時・現價為 "+(dateTxt||"最後已知日")+" 的價格。"+
+"這台還沒設定共用資料庫，收不到電腦的即時價；手機連不到電腦橋接"+
+"（橋接只連得到電腦自己），要先在兩台設定同一組共用資料庫，"+
+"電腦連上橋接後即時價會自動轉送過來。"};
+if(ui.liveRelayErr)
+return {kind:"relay-err",fresh:false,
+text:"非即時・現價為 "+(dateTxt||"最後已知日")+" 的價格。"+
+ui.liveRelayErr};
+return {kind:"close",fresh:false,
+text:"非即時・現價為 "+(dateTxt||"最後已知日")+" 的價格，"+
+"正在等電腦上傳即時價（電腦需開著 W Pro 並連上富邦橋接）。"};
+}
+function liveRelayPayload(connected){
+var quotes={}, latest=null;
+Object.keys(ui.apiQuotes||{}).forEach(function(sym){
+var q=ui.apiQuotes[sym];
+if(!q||!q.realtime||!(q.close>0)||!q.date) return;
+quotes[sym]={date:q.date,close:q.close,
+referencePrice:q.referencePrice||null,
+prevClose:q.prevClose||null,
+changePercent:(q.changePercent!=null&&isFinite(q.changePercent))
+?q.changePercent:null,
+rows:(q.rows||[]).slice(-3)};
+if(!latest||q.date>latest) latest=q.date;
+});
+if(!Object.keys(quotes).length) return null;
+return {version:1,updatedAt:Date.now(),
+quoteAt:ui.rtLastAt||Date.now(),quoteDate:latest,
+connected:!!connected,quotes:quotes};
+}
+/* 電腦版上傳即時價快照到私人倉庫；公開倉庫先擋下
+   （verifyPrivateRepo），價格沒變不重寫、只補心跳。 */
+function publishLiveRelay(connected,force){
+if(!syncConfigured()||ui.dbSyncBusy||ui.liveRelayPublishing)
+return Promise.resolve(false);
+var now=Date.now();
+if(!force&&ui.liveRelayPublishedAt&&
+now-ui.liveRelayPublishedAt<LIVE_RELAY_PUBLISH_MS)
+return Promise.resolve(false);
+var payload=liveRelayPayload(connected);
+if(!payload) return Promise.resolve(false);
+var sig=JSON.stringify(payload.quotes)+"|"+(!!connected);
+if(!force&&sig===ui.liveRelayPublishedSig&&
+ui.liveRelayPublishedAt&&
+now-ui.liveRelayPublishedAt<LIVE_RELAY_HEARTBEAT_MS)
+return Promise.resolve(false);
+ui.liveRelayPublishing=true;
+var verify=(ui.liveRelayVerifiedAt&&
+now-ui.liveRelayVerifiedAt<10*60*1000)
+?Promise.resolve()
+:verifyPrivateRepo(true).then(function(){
+ui.liveRelayVerifiedAt=Date.now(); });
+return verify.then(function(){
+return ghPutRepoFile(LIVE_RELAY_FILE,
+new TextEncoder().encode(JSON.stringify(payload)),
+"W Pro 即時價同步（手機轉送）");
+}).then(function(){
+ui.liveRelayPublishing=false;
+ui.liveRelayPublishedAt=Date.now();
+ui.liveRelayPublishedSig=sig;
+if(ui.liveRelayPubErr){ ui.liveRelayPubErr="";
+if(ui.tab==="holdings"||ui.tab==="report") renderContent(); }
+return true;
+}).catch(function(e){
+ui.liveRelayPublishing=false;
+var msg=syncErrorText(e);
+if(ui.liveRelayPubErr!==msg){ ui.liveRelayPubErr=msg;
+if(ui.tab==="holdings"||ui.tab==="report") renderContent(); }
+return false;
+});
+}
+/* 手機版套用電腦轉送的即時價：走同一套 applyRtQuotes，
+   持股／報告／抽屜同一口徑；比本機更新的報價才蓋。 */
+function applyLiveRelayPayload(payload){
+if(!payload||payload.version!==1||!payload.quotes||
+!(payload.updatedAt>0)) return false;
+if(ui.rtConnected) return false;
+ui.liveRelayHeartbeatAt=payload.updatedAt;
+ui.liveRelayConnected=!!payload.connected;
+ui.liveRelayQuoteDate=payload.quoteDate||null;
+ui.liveRelayAt=payload.quoteAt||payload.updatedAt;
+ui.liveRelayErr="";
+var changed=false;
+if(payload.updatedAt>(ui.liveRelayAppliedAt||0)){
+var localAt=ui.apiQuotesAt||0;
+var latestLocal=(typeof apiLatestDate==="function")
+?apiLatestDate():null;
+var newerDate=!!(payload.quoteDate&&
+(!latestLocal||payload.quoteDate>latestLocal));
+if(newerDate||payload.updatedAt>=localAt-5000){
+var quotes={};
+Object.keys(payload.quotes).forEach(function(sym){
+var q=payload.quotes[sym]||{};
+quotes[sym]={price:q.close,date:q.date,
+referencePrice:q.referencePrice,
+previousClose:q.prevClose,
+changePercent:q.changePercent,rows:q.rows};
+});
+changed=applyRtQuotes(quotes,
+{source:"電腦同步即時價",at:ui.liveRelayAt,relay:true});
+ui.liveRelayAppliedAt=payload.updatedAt;
+}
+}
+var freshNow=liveRelayFresh();
+var freshChanged=freshNow!==!!ui.liveRelayFreshShown;
+ui.liveRelayFreshShown=freshNow;
+if((changed||freshChanged)&&!rtTyping()&&
+(ui.tab==="holdings"||ui.tab==="report")){
+renderContent(); renderSidebar();
+}
+if(changed&&stockPanelState.sym){
+var spPanel=document.getElementById("stockPanel");
+var spQ=ui.apiQuotes[stockPanelState.sym];
+if(spPanel&&spPanel.classList.contains("on")&&spQ&&
+(stockPanelState.liveShownPrice!==spQ.close||
+stockPanelState.liveShownDate!==spQ.date)){
+stockPanelState.liveShownPrice=spQ.close;
+stockPanelState.liveShownDate=spQ.date;
+spRerenderPrice();
+}
+}
+return changed;
+}
+function pollLiveRelay(){
+if(!syncConfigured()||ui.rtConnected||ui.liveRelayPolling)
+return Promise.resolve(false);
+if(typeof document!=="undefined"&&document.hidden)
+return Promise.resolve(false);
+ui.liveRelayPolling=true;
+return ghGetRepoFileBytes(LIVE_RELAY_FILE).then(function(bytes){
+ui.liveRelayPolling=false;
+var payload=null;
+try{ payload=JSON.parse(new TextDecoder().decode(bytes)); }
+catch(e){}
+if(!payload) throw new Error("即時價同步檔格式不對，請在電腦重新連上橋接。");
+return applyLiveRelayPayload(payload);
+}).catch(function(e){
+ui.liveRelayPolling=false;
+var msg=(e&&e.status===404)
+?"電腦還沒上傳即時價：電腦需開著 W Pro、連上富邦橋接，並設定同一組共用資料庫，手機才收得到盤中價。"
+:("同步電腦即時價失敗："+syncErrorText(e));
+if(ui.liveRelayErr!==msg){ ui.liveRelayErr=msg;
+if(ui.tab==="holdings"||ui.tab==="report") renderContent(); }
+return false;
+});
+}
+var liveRelayTimer=null;
+function startLiveRelay(){
+if(liveRelayTimer){ pollLiveRelay(); return; }
+pollLiveRelay();
+liveRelayTimer=setInterval(pollLiveRelay,LIVE_RELAY_POLL_MS);
+/* 手機切到背景時計時器會被系統暫停，回前景立刻補抓，
+   不等下一個 10 秒、也不把背景期間的舊價當現在。 */
+document.addEventListener("visibilitychange",function(){
+if(!document.hidden) pollLiveRelay();
+});
+window.addEventListener("pageshow",function(){ pollLiveRelay(); });
+window.addEventListener("focus",function(){ pollLiveRelay(); });
+}
+
 function holdingsHTML(st){
 if(!st.holdings.length){
 var siMeta=st.backtestMeta;
@@ -11373,10 +11658,18 @@ var best=withRet.length?withRet.reduce(function(a,r){
 return r.mapRet>a.mapRet?r:a;}):null;
 var periodLabel=(HOLD_PERIODS.filter(function(x){
 return x[0]===period;})[0]||["",""])[1];
+var liveStatus=livePriceStatus(priceEnd);
 var bigLabel=period==="d1"
-?(ui.rtConnected&&ui.rtWsConnected&&priceEnd===dateStr(new Date())
+?(liveStatus.kind==="direct"
   ?"加權漲跌・富邦即時價（"+fmtShortDate(priceEnd)+"，每 3 秒更新）"
-  :"加權漲跌・最新一日（資料到 "+(priceEnd?fmtShortDate(priceEnd):"—")+" 收盤）")
+  :(liveStatus.kind==="relay"
+    ?"加權漲跌・電腦同步即時價（"+fmtShortDate(priceEnd)+
+      "，最後報價 "+rtClock(ui.liveRelayAt)+"）"
+    :(priceEnd===dateStr(new Date())
+      ?"加權漲跌・今天最後報價（非即時，停在 "+
+        ((ui.liveRelayAt||ui.apiQuotesAt)
+          ?rtClock(ui.liveRelayAt||ui.apiQuotesAt):"—")+"）"
+      :"加權漲跌・最新一日（資料到 "+(priceEnd?fmtShortDate(priceEnd):"—")+" 收盤）")))
 :(period==="cum"?"進場以來加權報酬":"期間加權報酬（"+periodLabel+"）");
 var histLoading=ui.holdHistLoading&&
 Object.keys(ui.holdHistLoading).length>0;
@@ -11445,7 +11738,7 @@ var mapSection='<section class="block">'+assetSummary+
 :'<span class="hm-tag">'+daysTo+' 天後換股</span>'):"")+
 (priceEnd&&data.endDate&&priceEnd>data.endDate
 ?'<span class="hm-tag">最新價已更新・回測期末 '+fmtShortDate(data.endDate)+'</span>':"")+
-(ui.rtConnected?(ui.rtWsConnected?'<span class="hm-tag">富邦即時連線中・每 3 秒更新</span>':'<span class="hm-tag">橋接已連・富邦即時重連中，價格可能不是即時</span>'):"")+
+
 '<span style="margin-left:auto;display:inline-flex;gap:8px;flex-wrap:wrap">'+
 '<button type="button" class="hm-share" id="logoOptBtn" aria-pressed="'+
 (stockLogoOptedIn()?"true":"false")+
@@ -11456,6 +11749,8 @@ var mapSection='<section class="block">'+assetSummary+
 '<button type="button" class="hm-share" id="holdShareBtn">'+
 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>'+
 '分享</button></span></div>'+
+'<div class="live-status-line'+(liveStatus.fresh?"":" stale")+
+'" role="status">'+esc(liveStatus.text)+'</div>'+
 '<div class="hm-summary"><div><div class="hm-big num '+cls(weighted)+'">'+
 (weighted!=null?fmtPct(weighted,2):"—")+'</div>'+
 '<div class="hm-big-label">'+esc(bigLabel)+'</div>'+
@@ -11534,7 +11829,12 @@ line2=esc(h.cost!=null?"成本價 "+fmtNum(h.cost,2)+"・":"")+
 "現價 "+priceTxt+esc(daysTxt);
 title2="匯入持股沒有進場日／訊號日，盈虧以成本價為基準";
 }
-if(r.priceDate) title2+="・現價為 "+r.priceDate+" 收盤";
+if(r.priceDate){
+var aq2=ui.apiQuotes&&ui.apiQuotes[h.symbol];
+title2+="・現價為 "+r.priceDate+
+((aq2&&aq2.realtime&&aq2.date===r.priceDate)
+?" 盤中價（"+esc(aq2.source||"即時行情")+"）":" 收盤");
+}
 if(r.dayChg!=null) title2+="・當日漲跌 "+fmtPct(r.dayChg,2)+
 (r.prevClose!=null?"（以昨收／參考價 "+fmtNum(r.prevClose,2)+" 計）":"")+
 (dayLimitCls(r.dayChg)==="limit-up"?"・漲停"
@@ -34254,7 +34554,7 @@ var auxDbReady=Promise.all([
   loadDirectorDbMeta().then(function(){ renderAll(); renderDirectorSummary(); renderDbStatusOverview(); }),
   loadDividendDbMeta().then(function(){ renderAll(); renderDividendSummary(); renderDbStatusOverview(); })
 ]);
-loadApiQuotes().then(function(){ renderAll(); });
+loadApiQuotes().then(function(){ renderAll(); startLiveRelay(); });
 loadPriceDbMeta().then(function(){ renderAll(); renderPriceSummary();
   if(isWatchTab(ui.tab)||ui.tab==="reports"||ui.tab==="manager") ensureMarketData();
   ensurePaperPrices(paperNeededSymbols());
