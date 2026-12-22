@@ -2609,7 +2609,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-12">2026.12.23-12</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-14">2026.12.23-14</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2641,7 +2641,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-12">2026.12.23-12</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-14">2026.12.23-14</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -6312,6 +6312,165 @@ function leadingGapMonths(st,m){
   return {start:start,firstBuy:firstBuy,
     months:Math.round(days/30.4375),days:Math.round(days)};
 }
+/* 前段空白逐條件查核（King 2026-12-23 截圖追問「2015 年都
+   沒有任何買進訊號？」）：只寫「常見原因是資料涵蓋不足」
+   回答不了到底卡在哪。回測跑完發現第一個有符合股票的
+   訊號日離開始日很遠時，逐個進場條件單獨掃全市場在
+   「開始日到第一個符合日」這段的通過情形：每個條件
+   前段通過幾檔次、最早哪天有股票通過。某條件前段
+   通過 0 檔次、到第一個符合日才第一次通過，就是它
+   把前段全擋掉（多半是該條件的資料那幾年沒接上，
+   例如月營收資料最早只到某年某月）；全部條件前段都
+   有股票通過、只是交集為 0，才是條件組合太嚴。
+   收集器與串流／合成測試共用同一份判定（stockSignalSeries
+   單條件版），數字與正式回測同口徑。 */
+function leadingGapDiagCollector(items,windowDatesInt){
+  var gapCount=Math.max(0,windowDatesInt.length-1);
+  var stats=items.map(function(it){
+    var isLiq=it.id==="liquidityTop50"||it.id==="liquidityTop70";
+    return {id:it.id,label:it.label,note:it.note||"",
+      evalBefore:0,passBefore:0,firstPass:null,
+      /* 流動性是相對排名：先收集每個訊號日全市場流動性值，
+         finish 時照正式回測同一百分位門檻判定通過，
+         不可有值就算通過 */
+      liqByK:isLiq?windowDatesInt.map(function(){ return []; }):null,
+      liqPct:isLiq?(((it.cfg1&&it.cfg1.liquidityPct)!=null
+        ?it.cfg1.liquidityPct
+        :(it.id==="liquidityTop50"?50:70))/100):null}; });
+  return {
+    addStock:function(stock){
+      if(!stock||stock.symbol==="0050") return;
+      items.forEach(function(it,ii){
+        if(!it.cfg1) return;
+        var sig=stockSignalSeries(stock,it.cfg1,windowDatesInt);
+        var s=stats[ii];
+        for(var k=0;k<sig.length;k++){
+          var x=sig[k];
+          if(!x) continue;
+          if(s.liqByK){
+            if(x.liq!=null&&isFinite(x.liq))
+              s.liqByK[k].push(x.liq);
+            continue;
+          }
+          if(k<gapCount){ s.evalBefore++;
+            if(x.pass) s.passBefore++; }
+          if(x.pass&&(!s.firstPass||
+              windowDatesInt[k]<s.firstPass))
+            s.firstPass=windowDatesInt[k];
+        }
+      });
+    },
+    finish:function(){
+      stats.forEach(function(s){
+        if(!s.liqByK) return;
+        for(var k=0;k<s.liqByK.length;k++){
+          var vals=s.liqByK[k].slice()
+            .sort(function(a,b){ return a-b; });
+          if(!vals.length) continue;
+          var threshold=vals[Math.floor(
+            (1-s.liqPct)*(vals.length-1))];
+          var passN=vals.filter(function(v){
+            return v>=threshold; }).length;
+          if(k<gapCount){ s.evalBefore+=vals.length;
+            s.passBefore+=passN; }
+          if(passN>0&&(!s.firstPass||
+              windowDatesInt[k]<s.firstPass))
+            s.firstPass=windowDatesInt[k];
+        }
+        s.liqByK=null;
+      });
+      return {windowStart:windowDatesInt.length?
+          intToDateStr(windowDatesInt[0]):null,
+        windowEnd:windowDatesInt.length?
+          intToDateStr(windowDatesInt[windowDatesInt.length-1]):null,
+        signalDays:gapCount,
+        conds:stats.map(function(s){
+          return {id:s.id,label:s.label,note:s.note,
+            evalBefore:s.evalBefore,passBefore:s.passBefore,
+            firstPass:s.firstPass?intToDateStr(s.firstPass):null};
+        })};
+    }
+  };
+}
+/* 查核結果白話一句：直接回答卡在哪個條件，不用猜的 */
+function leadingGapDiagText(diag){
+  if(!diag||!diag.conds||!diag.conds.length) return "";
+  /* 卡住的條件：第一個符合日之前通過 0 檔次，或最早
+     有股票通過已經是視窗開始半年之後（卡住的條件先
+     通過、交集幾天後才出現時，前段通過不會是 0，
+     只看通過數會漏掉它） */
+  var blockers=diag.conds.filter(function(c){
+    if(!(c.evalBefore>0)) return false;
+    if(c.passBefore===0) return true;
+    if(!c.firstPass||!diag.windowStart) return false;
+    return (Date.parse(c.firstPass)-
+      Date.parse(diag.windowStart))/86400000>=180; });
+  /* 前段完全沒有可評估資料的條件：資料缺失／無法判定，
+     不可混進「每個條件都有通過、只是組合太嚴」 */
+  var noEval=diag.conds.filter(function(c){
+    return !(c.evalBefore>0); });
+  var parts=[];
+  if(blockers.length){
+    /* 資料涵蓋能證明時才下定論：月營收條件卡住且月營收
+       資料最早月份晚於查核視窗起點，就是涵蓋問題；
+       否則只說最可能，並保留條件本身無股票符合的可能 */
+    var cov0=diag.coverage||null;
+    var revProven=cov0&&cov0.revFirst&&diag.windowStart&&
+      blockers.some(function(c){
+        return ["revMom","revYoy","revNewHigh","revStreak",
+          "sortRevYoy","sortRevYoy3m"].indexOf(c.id)>=0; })&&
+      cov0.revFirst>ymdIntFromStr(diag.windowStart)/100;
+    parts.push("逐條件查核卡在「"+
+      blockers.map(function(c){ return c.label; }).join("」、「")+
+      "」："+blockers.map(function(c){
+        return "「"+c.label+"」在第一個符合日之前全市場評估 "+
+          fmtNum(c.evalBefore)+" 檔次、只通過 "+
+          fmtNum(c.passBefore)+" 檔次"+
+          (c.firstPass?"，最早有股票通過是 "+
+            fmtFullDate(c.firstPass):"，整段都沒有股票通過");
+      }).join("；")+"。"+
+      (revProven
+        ?"月營收資料最早只到 "+ymText(cov0.revFirst)+
+         "，之前的月份沒有資料、直接判不符合，所以整段"+
+         "沒有買進訊號，是資料涵蓋問題，不是市場那幾年"+
+         "真的沒有股票符合"
+        :"最可能是這個條件要的資料在前段年份沒有接上"+
+         "（缺資料直接判不符合）；若下方資料涵蓋顯示那幾年"+
+         "有資料，就是這個條件那段期間真的沒有股票符合，"+
+         "把這段查核截圖給助理看再往下查"));
+  }else if(!noEval.length){
+    parts.push("逐條件查核：每個進場條件在前段都有股票單獨"+
+      "通過（"+diag.conds.map(function(c){
+        return c.label+" 通過 "+fmtNum(c.passBefore)+" 檔次";
+      }).join("、")+"），但全部條件同一天同時符合的交集"+
+      "一直是 0，是條件組合太嚴，不是資料沒接上");
+  }
+  if(noEval.length)
+    parts.push("「"+noEval.map(function(c){
+        return c.label; }).join("」、「")+
+      "」在前段完全沒有可評估資料（評估 0 檔次"+
+      (noEval.some(function(c){ return c.note; })
+        ?"；"+noEval.filter(function(c){ return c.note; })
+          .map(function(c){ return c.label+"："+c.note; })
+          .join("；"):"")+
+      "），屬資料缺失、無法判定，不可當成條件太嚴");
+  var cov=diag.coverage||null;
+  if(cov){
+    var covParts=[];
+    if(cov.priceFirst) covParts.push("股價資料最早 "+
+      fmtFullDate(cov.priceFirst)+"（"+fmtNum(cov.priceCount||0)+" 檔）");
+    if(cov.revFirst) covParts.push("月營收資料 "+
+      ymText(cov.revFirst)+" 至 "+ymText(cov.revLast)+
+      "（"+fmtNum(cov.histCount||0)+" 檔）");
+    else if(cov.histCount!=null)
+      covParts.push("歷史基本面 "+fmtNum(cov.histCount)+" 檔、無月營收");
+    if(covParts.length)
+      parts.push("這台裝置目前資料涵蓋："+covParts.join("、")+
+        "；和電腦那台對不上時，先在電腦開 W Pro 等資料庫"+
+        "同步完成，再回手機重跑");
+  }
+  return parts.join("。")+"。";
+}
 function monthlyHTML(st,m){
   var amts=monthlyTradeAmounts(st,m);
   var liveNote=reportLiveShortNote(st);
@@ -6370,6 +6529,8 @@ function monthlyHTML(st,m){
           effAnn=Math.pow((amts.capital+amts.total.gain)/
             amts.capital,1/yrs)-1;
       }
+      var diagTxt=(meta2&&meta2.leadingGapDiag)
+        ?leadingGapDiagText(meta2.leadingGapDiag):"";
       reconNote+='<p class="small" style="color:var(--red-dark);font-weight:700">'+
         '⚠ 前段空白查核：'+
         amts.monthsList[0].replace("-"," 年 ")+' 月至 '+
@@ -6378,17 +6539,18 @@ function monthlyHTML(st,m){
         firstCountKey.replace("-"," 年 ")+' 月（每月照賣出月份歸月'+
         (firstBuy?'，第一筆買進 '+fmtFullDate(firstBuy):'')+
         '）。每月金額加總本身正確，但這段期間策略沒有成交，'+
-        '不能當成那幾年已驗證過這組條件。常見原因是基本面條件'+
-        '要的歷史資料還沒涵蓋到那幾年（例如月營收年增要去年同月、'+
-        '稅後淨利成長要連續 8 季，缺資料的股票直接判不符合），'+
-        '也可能是條件太嚴真的沒訊號。'+
+        '不能當成那幾年已驗證過這組條件。'+
+        (diagTxt?esc(diagTxt)
+          :'常見原因是基本面條件要的歷史資料還沒涵蓋到那幾年'+
+           '（例如月營收年增要去年同月、稅後淨利成長要連續 8 季，'+
+           '缺資料的股票直接判不符合），也可能是條件太嚴真的沒訊號。')+
         (meta2&&meta2.firstEligibleDate
           ?'這次回測第一個有符合股票的訊號日是 '+
            fmtFullDate(meta2.firstEligibleDate)+'，之前 '+
            fmtNum(meta2.leadingZeroEligibleRebalances||0)+
-           ' 次換股符合檔數都是 0。'
-          :'重跑一次回測會記錄第一個有符合股票的訊號日，'+
-           '可分清是資料涵蓋不足還是條件太嚴。')+
+           ' 個訊號日符合檔數都是 0。'
+          :'重跑一次回測會逐條件查核前段空白，'+
+           '直接指出卡在哪個條件、那個條件的資料涵蓋到哪。')+
         '全期間年化含這段空手期、會被稀釋'+
         (effAnn!=null
           ?'；只算第一筆買進之後到期末，年化約 '+fmtPct(effAnn)+
@@ -6397,6 +6559,79 @@ function monthlyHTML(st,m){
           :'')+
         '。要看乾淨的長期間成績，請補抓更早的基本面資料，'+
         '或把回測開始日改到資料涵蓋之後再重跑。</p>';
+    })();
+    /* 長抱查核（King 2026-12-23：不定期換股＋8%停損，
+       回測卻 2015 只買一次到今天才賣）：抱超過一年的
+       持股逐筆寫期間最低／最高離進場價多遠，證明出場
+       逐日檢查過只是沒觸發（價格卡在停損與停利之間、
+       時間停損要報酬低於門檻才觸發）；資料結束出場與
+       資料斷層另外明說，不讓人猜是不是程式沒檢查。
+       舊紀錄沒有查核欄位時，至少列出抱超過一年的
+       持有中持股並請重跑。 */
+    (function(){
+      var meta3=st.backtestMeta||null;
+      var lh=(meta3&&meta3.longHolds)||[];
+      var dee=(meta3&&meta3.dataEndExits)||[];
+      var lg=(meta3&&meta3.longGapHolds)||[];
+      if(dee.length)
+        reconNote+='<p class="small" style="font-weight:700">'+
+          '股價資料結束出場 '+fmtNum(dee.length)+' 筆：'+
+          dee.slice(0,5).map(function(x){
+            return esc((x.name||x.symbol)+" "+x.symbol)+
+              '（最後K線 '+fmtFullDate(x.lastBarDate)+
+              '，之後無資料，以最後收盤 '+
+              fmtPrice(x.exitPrice)+' 出場）'; }).join("；")+
+          (dee.length>5?"；等共 "+fmtNum(dee.length)+" 筆":"")+
+          '。這類股票下市／停牌未復牌或資料抓取中斷，不再拿最後價格凍結抱到期末。</p>';
+      if(lg.length)
+        reconNote+='<p class="small" style="font-weight:700">'+
+          '持股期間資料斷層 '+fmtNum(lg.length)+' 次：'+
+          lg.slice(0,5).map(function(x){
+            return esc((x.name||x.symbol)+" "+x.symbol)+
+              '（'+fmtFullDate(x.gapFrom)+' 至 '+
+              fmtFullDate(x.gapTo)+' 共 '+fmtNum(x.gapDays)+
+              ' 天無K線）'; }).join("；")+
+          '。斷層期間停牌／缺資料賣不掉，出場只能等復牌第一根K，不是程式沒檢查停損。</p>';
+      if(lh.length){
+        var stopTxt=meta3&&meta3.stopLoss>0?
+          '停損觸發在進場價 '+(meta3.stopLossNetCap>0?
+            '含成本淨賠 '+meta3.stopLossNetCap+'% 處':
+            '-'+meta3.stopLoss+'% 處'):"";
+        var takeTxt=meta3&&meta3.takeProfit>0?
+          '、停利觸發在 +'+meta3.takeProfit+'% 處':"";
+        var timeTxt=meta3&&meta3.timeStopDays>0?
+          '、時間停損要持有達 '+meta3.timeStopDays+
+          ' 天且報酬低於 '+meta3.timeStopReturn+'% 才觸發':"";
+        reconNote+='<p class="small" style="font-weight:700">'+
+          '長抱查核：'+fmtNum(lh.length)+' 筆抱超過一年'+
+          (stopTxt||takeTxt||timeTxt?
+            '（'+stopTxt+takeTxt+timeTxt+'）':"")+'：'+
+          lh.slice(0,5).map(function(x){
+            return esc((x.name||x.symbol)+" "+x.symbol)+
+              ' '+fmtFullDate(x.entryDate)+' 買 '+fmtPrice(x.entryPrice)+
+              (x.open?'，抱到現在共 '+fmtNum(x.holdDays)+' 天未賣':
+                '，'+fmtFullDate(x.exitDate)+' 賣 '+fmtPrice(x.exitPrice)+
+                '（'+esc(x.reason||"")+'），共抱 '+fmtNum(x.holdDays)+' 天')+
+              '；期間最低 '+(x.minLowPct>=0?"+":"")+x.minLowPct+
+              '%、最低收盤 '+(x.minClosePct>=0?"+":"")+x.minClosePct+
+              '%、最高收盤 +'+x.maxClosePct+'%';
+          }).join("；")+
+          (lh.length>5?"；等共 "+fmtNum(lh.length)+" 筆":"")+
+          '。出場條件逐日檢查過，價格一直卡在停損與停利之間、'+
+          '收盤也沒跌到時間停損門檻以下，所以沒觸發；'+
+          '想避免抱太久，可加最長持有上限或收緊時間停損門檻再重跑。</p>';
+      }else if(!meta3||!meta3.longHolds){
+        var oldLong=(st.holdings||[]).filter(function(h){
+          return h.entryDate&&
+            (Date.now()-Date.parse(h.entryDate))>365*86400000; });
+        if(oldLong.length)
+          reconNote+='<p class="small" style="font-weight:700">'+
+            '長抱查核：持有中有 '+fmtNum(oldLong.length)+
+            ' 檔買進超過一年（最早 '+fmtFullDate(oldLong[0].entryDate)+
+            '）。這份是舊紀錄、沒有期間最低／最高查核欄位，'+
+            '重跑一次回測會逐筆列出出場離觸發價多遠，'+
+            '並把股價資料已結束的持股改以最後K線出場。</p>';
+      }
     })();
     var closedN=amts.total.closed, openN=amts.total.open;
     if(openN>0&&closedN===0&&amts.monthsList.length>12){
@@ -7472,6 +7707,11 @@ function rulesBarHTML(st){
   var r=researchOf(st), p=st.params, meta=st.backtestMeta;
   var conds=r.conditions.map(function(c){ return condLabel(c,p); });
   var hasKey=r.conditions.some(function(c){ return c.id==="keyCandle"; });
+  /* 出場條件在停損/利頁籤選時，舊出場參數已清掉（stopLoss
+     等為 0），白話規則不可因此誤寫「沒有固定出場、持有到
+     期末」（King 2026-12-23 截圖：條件有時間停損／風報比，
+     白話卻寫沒有固定出場，與 8% 停損矛盾） */
+  var hasExitCond=exitCondsOf(r.conditions).length>0;
   var plain;
   if(conds.length){
     plain="白話規則："+(p.rebalance==="daily"?"不定期（逐日訊號）：每個交易日收盤檢查條件，符合且有空位就進場，不等換股日，挑符合「":freqLabel(p.rebalance)+"選股，挑符合「")+conds.join("、")+
@@ -7484,7 +7724,8 @@ function rulesBarHTML(st){
       (p.trailingStop?"；移動停利 "+p.trailingStop+"%"+
         (p.trailingArm?"（漲到 +"+p.trailingArm+"% 後啟動）":""):"")+
       (timeStopText(p)?"；"+timeStopText(p):"")+
-      (!hasKey&&!p.stopLoss&&!p.trailingStop&&!p.exitBelowQuarter&&!timeStopText(p)?(p.rebalance==="daily"?"；沒有固定出場，進場後持有到期末、空位才遞補新訊號":"；沒有固定停損，靠換股淘汰"):"")+"。"+
+      (hasExitCond?"；出場照上面停損/利條件逐日檢查，任一觸發就賣、不等換股日，賣出後空位才遞補新訊號":"")+
+      (!hasKey&&!hasExitCond&&!p.stopLoss&&!p.trailingStop&&!p.exitBelowQuarter&&!timeStopText(p)?(p.rebalance==="daily"?"；沒有固定出場，進場後持有到期末、空位才遞補新訊號":"；沒有固定停損，靠換股淘汰"):"")+"。"+
       (isOldSizingMeta(meta)?"（舊紀錄已依每筆 1,000 股顯示，淨值曲線重跑回測後更新。）":"");
   }else if(st.oos){
     plain="白話規則：每月底比較 00631L 與 2330 的 126 日動量，持有較強且站上 200 日均線者，兩者都不符合時退守 0050。";
@@ -13285,7 +13526,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-12";
+var APP_VERSION="2026.12.23-14";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -15237,10 +15478,13 @@ function fixedParamReportHTML(st){
           ?'（第一個有符合股票的訊號日 '+
            esc(fmtFullDate(meta3.firstEligibleDate))+'，之前 '+
            fmtNum(meta3.leadingZeroEligibleRebalances||0)+
-           ' 次換股符合檔數都是 0）'
-          :'')+
-        '。常見原因是基本面歷史資料還沒涵蓋到前段年份、'+
-        '缺資料直接判不符合，也可能是條件太嚴沒訊號；'+
+           ' 個訊號日符合檔數都是 0）'
+          :'')+'。'+
+        ((meta3&&meta3.leadingGapDiag)
+          ?esc(leadingGapDiagText(meta3.leadingGapDiag))
+          :'常見原因是基本面歷史資料還沒涵蓋到前段年份、'+
+           '缺資料直接判不符合，也可能是條件太嚴沒訊號；'+
+           '重跑一次回測會逐條件查核、直接指出卡在哪個條件。')+
         '全期間年化含這段空手期、會被稀釋，不能講成從 '+
         esc(fmtFullDate(gap.start))+' 起就驗證過這組條件。'+
         '補抓更早的基本面資料，或把回測開始日改到資料涵蓋'+
@@ -22031,6 +22275,258 @@ function riskRewardSyntheticTest(){
   });
 }
 window.__wproRiskRewardTest=riskRewardSyntheticTest;
+/* 合成測試（King 2026-12-23：不定期＋8%停損卻 2015
+   只買一次抱到今天）：四情境真跑引擎——跌破停損要賣、
+   價格卡在停損停利之間長抱要有查核紀錄、股價資料
+   中途結束要以最後K出場不再凍結、資料斷層復牌要記錄。 */
+function longHoldSyntheticTest(){
+  function mkDates(y0,y1){
+    var dates=[],d=new Date(y0,0,1);
+    while(d<new Date(y1,0,1)){
+      if(d.getDay()!==0&&d.getDay()!==6)
+        dates.push(d.getFullYear()*10000+(d.getMonth()+1)*100+
+          d.getDate());
+      d.setDate(d.getDate()+1);
+    }
+    return dates;
+  }
+  function mk(symbol,dates,fn,vol){
+    var c=[],o=[],h=[],l=[],v=[];
+    dates.forEach(function(dt,i){
+      var p=fn(i,dt);
+      c.push(p); o.push(p); h.push(p*1.002); l.push(p*0.998);
+      v.push(vol||5000000);
+    });
+    return {symbol:symbol,name:symbol,dates:dates.slice(),
+      c:c,o:o,h:h,l:l,v:v};
+  }
+  function run(name,mainDates,fn){
+    var dates=mkDates(2014,2027);
+    var cal=mk("0050",dates,function(i){
+      return 80*Math.pow(1.0002,i); },9000000);
+    var main=mk("1111",mainDates,fn);
+    var stocks=[cal,main].concat(
+      ["2222","3333","4444","5555","6666"].map(function(s){
+        return mk(s,dates,function(){ return 50; },100000); }));
+    var by={}; stocks.forEach(function(s){ by[s.symbol]=s; });
+    var conditions=["breakout","exSr","exTimeStop",
+      "exRiskReward"].map(function(id){ return {id:id}; });
+    var params=Object.assign(defaultParams(),{
+      start:"2015-01-01",end:"",capital:1000000,holdingsCount:1,
+      rebalance:"daily",stopLoss:0,takeProfit:0,
+      stopLossNetCap:0,trailingStop:0,trailingArm:0,
+      timeStopDays:0,exitBelowQuarter:false,exitModel:"",
+      exRrStop:8,riskRewardMultiple:2,exTimeDays:20,
+      exTimeReturn:0,srDays:20,srBufferPct:1,breakoutDays:20,
+      minClose:10});
+    var st={params:params,research:{conditions:conditions,chat:[]}};
+    var cfg=btConfig(st,{conditions:conditions,params:params});
+    return runBacktestCore({cfg:cfg,calendarStock:cal,
+      benchStock:cal,
+      universe:{stocks:stocks,bySymbol:by,calendarStock:cal},
+      maskStamp:"lh-"+name,abortCagr:null,
+      onProgress:function(){},
+      forEachStock:function(cb){
+        var ch=Promise.resolve();
+        stocks.forEach(function(s){
+          ch=ch.then(function(){ cb(s); }); });
+        return ch;
+      },
+      getStock:function(sym){
+        return Promise.resolve(by[sym]||null); }
+    }).then(function(res){ return {cfg:cfg,res:res}; });
+  }
+  function warm(i){ return 100+5*Math.sin(i/3); }
+  var all=mkDates(2014,2027);
+  return run("fall",all,function(i){
+      return i<300?warm(i):106*Math.pow(0.99,i-300); })
+  .then(function(a){
+    return run("flat",all,function(i){
+        return i<300?warm(i):111; })
+    .then(function(b){
+      return run("dataend",mkDates(2014,2017),function(i){
+          return i<300?warm(i):111; })
+      .then(function(c){
+        var gapDates=mkDates(2014,2017).concat(mkDates(2026,2027));
+        return run("gap",gapDates,function(i,dt){
+            return dt<20260000?(i<300?warm(i):111):80; })
+        .then(function(d){
+          function sells(r){ return r.res.trades.filter(
+            function(t){ return t.side==="sell"; }); }
+          var checks={};
+          checks.stopFiresOnFall=sells(a).length===1&&
+            /停損-8%/.test(sells(a)[0].reason)&&
+            sells(a)[0].date<"2016-01-01";
+          checks.flatBandLongHoldRecorded=
+            b.res.holdings.length===1&&
+            b.res.meta.longHolds.length===1&&
+            b.res.meta.longHolds[0].open===true&&
+            b.res.meta.longHolds[0].holdDays>3650&&
+            b.res.meta.longHolds[0].minLowPct>-8&&
+            b.res.meta.longHolds[0].maxClosePct<16;
+          checks.flatBandContinueReason=
+            /逐日檢查未觸發/.test(
+              b.res.holdings[0].continueReason||"");
+          checks.dataEndExitsAtLastBar=
+            c.res.holdings.length===0&&sells(c).length===1&&
+            /股價資料結束出場/.test(sells(c)[0].reason)&&
+            sells(c)[0].date<"2017-01-01"&&
+            c.res.meta.dataEndExits.length===1;
+          checks.gapRecordedAndSellsOnResume=
+            d.res.meta.longGapHolds.length>=1&&
+            sells(d).length===1&&
+            sells(d)[0].date>="2026-01-01";
+          var ok=Object.keys(checks).every(function(k){
+            return checks[k]; });
+          return {ok:ok,checks:checks,evidence:{
+            fall:sells(a)[0]||null,
+            flatLongHold:b.res.meta.longHolds[0]||null,
+            dataEnd:sells(c)[0]||null,
+            gap:d.res.meta.longGapHolds[0]||null,
+            gapSell:sells(d)[0]||null}};
+        });
+      });
+    });
+  });
+}
+window.__wproLongHoldTest=longHoldSyntheticTest;
+/* 合成測試（King 2026-12-23 追問「2015 年都沒有任何買進
+   訊號？」）：用他截圖那組條件（流動性嚴＋支撐壓力＋
+   時間停損＋風報比＋營收月增＋均線多頭＋成交量放大、
+   不定期換股）真跑引擎兩情境——月營收資料 2014 年起
+   齊全時，2015 年 1 月就要有買進（證明引擎沒有把
+   2015 年擋掉）；月營收資料 2016 年 8 月才開始時，
+   前段空白逐條件查核要抓到「營收月增」前段通過 0 檔次、
+   其他條件前段都有通過，報告才能直接寫卡在哪。 */
+function leadingGapSyntheticTest(){
+  function mkDates(y0,y1){
+    var dates=[],d=new Date(y0,0,1);
+    while(d<new Date(y1,0,1)){
+      if(d.getDay()!==0&&d.getDay()!==6)
+        dates.push(d.getFullYear()*10000+(d.getMonth()+1)*100+
+          d.getDate());
+      d.setDate(d.getDate()+1);
+    }
+    return dates;
+  }
+  function mkHist(revStartYM){
+    var revYM=[],rev=[],ym=revStartYM,amt=100000000;
+    while(ym<=201712){ revYM.push(ym); rev.push(amt);
+      amt*=1.01; ym=ymAdd(ym,1); }
+    return {revYM:new Int32Array(revYM),
+      rev:new Float64Array(rev),
+      valDates:new Int32Array(0),pe:new Float32Array(0),
+      yld:new Float32Array(0),pb:new Float32Array(0),
+      finDates:new Int32Array(0),finAvail:new Int32Array(0),
+      eps:new Float32Array(0),net:new Float64Array(0),
+      equity:new Float64Array(0)};
+  }
+  function mk(symbol,dates,base,vol,hist){
+    var c=[],o=[],h=[],l=[],v=[];
+    dates.forEach(function(dt,i){
+      var p=base*Math.pow(1.001,i);
+      c.push(p); o.push(p); h.push(p*1.002); l.push(p*0.998);
+      v.push(i%10===0?vol*3:vol);
+    });
+    return {symbol:symbol,name:symbol,dates:dates.slice(),
+      c:c,o:o,h:h,l:l,v:v,hist:hist||null};
+  }
+  var conditions=[{id:"liquidityTop50",value:50},
+    {id:"exSr"},{id:"exTimeStop"},{id:"exRiskReward"},
+    {id:"revMom",value:0},{id:"maBull"},{id:"volExpand"}];
+  var params=Object.assign(defaultParams(),{
+    start:"2015-01-01",end:"",capital:1000000,holdingsCount:2,
+    rebalance:"daily",stopLoss:0,takeProfit:0,
+    stopLossNetCap:0,trailingStop:0,trailingArm:0,
+    timeStopDays:0,exitBelowQuarter:false,exitModel:"",
+    liquidityDays:60,srDays:20,srBufferPct:1,
+    exTimeDays:20,exTimeReturn:0,exRrStop:8,
+    riskRewardMultiple:2,revMomMin:0,
+    maBullShort:5,maBullMid:20,maBullLong:60,
+    volExpandDays:20,volExpandMultiple:1.5,
+    rankDays:126,minClose:10});
+  var st={params:params,research:{conditions:conditions,chat:[]}};
+  function run(name,revStartYM){
+    var dates=mkDates(2014,2018);
+    var cal=mk("0050",dates,80,9000000,null);
+    var stocks=[cal].concat(
+      ["1111","2222","3333","4444","5555"].map(function(s,si){
+        return mk(s,dates,50+si*5,5000000,mkHist(revStartYM));
+      }));
+    var by={}; stocks.forEach(function(s){ by[s.symbol]=s; });
+    var cfg=btConfig(st,{conditions:conditions,params:params});
+    return runBacktestCore({cfg:cfg,calendarStock:cal,
+      benchStock:cal,
+      universe:{stocks:stocks,bySymbol:by,calendarStock:cal},
+      maskStamp:"lg-"+name,abortCagr:null,
+      onProgress:function(){},
+      forEachStock:function(cb){
+        var ch=Promise.resolve();
+        stocks.forEach(function(s){
+          ch=ch.then(function(){ cb(s); }); });
+        return ch;
+      },
+      getStock:function(sym){
+        return Promise.resolve(by[sym]||null); }
+    }).then(function(res){
+      return {cfg:cfg,res:res,stocks:stocks,cal:cal}; });
+  }
+  var prevHist=ui.hist;
+  ui.hist=Object.assign({},ui.hist||{},{count:5});
+  function restore(){ ui.hist=prevHist; }
+  return run("full",201401).then(function(a){
+    return run("late",201608).then(function(b){
+      /* 查核收集器：視窗＝開始日到第一個符合日 */
+      var calDates=b.cal.dates;
+      var startIdx=0;
+      while(calDates[startIdx]<20150101) startIdx++;
+      var eligInt=ymdIntFromStr(b.res.meta.firstEligibleDate);
+      var eligIdx=calDates.indexOf(eligInt);
+      var windowDatesInt=rebalanceIndices(calDates,"daily",
+        Math.max(startIdx,b.cfg.lookback||0),eligIdx)
+        .map(function(i){ return calDates[i]; });
+      var items=b.cfg.used.filter(function(cond){
+        return !isExitCondId(cond.id);
+      }).map(function(cond){
+        var cfg1=btConfig(st,{conditions:[cond]});
+        return {id:cond.id,label:condLabel(cond,params),
+          cfg1:cfg1.used.length?cfg1:null,note:""};
+      });
+      var collector=leadingGapDiagCollector(items,windowDatesInt);
+      b.stocks.forEach(function(s){ collector.addStock(s); });
+      var diag=collector.finish();
+      restore();
+      function firstBuy(r){
+        /* 交易紀錄顯示排序是新到舊，第一筆買進看 meta */
+        return r.res.meta.firstBuyDate||null;
+      }
+      var revDiag=diag.conds.filter(function(c){
+        return c.id==="revMom"; })[0];
+      var maDiag=diag.conds.filter(function(c){
+        return c.id==="maBull"; })[0];
+      var checks={};
+      checks.fullDataBuysIn2015=!!firstBuy(a)&&
+        firstBuy(a)<"2015-02-01";
+      checks.lateRevNoBuyBeforeOct2016=!!firstBuy(b)&&
+        firstBuy(b)>="2016-10-01";
+      checks.diagFindsRevMomBlocker=!!revDiag&&
+        revDiag.evalBefore>0&&
+        revDiag.passBefore<revDiag.evalBefore/10&&
+        !!revDiag.firstPass&&revDiag.firstPass>="2016-10-01";
+      checks.diagOthersPassBefore=!!maDiag&&
+        maDiag.passBefore>0;
+      checks.diagTextNamesBlocker=
+        leadingGapDiagText(diag).indexOf("營收月增")>=0;
+      var ok=Object.keys(checks).every(function(k){
+        return checks[k]; });
+      return {ok:ok,checks:checks,evidence:{
+        fullFirstBuy:firstBuy(a),lateFirstBuy:firstBuy(b),
+        lateFirstEligible:b.res.meta.firstEligibleDate,
+        diag:diag}};
+    });
+  }).catch(function(e){ restore(); throw e; });
+}
+window.__wproLeadingGapTest=leadingGapSyntheticTest;
 function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var cfg=btConfig(st,{conditions:conditions,params:params});
   if(!cfg.used.length||cfg.skipped.length){
@@ -35717,6 +36213,7 @@ function btDefinitions(cfg){
     :cfg.rankByVol?"近 "+cfg.lowVolDays+" 日波動率由低到高"
     :"近 "+cfg.rankDays+" 日漲幅由高到低";
   defs.push("賣出成交價（King 定版）：開盤就跌破賣出觸發價（停損／均線／關鍵K等）以開盤價賣出，不用觸發價假裝成交；盤中跌到停損觸發價以觸發價賣；收盤訊號（均線／指標／時損／換股）以收盤價賣，開盤已跌破觸發價時改以開盤價賣；停利目標開盤跳空漲破以開盤價賣。損益含成本以實際賣出價計算，交易紀錄逐筆標出場理由與開盤價／觸發價");
+  defs.push("股價資料結束出場：持股最後一根K之後超過 30 天沒有新K、後面也沒有資料（下市／停牌未復牌／資料抓取中斷），以最後一根K收盤價、最後K日期出場並逐筆標明，不拿最後價格凍結抱到期末；停牌／缺K超過 30 天後復牌者，斷層期間賣不掉、出場等復牌，報告每月損益上方會列出斷層期間。抱超過一年的持股，報告會列長抱查核（期間最低／最高離進場價多遠），證明出場條件逐日檢查過、只是沒觸發");
   defs.push(cfg.rebalance==="daily"
     ?"逐日遞補順序：當日符合條件者依排序（"+rankDesc+
       "），未持有、有空位且現金夠買 "+fmtNum(cfg.entryShares)+" 股才進場"
@@ -36527,6 +37024,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
   /* 時損／最長持有出場後暫停再進場，直到該股曾不在選股名單
      （訊號重置）才解除，避免定期換股下期又買回、時損形同虛設 */
   var timeStopBan={};
+  var longHolds=[], dataEndExits=[], longGapHolds=[];
   var pendingConfirm={}; /* 確認K模式：訊號K登記、確認後才買 */
   var holdDaysList=[];
   /* King 定版：每訊號固定買 1,000 股（1 張），用起始本金現金池
@@ -36573,6 +37071,13 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
        ATR 用進場時數值，翻亞當目標價進場時定好，之後
        不隨價格移動重算（定義見選單白話說明）。 */
     pos.peakHigh=price; pos.beArmed=false; pos.partialDone=false;
+    /* 長抱查核追蹤（King 2026-12-23：不定期＋8%停損卻
+       2015 買一次抱到今天）：記錄持有期間最低價／最高
+       收盤／最低收盤與最後一根K日期，抱超過一年時報告
+       能逐筆證明出場條件逐日檢查過、離觸發價多遠，
+       分清真的沒觸發、資料結束凍結、還是程式沒檢查 */
+    pos.minLow=price; pos.maxClose=price; pos.minClose=price;
+    pos.prevBarDateInt=dateInt; pos.lastBarDateInt=dateInt;
     pos.confirmStop=(pick.confirmStop!=null&&isFinite(+pick.confirmStop))
       ?+pick.confirmStop:null;
     if(pick.signalDateInt) pos.signalDateInt=pick.signalDateInt;
@@ -36818,6 +37323,22 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       exitPrevClose:exitDetail&&exitDetail.exitPrevClose!=null?
         Math.round(exitDetail.exitPrevClose*10000)/10000:null,
       gapDown:exitDetail?(exitDetail.gapDown===true):null});
+    if(shares>=pos.shares-1e-9&&pos.entryDateInt!=null){
+      var holdD=diffDaysInt(ymdIntFromStr(dateStr),pos.entryDateInt)+1;
+      if(holdD>=365) longHolds.push({symbol:pos.symbol,
+        name:pos.name||"",entryDate:intToDateStr(pos.entryDateInt),
+        exitDate:dateStr,holdDays:holdD,open:false,reason:reason,
+        entryPrice:Math.round(pos.entryPrice*10000)/10000,
+        exitPrice:Math.round(price*10000)/10000,
+        minLowPct:pos.entryPrice>0?
+          Math.round((pos.minLow/pos.entryPrice-1)*10000)/100:null,
+        maxClosePct:pos.entryPrice>0?
+          Math.round((pos.maxClose/pos.entryPrice-1)*10000)/100:null,
+        minClosePct:pos.entryPrice>0?
+          Math.round((pos.minClose/pos.entryPrice-1)*10000)/100:null,
+        lastBarDate:pos.lastBarDateInt!=null?
+          intToDateStr(pos.lastBarDateInt):null});
+    }
     pos.shares-=shares; pos.costBasis-=costPart;
     if(pos.shares<1e-9){
       if(pos.entryDateInt!=null)
@@ -36995,6 +37516,43 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       var partialOpenPrice=null;
       var dayOpen=(pos.lastOpen!=null&&pos.lastOpen>0)?pos.lastOpen:price;
       var dayLow=(pos.lastLow!=null&&pos.lastLow>0)?pos.lastLow:price;
+      /* 股價資料結束出場（King 2026-12-23 查修）：這檔最後
+         一根K之後超過 30 天都沒有新K、後面也沒有資料
+         （下市／停牌未復牌／資料抓取中斷），以前會拿最後
+         價格凍結抱到期末，看起來像 2015 買一次到今天才
+         賣。改以最後一根K收盤價、最後K日期出場並逐筆
+         標明，現金回池後空位可遞補；資料若只是暫缺幾天
+         （30 天內）照舊等下一根K，不誤賣。 */
+      if(!hasBar&&serB&&pos.ptr>=serB.dates.length-1&&
+          pos.lastBarDateInt!=null&&
+          diffDaysInt(dateInt,pos.lastBarDateInt)>30){
+        exitedToday[sym]=true;
+        dataEndExits.push({symbol:sym,name:pos.name||"",
+          entryDate:intToDateStr(pos.entryDateInt),
+          lastBarDate:intToDateStr(pos.lastBarDateInt),
+          exitPrice:Math.round(pos.lastPrice*10000)/10000});
+        sellShares(pos,pos.shares,pos.lastPrice,
+          intToDateStr(pos.lastBarDateInt),
+          "股價資料結束出場（最後K線 "+
+          intToDateStr(pos.lastBarDateInt).slice(5).replace("-","/")+
+          "，之後無資料）");
+        return;
+      }
+      if(hasBar){
+        /* 資料斷層記錄：停牌／缺K超過 30 天後復牌，斷層
+           期間賣不掉、出場只能等復牌，報告要明說這段
+           不是程式沒檢查停損 */
+        if(pos.prevBarDateInt!=null&&pos.entryDateInt<pos.prevBarDateInt&&
+            diffDaysInt(dateInt,pos.prevBarDateInt)>30)
+          longGapHolds.push({symbol:sym,name:pos.name||"",
+            gapFrom:intToDateStr(pos.prevBarDateInt),
+            gapTo:dateStr,
+            gapDays:diffDaysInt(dateInt,pos.prevBarDateInt)});
+        pos.prevBarDateInt=dateInt; pos.lastBarDateInt=dateInt;
+        if(dayLow<pos.minLow) pos.minLow=dayLow;
+        if(price>pos.maxClose) pos.maxClose=price;
+        if(price<pos.minClose) pos.minClose=price;
+      }
       /* 賣出定版（King 2026-12-23）：開盤就跌破賣出觸發價
          （停損／均線／關鍵K等），以開盤價賣出，不可用觸發價
          假裝成交；盤中跌到觸發價以觸發價賣；收盤訊號以收盤
@@ -37369,12 +37927,40 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       lastRebPrice:r2(pos.lastRebPrice),
       prevRebDate:pos.prevRebDateInt!=null?intToDateStr(pos.prevRebDateInt):null,
       entryReason:pos.entryReason||null,
-      continueReason:pos.continueReason||null};
+      continueReason:(function(){
+        /* 抱超過一年：續抱理由寫明逐日檢查未觸發與
+           期間最低／最高離進場價多遠（King 定版每筆
+           續抱理由、愈簡單愈好） */
+        var hd=pos.entryDateInt!=null?
+          diffDaysInt(endDateInt,pos.entryDateInt)+1:0;
+        if(hd>=365&&pos.entryPrice>0){
+          if(!lite) longHolds.push({symbol:sym,
+            name:pos.name||"",
+            entryDate:intToDateStr(pos.entryDateInt),
+            exitDate:null,holdDays:hd,open:true,reason:null,
+            entryPrice:r2(pos.entryPrice),
+            exitPrice:r2(pos.lastPrice),
+            minLowPct:Math.round((pos.minLow/pos.entryPrice-1)*10000)/100,
+            maxClosePct:Math.round((pos.maxClose/pos.entryPrice-1)*10000)/100,
+            minClosePct:Math.round((pos.minClose/pos.entryPrice-1)*10000)/100,
+            lastBarDate:pos.lastBarDateInt!=null?
+              intToDateStr(pos.lastBarDateInt):null});
+          return "續抱：抱 "+fmtNum(hd)+" 天，出場條件逐日檢查未觸發"+
+            "（期間最低 "+(pos.minLow/pos.entryPrice-1>=0?"+":"")+
+            ((pos.minLow/pos.entryPrice-1)*100).toFixed(1)+
+            "%、最高收盤 +"+((pos.maxClose/pos.entryPrice-1)*100).toFixed(1)+"%）";
+        }
+        return pos.continueReason||null;
+      })()};
   }).sort(function(a,b){ return b.qty*b.price-a.qty*a.price; });
   trades.sort(function(a,b){ return a.date<b.date?1:(a.date>b.date?-1:0); });
   if(aborted) holdings=[];
+  longHolds.sort(function(a,b){ return b.holdDays-a.holdDays; });
   return { equity:equity,trades:trades,holdings:holdings,
     aborted:aborted,abortInfo:abortInfo,
+    longHolds:longHolds.slice(0,20),
+    dataEndExits:dataEndExits.slice(0,50),
+    longGapHolds:longGapHolds.slice(0,50),
     avgHoldings:days?holdingsDays/days:0, avgCashRatio:days?cashRatioSum/days:0,
     avgHoldDays:holdDaysList.length?
       holdDaysList.reduce(function(a,b){return a+b;},0)/holdDaysList.length:null,
@@ -37803,7 +38389,7 @@ function runBacktestCore(opts){
     var chain=Promise.resolve();
     (simOverride?[]:symbols).forEach(function(sym,idx){
       chain=chain.then(function(){ return opts.getStock(sym); }).then(function(stock){
-        if(stock) seriesMap[sym]={dates:stock.dates,c:stock.c,o:stock.o,l:stock.l,name:stock.name||""};
+        if(stock) seriesMap[sym]={dates:stock.dates,c:stock.c,o:stock.o,h:stock.h,l:stock.l,name:stock.name||""};
         if(idx%50===49){
           if(opts.onProgress) opts.onProgress("選股完成，正在讀取曾持有股票的價格序列（"+(idx+1)+"／"+symbols.length+" 檔）…",0.85+0.1*(idx+1)/Math.max(symbols.length,1));
           return tick();
@@ -37863,10 +38449,13 @@ function runBacktestCore(opts){
       var firstEligibleK=-1;
       for(var fek=0;fek<eligibleCounts.length;fek++){
         if(eligibleCounts[fek]>0){ firstEligibleK=fek; break; } }
+      /* 交易紀錄排序是新到舊，第一筆買進要取最早日期，
+         不可取陣列第一筆買進（那是最新一筆） */
       var firstBuyTrade=null;
       for(var fbt=0;fbt<sim.trades.length;fbt++){
-        if(sim.trades[fbt].side==="buy"){
-          firstBuyTrade=sim.trades[fbt]; break; } }
+        if(sim.trades[fbt].side==="buy"&&
+          (!firstBuyTrade||sim.trades[fbt].date<firstBuyTrade.date))
+          firstBuyTrade=sim.trades[fbt]; }
       var result={ equity:sim.equity,trades:sim.trades,holdings:sim.holdings,
         meta:{ ranAt:new Date().toISOString(),
           universeCount:scanned, calendarSymbol:calStock.symbol,
@@ -37885,6 +38474,9 @@ function runBacktestCore(opts){
           leadingZeroEligibleRebalances:firstEligibleK>=0?
             firstEligibleK:eligibleCounts.length,
           firstBuyDate:firstBuyTrade?firstBuyTrade.date:null,
+          longHolds:sim.longHolds||[],
+          dataEndExits:sim.dataEndExits||[],
+          longGapHolds:sim.longGapHolds||[],
           tradesTotal:sim.trades.length,
           capital:cfg.capital, start:cfg.start||"", initialAtStart:!!cfg.initialAtStart,
           effectiveStart:rebIdxList.length?intToDateStr(calDates[rebIdxList[0]]):(cfg.start||""),
@@ -39110,6 +39702,69 @@ function runBacktestFlow(st,opts){
         return chain.then(function(){ return results; })
           .catch(function(){ return results; });
       }
+      /* 前段空白逐條件查核（King 2026-12-23 追問 2015 年
+         沒有買進訊號）：第一個有符合股票的訊號日離開始日
+         超過半年，就逐個進場條件單獨掃全市場前段通過情形，
+         結果存進 meta，報告直接寫卡在哪個條件與這台裝置
+         的資料涵蓋，不再只寫「常見原因是資料不足」讓人猜。
+         查核失敗不拖垮回測結果（meta 不帶查核，報告退回
+         原說明並請重跑）。 */
+      function leadingGapDiagFlow(result){
+        var meta=result&&result.meta;
+        /* 指定開始日期（King 截圖開始投資日期 2015/1/1）
+           一樣查核：視窗起點就是該開始日，不跳過 */
+        if(!meta||!meta.firstEligibleDate)
+          return Promise.resolve(result);
+        var startStr=cfg.start||meta.periodStart;
+        var gapDays=startStr?
+          (Date.parse(meta.firstEligibleDate)-
+           Date.parse(startStr))/86400000:0;
+        if(!(gapDays>=180)) return Promise.resolve(result);
+        var calDates=Array.prototype.slice.call(calStock.dates);
+        var startInt=cfg.start?ymdIntFromStr(cfg.start):null;
+        var firstEligInt=ymdIntFromStr(meta.firstEligibleDate);
+        var startIdx=0;
+        while(startIdx<calDates.length&&startInt&&
+            calDates[startIdx]<startInt) startIdx++;
+        var minRebIdx=Math.max(startIdx,cfg.lookback||0);
+        var eligIdx=calDates.indexOf(firstEligInt);
+        if(eligIdx<minRebIdx) return Promise.resolve(result);
+        var windowDatesInt=rebalanceIndices(calDates,
+          cfg.rebalance,minRebIdx,eligIdx)
+          .map(function(i){ return calDates[i]; });
+        if(windowDatesInt.length<2)
+          return Promise.resolve(result);
+        var items=cfg.used.filter(function(cond){
+          return !isExitCondId(cond.id);
+        }).map(function(cond){
+          var cfg1=btConfig(st,{conditions:[cond]});
+          var ok=cfg1.used.length&&!cfg1.skipped.length;
+          return {id:cond.id,label:condLabel(cond,st.params),
+            cfg1:ok?cfg1:null,
+            note:ok?"":"資料未匯入，本次未納入"};
+        });
+        if(!items.length) return Promise.resolve(result);
+        setBtProgress("前段空白逐條件查核：檢查哪個條件把 "+
+          fmtFullDate(startStr)+" 到 "+
+          fmtFullDate(meta.firstEligibleDate)+
+          " 的買進訊號全擋掉…",0.9);
+        var collector=leadingGapDiagCollector(items,
+          windowDatesInt);
+        return streamStocks(cfg,"前段空白查核",function(stock){
+          collector.addStock(stock);
+        }).then(function(){
+          var diag=collector.finish();
+          diag.coverage={
+            priceFirst:(ui.priceDb&&ui.priceDb.first)
+              ?intToDateStr(ui.priceDb.first):null,
+            priceCount:(ui.priceDb&&ui.priceDb.count)||0,
+            histCount:(ui.hist&&ui.hist.count)||0,
+            revFirst:(ui.hist&&ui.hist.revFirst)||null,
+            revLast:(ui.hist&&ui.hist.revLast)||null};
+          meta.leadingGapDiag=diag;
+          return result;
+        }).catch(function(){ return result; });
+      }
       /* 全期間連續持有跑完後，驗證期另外切分日空手重算真跑
          一次（不帶訓練期末持股延續），與固定訊號同一口徑；
          空手重算失敗不拖垮全期間結果，驗證期顯示 — 並明說。 */
@@ -39124,6 +39779,7 @@ function runBacktestFlow(st,opts){
             return {result:result,splitData:null,noTrade:true,rates:rates};
           });
         }
+        return leadingGapDiagFlow(result).then(function(){
         var splitCfg0=splitCfgOf(goalOf(st));
         /* 開始日晚於切分日時訓練期沒有資料，不跑切分空手重算 */
         if(startInvest&&splitCfg0&&cfg.start&&splitCfg0.date<=cfg.start)
@@ -39146,6 +39802,7 @@ function runBacktestFlow(st,opts){
           splitData.validError="驗證期空手重算沒有跑成："+
             ((e&&e.message)||"未知錯誤");
           return {result:result,splitData:splitData};
+        });
         });
       });
     });
