@@ -1915,6 +1915,10 @@ tr.applied-row td{background:#e9f7ef}
 .live-legend-row{display:grid;grid-template-columns:26px minmax(0,1fr) 7.8em;column-gap:8px;align-items:start;min-height:1.8em}
 .live-legend-line{display:block;margin-top:.55em}
 .live-legend-label{min-width:0;line-height:1.55;white-space:nowrap}
+/* 目前高（King 2026-12-23）：「回測中」右邊留一段空間，
+   寫這次尋優到目前跑出的最高年化；後面跑出更高，
+   即時換成新的目前高。兩個尋優圖一致，手機電腦一致。 */
+.live-legend-runhigh{margin-left:1.4em;white-space:nowrap;color:#4c1d95;font-variant-numeric:tabular-nums}
 .live-legend-metrics{text-align:right;line-height:1.55;white-space:nowrap;font-variant-numeric:tabular-nums}
 .live-legend-metrics>span{display:block;text-align:right}
 .live-legend-annual{display:inline-block;padding:0 6px;border-radius:6px}
@@ -1929,6 +1933,7 @@ tr.applied-row td{background:#e9f7ef}
 @media(max-width:400px){
   .live-legend-row{grid-template-columns:20px minmax(0,1fr) 7.4em;column-gap:5px}
   .live-legend-label{white-space:normal;overflow-wrap:anywhere}
+  .live-legend-runhigh{margin-left:.7em}
 }
 .fixed-signal h4{font-size:17px;margin:14px 0 6px}
 .fixed-signal-rules{margin:10px 0;padding-left:20px;color:#3c423c;font-size:14px;line-height:1.75}
@@ -2572,7 +2577,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-02">2026.12.23-02</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-03">2026.12.23-03</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2604,7 +2609,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-02">2026.12.23-02</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-03">2026.12.23-03</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -13164,7 +13169,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-02";
+var APP_VERSION="2026.12.23-03";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -22104,7 +22109,8 @@ function runAutoOptLoop(st,rounds,opts){
     goal:Object.assign({},goal),totalRounds:rounds,
     completedRounds:0,keptCount:0,stopped:false,finished:false,
     applied:false,error:"",fieldCheck:fieldCheck,
-    original:null,best:null,roundsLog:[],catPointer:0,catAttempts:{},
+    original:null,best:null,roundsLog:[],runHighCagr:null,
+    catPointer:0,catAttempts:{},
     instruction:instruction,model:model,branchTop:branchTop,onlyDirection:opts.onlyDirection||null,currentCategory:null,
     baseFixedFlow:!!opts.baseFixedFlow,paramMode:paramMode,
     fixedParams:restrictions.fixedParams||null,
@@ -22309,6 +22315,11 @@ function runAutoOptLoop(st,rounds,opts){
           equityLite:base.equityLite,
           score:baseScore,label:"原版"};
         session.liveTrial=null;
+        /* 目前高起點＝這次先跑的原版基準年化（King
+           2026-12-23）；之後每一組跑出更高就換掉。 */
+        session.runHighCagr=(base.metrics&&
+          base.metrics.cagr!=null&&isFinite(base.metrics.cagr))
+          ?base.metrics.cagr:null;
         var baseGenomeV={};
         condBlankEntries(origConds,origParams).forEach(
           function(e){ baseGenomeV[e.key]=e.value; });
@@ -22701,6 +22712,15 @@ function runAutoOptLoop(st,rounds,opts){
                     session.liveTrial={label:"第 "+roundNo+" 回合・"+
                       candidate.name,metrics:res.metrics,
                       equityLite:res.equityLite};
+                  /* 目前高即時更新（King 2026-12-23）：這一組
+                     年化比目前高更高，圖例「回測中」右邊馬上
+                     換成這一組的年化，不等回合結束。 */
+                  if(res.status==="done"&&res.metrics&&
+                     res.metrics.cagr!=null&&
+                     isFinite(res.metrics.cagr)&&
+                     (session.runHighCagr==null||
+                      res.metrics.cagr>session.runHighCagr))
+                    session.runHighCagr=res.metrics.cagr;
                   renderContent();
                 });
               });
@@ -23076,7 +23096,7 @@ function autoOptMetricCells(metrics,avgHoldDays){
    灰虛線 0050，同起點正規化）。訓練／驗證切分開啟時，
    逐回合圖只畫訓練期（選版只看訓練期），全期間年化看
    下方對照表「全期間（真正使用）」列。 */
-function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,threshold){
+function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,threshold,runHigh){
   var lines=[];
   specs.forEach(function(sp){
     if(!sp.rows||sp.rows.length<2) return;
@@ -23144,14 +23164,41 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
      手機電腦同一版面。 */
   var bestLine=lines.filter(function(l){return l.kind==="best";})[0];
   var bestCagr=bestLine?bestLine.cagr:null;
-  var legend=lines.slice().reverse().map(function(l){
+  /* 目前高（King 2026-12-23）：「回測中」右邊留一些空間，
+     寫「目前高 年化+X%」＝這次尋優到目前跑出的最高年化
+     （基準版與每一組試跑都算，上次最佳／KEEP／紅框門檻
+     不是這次跑出來的、不算）；後面又跑出比目前高更高的，
+     這裡即時換成新的目前高。最新一組變成最佳版時紫虛線
+     與藍線重合、不另外畫線，但「回測中」那列要留著，
+     目前高才不會在跑出新高那一刻消失。 */
+  var runHighCagr=(runHigh&&runHigh.cagr!=null&&
+    isFinite(runHigh.cagr))?runHigh.cagr:null;
+  var legendRows=lines.slice().reverse();
+  if(runHigh&&!legendRows.some(function(l){
+       return l.kind==="trial"; })){
+    var bestIdx=legendRows.findIndex(function(l){
+      return l.kind==="best"; });
+    legendRows.splice(bestIdx>=0?bestIdx+1:0,0,
+      {color:"#8b5cf6",dash:true,label:"回測中",kind:"trial",
+       cagr:(runHigh.trialCagr!=null&&isFinite(runHigh.trialCagr))
+         ?runHigh.trialCagr:null});
+  }
+  var legend=legendRows.map(function(l){
     var hot=l.kind==="trial"&&l.cagr!=null&&bestCagr!=null&&
       l.cagr>bestCagr+1e-9;
     return '<div class="live-legend-row">'+
       '<span class="live-legend-line" style="border-top:3px '+
       (l.dash?"dashed":"solid")+" "+l.color+'"></span>'+
       '<b class="live-legend-label" title="'+esc(l.label)+'">'+
-      esc(l.label)+'</b>'+
+      esc(l.label)+
+      (l.kind==="trial"&&runHigh
+        ?'<span class="live-legend-runhigh" '+
+         'title="這次尋優到目前跑出的最高年化，跑出更高會即時換成新的目前高">'+
+         '目前高 年化 '+(runHighCagr!=null
+           ?'<span class="'+cls(runHighCagr)+'">'+
+            fmtPct(runHighCagr)+'</span>'
+           :"—")+'</span>'
+        :"")+'</b>'+
       '<span class="live-legend-metrics">'+
       '<span><span class="live-legend-annual'+
       (l.kind==="trial"?" trial":"")+(hot?" hot":"")+'"'+
@@ -23263,9 +23310,30 @@ function autoOptLiveChartHTML(){
       label:session.thresholdLabel||"目前最高"}
     :(best.metrics&&best.metrics.cagr!=null
       ?{cagr:best.metrics.cagr,label:"這次最佳版"}:null);
+  /* 目前高（King 2026-12-23）：這次尋優跑過的最高年化。
+     原版基準與每一組試跑都算（每跑完一組就記進
+     session.runHighCagr，回合還沒結束也即時更新）；
+     上次最佳／KEEP／紅框門檻不是這次跑出來的，不算。
+     後面跑出更高，圖例「回測中」右邊即時換成新的目前高。 */
+  var runHighCagr=null;
+  function considerRunHigh(v){
+    if(v!=null&&isFinite(v)&&
+       (runHighCagr==null||v>runHighCagr)) runHighCagr=v;
+  }
+  considerRunHigh(session.runHighCagr);
+  considerRunHigh(orig.metrics?orig.metrics.cagr:null);
+  (session.roundsLog||[]).forEach(function(log){
+    (log.subResults||[]).forEach(function(sub){
+      if(sub.status==="done"&&sub.metrics)
+        considerRunHigh(sub.metrics.cagr);
+    });
+  });
+  considerRunHigh(trial&&trial.metrics?trial.metrics.cagr:null);
   return liveEquityChartHTML(
     '即時走勢圖（AI 自動優化'+(loop.running?'進行中':'本次結果')+'）',
-    "",specs,baseRows,periodText,loop.running,thr);
+    "",specs,baseRows,periodText,loop.running,thr,
+    {cagr:runHighCagr,
+     trialCagr:trial&&trial.metrics?trial.metrics.cagr:null});
 }
 /* 條件組合優化即時走勢圖（King 定版）：不要清單，要和
    「AI 優化」一樣的會跑折線圖。每跑完一組新條件組合就
@@ -23374,11 +23442,28 @@ function aiOptLiveChartHTML(res,running,noProgressId){
     ?res.validThresholdCagr
     :(res.goalCagr!=null?res.goalCagr
       :(best.metrics?best.metrics.cagr:null));
+  /* 目前高（King 2026-12-23）：這一趟跑過的最高年化。
+     基準版與每一組試跑都算（低於門檻標無效、交代門檻
+     擋下的組年化是真的跑出來的，也算）；上次最佳
+     （fromMemory）不是這一趟跑出來的，不算。後面跑出
+     更高，圖例「回測中」右邊即時換成新的目前高。 */
+  var runHighCagr=null,lastTrialCagr=null;
+  rows.forEach(function(row,i){
+    if(row.fromMemory) return;
+    if(row.status==="done"&&row.metrics&&
+       row.metrics.cagr!=null&&isFinite(row.metrics.cagr)&&
+       (runHighCagr==null||row.metrics.cagr>runHighCagr))
+      runHighCagr=row.metrics.cagr;
+    if(i!==baseIdx)
+      lastTrialCagr=(row.metrics&&row.metrics.cagr!=null)
+        ?row.metrics.cagr:null;
+  });
   return liveEquityChartHTML(
     '即時走勢圖（條件組合優化'+(running?'進行中':'本次結果')+'）',
     "",specs,baseRows,periodText,running,
     thrCagr!=null?{cagr:thrCagr,
-      label:"目前最高（使用中／KEEP／上次最佳最高者）"}:null)+summary;
+      label:"目前最高（使用中／KEEP／上次最佳最高者）"}:null,
+    {cagr:runHighCagr,trialCagr:lastTrialCagr})+summary;
 }
 function autoOptProgressHTML(){
   var loop=ui.autoOptLoop, session=loop.session;
@@ -24081,7 +24166,7 @@ function installApplySource(st,source,fallback){
   base.appliedBacktestDone=false;
   base.split=source.split?{date:source.split.date}:null;
   base.validation=null; base.validating=false; base.merged=true;
-  base.liveTrial=null;
+  base.liveTrial=null; base.runHighCagr=null;
   ui.autoOptLoop.session=base;
 }
 function gotoApplyConfirm(){
