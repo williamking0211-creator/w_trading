@@ -241,6 +241,32 @@ code.inline{background:#f1f3f1;border-radius:6px;padding:1px 6px;font-size:13px}
   border-radius:999px;padding:2px 11px;font-size:13px;font-weight:600;
 }
 .axis-note{font-size:13.5px;line-height:1.75;color:#555b55;margin:10px 2px 0}
+/* 報告大卡照 FinLab 報告頁編排（King 2026-12-22）：頂列小字＋
+   期間膠囊、左右兩欄大數字（策略／0050 或 AI 研究／AI 沒看過）、
+   欄下比 0050 多/少＋最多跌綠塊、圖例列。只照編排，數字全是
+   W Pro 自己的淨值序列即時計算。 */
+.hero-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.hero-top .hero-kicker{font-size:13.5px;color:#6a706a}
+.hero-top .range{position:static}
+.hero-cols{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:14px}
+.hero-col{min-width:0}
+.hero-col .cap{font-size:14px;color:#555b55;line-height:1.55}
+.hero-col .big2{font-size:clamp(38px,6vw,58px);font-weight:800;letter-spacing:-1px;line-height:1.1;margin-top:2px}
+.hero-col .big2 .pct{font-size:.52em;font-weight:700}
+.hero-col .big2.na{font-size:clamp(24px,4vw,34px);color:#8a908a;letter-spacing:0;padding-top:10px}
+.hero-sub{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px;font-size:13.5px;color:#6a706a}
+.dd-chip{background:#d9f2e4;color:#0b6e4a;border-radius:5px;padding:1px 8px;font-weight:700;white-space:nowrap}
+.chart-legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;font-size:13px;color:#555b55}
+.chart-legend .lg{display:inline-flex;align-items:center;gap:7px}
+.chart-legend .sw{display:inline-block;width:22px;border-top:3px solid #999;border-radius:2px}
+.chart-legend .sw.dash{border-top-style:dashed;border-top-width:2px}
+@media (max-width:680px){
+  .hero-cols{gap:12px}
+  .hero-col .cap{font-size:12.5px}
+  .hero-col .big2{font-size:clamp(30px,9vw,42px)}
+  .hero-sub{font-size:12.5px;gap:7px}
+  .chart-legend{gap:10px;font-size:12.5px}
+}
 .axis-note b{color:#333833}
 .year-blocks{display:flex;gap:4px;margin-top:8px}
 .year-block{flex:1;min-width:0;text-align:center}
@@ -2466,7 +2492,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-25">2026.12.22-25</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-27">2026.12.22-27</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2498,7 +2524,7 @@ body.tab-report .mobile-strategies .mstrat-head .head-report{display:inline}
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-25">2026.12.22-25</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.22-27">2026.12.22-27</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -3924,8 +3950,18 @@ function liveEquityPoint(st,rows){
     if(!r.priceDate||r.priceDate<liveDate) staleCount++;
   });
   var bq=ui.apiQuotes&&ui.apiQuotes["0050"];
-  var bench=(bq&&bq.close>0&&bq.date>=last.date&&
-    bq.date<=liveDate)?bq.close:null;
+  /* 0050 基準必須與策略估值同一天、同一即時口徑
+     （King 2026-12-22「0050 怎麼會 0%」查修）：舊寫法只要求
+     報價日不早於淨值末日，0050 今天的即時價還沒收到／還沒
+     轉送到手機時，昨天的收盤價（保存的舊報價）被當成今天
+     的基準，剛好等於策略開始日的基準價，同期累計就假裝成
+     +0.0%。改為報價日必須等於估值日且是即時價才採用；
+     沒收到就留空，畫面明說同期 0050 無法計算，不拿舊收盤
+     冒充今天、也不顯示假 0%。0050 本來就在訂閱／轉送清單
+     （rtSubscribeSymbols 固定加 0050），收到同日報價後自動
+     照同一期間算出真數字。 */
+  var bench=(bq&&bq.realtime&&bq.close>0&&
+    bq.date===liveDate)?bq.close:null;
   /* 即時來源兩種：這台直連橋接（每 3 秒），或手機經私人
      倉庫收到電腦轉送的即時價（約每 10–30 秒，180 秒內有
      心跳才算連線中）。兩種都不是就明說停在最後報價時刻。 */
@@ -4001,14 +4037,29 @@ function computeMetrics(rows){
   rows.forEach(function(r){
     if(r.bench!=null&&isFinite(r.bench)&&r.bench>0){
       if(!benchFirst) benchFirst=r; benchLast=r; } });
-  if(benchFirst&&benchLast&&benchFirst!==benchLast){
+  /* 開始日當天有兩列（期初現金列＋當天淨值列，日期相同）時，
+     期初列的基準是前一交易日收盤；同期比較要從開始日當天
+     收盤算起（與顯示的開始日同一天），改用當天淨值列的
+     基準，不把開始日之前的漲跌算進同期。當天剛建倉
+     （sameDay）例外：基準就是前一收盤到當天的單日變化。 */
+  if(!sameDay&&rows.length>1&&rows[0].date===rows[1].date&&
+     rows[1].bench!=null&&isFinite(rows[1].bench)&&rows[1].bench>0)
+    benchFirst=rows[1];
+  /* 即時估值時基準必須與策略同一期間：起點在策略開始日、
+     終點在估值日，缺一端（例：0050 今天即時價還沒收到）
+     就無法計算、留空明說，不拿舊收盤湊出假 0%
+     （King 2026-12-22）。舊寫法當天剛建倉只有一筆基準時
+     直接寫 benchTotal=0，也是假 0%，一併移除。 */
+  var benchAligned=benchFirst&&benchLast&&
+    benchFirst!==benchLast&&benchFirst.date!==benchLast.date&&
+    (!live||(benchFirst.date===first.date&&
+      benchLast.date===last.date));
+  if(benchAligned){
     benchTotal=benchLast.bench/benchFirst.bench-1;
     var benchYears=Math.max((parseDate(benchLast.date)-
       parseDate(benchFirst.date))/86400000/365.25,1/365.25);
-    benchCagr=shortCum?benchTotal
+    benchCagr=(shortCum||sameDay)?benchTotal
       :Math.pow(benchLast.bench/benchFirst.bench,1/benchYears)-1;
-  }else if(benchFirst&&benchLast&&sameDay){
-    benchTotal=0; benchCagr=0;
   }
   var peak=-Infinity, maxDD=0, ddSeries=[], peakIdx=0, troughIdx=0, curPeakIdx=0;
   var daily=[];
@@ -5035,79 +5086,132 @@ function addStrategy(){
 }
 
 /* ---------- 報告：累計報酬大卡 ---------- */
-function heroChart(m){
-  /* 座標標示（King 指定標出來各代表什麼）：
-     橫軸＝日期（左舊右新，刻度標年份，期間短時標年月）；
-     上圖縱軸＝累計淨值倍數（期初＝1 倍，刻度標 1×、2×…；
-       線性每格差一樣多倍、對數每格同樣倍增 1→2→4→8 等距）；
-     下圖縱軸＝回撤（0% 在前高，往下是離前高跌幅）。
-     padL/padR 供拖曳查詢換算（data-pad-l/r），改版面要同步。 */
-  var rows=m.rows, W=720, H=368, padL=56, padR=12, top=30, midH=198, ddTop=260, ddH=54;
-  var base=rows[0].value;
-  var vals=rows.map(function(r){return r.value/base;});
-  var bench=null;
-  if(rows[0].bench!=null){
-    var bb=rows[0].bench;
-    bench=rows.map(function(r){ return r.bench!=null? r.bench/bb:null; });
+/* AI 沒看過段（King 2026-12-22 對照 FinLab 報告頁）：回測算到日
+   （backtestMeta.periodEnd）是 AI 研究／挑選用的資料最後一天；
+   那天收盤之後的走勢沒有參與挑選，屬樣本外段。基準是研究段
+   最後一天收盤淨值，累計＝最新淨值／基準淨值−1；0050 同期
+   累計同口徑，基準即時價沒收到就無法計算、不湊假 0%。
+   天數分開標：交易日＝基準日之後的淨值列數，曆日＝起訖日期差
+   （含週末）。例：研究段到週五 12/18、最新週一 12/21，畫面
+   寫「12/18 收盤 → 12/21、1 個交易日（曆日 3 天）」，不寫
+   起訖同日又說 3 天那種對不上的口徑。 */
+function heroUnseenSeg(st,m){
+  var meta=st.backtestMeta, rows=m.rows;
+  if(!meta||!meta.periodEnd||!rows||rows.length<3) return null;
+  var baseIdx=-1;
+  for(var i=0;i<rows.length;i++){
+    if(rows[i].date<=meta.periodEnd) baseIdx=i;
   }
-  var all=vals.concat(bench?bench.filter(function(v){return v!=null;}):[]);
-  var log=ui.scale==="log";
-  function T(v){ return log? Math.log(Math.max(v,1e-9)) : v; }
-  var tvals=all.map(T);
-  var tmin=Math.min.apply(null,tvals), tmax=Math.max.apply(null,tvals);
-  if(!log) tmin=Math.min(tmin,0.9);
-  var pad=(tmax-tmin)*0.06||0.1; tmax+=pad; tmin-=pad*0.4;
+  if(baseIdx<1||baseIdx>=rows.length-1) return null;
+  var base=rows[baseIdx], last=rows[rows.length-1];
+  if(last.date<=base.date||!(base.value>0)) return null;
+  var peak=base.value, segDD=0;
+  for(var j=baseIdx;j<rows.length;j++){
+    if(rows[j].value>peak) peak=rows[j].value;
+    var dd=rows[j].value/peak-1;
+    if(dd<segDD) segDD=dd;
+  }
+  var benchCum=(base.bench!=null&&last.bench!=null&&
+    base.bench>0&&last.bench>0)
+    ? last.bench/base.bench-1 : null;
+  return { baseIdx:baseIdx, baseDate:base.date, endDate:last.date,
+    tradingDays:rows.length-1-baseIdx,
+    calDays:Math.round((parseDate(last.date)-
+      parseDate(base.date))/86400000),
+    cum:last.value/base.value-1, benchCum:benchCum, maxDD:segDD,
+    research:computeMetrics(rows.slice(0,baseIdx+1)) };
+}
+/* 曲線三條線（King 2026-12-22）：紅線＝每一個時間點的年化
+   報酬率變化（滾動近一年：該日淨值對約一年前淨值年化）；
+   藍線＝累積年化報酬率（顯示期間期初到該日年化，右端就是
+   上方大數字）；灰虛線＝0050 同期累積年化。期間太短（同日／
+   即時 1–6 天／不到 30 天）年化換算會失真，整圖改列累計
+   報酬率並明說，不畫假年化。累積年化從滿 180 天起畫，之前
+   天數太少、換算放大失真；滾動一年要有一年前資料才畫。 */
+function heroSeries(st,m){
+  var rows=m.rows, full=filteredEquity(st);
+  var cumMode=!!(m.sameDay||m.shortCum||metricsDays(m)<30);
+  var base=rows[0].value, d0=parseDate(rows[0].date);
+  var bFirst=null;
+  for(var i=0;i<rows.length;i++){
+    if(rows[i].bench!=null&&isFinite(rows[i].bench)&&rows[i].bench>0){
+      bFirst=rows[i]; break;
+    }
+  }
+  if(!m.sameDay&&rows.length>1&&rows[0].date===rows[1].date&&
+     rows[1].bench!=null&&isFinite(rows[1].bench)&&rows[1].bench>0)
+    bFirst=rows[1];
+  var benchOk=!!(bFirst&&m.benchCagr!=null);
+  var roll=[], cum=[], bench=[], fp=0;
+  for(var k=0;k<rows.length;k++){
+    var r=rows[k], d=parseDate(r.date);
+    var days=Math.round((d-d0)/86400000);
+    cum.push(cumMode? r.value/base-1
+      : (days>=180&&r.value>0
+          ? Math.pow(r.value/base,365.25/days)-1 : null));
+    if(benchOk&&r.bench!=null&&r.bench>0){
+      var bDays=Math.round((d-parseDate(bFirst.date))/86400000);
+      bench.push(cumMode? r.bench/bFirst.bench-1
+        : (bDays>=180
+            ? Math.pow(r.bench/bFirst.bench,365.25/bDays)-1 : null));
+    }else bench.push(null);
+    var rv=null;
+    if(!cumMode&&full.length){
+      var target=d.getTime()-365.25*86400000;
+      while(fp<full.length-1&&
+            parseDate(full[fp+1].date).getTime()<=target) fp++;
+      var fr=full[fp];
+      var gap=Math.round((d-parseDate(fr.date))/86400000);
+      if(fr.date<r.date&&gap>=330&&gap<=400&&fr.value>0&&r.value>0)
+        rv=Math.pow(r.value/fr.value,365.25/gap)-1;
+    }
+    roll.push(rv);
+  }
+  return { cumMode:cumMode, roll:roll, cum:cum, bench:bench,
+    benchOk:benchOk };
+}
+function heroChart(st,m,seg,ser){
+  /* 編排照 FinLab 報告頁：上圖主曲線（紅／藍／灰虛線，縱軸
+     年化或累計百分比，0% 基準線）、下圖薄荷綠回撤帶、橫軸
+     日期；AI 沒看過段在右段加垂直分隔線與標籤。 */
+  var rows=m.rows, W=720, H=368, padL=66, padR=12, top=34,
+      midH=198, ddTop=260, ddH=54;
+  var all=[];
+  [ser.roll,ser.cum,ser.bench].forEach(function(a){
+    a.forEach(function(v){ if(v!=null&&isFinite(v)) all.push(v); });
+  });
+  if(!all.length) all=[0];
+  var vmin=Math.min.apply(null,all.concat([0])),
+      vmax=Math.max.apply(null,all.concat([0]));
+  var vpad=(vmax-vmin)*0.08||0.05; vmax+=vpad; vmin-=vpad;
   function X(i){ return padL+i/(rows.length-1)*(W-padL-padR); }
-  function Y(v){ return top+(1-(T(v)-tmin)/(tmax-tmin))*midH; }
+  function Y(v){ return top+(1-(v-vmin)/(vmax-vmin))*midH; }
   var step=Math.max(1,Math.floor(rows.length/600));
-  var linePts=[], areaPts=[];
-  for(var i=0;i<rows.length;i+=step){ linePts.push(X(i).toFixed(1)+","+Y(vals[i]).toFixed(1)); }
-  if((rows.length-1)%step!==0) linePts.push(X(rows.length-1).toFixed(1)+","+Y(vals[rows.length-1]).toFixed(1));
-  var color=m.cagr>=0?RED:GREEN;
-  function fmtMult(v){
-    var s=v>=100?String(Math.round(v)):String(parseFloat(v.toFixed(v<0.1?3:2)));
-    return s+"×";
+  function pts(a){
+    var out=[];
+    for(var i=0;i<rows.length;i+=step){
+      if(a[i]!=null) out.push(X(i).toFixed(1)+","+Y(a[i]).toFixed(1));
+    }
+    var li=rows.length-1;
+    if(a[li]!=null&&(li%step!==0||!out.length))
+      out.push(X(li).toFixed(1)+","+Y(a[li]).toFixed(1));
+    return out;
   }
-  /* 上圖縱軸刻度 */
+  function lastIdx(a){
+    for(var i=a.length-1;i>=0;i--) if(a[i]!=null) return i;
+    return -1;
+  }
+  /* 縱軸刻度：百分比整數格 */
+  var steps=[0.02,0.05,0.1,0.2,0.25,0.5,1,2,5], yStep=5;
+  for(var si=0;si<steps.length;si++){
+    if((vmax-vmin)/steps[si]<=5){ yStep=steps[si]; break; }
+  }
   var yTicks=[];
-  if(log){
-    var lo=Math.exp(tmin), hi=Math.exp(tmax);
-    for(var p=-6;p<=10;p++){
-      var pv=Math.pow(2,p);
-      if(pv>=lo&&pv<=hi) yTicks.push(pv);
-    }
-    if(yTicks.length<3){
-      /* 倍增刻度太少時改半倍增（×√2：0.35、0.5、0.71、1…） */
-      yTicks=[];
-      for(var hp=-12;hp<=20;hp++){
-        var hv=Math.pow(2,hp/2);
-        if(hv>=lo&&hv<=hi) yTicks.push(hv);
-      }
-    }
-    if(yTicks.length<3){
-      yTicks=[0.15,0.38,0.62,0.85].map(function(f){
-        return Math.exp(tmin+(tmax-tmin)*f);
-      });
-      if(lo<=1&&hi>=1&&yTicks.every(function(v){
-        return Math.abs(Math.log(v))>0.08;
-      })) yTicks.push(1);
-      yTicks.sort(function(a,b){return a-b;});
-    }
-  }else{
-    var raw=(tmax-tmin)/4||0.1;
-    var mag=Math.pow(10,Math.floor(Math.log(raw)/Math.LN10));
-    var norm=raw/mag;
-    var yStep=mag*(norm<1.5?1:(norm<3.5?2:(norm<7.5?5:10)));
-    for(var tv=Math.ceil(tmin/yStep)*yStep;tv<=tmax+1e-9;tv+=yStep)
-      yTicks.push(Math.round(tv*1e10)/1e10);
-    /* 期初 1 倍基準線要標得出來（離其他刻度太近才略過） */
-    if(tmin<=1&&tmax>=1&&yTicks.every(function(v){
-      return Math.abs(v-1)>yStep*0.35;
-    })){
-      yTicks.push(1);
-      yTicks.sort(function(a,b){return a-b;});
-    }
-  }
+  for(var tv=Math.ceil(vmin/yStep)*yStep;tv<=vmax+1e-9;tv+=yStep)
+    yTicks.push(Math.round(tv*1e10)/1e10);
+  if(vmin<=0&&vmax>=0&&yTicks.every(function(v){
+    return Math.abs(v)>yStep*0.35;
+  })){ yTicks.push(0); yTicks.sort(function(a,b){return a-b;}); }
   /* 橫軸刻度：每年第一筆標年份；不足 3 年改標年月 */
   var xTicks=[], seenKey={};
   rows.forEach(function(r,idx){
@@ -5120,7 +5224,8 @@ function heroChart(m){
       var ym=String(r.date).slice(0,7);
       if(!seenKey[ym]){
         seenKey[ym]=1;
-        xTicks.push({i:idx,label:ym.slice(0,4)+"/"+parseInt(ym.slice(5,7),10)});
+        xTicks.push({i:idx,label:ym.slice(0,4)+"/"+
+          parseInt(ym.slice(5,7),10)});
       }
     });
   }
@@ -5132,49 +5237,95 @@ function heroChart(m){
        X(lastTick.i)-X(xTicks[xTicks.length-1].i)>46)
       xTicks.push(lastTick);
   }
+  var axisName=ser.cumMode?"累計報酬率":"年化報酬率";
   var s='<svg id="heroSvg" viewBox="0 0 '+W+' '+H+'" role="img" '+
     'data-pad-l="'+padL+'" data-pad-r="'+padR+'" '+
-    'aria-label="累計報酬走勢圖：橫軸日期，上圖縱軸累計淨值倍數（期初等於 1 倍），下圖縱軸回撤百分比">';
+    'aria-label="'+(ser.cumMode
+      ?"累計報酬走勢圖：期間太短不換算年化，紅線策略累計報酬率、灰虛線 0050 同期累計"
+      :"年化報酬走勢圖：紅線每一個時間點的滾動近一年年化報酬率、藍線累積年化報酬率、灰虛線 0050 同期累積年化")+
+    '，下圖回撤百分比">';
   s+='<defs><linearGradient id="heroFill" x1="0" y1="0" x2="0" y2="1">'+
-     '<stop offset="0" stop-color="'+color+'" stop-opacity="0.20"/>'+
-     '<stop offset="1" stop-color="'+color+'" stop-opacity="0.02"/></linearGradient></defs>';
-  /* 橫軸年份格線（貫穿上下圖，方便對日期） */
+     '<stop offset="0" stop-color="'+(ser.cumMode?RED:BLUE)+
+     '" stop-opacity="0.16"/>'+
+     '<stop offset="1" stop-color="'+(ser.cumMode?RED:BLUE)+
+     '" stop-opacity="0.02"/></linearGradient></defs>';
   xTicks.forEach(function(t){
-    s+='<line x1="'+X(t.i).toFixed(1)+'" y1="'+top+'" x2="'+X(t.i).toFixed(1)+
-       '" y2="'+(ddTop+ddH)+'" stroke="#eae5e1" stroke-width="1"/>';
+    s+='<line x1="'+X(t.i).toFixed(1)+'" y1="'+top+'" x2="'+
+       X(t.i).toFixed(1)+'" y2="'+(ddTop+ddH)+
+       '" stroke="#eae5e1" stroke-width="1"/>';
   });
-  s+='<polygon points="'+padL+','+(top+midH)+' '+linePts.join(" ")+' '+(W-padR)+','+(top+midH)+'" fill="url(#heroFill)"/>';
-  /* 上圖縱軸：格線＋倍數刻度＋軸名 */
+  /* 累積線下方淺色填色（到 0% 線為止） */
+  var cumPts=pts(ser.cum), zeroY=Math.max(top,Math.min(top+midH,Y(0)));
+  if(cumPts.length>1){
+    var firstCum=ser.cum.findIndex(function(v){return v!=null;});
+    s+='<polygon points="'+X(firstCum).toFixed(1)+','+
+       zeroY.toFixed(1)+' '+cumPts.join(" ")+' '+
+       X(lastIdx(ser.cum)).toFixed(1)+','+zeroY.toFixed(1)+
+       '" fill="url(#heroFill)"/>';
+  }
   yTicks.forEach(function(v){
     var gy=Y(v);
-    s+='<line x1="'+padL+'" y1="'+gy.toFixed(1)+'" x2="'+(W-padR)+'" y2="'+gy.toFixed(1)+
-       '" stroke="'+(v===1?"#cfd4cf":"#e7e2de")+'" stroke-width="1"'+
-       (v===1?' stroke-dasharray="4 3"':"")+'/>' +
-       '<text x="'+(padL-8)+'" y="'+(gy+4.5).toFixed(1)+'" font-size="13" fill="#7a807a" '+
-       'text-anchor="end">'+fmtMult(v)+'</text>';
+    s+='<line x1="'+padL+'" y1="'+gy.toFixed(1)+'" x2="'+(W-padR)+
+       '" y2="'+gy.toFixed(1)+'" stroke="'+
+       (v===0?"#b9beb9":"#e7e2de")+'" stroke-width="1"'+
+       (v===0?' stroke-dasharray="4 3"':"")+'/>' +
+       '<text x="'+(padL-8)+'" y="'+(gy+4.5).toFixed(1)+
+       '" font-size="13" fill="#7a807a" text-anchor="end">'+
+       fmtPct(v,0)+'</text>';
   });
-  s+='<line x1="'+padL+'" y1="'+top+'" x2="'+padL+'" y2="'+(top+midH)+'" stroke="#d9ddd9"/>';
-  var yTitleY=top+midH/2;
-  s+='<text x="17" y="'+yTitleY+'" font-size="13.5" font-weight="700" fill="#555b55" '+
-     'text-anchor="middle" letter-spacing="2" transform="rotate(-90 17 '+yTitleY+')">'+
-     '縱軸：淨值倍數（期初＝1）</text>';
-  if(bench){
-    var bpts=[];
-    for(var j=0;j<rows.length;j+=step){ if(bench[j]!=null) bpts.push(X(j).toFixed(1)+","+Y(bench[j]).toFixed(1)); }
-    if(bpts.length>1) s+='<polyline points="'+bpts.join(" ")+'" fill="none" stroke="#8a908a" stroke-width="1.4" stroke-dasharray="5 4"/>';
+  s+='<line x1="'+padL+'" y1="'+top+'" x2="'+padL+'" y2="'+
+     (top+midH)+'" stroke="#d9ddd9"/>';
+  s+='<text x="'+padL+'" y="'+(top-12)+'" font-size="13" '+
+     'font-weight="700" fill="#555b55">上圖縱軸：'+axisName+'</text>';
+  /* AI 沒看過段垂直分隔 */
+  if(seg){
+    var sx=X(seg.baseIdx);
+    s+='<line x1="'+sx.toFixed(1)+'" y1="'+top+'" x2="'+
+       sx.toFixed(1)+'" y2="'+(ddTop+ddH)+
+       '" stroke="#9aa09a" stroke-width="1" stroke-dasharray="3 4"/>';
+    var labAnchor=sx>W-150?"end":"start";
+    var labX=sx>W-150?W-padR:sx+7;
+    s+='<text x="'+labX.toFixed(1)+'" y="'+(top+2)+
+       '" font-size="12.5" fill="#6a706a" text-anchor="'+labAnchor+
+       '">AI 沒看過 →</text>';
   }
-  s+='<polyline points="'+linePts.join(" ")+'" fill="none" stroke="'+color+'" stroke-width="2.2" stroke-linejoin="round"/>';
-  /* 回撤 */
+  var benchPts=pts(ser.bench);
+  if(benchPts.length>1)
+    s+='<polyline points="'+benchPts.join(" ")+
+       '" fill="none" stroke="#8a908a" stroke-width="1.6" '+
+       'stroke-dasharray="5 4" stroke-linejoin="round"/>';
+  if(cumPts.length>1)
+    s+='<polyline points="'+cumPts.join(" ")+'" fill="none" stroke="'+
+       (ser.cumMode?RED:BLUE)+'" stroke-width="2.2" '+
+       'stroke-linejoin="round"/>';
+  var rollPts=pts(ser.roll);
+  if(rollPts.length>1)
+    s+='<polyline points="'+rollPts.join(" ")+'" fill="none" stroke="'+
+       RED+'" stroke-width="2.2" stroke-linejoin="round"/>';
+  /* 右端圓點（照 FinLab 編排） */
+  [[ser.bench,"#8a908a"],[ser.cum,ser.cumMode?RED:BLUE],
+   [ser.roll,RED]].forEach(function(pair){
+    var li=lastIdx(pair[0]);
+    if(li>=0)
+      s+='<circle cx="'+X(li).toFixed(1)+'" cy="'+
+         Y(pair[0][li]).toFixed(1)+'" r="4" fill="'+pair[1]+
+         '" stroke="#fff" stroke-width="1.6"/>';
+  });
+  /* 回撤帶 */
   var ddMin=Math.min.apply(null,m.ddSeries.concat([-0.01]));
   function DY(dd){ return ddTop+(dd/ddMin)*ddH; }
   var ddPts=[];
-  for(var k=0;k<rows.length;k+=step) ddPts.push(X(k).toFixed(1)+","+DY(m.ddSeries[k]).toFixed(1));
-  if((rows.length-1)%step!==0) ddPts.push(X(rows.length-1).toFixed(1)+","+DY(m.ddSeries[rows.length-1]).toFixed(1));
-  s+='<text x="'+padL+'" y="'+(ddTop-10)+'" font-size="13" font-weight="700" fill="#555b55">'+
-     '下圖縱軸：回撤（離前高跌幅）</text>';
-  s+='<polygon points="'+padL+','+ddTop+' '+ddPts.join(" ")+' '+(W-padR)+','+ddTop+'" fill="'+GREEN+'" opacity="0.35"/>';
-  s+='<polyline points="'+ddPts.join(" ")+'" fill="none" stroke="'+GREEN+'" stroke-width="1.2" opacity="0.75"/>';
-  /* 下圖縱軸刻度：0%、-20%… */
+  for(var k=0;k<rows.length;k+=step)
+    ddPts.push(X(k).toFixed(1)+","+DY(m.ddSeries[k]).toFixed(1));
+  if((rows.length-1)%step!==0)
+    ddPts.push(X(rows.length-1).toFixed(1)+","+
+      DY(m.ddSeries[rows.length-1]).toFixed(1));
+  s+='<text x="'+padL+'" y="'+(ddTop-10)+'" font-size="13" '+
+     'font-weight="700" fill="#555b55">下圖縱軸：回撤（離前高跌幅）</text>';
+  s+='<polygon points="'+padL+','+ddTop+' '+ddPts.join(" ")+' '+
+     (W-padR)+','+ddTop+'" fill="'+GREEN+'" opacity="0.35"/>';
+  s+='<polyline points="'+ddPts.join(" ")+'" fill="none" stroke="'+
+     GREEN+'" stroke-width="1.2" opacity="0.75"/>';
   var ddSteps=[0.01,0.02,0.05,0.1,0.2,0.25,0.5], ddStep=0.5;
   for(var dsi=0;dsi<ddSteps.length;dsi++){
     if(Math.abs(ddMin)/ddSteps[dsi]<=3.2){ ddStep=ddSteps[dsi]; break; }
@@ -5182,36 +5333,50 @@ function heroChart(m){
   var ddTickMax=Math.abs(ddMin)<=0.011?0:ddMin;
   for(var dv=0;dv>=ddTickMax-1e-9;dv-=ddStep){
     var dy=DY(dv);
-    s+='<line x1="'+padL+'" y1="'+dy.toFixed(1)+'" x2="'+(W-padR)+'" y2="'+dy.toFixed(1)+
-       '" stroke="'+(dv===0?"#d9ddd9":"#e7e2de")+'" stroke-width="1"/>' +
-       '<text x="'+(padL-8)+'" y="'+(dy+4.5).toFixed(1)+'" font-size="13" fill="#7a807a" '+
-       'text-anchor="end">'+fmtPct(dv,0)+'</text>';
+    s+='<line x1="'+padL+'" y1="'+dy.toFixed(1)+'" x2="'+(W-padR)+
+       '" y2="'+dy.toFixed(1)+'" stroke="'+
+       (dv===0?"#d9ddd9":"#e7e2de")+'" stroke-width="1"/>' +
+       '<text x="'+(padL-8)+'" y="'+(dy+4.5).toFixed(1)+
+       '" font-size="13" fill="#7a807a" text-anchor="end">'+
+       fmtPct(dv,0)+'</text>';
     if(dv===0&&ddMin>-ddStep) break;
   }
-  s+='<line x1="'+padL+'" y1="'+ddTop+'" x2="'+padL+'" y2="'+(ddTop+ddH)+'" stroke="#d9ddd9"/>';
+  s+='<line x1="'+padL+'" y1="'+ddTop+'" x2="'+padL+'" y2="'+
+     (ddTop+ddH)+'" stroke="#d9ddd9"/>';
   if(m.maxDD<0){
     var tx=X(m.troughIdx), ty=DY(m.maxDD);
-    s+='<circle cx="'+tx.toFixed(1)+'" cy="'+ty.toFixed(1)+'" r="3.2" fill="'+GREEN+'"/>';
+    s+='<circle cx="'+tx.toFixed(1)+'" cy="'+ty.toFixed(1)+
+       '" r="3.2" fill="'+GREEN+'"/>';
     var anchor=tx>W-90?"end":(tx<70?"start":"middle");
-    s+='<text x="'+tx.toFixed(1)+'" y="'+(ty-ddTop>24?ty-9:ty+16).toFixed(1)+'" font-size="12.5" fill="'+GREEN+
-       '" text-anchor="'+anchor+'" font-weight="700">'+fmtPct(m.maxDD)+'</text>';
+    s+='<text x="'+tx.toFixed(1)+'" y="'+
+       (ty-ddTop>24?ty-9:ty+16).toFixed(1)+
+       '" font-size="12.5" fill="'+GREEN+'" text-anchor="'+anchor+
+       '" font-weight="700">'+fmtPct(m.maxDD)+'</text>';
   }
-  /* 橫軸：日期刻度＋軸名 */
   xTicks.forEach(function(t){
     var cx=Math.max(34,Math.min(W-34,X(t.i)));
-    s+='<line x1="'+X(t.i).toFixed(1)+'" y1="'+(ddTop+ddH)+'" x2="'+X(t.i).toFixed(1)+
-       '" y2="'+(ddTop+ddH+5)+'" stroke="#b9beb9"/>' +
-       '<text x="'+cx.toFixed(1)+'" y="'+(ddTop+ddH+21)+'" font-size="13" fill="#7a807a" '+
-       'text-anchor="middle">'+esc(t.label)+'</text>';
+    s+='<line x1="'+X(t.i).toFixed(1)+'" y1="'+(ddTop+ddH)+
+       '" x2="'+X(t.i).toFixed(1)+'" y2="'+(ddTop+ddH+5)+
+       '" stroke="#b9beb9"/>' +
+       '<text x="'+cx.toFixed(1)+'" y="'+(ddTop+ddH+21)+
+       '" font-size="13" fill="#7a807a" text-anchor="middle">'+
+       esc(t.label)+'</text>';
   });
-  s+='<text x="'+((padL+W-padR)/2)+'" y="'+(H-6)+'" font-size="13.5" font-weight="700" '+
-     'fill="#555b55" text-anchor="middle">橫軸：日期（左邊較舊、右邊較新）</text>';
+  s+='<text x="'+((padL+W-padR)/2)+'" y="'+(H-6)+
+     '" font-size="13.5" font-weight="700" fill="#555b55" '+
+     'text-anchor="middle">橫軸：日期（左邊較舊、右邊較新）</text>';
   /* 游標 */
   var hi=ui.hoverIdx!=null?ui.hoverIdx:rows.length-1;
-  s+='<line x1="'+X(hi).toFixed(1)+'" y1="'+top+'" x2="'+X(hi).toFixed(1)+'" y2="'+(ddTop+ddH)+
+  s+='<line x1="'+X(hi).toFixed(1)+'" y1="'+top+'" x2="'+
+     X(hi).toFixed(1)+'" y2="'+(ddTop+ddH)+
      '" stroke="#b9beb9" stroke-width="1" stroke-dasharray="3 3"/>';
-  s+='<circle cx="'+X(hi).toFixed(1)+'" cy="'+Y(vals[hi]).toFixed(1)+'" r="4.5" fill="'+color+'" stroke="#fff" stroke-width="2"/>';
-  s+='<rect id="heroHit" x="0" y="0" width="'+W+'" height="'+H+'" fill="transparent"/>';
+  var hv=ser.cum[hi]!=null?ser.cum[hi]:ser.roll[hi];
+  if(hv!=null)
+    s+='<circle cx="'+X(hi).toFixed(1)+'" cy="'+Y(hv).toFixed(1)+
+       '" r="4.5" fill="'+(ser.cumMode?RED:BLUE)+
+       '" stroke="#fff" stroke-width="2"/>';
+  s+='<rect id="heroHit" x="0" y="0" width="'+W+'" height="'+H+
+     '" fill="transparent"/>';
   s+="</svg>";
   return s;
 }
@@ -5223,106 +5388,190 @@ function heatColor(v, maxAbs){
 }
 function heroHTML(st,m){
   var neg=m.cagr<0;
+  var seg=heroUnseenSeg(st,m);
+  var ser=heroSeries(st,m);
+  var short=metricsShort(m), days=metricsDays(m), sameDay=!!m.sameDay;
+  var rangeLabel=fmtShortDate(m.startDate)+" – "+fmtShortDate(m.endDate);
+  var annLabel=sameDay?"當天累計報酬（剛建倉，年化尚無）"
+    :(m.shortCum?(m.liveProvisional?"累計報酬（到現在・盤中暫定）"
+        :"累計報酬（到現在・即時估值）")
+      :(short?"換算年化（期間不到一年）":"累積年化報酬"));
+  function diffText(diff){
+    if(diff==null) return "比 0050 無法計算";
+    return (diff>=0?"比 0050 多 ":"比 0050 少 ")+
+      Math.abs(diff*100).toFixed(1)+" 個百分點";
+  }
+  function ddChip(dd){
+    return '<span class="dd-chip">'+(dd<0
+      ?"最多跌 "+fmtPct(dd).replace("+",""):"沒有下跌")+'</span>';
+  }
+  function bigNum(v){
+    return fmtPct(v).replace("%",'<span class="pct">%</span>');
+  }
+  /* 左欄：有 AI 沒看過段時照 FinLab 編排左欄是 AI 研究段年化；
+     沒有時左欄是策略全期間累積年化、右欄是 0050 同期。 */
+  var leftCol, rightCol, hint;
+  var diff=m.benchCagr!=null? m.cagr-m.benchCagr : null;
+  if(seg&&seg.research){
+    var rm=seg.research;
+    var rDiff=rm.benchCagr!=null? rm.cagr-rm.benchCagr : null;
+    leftCol='<div class="hero-col"><div class="cap">AI 研究・年化 '+
+      fmtShortDate(rm.startDate)+' – '+fmtShortDate(rm.endDate)+
+      '</div><div class="big2 '+(rm.cagr<0?"down":"up")+' num">'+
+      bigNum(rm.cagr)+'</div><div class="hero-sub"><span>- - - '+
+      (rDiff!=null?diffText(rDiff)
+        :"0050 同期無法計算（基準資料未對齊）")+'</span>'+
+      ddChip(rm.maxDD)+'</div></div>';
+    var sDiff=seg.benchCum!=null? seg.cum-seg.benchCum : null;
+    rightCol='<div class="hero-col"><div class="cap">AI 沒看過・累計 '+
+      fmtShortDate(seg.baseDate)+' 收盤 → '+fmtShortDate(seg.endDate)+
+      '</div><div class="big2 '+(seg.cum<0?"down":"up")+' num">'+
+      bigNum(seg.cum)+'</div><div class="hero-sub"><span>- - - '+
+      (sDiff!=null?diffText(sDiff)
+        :"0050 同期累計無法計算（基準即時價未收到）")+'</span>'+
+      ddChip(seg.maxDD)+'</div></div>';
+    hint='右邊 AI 沒看過段才 '+fmtNum(seg.tradingDays)+' 個交易日（'+
+      fmtShortDate(seg.baseDate)+' 收盤到 '+fmtShortDate(seg.endDate)+
+      '，曆日 '+fmtNum(seg.calDays)+' 天含週末），還看不出好壞。'+
+      '這段累計 '+fmtPct(seg.cum)+
+      (seg.benchCum!=null?'，0050 同期累計 '+fmtPct(seg.benchCum)+
+        '，'+diffText(sDiff)+'。'
+        :'，0050 同期累計無法計算（基準即時價未收到，不顯示假 0%）。');
+  }else{
+    leftCol='<div class="hero-col"><div class="cap">策略・'+annLabel+
+      ' '+rangeLabel+(m.live&&!m.shortCum
+        ?(m.liveProvisional?"（含盤中暫定）":"（含即時估值）"):"")+
+      '</div><div class="big2 '+(neg?"down":"up")+' num">'+
+      bigNum(m.cagr)+'</div><div class="hero-sub"><span>- - - '+
+      (diff!=null?diffText(diff)
+        :(m.live?"0050 同期無法計算（基準即時價未收到）"
+                :"0050 同期無法計算（未匯入基準序列）"))+'</span>'+
+      ddChip(m.maxDD)+'</div></div>';
+    rightCol='<div class="hero-col"><div class="cap">0050 同期・'+
+      (sameDay||m.shortCum?"累計報酬":(short?"換算年化":"累積年化報酬"))+
+      ' '+rangeLabel+'</div>'+
+      (m.benchCagr!=null
+        ?'<div class="big2 '+(m.benchCagr<0?"down":"up")+' num">'+
+          bigNum(m.benchCagr)+'</div>'
+        :'<div class="big2 na">無法計算</div>')+
+      '<div class="hero-sub"><span>'+
+      (m.benchTotal!=null?"0050 同期累計 "+fmtPct(m.benchTotal)
+        :(m.live?"基準即時價未收到，不拿舊收盤湊假 0%"
+                :"未匯入 0050 基準序列"))+'</span></div></div>';
+    hint='期間 '+rangeLabel+'（'+metricsPeriodText(m)+'），策略'+
+      (sameDay||m.shortCum?"累計 ":"累積年化 ")+fmtPct(m.cagr)+
+      (m.benchCagr!=null?'，0050 同期 '+
+        (sameDay||m.shortCum?"累計 ":"累積年化 ")+fmtPct(m.benchCagr)+
+        '，'+diffText(diff)+'。'
+        :'，0050 同期無法計算'+
+          (m.live?'（基準即時價未收到，不顯示假 0%）。'
+                 :'（未匯入基準序列）。'));
+  }
   var readout;
   if(ui.hoverIdx!=null){
-    var r=m.rows[ui.hoverIdx], base=m.rows[0].value;
-    readout="<b>"+fmtShortDate(r.date)+(r.live?(r.liveProvisional?"（盤中暫定）":"（即時估值）"):"")+"</b>　累計 "+fmtPct(r.value/base-1)+"　淨值 "+(r.value/base).toFixed(2)+" 倍　回撤 "+fmtPct(m.ddSeries[ui.hoverIdx]);
+    var r=m.rows[ui.hoverIdx];
+    readout="<b>"+fmtShortDate(r.date)+
+      (r.live?(r.liveProvisional?"（盤中暫定）":"（即時估值）"):"")+
+      "</b>　"+(ser.cumMode
+        ?"策略累計 "+fmtPct(ser.cum[ui.hoverIdx])+
+          "　0050 累計 "+fmtPct(ser.bench[ui.hoverIdx])
+        :"紅線滾動一年年化 "+fmtPct(ser.roll[ui.hoverIdx])+
+          "　藍線累積年化 "+fmtPct(ser.cum[ui.hoverIdx])+
+          "　0050 累積年化 "+fmtPct(ser.bench[ui.hoverIdx]))+
+      "　回撤 "+fmtPct(m.ddSeries[ui.hoverIdx]);
   }else if(m.live){
     var lr=m.rows[m.rows.length-1], lbase=m.rows[0].value;
-    readout="<b>"+fmtShortDate(lr.date)+(lr.liveProvisional?" 盤中暫定估值":" 即時估值")+"</b>　累計 "+fmtPct(lr.value/lbase-1)+"　總資產 "+fmtNum(Math.round(lr.value))+" 元　↔ 拖曳或點按可看任一天";
+    readout="<b>"+fmtShortDate(lr.date)+
+      (lr.liveProvisional?" 盤中暫定估值":" 即時估值")+
+      "</b>　累計 "+fmtPct(lr.value/lbase-1)+
+      "　總資產 "+fmtNum(Math.round(lr.value))+
+      " 元　↔ 拖曳或點按可看任一天";
   }else{
     readout="↔ 拖曳或點按可看任一天";
   }
-  var maxYearAbs=Math.max.apply(null,m.yearsList.map(function(y){return Math.abs(m.byYear[y]);}).concat([0.05]));
+  var maxYearAbs=Math.max.apply(null,m.yearsList.map(function(y){
+    return Math.abs(m.byYear[y]); }).concat([0.05]));
   var yearBlocks=m.yearsList.map(function(y){
     var v=m.byYear[y];
-    return '<button type="button" class="year-block'+(ui.yearSel===y?" sel":"")+
-      '" data-year="'+y+'" title="'+y+' 年報酬 '+fmtPct(v)+'，點按查看">'+
-      '<div class="bar" style="background:'+heatColor(v,maxYearAbs)+'"></div>'+
+    return '<button type="button" class="year-block'+
+      (ui.yearSel===y?" sel":"")+'" data-year="'+y+'" title="'+y+
+      ' 年報酬 '+fmtPct(v)+'，點按查看">'+
+      '<div class="bar" style="background:'+
+      heatColor(v,maxYearAbs)+'"></div>'+
       '<div class="yr">'+y+'</div></button>';
   }).join("");
-  /* 另一區間年化：近一年年化，與全期年化並列；年數用起訖
-     日期的日曆年，與全期年化同一口徑 */
-  var rows1y=m.rows.slice(-253);
-  var years1y=rows1y.length>1?Math.max(
-    (parseDate(rows1y[rows1y.length-1].date)-
-     parseDate(rows1y[0].date))/86400000/365.25,1/365.25):0;
-  /* 近一年年化只在真的有近一年資料時才列；整段不到一年時
-     上方大數字本身就是換算年化，不再重複寫「近一年年化」。 */
-  var cagr1y=rows1y.length>20&&years1y>=0.85?
-    Math.pow(rows1y[rows1y.length-1].value/rows1y[0].value,
-      1/years1y)-1:null;
-  var short=metricsShort(m), days=metricsDays(m), sameDay=!!m.sameDay;
-  var liveRow=m.live?m.rows[m.rows.length-1]:null;
   var yearNote=(ui.yearSel&&m.byYear[ui.yearSel]!=null)?
     ' '+ui.yearSel+' 年報酬 <b class="'+cls(m.byYear[ui.yearSel])+'">'+
     fmtPct(m.byYear[ui.yearSel])+'</b>。':"";
-  var rangeLabel=fmtShortDate(m.startDate)+" – "+fmtShortDate(m.endDate);
+  var rollHas=ser.roll.some(function(v){ return v!=null; });
+  var legend=ser.cumMode
+    ?'<div class="chart-legend">'+
+      '<span class="lg"><span class="sw" style="border-top-color:'+
+      RED+'"></span>紅線：策略累計報酬率（期間太短，不換算年化）</span>'+
+      '<span class="lg"><span class="sw dash" '+
+      'style="border-top-color:#8a908a"></span>灰虛線：0050 同期累計</span></div>'
+    :'<div class="chart-legend">'+
+      '<span class="lg"><span class="sw" style="border-top-color:'+
+      RED+'"></span>紅線：每一個時間點的年化報酬率（滾動近一年）'+
+      (rollHas?"":"，需滿一年資料才畫")+'</span>'+
+      '<span class="lg"><span class="sw" style="border-top-color:'+
+      BLUE+'"></span>藍線：累積年化報酬率（期初到該日）</span>'+
+      '<span class="lg"><span class="sw dash" '+
+      'style="border-top-color:#8a908a"></span>灰虛線：0050 同期累積年化</span></div>';
   return '<div class="hero'+(neg?" neg":"")+'">'+
-    '<div class="label">'+(sameDay?"當天累計報酬（剛建倉，年化尚無）":(m.shortCum?(m.liveProvisional?"累計報酬（到現在・盤中暫定）":"累計報酬（到現在・即時估值）"):(short?"換算年化（期間不到一年）":"年化報酬")))+(m.live&&!m.shortCum?(m.liveProvisional?"（含盤中暫定）":"（含即時估值）"):"")+'</div>'+
-     '<div class="range num">'+esc(rangeLabel)+(m.live?(m.liveProvisional?"・盤中暫定":"・即時估值"):"")+'</div>'+
-    '<div class="big '+(neg?"down":"up")+' num">'+fmtPct(m.cagr).replace("%",'<span class="pct">%</span>')+
-      (m.benchCagr!=null?'<span class="bench">- - - '+esc(st.benchName||"大盤")+' '+(sameDay?"當天累計 ":(m.shortCum?"同期累計 ":(short?"換算年化 ":"")))+fmtPct(m.benchCagr)+'</span>':"")+'</div>'+
-    (m.live?'<p class="sentence">這是從 <b>'+esc(fmtFullDate(m.startDate))+
-      ' 開始</b>、到<b>'+(m.liveConnected?"現在":"最後報價時刻")+'（'+
-      esc(liveAsOfText(m))+'）</b>的估值：總資產 <b>'+
-      fmtNum(Math.round(liveRow.value))+' 元</b>（現金 '+
-      fmtNum(Math.round(liveRow.liveCash))+' 元＋持股市值 '+
-      fmtNum(Math.round(liveRow.liveMv))+' 元），累計報酬 <b class="'+
-      cls(m.total)+'">'+fmtPct(m.total)+'</b>，持股 <b>'+
-      fmtNum((st.holdings||[]).length)+' 檔</b>'+
-      (m.benchTotal!=null?'。同期'+esc(st.benchName||"大盤")+'累計 <b class="'+
-        cls(m.benchTotal)+'">'+fmtPct(m.benchTotal)+'</b>'
-        :'。'+esc(st.benchName||"大盤")+'即時價還沒收到，基準停在最後收盤')+
-      (m.liveStaleCount?'。其中 '+fmtNum(m.liveStaleCount)+
-        ' 檔還沒收到今天的報價，照最後報價估值':"")+
-      (m.shortCum?'。期間 '+fmtNum(days)+' 天太短，只列累計報酬、不換算年化（把一兩天的漲跌複利換算成年化會變成誇張的假數字）'
-        :'。期間 '+fmtNum(days)+' 天，換算年化 '+fmtPct(m.cagr)+'（短期間換算，僅供參考）')+
-      (m.liveConnected?(m.liveRelay
-        ?'。今天盤中價作暫定收盤納入報告估值與曲線末端，這是盤中暫定、不是正式收盤淨值，也不編造今天開高低量；手機經私人倉庫接收電腦轉送的即時價，約每 10–30 秒更新（不是逐秒），正式收盤匯入日K重跑後取代這個暫定點。</p>'
-        :'。今天盤中價作暫定收盤納入報告估值與曲線末端，這是盤中暫定、不是正式收盤淨值，也不編造今天開高低量；價格每 3 秒更新，正式收盤匯入日K重跑後取代這個暫定點。</p>')
-        :'。目前沒有連上即時行情，數字停在最後收到的報價、不是現在的價格；電腦版到持股頁按「連 API 更新」連富邦即時行情，手機版連不到電腦橋接，要靠兩台設定同一組共用資料庫、由電腦轉送即時價過來。</p>'):
-    sameDay?'<p class="sentence">這是<b>當天（'+esc(fmtFullDate(m.endDate))+'）開始</b>的資訊：總資產 <b>'+
-      fmtNum(Math.round(m.rows[m.rows.length-1].value))+' 元</b>，累計報酬 <b class="'+cls(m.total)+'">'+
-      fmtPct(m.total)+'</b>（主要是當天買進成本），持股 <b>'+fmtNum((st.holdings||[]).length)+
-      ' 檔</b>'+(st.backtestMeta&&st.backtestMeta.finalCash!=null?'、現金 <b>'+
-      fmtNum(Math.round(st.backtestMeta.finalCash))+' 元</b>':"")+
-      '。期間 0 天不換算年化；盤中連富邦即時行情，報告就更新到此刻的估值，收盤匯入日K後變正式淨值，不沿用原模擬策略的舊報告。</p>':
-    short?'<p class="sentence">這段期間 <b>'+fmtNum(days)+' 天</b>，累計報酬 <b class="'+
-      cls(m.total)+'">'+fmtPct(m.total)+'</b>，換算年化 <b class="'+cls(m.cagr)+'">'+
-      fmtPct(m.cagr)+'</b>（把這 '+fmtNum(days)+' 天的報酬按複利換算成一年；期間短，換算後數字會放大，僅供換算參考）'+
-      (m.benchTotal!=null?'。同期'+esc(st.benchName||"大盤")+'累計 <b class="'+cls(m.benchTotal)+'">'+
-        fmtPct(m.benchTotal)+'</b>，換算年化 <b class="'+cls(m.benchCagr)+'">'+fmtPct(m.benchCagr)+'</b>':"")+'。</p>':"")+
-    (sameDay||m.shortCum?"":'<p class="sentence">'+m.yearsList.length+' 個曆年中有 '+m.upYears+' 年上漲。從高點最深跌過 '+
-      fmtPct(Math.abs(m.maxDD)).replace("+","")+'。'+
-      (cagr1y!=null?'近一年年化 <b class="'+cls(cagr1y)+'">'+fmtPct(cagr1y)+'</b>。':"")+
-      yearNote+'</p>')+
-    '<div class="chart-wrap">'+heroChart(m)+
+    '<div class="hero-top"><span class="hero-kicker">報酬・'+
+      String(m.startDate).slice(0,4)+' 起'+
+      (sameDay||m.shortCum?"累計 ":"年化 ")+fmtPct(m.cagr)+
+      '・累計 '+m.multiple.toFixed(1)+' 倍</span>'+
+      '<span class="range num">期間 '+esc(rangeLabel)+
+      (m.live?(m.liveProvisional?"・盤中暫定":"・即時估值"):"")+
+      '</span></div>'+
+    '<div class="hero-cols">'+leftCol+rightCol+'</div>'+
+    /* 累計報酬大數字下方整段說明已移除（King 2026-12-22
+       紅框不用顯示，手機電腦一致）；這裡只留一行期間與
+       0050 比較的白話提示，照 FinLab 編排。 */
+    '<p class="sentence">'+hint+
+      (sameDay||m.shortCum?"":' '+m.yearsList.length+
+        ' 個曆年中有 '+m.upYears+' 年上漲。')+yearNote+'</p>'+
+    legend+
+    '<div class="chart-wrap">'+heroChart(st,m,seg,ser)+
       '<div class="readout num">'+readout+'</div>'+
-      '<div class="mult-badge num">'+m.multiple.toFixed(1)+'×</div>'+
     '</div>'+
-    '<p class="axis-note">上圖：淨值倍數（期初＝1）。下圖：回撤。</p>'+
+    '<p class="axis-note">'+(ser.cumMode
+      ?'上圖：累計報酬率（期間太短，年化換算會失真，只列累計）。下圖：回撤。'
+      :'上圖：年化報酬率，紅線滾動近一年、藍線累積年化、灰虛線 0050 同期累積年化。下圖：回撤。')+'</p>'+
     '<div class="year-blocks">'+yearBlocks+'</div>'+
-    '<div class="hero-foot"><span class="hero-src">資料來源：'+esc(st.source||"富邦 API 資料庫")+
-      '・'+fmtShortDate(m.startDate)+' 至 '+fmtShortDate(m.endDate)+
-      (m.live?'（'+esc(liveAsOfText(m))+'估值）':"")+
-      (st.benchName?'・大盤基準 '+esc(st.benchName):"")+'</span>'+
+    '<div class="hero-foot">'+
       '<div class="scale-seg" role="group" aria-label="區間切換">'+
       [[null,"全部"],[5,"近5年"],[1,"近1年"]].map(function(o){
-        return '<button type="button" data-range="'+(o[0]==null?"":o[0])+
-          '" class="'+(ui.rangeYears===o[0]?"on":"")+'">'+o[1]+'</button>';
+        return '<button type="button" data-range="'+
+          (o[0]==null?"":o[0])+'" class="'+
+          (ui.rangeYears===o[0]?"on":"")+'">'+o[1]+'</button>';
       }).join("")+'</div>'+
-      '<div class="scale-seg" role="group" aria-label="座標切換">'+
-      '<button type="button" data-scale="linear" class="'+(ui.scale==="linear"?"on":"")+'">線性</button>'+
-      '<button type="button" data-scale="log" class="'+(ui.scale==="log"?"on":"")+'">對數</button>'+
-    '</div></div>'+
-    '<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700;color:var(--red-dark)">怎麼算的</summary>'+
-    '<p class="small muted" style="line-height:1.8">年化報酬＝（期末淨值／期初淨值）^(1／年數)−1，年數以實際天數÷365.25 計；'+
+      '<span class="hero-src">資料來源：'+
+      esc(st.source||"富邦 API 資料庫")+'・'+
+      fmtShortDate(m.startDate)+' 至 '+fmtShortDate(m.endDate)+
+      (m.live?'（'+esc(liveAsOfText(m))+'估值）':"")+
+      (st.benchName?'・大盤基準 '+esc(st.benchName):"")+'</span>'+
+    '</div>'+
+    '<details style="margin-top:10px"><summary style="cursor:pointer;'+
+    'font-weight:700;color:var(--red-dark)">怎麼算的</summary>'+
+    '<p class="small muted" style="line-height:1.8">'+
+    '累積年化報酬＝（期末淨值／期初淨值）^(1／年數)−1，年數以實際天數÷365.25 計，'+
+    '藍線是每一天用期初到該日算出的累積年化，右端就是上方大數字；'+
+    '紅線是每一個時間點的年化報酬率變化，用該日淨值對約一年前淨值年化（滾動近一年），'+
+    '要有一年前資料才畫；灰虛線是 0050 同期累積年化，起訖與策略同一期間，'+
+    '比 0050 多／少幾 個百分點就是兩者相減。'+
+    '累積年化從滿 180 天起畫，之前天數太少、換算放大失真。'+
+    (seg?'AI 研究段是回測算到日（'+fmtShortDate(seg.baseDate)+
+      '）以前、AI 挑選用過的資料；AI 沒看過段是那天收盤之後的走勢，'+
+      '沒有參與挑選，累計以研究段最後一天收盤淨值為基準，'+
+      '天數分交易日與曆日（含週末）標明，不換算年化。':"")+
     (sameDay?'當天剛建倉，期間 0 天，只列累計報酬、不換算年化；把一天的買進成本複利換算成年化會變成誇張的假數字。':
     m.shortCum?'這段只有 '+fmtNum(days)+' 天，只列累計報酬、不換算年化；把一兩天的漲跌複利換算成年化會變成誇張的假數字，滿 7 天後才列換算年化。':
-    short?'這段只有 '+fmtNum(days)+' 天，換算年化＝（1＋累計報酬 '+fmtPct(m.total)+'）^(365.25÷'+fmtNum(days)+')−1＝'+fmtPct(m.cagr)+'，大盤基準同樣換算。期間越短，換算後放大越多，不代表一年真的會賺這麼多。':"")+
-    (m.live?(m.liveProvisional?'曲線最後一點是今天盤中暫定：今天現價作暫定收盤，期末現金＋每檔持股股數×現價，與持股頁總市值＋現金同一口徑，0050 基準同步用現價；不編造今天開高低量，暫定點只顯示、不寫回回測紀錄，正式收盤匯入日K重跑後取代。':'曲線最後一點是即時估值：期末現金＋每檔持股股數×現價，與持股頁總市值＋現金同一口徑，0050 基準同步用即時價；估值點只顯示、不寫回回測紀錄，收盤匯入日K重跑後由正式收盤淨值取代。'):"")+
-    (neg?'綠線':'紅線')+'是策略、灰色虛線是大盤基準，兩者都歸一到期初＝1。下方綠色區塊是回撤（離前高多遠）。近一年年化用最近約一年淨值以日曆年換算，整段不到一年時不另列。點年度色塊看該年報酬，拖曳曲線看任一天的累計報酬與回撤。</p></details>'+
+    short?'這段只有 '+fmtNum(days)+' 天，換算年化＝（1＋累計報酬 '+fmtPct(m.total)+'）^(365.25÷'+fmtNum(days)+')−1＝'+fmtPct(m.cagr)+'，0050 同樣換算。期間越短，換算後放大越多，不代表一年真的會賺這麼多；曲線不到 30 天時只畫累計報酬率。':"")+
+    (m.live?(m.liveProvisional?'曲線最後一點是今天盤中暫定：今天現價作暫定收盤，期末現金＋每檔持股股數×現價，與持股頁總市值＋現金同一口徑，0050 基準只用與估值日同日的即時價、與策略同一期間計算，今天的 0050 即時價還沒收到時同期累計顯示無法計算、不拿昨天收盤湊假 0%；不編造今天開高低量，暫定點只顯示、不寫回回測紀錄，正式收盤匯入日K重跑後取代。':'曲線最後一點是即時估值：期末現金＋每檔持股股數×現價，與持股頁總市值＋現金同一口徑，0050 基準只用與估值日同日的即時價、與策略同一期間計算，基準即時價還沒收到時同期累計顯示無法計算、不拿舊收盤湊假 0%；估值點只顯示、不寫回回測紀錄，收盤匯入日K重跑後由正式收盤淨值取代。'):"")+
+    '下方綠色區塊是回撤（離前高多遠），年度色條紅正綠負。點年度色塊看該年報酬，拖曳曲線看任一天的紅線／藍線／0050 與回撤。</p></details>'+
   '</div>';
 }
 
@@ -5385,7 +5634,9 @@ function checkupHTML(st,m){
         m.shortCum?"ok":(m.cagr>=0.15?"good":(m.cagr>=0.05?"ok":"warn")),
         (m.live?"期間 ":"回測期間 ")+fmtShortDate(m.startDate)+" 至 "+fmtShortDate(m.endDate)+"（"+metricsPeriodText(m)+(m.live?(m.liveProvisional?"，末端盤中暫定":"，末端即時估值"):"")+"），累計報酬 "+fmtPct(m.total)+
         (m.shortCum?"，期間太短不換算年化":(metricsShort(m)?"，換算年化 "+fmtPct(m.cagr)+"（短期間換算，僅供參考）":""))+
-        (m.benchTotal!=null?"，同期"+(st.benchName||"大盤")+"累計 "+fmtPct(m.benchTotal):"（未匯入大盤序列）")+"。"+
+        (m.benchTotal!=null?"，同期"+(st.benchName||"大盤")+"累計 "+fmtPct(m.benchTotal)
+          :(m.live?"，同期"+(st.benchName||"大盤")+"累計無法計算（基準即時價未收到或期間未對齊，不顯示假 0%）"
+            :"（未匯入大盤序列）"))+"。"+
         '<div class="kv"><div><span>'+metricsAnnLabel(m)+'</span><b class="'+cls(m.cagr)+'">'+fmtPct(m.cagr)+'</b></div>'+
         '<div><span>累計報酬</span><b class="'+cls(m.total)+'">'+fmtPct(m.total)+'</b></div>'+
         (alpha!=null?'<div><span>超額報酬（'+(m.shortCum?"累計":"年化")+'）</span><b class="'+cls(alpha)+'">'+fmtPct(alpha)+'</b></div>':"")+"</div>"],
@@ -12526,7 +12777,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.22-25";
+var APP_VERSION="2026.12.22-27";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -16693,7 +16944,14 @@ function benchCagrFromEquity(rows){
   rows.forEach(function(r){
     if(r&&r.bench!=null&&isFinite(r.bench)&&r.bench>0){
       if(first==null) first=r; last=r; } });
-  if(!first||!last||first===last) return null;
+  /* 與 computeMetrics 同一口徑：開始日兩列同日期時基準從
+     開始日當天收盤算起；起訖同一天算不出來回 null，
+     不顯示假 0%（King 2026-12-22） */
+  if(rows.length>1&&rows[0]&&rows[1]&&
+     rows[0].date===rows[1].date&&rows[1].bench!=null&&
+     isFinite(rows[1].bench)&&rows[1].bench>0) first=rows[1];
+  if(!first||!last||first===last||first.date===last.date)
+    return null;
   var years=Math.max((parseDate(last.date)-parseDate(first.date))/
     86400000/365.25,1/365.25);
   return Math.pow(last.bench/first.bench,1/years)-1;
@@ -32104,8 +32362,14 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       var firstRebDateStr=intToDateStr(cal.dates[firstReb]);
       if(cfg.start&&baseDateStr<cfg.start)
         baseDateStr=cfg.start<=firstRebDateStr?cfg.start:firstRebDateStr;
+      /* 日期夾到指定開始日時，基準改用開始日（首個換股日）
+         收盤，與顯示期間同一天對齊（King 2026-12-22 同期
+         0050 對齊）；沒夾日期時照舊用前一交易日收盤，
+         期初現金列與基準同一天。 */
       equity.push({date:baseDateStr,value:cfg.capital,
-        bench:cal.bench?cal.bench[firstReb-1]:null});
+        bench:cal.bench?cal.bench[
+          baseDateStr===intToDateStr(cal.dates[firstReb-1])
+            ?firstReb-1:firstReb]:null});
     }
   }
   for(var dayIdx=firstReb;dayIdx<=endIdx;dayIdx++){
