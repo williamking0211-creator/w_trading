@@ -2583,7 +2583,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-06">2026.12.23-06</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-07">2026.12.23-07</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2615,7 +2615,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-06">2026.12.23-06</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-07">2026.12.23-07</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -9253,6 +9253,8 @@ document.addEventListener("click",function(e){
         _ld.nextWriteRetryAt=0; _ld.writeLimited=false;
         _ld.lastWriteErr=""; _ld.writeNote="";
         _ld.writeFailSince=0; _ld.writeFailConflict=false;
+        _ld.writeFailCount=0; _ld.writeFailPermanent=false;
+        _ld.writeFailKind="";
       }
       if(ui.rtConnected&&typeof publishLiveRelay==="function")
         publishLiveRelay(!!ui.rtWsConnected,true);
@@ -9294,6 +9296,9 @@ document.addEventListener("click",function(e){
     if(ui.liveRelayDiag){
       ui.liveRelayDiag.writeFailSince=0;
       ui.liveRelayDiag.writeFailConflict=false;
+      ui.liveRelayDiag.writeFailCount=0;
+      ui.liveRelayDiag.writeFailPermanent=false;
+      ui.liveRelayDiag.writeFailKind="";
     }
     if(typeof updateLiveRelayPill==="function")
       updateLiveRelayPill();
@@ -13178,7 +13183,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-06";
+var APP_VERSION="2026.12.23-07";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -13240,9 +13245,9 @@ step2="②電腦寫入快照失敗（"+(d.writeStage||"寫入")+"階段，"+
 liveClockOr(d.lastWriteErrAt)+"）："+d.lastWriteErr+
 (d.nextWriteRetryAt&&d.nextWriteRetryAt>Date.now()
 ?"下次自動重試 "+liveClockOr(d.nextWriteRetryAt)+"。":"")+
-(d.writeFailConflict&&!liveRelayPubErrVisible()
-?"（版本衝突已自動重讀最新版重試中，短暫衝突不跳紅條；"+
-"連續失敗超過 2 分鐘才提示）":"");
+(ui.liveRelayPubErr&&!liveRelayPubErrVisible()
+?"（短暫失敗，程式已自動重試中，不跳紅條；"+
+"連續失敗超過 2 分鐘才一行提示）":"");
 if(!ui.rtConnected)
 step2+="（目前這台未連橋接：連上後約每 10–30 秒自動寫入，"+
 "失敗原因會留在這一行與畫面下方紅條，不會被藏起來）";
@@ -13276,18 +13281,77 @@ for(var i=0;i<els.length;i++) els[i].textContent=txt;
 }catch(e){}
 updateLiveRelayPill();
 }
-/* 快照寫入失敗要不要跳提示（King 2026-12-22「時不時就
-   會出現這個」）：版本衝突是快照與資料庫同步／另一台
-   同時寫同一個倉庫撞到，程式已立刻重讀最新版重試，
-   多半幾秒就好，短暫衝突不跳紅條、不嚇人；連續失敗
-   超過 2 分鐘還沒好，才一行提示。權限／設定這類等了
-   也不會自己好的錯誤，照舊立刻提示。 */
+/* 快照寫入失敗要不要跳紅條（King 2026-12-22「時不時就
+   會出現這個」、2026-12-23 驗證私人倉庫階段網路連線
+   失敗又跳紅條查修）：舊版只把「版本衝突」當短暫
+   失敗延後提示，網路斷一下、連線逾時、GitHub 伺服器
+   暫時異常這類幾秒到一分鐘自己會好的，也立刻跳紅條，
+   是誤判。改為先分類：
+   - 短暫（版本衝突／網路連線失敗／連線逾時／GitHub
+     伺服器暫時異常）：程式自動重試，短暫失敗不跳
+     紅條；連續失敗超過 2 分鐘還沒好，才一行提示。
+   - 被 GitHub 暫時限制連續上傳：照等候秒數退避，
+     同樣連續超過 2 分鐘才提示，不越重試越被限制。
+   - 需要處理（權杖不正確或權限不足、找不到倉庫、
+     倉庫不是私人倉庫、分支保護等）：等了也不會自己
+     好，立刻一行提示明說原因與下一步；這一輪失敗
+     裡只要出現過需要處理的，提示就留著，不被後面
+     一次短暫失敗蓋掉藏起來。寫入成功全部歸零。 */
 var LIVE_RELAY_ERR_SHOW_MS=120000;
 var liveRelayPillTimer=null;
+function liveRelayErrKind(e){
+if(!e) return "permanent";
+if(e.conflict||ghIsWriteConflict(e)) return "transient";
+var detail=String(e.detail||"");
+if(e.status===429||((e.status===403||e.status===422)&&
+/spammed|abuse|secondary rate|rate limit/i.test(detail)))
+return "limited";
+if((e.retryAfter||0)>0&&(e.status===403||e.status===429))
+return "limited";
+if(e.status===408||e.status>=500) return "transient";
+var msg=String(e.message||"");
+if(/failed to fetch|network|load failed|網路連線失敗|連線逾時/i
+.test(msg)) return "transient";
+return "permanent";
+}
+/* 失敗原因翻白話：紅條與診斷列共用，不丟英文、不寫
+   「再試一次」這種要人動手的字（程式會自動重試）。 */
+function liveRelayErrText(e,kind){
+var msg=String((e&&e.message)||"");
+if(e&&(e.conflict||ghIsWriteConflict(e)))
+return "倉庫剛被另一台裝置或資料庫同步更新（版本衝突），"+
+"程式會重讀最新版再寫。";
+if(kind==="limited")
+return "GitHub 暫時限制連續上傳，程式已自動等候、"+
+"會再重試，不要連續重按。";
+if(/failed to fetch|network|load failed|網路連線失敗/i.test(msg))
+return "這台電腦連不到 GitHub（網路連線失敗），"+
+"確認這台電腦的網路。";
+if(/連線逾時/.test(msg))
+return "連 GitHub 逾時沒有回應。";
+if(e&&e.status>=500)
+return "GitHub 伺服器暫時異常（狀態 "+e.status+"）。";
+return syncErrorText(e);
+}
+/* 重試退避：版本衝突寫入層已立刻重讀重試 5 次，8 秒後
+   再試一輪；網路／逾時／伺服器暫時異常 10→20→40→60
+   秒遞增，不每 3 秒猛打；被限制至少等 120 秒或照
+   GitHub 給的等候秒數；需要處理的 60 秒後再試
+   （設定改好儲存會立刻重寫，不被退避擋住）。 */
+function liveRelayRetryWaitMs(kind,conflict,failCount,retryAfterSec){
+if(kind==="limited")
+return Math.max(120000,(retryAfterSec||0)*1000);
+if(conflict) return 8000;
+if(kind==="transient")
+return Math.min(60000,10000*Math.pow(2,
+Math.max(0,(failCount||1)-1)));
+return Math.max(60000,(retryAfterSec||0)*1000);
+}
 function liveRelayPubErrVisible(){
 var d=liveDiag();
 if(!ui.liveRelayPubErr) return false;
-if(!d.writeFailConflict||!d.writeFailSince) return true;
+if(d.writeFailPermanent) return true;
+if(!d.writeFailSince) return true;
 return Date.now()-d.writeFailSince>=LIVE_RELAY_ERR_SHOW_MS;
 }
 /* 衝突還沒滿 2 分鐘就先排好時間：滿 2 分鐘仍失敗，
@@ -13322,11 +13386,11 @@ msg="即時價轉送失敗（斷在①設定）：這台電腦還沒設定共用
 "快照沒有地方可寫，手機收不到。到報告頁「共用資料庫」填與手機"+
 "相同的私人倉庫與權杖（Contents 讀寫），儲存後會立刻自動寫入。";
 else if(ui.liveRelayPubErr&&liveRelayPubErrVisible())
-msg=(d.writeFailConflict
+msg=(!d.writeFailPermanent
 ?"即時價同步給手機連續失敗超過 2 分鐘，手機停在最後報價時刻；"+
 "程式仍在自動重試。原因："
 :"即時價轉送失敗（斷在②電腦寫入，"+(d.writeStage||"寫入")+
-"階段）：")+ui.liveRelayPubErr+
+"階段，需要處理）：")+ui.liveRelayPubErr+
 (d.nextWriteRetryAt&&d.nextWriteRetryAt>Date.now()
 ?"下次自動重試 "+liveClockOr(d.nextWriteRetryAt)+"。":"");
 else if(ui.liveRelayPubErr)
@@ -13382,7 +13446,8 @@ var pub=(ui.liveRelayPubErr&&liveRelayPubErrVisible())
 ?("即時價同步給手機中（約每 10–30 秒寫入 "+liveRepoLabel()+
 "，手機也要設定同一組共用資料庫"+
 (_d.lastWriteOkAt?"；最後成功寫入 "+liveClockOr(_d.lastWriteOkAt):"；等第一份快照寫出")+
-(ui.liveRelayPubErr?"；剛才寫入撞到版本衝突，正在自動重讀最新版重試，短暫衝突不跳提示":"")+"）。")
+(ui.liveRelayPubErr?"；剛才寫入失敗（"+ui.liveRelayPubErr+
+"），正在自動重試，短暫失敗不跳提示":"")+"）。")
 :"尚未設定共用資料庫（轉送鏈斷在①設定），手機收不到這台的即時價（兩台設定同一組共用資料庫後自動轉送）。");
 var missD=(typeof liveMissingTodaySymbols==="function")
 ?liveMissingTodaySymbols():[];
@@ -13570,11 +13635,13 @@ function publishLiveRelay(connected,force){
    手機只看到「電腦還沒上傳」；三、失敗後沒有退避，
    pollRtQuotes 每 3 秒就重試一次寫入，越被 GitHub 限制
    越重試、限制越久。改為：每一步都記錄診斷（最後成功
-   寫入時刻、失敗階段、原因、下次重試時刻），失敗退避
-   60 秒（被 GitHub 限制時至少 120 秒或照它給的等候秒數）；
-   版本衝突已在寫入層立刻重讀重試 5 次，仍失敗就 8 秒後
-   再試一輪，短暫衝突不跳紅條，連續失敗超過 2 分鐘才
-   一行提示。成功／失敗都更新畫面診斷列。 */
+   寫入時刻、失敗階段、原因、下次重試時刻），失敗先
+   分類再退避（King 2026-12-23）：網路／逾時／伺服器
+   暫時異常 10→20→40→60 秒遞增，版本衝突 8 秒後再試
+   一輪，被 GitHub 限制至少 120 秒或照等候秒數；短暫
+   失敗不跳紅條，連續失敗超過 2 分鐘才一行提示，
+   權限／設定類需要處理的立刻提示。成功／失敗都
+   更新畫面診斷列。 */
 var d=liveDiag();
 if(!syncConfigured()){
 d.writeNote="這台還沒設定共用資料庫（①設定未完成），快照沒有地方可寫，手機收不到";
@@ -13632,6 +13699,8 @@ d.writeNote=""; d.nextWriteRetryAt=0; d.writeLimited=false;
 var hadErr=liveRelayPubErrVisible();
 ui.liveRelayPubErr="";
 d.writeFailSince=0; d.writeFailConflict=false;
+d.writeFailCount=0; d.writeFailPermanent=false;
+d.writeFailKind="";
 if(liveRelayPillTimer){ clearTimeout(liveRelayPillTimer);
 liveRelayPillTimer=null; }
 if(hadErr&&(ui.tab==="holdings"||ui.tab==="report")){
@@ -13641,25 +13710,26 @@ return true;
 }).catch(function(e){
 ui.liveRelayPublishing=false;
 ui.liveRelayPublishingSince=0;
-var msg=syncErrorText(e);
+/* 先分類再決定提示與退避（King 2026-12-23 查修）：
+   網路連線失敗／逾時／伺服器暫時異常／版本衝突是
+   短暫失敗，自動重試、不跳紅條，連續超過 2 分鐘
+   才一行提示；被 GitHub 限制照等候秒數退避；權限／
+   設定這類需要處理的立刻提示。連續失敗從第一次
+   算起、次數累計，成功全部歸零。 */
+var kind=liveRelayErrKind(e);
+var msg=liveRelayErrText(e,kind);
 d.lastWriteErr=msg; d.lastWriteErrAt=Date.now();
-/* 連續失敗從第一次算起，成功就歸零：版本衝突連續失敗
-   超過 2 分鐘才跳一行提示，短暫衝突不跳紅條 */
 var conflict=!!(e&&e.conflict)||ghIsWriteConflict(e);
-if(!d.writeFailSince) d.writeFailSince=Date.now();
+if(!d.writeFailSince){ d.writeFailSince=Date.now();
+d.writeFailCount=0; d.writeFailPermanent=false; }
+d.writeFailCount=(d.writeFailCount||0)+1;
 d.writeFailConflict=conflict;
-/* 退避：版本衝突 8 秒後再試一輪（寫入層已立刻重讀重試
-   5 次）；一般失敗 60 秒後再試；GitHub 限制（403／422
-   連續上傳／429）至少 120 秒，或照 Retry-After 等候，
-   不再每 3 秒重試把限制越打越久 */
-var limited=(e&&(e.status===429||
-((e.status===403||e.status===422)&&
-/spammed|abuse|secondary rate|rate limit/i
-.test(String(e.detail||"")))));
-var waitMs=Math.max(limited?120000:(conflict?8000:60000),
-((e&&e.retryAfter)||0)*1000);
+d.writeFailKind=kind;
+if(kind==="permanent") d.writeFailPermanent=true;
+var waitMs=liveRelayRetryWaitMs(kind,conflict,
+d.writeFailCount,(e&&e.retryAfter)||0);
 d.nextWriteRetryAt=Date.now()+waitMs;
-d.writeLimited=!!limited;
+d.writeLimited=(kind==="limited");
 if(ui.liveRelayPubErr!==msg){ ui.liveRelayPubErr=msg;
 if(ui.tab==="holdings"||ui.tab==="report"){
 renderContent(); updateLiveRelayPill();
@@ -17743,13 +17813,35 @@ function aiOptBestCagr(res){
    （填回條件格、還不套用，報告不被覆蓋），要定稿再按
    「套用KEEP這一組並回測」。
    年化可比性：切分模式（訓練期／全期間）或股價資料
-   最新日變了，舊年化就不可比，KEEP 卡還留著可回去，
-   但最低要求不拿舊數字擋新尋優，卡上會明說。 */
+   最新日變了，舊年化就不可比；高於報告套用年化的
+   KEEP 卡還留著可回去，但最低要求不拿舊數字擋新
+   尋優，卡上會明說。低於或等於套用年化一律直接
+   清掉不顯示（King 2026-12-23），不分口徑。 */
 function aiOptKeepOf(st){
   var k=st&&st.aiOptKeep;
-  return (k&&Array.isArray(k.conditions)&&k.conditions.length&&
-    k.metrics&&k.metrics.cagr!=null&&isFinite(k.metrics.cagr))
-    ?k:null;
+  if(!(k&&Array.isArray(k.conditions)&&k.conditions.length&&
+    k.metrics&&k.metrics.cagr!=null&&isFinite(k.metrics.cagr)))
+    return null;
+  /* 低於或等於報告套用年化的 KEEP 直接清掉不顯示
+     （King 2026-12-23「清掉」：KEEP 24.6% 低於套用
+     29.7% 就不要留著；高於套用才留）。中央判定：
+     KEEP 卡、紅框門檻、尋優圖紅線、回到／套用按鈕
+     全部經這裡讀，讀到低於套用就刪掉並存檔，不會
+     一處清了另一處還顯示。報告尚無套用結果（期間
+     太短算不出年化）時不刪，留著等有套用值再判。 */
+  try{
+    var applied=reportAppliedInfo(st);
+    if(applied&&k.metrics.cagr<=applied.cagr+1e-9){
+      delete st.aiOptKeep;
+      if(typeof state!=="undefined"&&state&&
+         Array.isArray(state.strategies)&&
+         state.strategies.indexOf(st)>=0){
+        st.updatedAt=Date.now(); save();
+      }
+      return null;
+    }
+  }catch(e){}
+  return k;
 }
 function aiOptKeepFloor(st,split){
   var k=aiOptKeepOf(st);
@@ -17762,7 +17854,7 @@ function aiOptKeepFloor(st,split){
 }
 /* 報告套用組（King 2026-12-23 定版統一）：門檻以報告
    套用年化為主，超過它才替換 KEEP／套用；舊 KEEP 年化
-   低於套用值就作廢不當門檻。橘線＝報告套用組的淨值線
+   低於或等於套用值就直接清掉不顯示。橘線＝報告套用組的淨值線
    （直接用報告淨值，年化與報告數字對帳一致），紅線＝
    門檻那一組；兩者同組時只留一條、標明套用＝門檻。
    報告期間太短（當天／即時估值未滿 7 天）年化是累計
@@ -17789,7 +17881,7 @@ function reportAppliedInfo(st){
    （King 2026-12-23），只存線、不改 KEEP 年化（紅框
    數字維持原定版）；補不到就不畫紅線、圖例明說，
    不編造、不拿別組線冒充。KEEP 年化已低於報告套用
-   年化時作廢不當門檻，不必補跑。 */
+   年化時已被清掉，不必補跑。 */
 function backfillKeepEquityLite(st,uni,split,fixedParams,
     evalParamsFn,cache,onProgress){
   var keep=aiOptKeepOf(st);
@@ -17902,6 +17994,14 @@ function setAiOptKeep(st,row,info){
   if(prev&&aiOptKeepFloor(st,info.split)!=null&&
      !fixedParamsMismatch(prev.params,info.fixedParams)&&
      row.metrics.cagr<=prev.metrics.cagr+1e-9) return prev;
+  /* 沒高於報告套用年化不 KEEP（King 2026-12-23）：
+     寫進去也會被 aiOptKeepOf 直接清掉，不先寫再刪、
+     不讓畫面誤說已 KEEP 住。 */
+  try{
+    var appliedNow=reportAppliedInfo(st);
+    if(appliedNow&&row.metrics.cagr<=appliedNow.cagr+1e-9)
+      return prev;
+  }catch(e){}
   st.aiOptKeep={
     conditions:cloneJSON(row.conditions),
     params:cloneJSON(row.params||{}),
@@ -18024,14 +18124,9 @@ function aiOptKeepCardHTML(st,compact){
       ?" disabled":"")+'>'+applyLabel+'</button>'+
     '<span class="keep-note">'+
     (function(){
-      /* 門檻以報告套用年化為主（King 2026-12-23 定版）：
-         舊 KEEP 低於套用值作廢不當門檻，組合還留著可回去 */
-      var applied=reportAppliedInfo(st);
-      if(applied&&m.cagr<=applied.cagr+1e-9)
-        return '這一組年化低於報告套用年化 <b class="'+
-          cls(applied.cagr)+'">'+fmtPct(applied.cagr)+
-          '</b>，已作廢不當門檻；門檻以報告套用為主，'+
-          '超過它才換 KEEP／套用，組合還留著可回去。';
+      /* 能顯示的 KEEP 一定高於報告套用年化：低於或等於
+         套用的已在 aiOptKeepOf 直接清掉不顯示
+         （King 2026-12-23「清掉」）。 */
       if(stale)
         return '再按尋優不被舊年化擋住，找到更高會更新 KEEP，可隨時終止。';
       return '再按尋優以 <b class="'+cls(m.cagr)+'">'+
@@ -19339,7 +19434,7 @@ function runAiOptimizationOnce(st,direction,opts){
         keepFloor=null;
       /* 門檻以報告套用年化為主（King 2026-12-23 定版
          統一）：超過套用年化才替換 KEEP／套用；舊 KEEP
-         年化低於或等於套用值作廢不當門檻。 */
+         年化低於或等於套用值直接清掉不顯示。 */
       var appliedInfo=reportAppliedInfo(st);
       var appliedCagr=appliedInfo?appliedInfo.cagr:null;
       if(keepFloor!=null&&appliedCagr!=null&&
@@ -19495,7 +19590,7 @@ function runAiOptimizationOnce(st,direction,opts){
                 " 與 KEEP 年化 "+
                 (ui.aiOpt.results.keepFloorCagr!=null
                   ?fmtPct(ui.aiOpt.results.keepFloorCagr)
-                  :"—（低於套用值已作廢不當門檻）")+
+                  :"—（沒有高於套用值的 KEEP）")+
                 " 取最高者）：低於或等於門檻算無效搜尋，"+
                 "不換 KEEP（藍線照這次最佳換）；無交易同樣無效；"+
                 "前幾年累計倍數不到同期 0050 一半、且剩餘期間"+
@@ -21090,7 +21185,8 @@ function optWorkerSyntheticTest(){
 }
 window.__wproOptWorkerTest=optWorkerSyntheticTest;
 /* 合成測試（King 2026-12-23 定版驗證）：報告套用年化
-   29.7% 為主門檻、舊 KEEP 23.5% 作廢、橘線＝套用組
+   29.7% 為主門檻、舊 KEEP 23.5% 低於套用直接清掉
+   不顯示、橘線＝套用組
    與報告對帳一致、橘紅同組只留一條、圖例藍紫橘紅灰、
    回測中顏色（高於藍線未高於門檻藍底、高於門檻紅底、
    低於最佳紫框）、KEEP 存淨值線。只用合成資料，
@@ -21155,6 +21251,13 @@ function thresholdSyntheticTest(){
   checks.thrIsApplied=!!info.thr&&info.thr.kind==="applied"&&
     Math.abs(info.thr.metrics.cagr-0.297)<0.002;
   checks.oldKeepVoid=info.keepIsFloor===false;
+  /* 低於套用的 KEEP 直接清掉（King 2026-12-23「清掉」）：
+     讀取判定時就刪掉，KEEP 卡不顯示、回到／套用按鈕
+     不出現；不是只藏起來。 */
+  checks.lowKeepCleared=!st.aiOptKeep&&
+    aiOptKeepOf(st)===null&&
+    aiOptKeepCardHTML(st)===""&&
+    aiOptKeepCardHTML(st,true)==="";
   var html=aiOptLiveChartHTML(st,mkRes(0.16),true);
   checks.mergedLabel=html.indexOf(
     "橘線：原版（報告套用＝門檻）")>=0;
@@ -21193,10 +21296,16 @@ function thresholdSyntheticTest(){
   checks.belowBestPurple=htmlLow.indexOf("trial hot")<0&&
     htmlLow.indexOf("trial beat-best")<0&&
     htmlLow.indexOf('live-legend-annual trial"')>=0;
-  /* KEEP 高於套用：紅線獨立、圖例橘在紅前 */
+  /* KEEP 高於套用：留著不刪，紅線獨立、圖例橘在紅前
+     （st 的低 KEEP 已被清掉，這裡重新放一組高的） */
   var st2=cloneJSON(st);
-  st2.aiOptKeep.metrics.cagr=0.35;
-  st2.aiOptKeep.equityLite=eqRows(0.35);
+  st2.aiOptKeep={conditions:[{id:"revYoy"}],
+    params:Object.assign({},baseParams),
+    metrics:{cagr:0.35,sharpe:1,maxDD:-0.25},
+    avgHoldDays:25,label:"高KEEP",splitDate:null,
+    dataLast:null,equityLite:eqRows(0.35)};
+  checks.highKeepKept=!!aiOptKeepOf(st2)&&
+    aiOptKeepCardHTML(st2).indexOf("KEEP 住的這一組")>=0;
   var res2=mkRes(0.16); res2.keepFloorCagr=0.35;
   var info2=aiOptThresholdInfo(st2,res2);
   var html2=aiOptLiveChartHTML(st2,res2,true);
@@ -21225,6 +21334,16 @@ function thresholdSyntheticTest(){
       st3.aiOptKeep.equityLite&&
       st3.aiOptKeep.equityLite.length>=2);
   }catch(e){ checks.keepStoresEquity=false; }
+  /* 沒高於套用年化的新組不寫入 KEEP */
+  var st4=cloneJSON(st);
+  try{
+    setAiOptKeep(st4,{conditions:[{id:"revYoy"}],
+      params:baseParams,
+      metrics:{cagr:0.246,sharpe:1,maxDD:-0.25},
+      equityLite:eqRows(0.246),avgHoldDays:25,
+      name:"低於套用那組"},{split:null});
+    checks.lowNewKeepNotStored=!st4.aiOptKeep;
+  }catch(e){ checks.lowNewKeepNotStored=false; }
   /* AI 優化圖同口徑：橘紅同組只留一條、藍底 */
   var oldActive=state.activeId,oldSession=ui.autoOptLoop.session,
     oldRunning=ui.autoOptLoop.running;
@@ -21257,6 +21376,79 @@ function thresholdSyntheticTest(){
     thrKind:info.thr?info.thr.kind:null};
 }
 window.__wproThresholdTest=thresholdSyntheticTest;
+/* 合成測試（King 2026-12-23 紅條查修）：即時價轉送
+   失敗分類／退避／紅條顯示。只用合成錯誤物件，不連
+   網路、不碰使用者設定；測完還原 ui 轉送狀態。 */
+function liveRelaySyntheticTest(){
+  var checks={};
+  function err(msg,status,detail,retryAfter){
+    var e=new Error(msg); e.status=status;
+    e.detail=detail||""; e.retryAfter=retryAfter||0;
+    return e;
+  }
+  checks.networkTransient=
+    liveRelayErrKind(new TypeError("Failed to fetch"))===
+      "transient";
+  checks.timeoutTransient=liveRelayErrKind(
+    new Error("連線逾時（超過 15 秒沒有回應），稍後自動重試。"))===
+      "transient";
+  checks.serverTransient=
+    liveRelayErrKind(err("GitHub 伺服器暫時異常",503))===
+      "transient";
+  checks.conflictTransient=
+    liveRelayErrKind(err("版本衝突",409))==="transient";
+  checks.limitedKind=liveRelayErrKind(err("限制",403,
+    "You have exceeded a secondary rate limit"))==="limited"&&
+    liveRelayErrKind(err("限制",429))==="limited";
+  checks.authPermanent=
+    liveRelayErrKind(err("權杖不正確或已過期",401))===
+      "permanent";
+  checks.permissionPermanent=
+    liveRelayErrKind(err("權杖權限不足",403,""))==="permanent";
+  checks.notFoundPermanent=
+    liveRelayErrKind(err("找不到倉庫或資料檔",404))===
+      "permanent";
+  checks.publicRepoPermanent=liveRelayErrKind(new Error(
+    "這個倉庫不是私人倉庫，已擋下同步。"))==="permanent";
+  checks.networkText=liveRelayErrText(
+    new TypeError("Failed to fetch"),"transient")
+    .indexOf("連不到 GitHub")>=0;
+  checks.backoffTransient=
+    liveRelayRetryWaitMs("transient",false,1,0)===10000&&
+    liveRelayRetryWaitMs("transient",false,2,0)===20000&&
+    liveRelayRetryWaitMs("transient",false,3,0)===40000&&
+    liveRelayRetryWaitMs("transient",false,5,0)===60000;
+  checks.backoffConflict=
+    liveRelayRetryWaitMs("transient",true,3,0)===8000;
+  checks.backoffLimited=
+    liveRelayRetryWaitMs("limited",false,1,0)===120000&&
+    liveRelayRetryWaitMs("limited",false,1,300)===300000;
+  var savedErr=ui.liveRelayPubErr,
+    savedDiag=ui.liveRelayDiag;
+  try{
+    ui.liveRelayDiag={writeFailSince:Date.now(),
+      writeFailCount:1,writeFailPermanent:false,
+      writeFailKind:"transient"};
+    ui.liveRelayPubErr="這台電腦連不到 GitHub（網路連線失敗），"+
+      "確認這台電腦的網路。";
+    checks.shortTransientHidden=!liveRelayPubErrVisible();
+    ui.liveRelayDiag.writeFailSince=
+      Date.now()-LIVE_RELAY_ERR_SHOW_MS-1000;
+    checks.longTransientShown=liveRelayPubErrVisible();
+    ui.liveRelayDiag.writeFailSince=Date.now();
+    ui.liveRelayDiag.writeFailPermanent=true;
+    checks.permanentShownNow=liveRelayPubErrVisible();
+    ui.liveRelayPubErr="";
+    checks.noErrHidden=!liveRelayPubErrVisible();
+  }finally{
+    ui.liveRelayPubErr=savedErr;
+    ui.liveRelayDiag=savedDiag;
+  }
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]; });
+  return {ok:ok,checks:checks};
+}
+window.__wproLiveRelayTest=liveRelaySyntheticTest;
 function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var cfg=btConfig(st,{conditions:conditions,params:params});
   if(!cfg.used.length||cfg.skipped.length){
@@ -22690,7 +22882,7 @@ function runAutoOptLoop(st,rounds,opts){
         }
         /* 統一紅框門檻（King 2026-12-23 定版）：門檻以
            報告套用年化為主，超過它才換 KEEP／套用最佳版；
-           舊 KEEP 年化低於或等於套用值作廢不當門檻。
+           舊 KEEP 年化低於或等於套用值直接清掉不顯示。
            KEEP（同條件組且口徑可比）、上次最佳、原版
            一起取最高；顯示與替換判定用同一數字。 */
         var appliedInfo=reportAppliedInfo(st);
@@ -23746,7 +23938,7 @@ function autoOptLiveChartHTML(){
      直接用報告淨值，年化與報告對帳一致，固定不變；
      報告尚無套用結果時退回尋優基準版並明說。
      紅線＝門檻那一組（報告套用為主，舊 KEEP 低於
-     套用值作廢不當門檻）；門檻與套用同組只留一條
+     套用值已被清掉）；門檻與套用同組只留一條
      橘紅線標明套用＝門檻，不重複兩條。 */
   var applied=reportAppliedInfo(st);
   var keepNow=aiOptKeepOf(st);
@@ -23869,7 +24061,7 @@ function autoOptLiveChartHTML(){
    補不到只標圖例年化，不拿別組線冒充。 */
 /* 目前最高・門檻那一組（King 2026-12-23 定版統一）：
    門檻以報告套用年化為主，超過它才替換 KEEP／套用；
-   舊 KEEP 年化低於套用值作廢不當門檻。候選＝基準版、
+   舊 KEEP 年化低於或等於套用值直接清掉不顯示。候選＝基準版、
    上次最佳、這次有效新最佳、報告套用組、KEEP（高於
    套用且口徑可比才算），取最高。紅框字卡與尋優圖
    紅線共用這一份判定，數字與那一組永遠同一組。 */
@@ -23915,7 +24107,7 @@ function aiOptThresholdInfo(st,res){
      為準（口徑不同／沒含交代硬條件時不擋）；舊結果
      沒有這個欄位時退回可比性檢查。剛找到更高、KEEP
      已更新成 top 那組時，top 本身就是門檻。年化低於
-     或等於報告套用年化的舊 KEEP 作廢不當門檻。 */
+     或等於報告套用年化的舊 KEEP 已直接清掉。 */
   var keepIsFloor=!!keepTop&&(topIsKeep||
     (res.keepFloorCagr!=null)||
     (res.keepFloorCagr===undefined&&
@@ -24037,7 +24229,7 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
   if(benchCagr==null) benchCagr=benchCagrFromEquity(base.equityLite);
   /* 橘線＝報告套用組、紅線＝門檻那一組（King
      2026-12-23 定版統一）：門檻以報告套用年化為主，
-     舊 KEEP 低於套用值作廢不當門檻；門檻與套用同組
+     舊 KEEP 低於或等於套用值直接清掉不顯示；門檻與套用同組
      只留一條橘紅線標明套用＝門檻。判定與紅框字卡
      共用 aiOptThresholdInfo，數字永遠同一組。 */
   var thrInfo=aiOptThresholdInfo(st,res);
@@ -25480,7 +25672,7 @@ function optBestHTML(st){
   var inUse=!!(session&&session.applied&&session.best===best);
   /* 統一顯示（King 2026-12-23 定版）：尋優畫面只留
      需要超越的紅框門檻年化大數字；門檻以報告套用
-     年化為主，舊 KEEP 低於套用值作廢不當門檻；
+     年化為主，舊 KEEP 低於或等於套用值直接清掉不顯示；
      KEEP（同條件組且口徑可比）、上次／這次最佳、
      原版一起取最高，與引擎替換判定同一個數字。 */
   var appliedCard=reportAppliedInfo(st);
@@ -25578,7 +25770,7 @@ function optBestHTML(st){
     (session&&session.split?'（訓練期）':"")+'，不代表未來'+
     (luck!=null?'；純屬運氣的機率 <b>'+fmtPct(luck,1).replace("+","")+'</b>（蒙地卡羅重抽樣夏普低於 0 的比例）':"；運氣機率需日報酬序列，尚未計算")+'。</p>'+
     '<details class="fin-how"><summary>怎麼算的 ▾</summary>'+
-    '<p>年化報酬＝倍數^(1/年數)−1，年數以起訖日期日曆年計算；圖上每條線同期間同公式，倍數高年化就高。每一回合真回測後，跑出來的年化超過紅框門檻（以報告套用年化為主，舊 KEEP 低於套用值作廢不當門檻）才留下成為新最佳，綜合評分只作參考。'+
+    '<p>年化報酬＝倍數^(1/年數)−1，年數以起訖日期日曆年計算；圖上每條線同期間同公式，倍數高年化就高。每一回合真回測後，跑出來的年化超過紅框門檻（以報告套用年化為主，舊 KEEP 低於或等於套用值直接清掉不顯示）才留下成為新最佳，綜合評分只作參考。'+
     esc(aiOptScoreText(goalOf(st)))+'。'+
     (session&&session.split
       ?'選版只看訓練期，驗證期鎖定後才跑對照（切分日空手重算、不帶訓練期持股延續）；反覆看著驗證期改版會污染驗證期，建議紙上前向驗證。'
@@ -27959,7 +28151,7 @@ function aiOptResultsHTML(st,res,running){
     var topCard="";
     /* 字卡顯示「目前最高・門檻」那一組（King 2026-12-23
        定版統一）：門檻以報告套用年化為主，超過它才替換
-       KEEP／套用；舊 KEEP 年化低於套用值作廢不當門檻，
+       KEEP／套用；舊 KEEP 年化低於或等於套用值直接清掉不顯示，
        紅框顯示套用組那一組。判定與尋優圖紅線共用
        aiOptThresholdInfo，字卡與紅線永遠同一組、同數字。 */
     var thrInfo=aiOptThresholdInfo(st,res);
@@ -27980,10 +28172,7 @@ function aiOptResultsHTML(st,res,running){
               :"尋優基準版")));
       var thrNote=thr.kind==="applied"
         ?"這一組就是報告目前套用的條件與參數，年化與報告對帳一致，橘線就是這一組（套用＝門檻，只留一條橘紅線）。"+
-         (keepTop&&keepTop.metrics.cagr<=gm.cagr+1e-9
-           ?"舊 KEEP 年化 "+fmtPct(keepTop.metrics.cagr)+
-            " 低於套用值，已作廢不當門檻；"
-           :"")+
+         ""+
          "跑出來的年化超過紅框才換 KEEP／套用，沒超過就不換。"
         :(thr.kind==="keep"
         ?"這一組已 KEEP 住，沒按套用也留著；按「套用KEEP這一組並回測」後，報告才會換成這一組。"
@@ -28136,7 +28325,7 @@ function aiOptResultsHTML(st,res,running){
       '<p class="small muted">紅漲綠跌。'+
       (res.split?'組合只跑訓練期（至 '+fmtFullDate(res.split.trainEnd)+
         '），鎖定後才跑下方驗證期對照。':"")+
-      '不用先套用：上方字卡紅框是目前最高（以報告套用年化為主，舊 KEEP 低於套用值作廢不當門檻）的年化門檻，跑出來的年化比紅框高才會替換並 KEEP 住、紅框跟著更新，尋優不停、繼續跑找最高報酬組合，可隨時按「終止尋優」停下；停下後按字卡的「繼續優化（找更高年化）」就以紅框年化為最低要求接續找更高（方向欄寫波段／趨勢／籌碼等可引導挑組合），試過的組合不重跑，報告不會被改動；後面都沒有更高的，按「回到KEEP住的這一組」就回到那一組，滿意才按套用。</p>'+
+      '不用先套用：上方字卡紅框是目前最高（以報告套用年化為主，舊 KEEP 低於或等於套用值直接清掉不顯示）的年化門檻，跑出來的年化比紅框高才會替換並 KEEP 住、紅框跟著更新，尋優不停、繼續跑找最高報酬組合，可隨時按「終止尋優」停下；停下後按字卡的「繼續優化（找更高年化）」就以紅框年化為最低要求接續找更高（方向欄寫波段／趨勢／籌碼等可引導挑組合），試過的組合不重跑，報告不會被改動；後面都沒有更高的，按「回到KEEP住的這一組」就回到那一組，滿意才按套用。</p>'+
       (res.split?splitValidationHTML(res.split,
         res.goal?res.goal.start:"",res.goal?res.goal.end:"",
         res.validation
