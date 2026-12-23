@@ -2670,7 +2670,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.23-32 預覽版，尚未推 GitHub；King 看過同意才推送" aria-label="版次 2026.12.23-32">2026.12.23-32</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.23-33 預覽版，尚未推 GitHub；King 看過同意才推送" aria-label="版次 2026.12.23-33">2026.12.23-33</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2702,7 +2702,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.23-32 預覽版，尚未推 GitHub；King 看過同意才推送" aria-label="版次 2026.12.23-32">2026.12.23-32</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.23-33 預覽版，尚未推 GitHub；King 看過同意才推送" aria-label="版次 2026.12.23-33">2026.12.23-33</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -13966,7 +13966,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-32";
+var APP_VERSION="2026.12.23-33";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -17430,7 +17430,11 @@ function optHybridGenome(opts){
 function optMemoryContextKey(baseConds,baseParams,goal,split,mode){
   goal=goal||defaultGoal(); baseParams=baseParams||{};
   var ctx={
-    v:3,mode:mode||"condition-combination-calendar-cagr",
+    /* v4（2026-12-23 查修）：遮罩快取曾拿沒帶歷史基本面
+       的舊股票算營收條件，含營收條件的組合被誤判無交易
+       並記進已試記憶；換一格讓那些組合重跑，不沿用錯誤
+       的已試／最佳紀錄。KEEP 與報告套用組不受影響。 */
+    v:4,mode:mode||"condition-combination-calendar-cagr",
     conds:(baseConds||[]).map(function(c){return c.id;}).sort(),
     fixed:condFixedEntries(baseConds||[]).map(function(e){
       return e.key+"="+e.value; }).sort(),
@@ -21968,7 +21972,8 @@ function buildOptWorkerCode(){
     "revMapOf","splitFactorsOf","splitCumOf","splitAdjClose",
     "stockSignalSeries","benchLagAbortCheck",
     "abortNoteText","simulateBacktest","pickCalendarEntry",
-    "pickCalendarSymbol","optMaskStats","optMaskKeyOf",
+    "pickCalendarSymbol","optMaskStats","optAuxFingerprint",
+    "optMaskKeyOf",
     "optMaskCfgFor","optScoreKeyOf","optScoreCfgFor",
     "optBuildMaskArray","optMaskEnsure","optScoreEnsure",
     "optLiqEnsure","optLiqThresholds","optPeEnsure","optMomEnsure",
@@ -23863,6 +23868,113 @@ function finlabCbSyntheticTest(){
   });
 }
 window.__wproFinlabCbTest=finlabCbSyntheticTest;
+
+/* 合成測試（King 2026-12-23 查修）：只選營收月增 >0% 加
+   保本移動、吊燈停損，AI 組合最多 4 組卻全無交易。
+   重現順序：先以股價條件跑一組（全市場資料沒帶歷史
+   基本面，遮罩快取先建好），再以同一資料版本跑營收
+   月增那組（資料補載歷史基本面）。修好後營收月增與
+   營收年增 >50% 兩組都要有符合股票與交易，不可再被
+   舊快取股票誤判平均符合 0.0 檔、無交易。 */
+function revMomMaskCacheSyntheticTest(){
+  function mkDates(y0,y1){
+    var dates=[],d=new Date(y0,0,1);
+    while(d<new Date(y1,0,1)){
+      if(d.getDay()!==0&&d.getDay()!==6)
+        dates.push(d.getFullYear()*10000+(d.getMonth()+1)*100+
+          d.getDate());
+      d.setDate(d.getDate()+1);
+    }
+    return dates;
+  }
+  function mkHist(){
+    var revYM=[],rev=[],ym=201301,amt=100000000;
+    while(ym<=202611){ revYM.push(ym); rev.push(amt);
+      amt*=1.05; ym=ymAdd(ym,1); }
+    return {revYM:new Int32Array(revYM),
+      rev:new Float64Array(rev),
+      valDates:new Int32Array(0),pe:new Float32Array(0),
+      yld:new Float32Array(0),pb:new Float32Array(0),
+      finDates:new Int32Array(0),finAvail:new Int32Array(0),
+      eps:new Float32Array(0),net:new Float64Array(0),
+      equity:new Float64Array(0)};
+  }
+  var dates=mkDates(2014,2027);
+  function mk(symbol,base,hist){
+    var c=[],o=[],h=[],l=[],v=[];
+    dates.forEach(function(dt,i){
+      var p=base*Math.pow(1.0006,i);
+      c.push(p); o.push(p); h.push(p*1.01); l.push(p*0.99);
+      v.push(2000000);
+    });
+    return {symbol:symbol,name:symbol,dates:dates.slice(),
+      c:c,o:o,h:h,l:l,v:v,hist:hist||null};
+  }
+  function universe(withHist){
+    var cal=mk("0050",80,null), stocks=[cal];
+    for(var i=0;i<12;i++)
+      stocks.push(mk(String(1101+i),30+i*3,
+        withHist?mkHist():null));
+    var by={}; stocks.forEach(function(s){ by[s.symbol]=s; });
+    return {stocks:stocks,bySymbol:by,calendarStock:cal};
+  }
+  var params=Object.assign(defaultParams(),{
+    start:"2015-01-05",end:"",capital:1000000,
+    holdingsCount:10,rebalance:"daily",rebalanceLocked:true,
+    exBeStop:6,breakevenArmPct:10,
+    chandelierDays:11,chandelierMultiple:3,
+    revenueMomMin:0,revenueYoyMin:50});
+  var stamp="revmom-mask-cache-test";
+  function run(conditions,uni){
+    var st={params:params,
+      research:{conditions:conditions,chat:[]}};
+    var cfg=btConfig(st,{conditions:conditions,params:params});
+    return runBacktestCore({cfg:cfg,
+      calendarStock:uni.calendarStock,
+      benchStock:uni.bySymbol["0050"],universe:uni,
+      maskStamp:stamp,abortCagr:null,
+      onProgress:function(){},
+      forEachStock:function(cb){
+        var ch=Promise.resolve();
+        uni.stocks.forEach(function(s){
+          ch=ch.then(function(){ cb(s); }); });
+        return ch;
+      },
+      getStock:function(sym){
+        return Promise.resolve(uni.bySymbol[sym]||null); }
+    });
+  }
+  var prevHist=ui.hist;
+  ui.hist=Object.assign({},ui.hist||{},{count:12});
+  function restore(){ ui.hist=prevHist; }
+  return run([{id:"breakout",value:20}],universe(false))
+  .then(function(first){
+    return run([{id:"revMom",value:0},{id:"exBreakeven"},
+      {id:"exChandelier"}],universe(true))
+    .then(function(mom){
+      return run([{id:"revYoy",value:50},{id:"exBreakeven"},
+        {id:"exChandelier"}],universe(true))
+      .then(function(yoy){
+        restore();
+        var checks={};
+        checks.priceFirstTrades=first.meta.tradesTotal>0;
+        checks.revMomEligible=mom.meta.avgEligible>1;
+        checks.revMomTrades=mom.meta.tradesTotal>0;
+        checks.revYoyEligible=yoy.meta.avgEligible>1;
+        checks.revYoyTrades=yoy.meta.tradesTotal>0;
+        var ok=Object.keys(checks).every(function(k){
+          return checks[k]===true; });
+        return {ok:ok,checks:checks,evidence:{
+          priceTrades:first.meta.tradesTotal,
+          revMomAvgEligible:mom.meta.avgEligible,
+          revMomTrades:mom.meta.tradesTotal,
+          revYoyAvgEligible:yoy.meta.avgEligible,
+          revYoyTrades:yoy.meta.tradesTotal}};
+      });
+    });
+  }).catch(function(e){ restore(); throw e; });
+}
+window.__wproRevMomMaskCacheTest=revMomMaskCacheSyntheticTest;
 
 function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var cfg=btConfig(st,{conditions:conditions,params:params});
@@ -40363,7 +40475,26 @@ function pickCalendarSymbol(summaries){
    的交集同理），排序分數、收盤價、流動性值、關鍵K停損
    各自快取同一份數字；同輸入新舊結果逐筆一致已用合成
    資料雜湊驗證。資料庫重新匯入（optDbStamp 改變）、換股
-   方式／期間／排序天數改變就整批失效重建，不共用舊遮罩。 */
+   方式／期間／排序天數改變就整批失效重建，不共用舊遮罩。
+   King 2026-12-23 查修「只選營收月增 >0% 加保本移動、
+   吊燈停損，AI 組合最多 4 組卻全無交易」：全市場資料
+   先以股價條件載入（沒帶歷史基本面）建了遮罩快取，之後
+   營收條件把歷史基本面補載進來，optDbStamp 沒變、快取鍵
+   沒變，快取裡還是舊的那批沒帶基本面的股票，營收月增／
+   年增遮罩全算成 0 通過，基準版與含營收條件的組合全被
+   誤判無交易。修法：快取鍵加入這批股票實際帶了哪些
+   資料庫（逐類計算帶入檔數），補載任何一類就整批重建，
+   不拿缺資料的舊股票算新條件。 */
+function optAuxFingerprint(stocks){
+  var kinds=["chip","hist","extra","capital","director",
+    "dividend","cb"], counts={};
+  kinds.forEach(function(k){ counts[k]=0; });
+  (stocks||[]).forEach(function(s){
+    if(!s) return;
+    kinds.forEach(function(k){ if(s[k]) counts[k]++; });
+  });
+  return kinds.map(function(k){ return k+counts[k]; }).join(",");
+}
 var optMaskCache={ctxKey:null,gridIdx:null,gridDates:null,
   stocks:null,masks:{},order:[],bytes:0,closeArr:null,
   validArr:null,scoreArrs:{},liqArr:null,liqThresh:{},
@@ -40964,7 +41095,11 @@ function runBacktestCore(opts){
     var ctxKey=[opts.maskStamp||"",calStock.symbol,calDates.length,
       calDates[0],calDates[calDates.length-1],cfg.rebalance,
       cfg.start,cfg.end,cfg.rankDays,cfg.minClose,
-      cfg.fourDigitOnly?1:0,cfg.liquidityDays].join("|");
+      cfg.fourDigitOnly?1:0,cfg.liquidityDays,
+      /* 這批股票實際帶了哪些資料庫也要進快取鍵：補載
+         歷史基本面／籌碼等之後，舊快取股票沒帶那些資料，
+         不重建就會把營收等條件遮罩全算成 0 通過 */
+      optAuxFingerprint(uni.stocks)].join("|");
     if(cache.ctxKey!==ctxKey){
       var gridIdx=rebalanceIndices(calDates,cfg.rebalance,
         Math.max(startIdx,Math.max(126,cfg.rankDays)),endIdx);
