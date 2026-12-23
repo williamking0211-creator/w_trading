@@ -2632,7 +2632,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-24">2026.12.23-24</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-25">2026.12.23-25</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2664,7 +2664,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-24">2026.12.23-24</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-25">2026.12.23-25</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -2766,6 +2766,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
       <button type="button" data-type="capital">股本資料庫（市值近似）</button>
       <button type="button" data-type="director">董監持股資料庫</button>
       <button type="button" data-type="dividend">現金股利資料庫</button>
+      <button type="button" data-type="cb">CB 資料庫（擴廠用途）</button>
       <button type="button" data-type="equity" class="on">淨值序列</button>
       <button type="button" data-type="trades">交易紀錄</button>
       <button type="button" data-type="holdings">持股資料</button>
@@ -2917,6 +2918,21 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
       <p class="small muted" style="margin:10px 0">選下載完成的 wpro_現金股利.json（在 C:\Wpro\data 裡）。</p>
       <div id="dividendSummary"></div>
     </div>
+    <div id="cbImportSection" style="display:none">
+      <div class="actions" style="margin-top:0">
+        <label class="file-label">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M4 19h16"/></svg>
+          選擇 CB 資料檔案<input type="file" id="cbFiles" accept=".json" multiple hidden>
+        </label>
+        <button type="button" class="btn danger" id="clearCbDb">清除 CB 資料庫</button>
+      </div>
+      <div id="cbImportProgress" style="display:none">
+        <div class="progress-track"><div class="progress-fill" id="cbImportBarFill" style="width:0%"></div></div>
+        <p class="small muted" id="cbImportText" style="margin:6px 0 0"></p>
+      </div>
+      <p class="small muted" style="margin:10px 0">選 wpro_CB資料庫.json：每檔 CB 含公告／發行日與公開說明書資金用途，匯入時自動分類，擴廠／購置機器設備才給「CB擴廠」買進訊號。尚未匯入時該條件明說未納入。</p>
+      <div id="cbSummary"></div>
+    </div>
     <textarea id="importText" placeholder="在此貼上資料…" aria-label="貼上匯入資料"></textarea>
     <div class="actions" id="importActions">
       <label class="file-label">
@@ -2981,7 +2997,9 @@ function unitLabelOf(p){
     ?"零股（每訊號 "+fmtNum(oddSharesOf(p))+" 股）"
     :"整張（1 張，1,000 股）";
 }
-function unitPhraseOf(p){ return "每訊號買 "+fmtNum(entrySharesOf(p))+" 股"; }
+function unitPhraseOf(p){ if(p&&p.weightMode==="equal")
+  return "等權重（全部符合檔平均分配）";
+  return "每訊號買 "+fmtNum(entrySharesOf(p))+" 股"; }
 function isFixedSharesMeta(meta){ return !!(meta&&meta.fixedShares); }
 function isOldSizingMeta(meta){ return !!(meta&&!meta.fixedShares); }
 /* 目前紀錄實際用的股數：新版回測紀錄看 meta.entryShares；
@@ -3404,6 +3422,11 @@ function defaultParams(){
     slippage:0.05,
     /* 買賣單位：lot＝整張 1,000 股（預設）、odd＝零股自訂股數 */
     unitMode:"lot", oddShares:100,
+    /* 權重模式：fixed＝每訊號固定股數（King 定版預設）；
+       equal＝等權重，換股日全部符合檔平均分配總資產
+       （FinLab 同邏輯預設用，股數可為小數） */
+    weightMode:"fixed", peRankPct:50, momRankDays:60,
+    momRankPct:50, cbWindowDays:365,
     exitBelowQuarter:false, fourDigitOnly:false, minClose:0,
     /* 條件天數／期間參數：條件名稱不寫死數字，天數由使用者調整或
        AI 自動優化逐回合比較選出；以下只是預設值 */
@@ -3890,6 +3913,8 @@ var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
   directorImport:{busy:false,text:"",pct:null,msg:""}, directorClearArmed:false,
   dividend:{status:"loading",count:0,rows:0,parsedCount:0,latestAvail:null,generated:"",importedAt:null,summaries:{}},
   dividendImport:{busy:false,text:"",pct:null,msg:""}, dividendClearArmed:false,
+  cb:{status:"loading",count:0,rows:0,expansionCount:0,latestAvail:null,generated:"",importedAt:null,summaries:{}},
+  cbImport:{busy:false,text:"",pct:null,msg:""}, cbClearArmed:false,
   btRunning:false, btText:"", btPct:0, siOpen:null, manualTrials:{}, startInvestMsg:null, startInvestBusy:false,
   aiOpt:{running:false,direction:"",progress:"",results:null,note:"",noteKind:"",blockedShort:null,fieldCheck:null,stopRequested:false,autoGoal:null,live:null}, baseOptInline:null, applyStatus:null,
   autoOptLoop:{running:false,stopRequested:false,rounds:10,progress:"",note:"",session:null,confirmApply:false,instruction:"",model:"gemini",branchTop:3,liveStartedAt:0},
@@ -5280,7 +5305,8 @@ function uniqueStrategyName(base){
   return base+" "+i;
 }
 function paramSummaryText(p,conds){
-  var parts=["持股 "+p.holdingsCount+" 檔",freqSwap(p.rebalance)+""];
+  var parts=[p.weightMode==="equal"?"等權重全部符合檔"
+    :"持股 "+p.holdingsCount+" 檔",freqSwap(p.rebalance)+""];
   var exConds=exitCondsOf(conds);
   if(exConds.length){
     parts.push("出場條件："+exConds.map(function(c){
@@ -5296,7 +5322,8 @@ function paramSummaryText(p,conds){
     if(p.exitBelowQuarter) parts.push("跌破"+(p.exitMaDays&&p.exitMaDays!==60?p.exitMaDays+"日均線":"季線")+"出場");
     timeStopParts(p).forEach(function(x){ parts.push(x); });
   }
-  parts.push(unitPhraseOf(p)+(unitModeOf(p)==="odd"?"（零股）":"（整張）"));
+  parts.push(p.weightMode==="equal"?unitPhraseOf(p)
+    :unitPhraseOf(p)+(unitModeOf(p)==="odd"?"（零股）":"（整張）"));
   return parts.join("・");
 }
 function condChipsHTML(conds,params){
@@ -5340,6 +5367,10 @@ function newStrategyExamplesHTML(){
      desc:"流動性門檻（前70%・60日）、收盤 >10 元、營收年增 >20%、稅後淨利成長、站上均線（60日）、依平均營收年增排序（近3月）取前 20 檔、每訊號依買賣單位設定買進（整張 1,000 股／零股自訂股數）、每月換股、無停損。天數都是參數，可由 AI 自動優化調整。",
      conditions:growthPresetConditions(),
      params:Object.assign(defaultParams(),growthPresetParams())},
+    {id:"finlab",name:"營收強勢低本益比選股（FinLab 同邏輯）",
+     desc:"營收年增 >20%、本益比為正且全市場前50%低、近60交易日漲幅前50%、收盤 >10 元、每週換股、全部符合檔等權重、無停損。邏輯與 FinLab 那組相同，資料用你的 FinMind 歷史基本面與還原股價（月營收次月11日起可用），年化不會與 FinLab 數字完全相同。",
+     conditions:finlabPresetConditions(),
+     params:Object.assign(defaultParams(),finlabPresetParams())},
     {id:"candidate",name:"未命名1最佳候選",
      desc:"四碼普通股、流動性門檻（前50%・60日）、收盤 >10 元、營收年增 >20%、營業利益成長、雙均線（20＋60日）、依營收年增排序取前 20 檔、跌破均線出場（60日）、無停損。天數都是參數，可由 AI 自動優化調整。",
      conditions:candidatePresetConditions(),
@@ -5434,10 +5465,13 @@ function finishNewStrategy(st,tab,msg){
 function copyToNewStrategy(kind,id){
   var st=null;
   if(kind==="preset"){
-    var isGrowth=id==="growth";
-    var baseName=isGrowth?"成長股波段正式版":"未命名1最佳候選";
+    var baseName=id==="growth"?"成長股波段正式版"
+      :id==="finlab"?"營收強勢低本益比選股（FinLab 同邏輯）"
+      :"未命名1最佳候選";
     st=newStrategy(uniqueStrategyName(baseName+" 複製"));
-    if(isGrowth) applyGrowthPreset(st,{fresh:true}); else applyCandidatePreset(st,{fresh:true});
+    if(id==="growth") applyGrowthPreset(st,{fresh:true});
+    else if(id==="finlab") applyFinlabPreset(st,{fresh:true});
+    else applyCandidatePreset(st,{fresh:true});
     st.source="複製自範例策略「"+baseName+"」";
   }else if(kind==="def"){
     var def=null;
@@ -8026,6 +8060,8 @@ function rulesBarHTML(st){
   });
   if(isOldSizingMeta(meta)){
     full.push("每一次買進就是 1,000 股，買入金額＝1,000 股×買價，賣出淨損益＝（賣出價－買入價）×1,000 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢。舊紀錄已依此顯示，淨值曲線重跑回測後更新。");
+  }else if(p.weightMode==="equal"){
+    full.push("換股方式："+freqSwap(p.rebalance)+"，全部符合檔等權重平均分配總資產（股數可為小數），續抱在換股日調回等權重、未入選全數賣出；先賣後買，買進含成本不可超過剩餘現金。用起始本金 "+fmtMoney(p.capital)+" 元現金池。");
   }else if(conds.length||isFixedSharesMeta(meta)){
     full.push("換股方式："+freqSwap(p.rebalance)+"，目標持有 "+p.holdingsCount+
       " 檔；買賣單位是"+unitLabelOf(p)+"，每一次買進就是 "+fmtNum(entrySharesOf(p))+" 股，買入金額＝"+fmtNum(entrySharesOf(p))+" 股×買價，賣出淨損益＝（賣出價－買入價）×"+fmtNum(entrySharesOf(p))+" 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢。用起始本金 "+fmtMoney(p.capital)+
@@ -8749,6 +8785,7 @@ function dbSyncList(){
     {key:"capital",label:"股本資料庫",name:"wpro_capital_db_v1"},
     {key:"director",label:"董監持股資料庫",name:"wpro_director_db_v1"},
     {key:"dividend",label:"現金股利資料庫",name:"wpro_dividend_db_v1"},
+    {key:"cb",label:"CB 資料庫",name:"wpro_cb_db_v1"},
     {key:"fund",label:"基本面快照資料庫",name:"wpro_fund_db_v1"}
   ];
 }
@@ -8773,6 +8810,7 @@ function dbSyncLocalInfo(){
     capital:(ui.capital&&ui.capital.count)||0,
     director:(ui.director&&ui.director.count)||0,
     dividend:(ui.dividend&&ui.dividend.count)||0,
+    cb:(ui.cb&&ui.cb.count)||0,
     fund:(ui.fund&&ui.fund.count)||0
   };
   var stampsByKey={
@@ -8783,12 +8821,13 @@ function dbSyncLocalInfo(){
     capital:(ui.capital&&ui.capital.importedAt)||0,
     director:(ui.director&&ui.director.importedAt)||0,
     dividend:(ui.dividend&&ui.dividend.importedAt)||0,
+    cb:(ui.cb&&ui.cb.importedAt)||0,
     fund:(ui.fund&&ui.fund.importedAt)||0
   };
   var stamps=Object.keys(stampsByKey).map(function(k){
     return stampsByKey[k]; }).filter(function(v){ return v>0; });
   var loading=[ui.priceDb,ui.chip,ui.hist,ui.extra,ui.capital,
-    ui.director,ui.dividend,ui.fund].some(function(x){
+    ui.director,ui.dividend,ui.cb,ui.fund].some(function(x){
       return !x||x.status==="loading"; });
   return { counts:counts, stampsByKey:stampsByKey,
     priceCount:counts.price,
@@ -13809,7 +13848,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-24";
+var APP_VERSION="2026.12.23-25";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -15096,7 +15135,11 @@ function aiHTML(st){
       unitSettingHTML("unitSettingOpt",false,st)+
       field("start","開始投資日期","date","","指定日期空手開始；留空表示用資料第一天。報告頁上方「從指定日期開始投資」同一設定")+
       field("end","回測結束日期","date","","留空表示用資料最後一天")+
-      field("holdingsCount","持股檔數","number","1")+
+      field("holdingsCount","持股檔數（等權重時不設上限）","number","1")+
+      '<div class="field"><label for="param-weightMode">權重模式</label><select id="param-weightMode" data-param="weightMode">'+
+        [["fixed","每訊號固定股數（整張／零股）"],["equal","等權重（全部符合檔平均分配）"]].map(function(o){
+          return '<option value="'+o[0]+'"'+((p.weightMode||"fixed")===o[0]?" selected":"")+'>'+o[1]+'</option>';
+        }).join("")+'</select><div class="help">等權重：換股日全部符合檔平均分配總資產、股數可為小數，持股檔數不設上限</div></div>'+
       '<div class="field"><label for="param-rebalance">換股方式（獨立條件・'+(rebalanceLockedOf(p)?"已鎖定":"未鎖定")+'）</label><select id="param-rebalance" data-param="rebalance">'+
         [["daily","不定期（逐日訊號）"],["weekly","每週"],["monthly","每月"],["quarterly","每季"],["semiannual","每半年"],["annual","每年"]].map(function(o){
           return '<option value="'+o[0]+'"'+(p.rebalance===o[0]?" selected":"")+'>'+o[1]+'</option>';
@@ -15346,9 +15389,11 @@ var CONDITIONS=[
  {id:"epsGrowth", name:"獲利成長", cats:["成長","獲利"], desc:"近 N 季 EPS 合計比前 N 季合計成長（預設四季，季數是參數可調；前段合計須為正），代表獲利真的在往上走。", icon:"M4 19l5-6 4 3 7-9M15 7h5v5"},
  {id:"grossMarginUp", name:"毛利率提升", cats:["成長","獲利"], desc:"最近一季毛利率比前一季提高，代表產品定價能力或成本控制變好。需匯入補充資料庫才能回測；財報依公布期限估可用日，訊號日到了才用該季。", icon:"M4 17h6M4 12h10M4 7h16"},
  {id:"lowPE", name:"低本益比", cats:["熱門","價值"], desc:"股價相對每股盈餘便宜，市場給的評價低，可能被低估，也可能是獲利即將下滑。", icon:"M4 14a8 8 0 1116 0M12 14l4-4"},
+ {id:"peRankLow", name:"本益比前50%低", cats:["熱門","價值"], desc:"本益比為正、且在全市場正本益比股票中排名前 50% 低（比例是參數可調），跟固定本益比上限不同：門檻隨當天全市場估值浮動。負本益比（虧損）不參與排名也不通過。需匯入歷史基本面資料庫，未匯入會明說未納入。", icon:"M4 14a8 8 0 1116 0M12 14l-4-4"},
  {id:"yield", name:"高殖利率", cats:["價值"], desc:"現金股利相對股價高，領息報酬好；要確認股利不是靠處分資產硬發的。", icon:"M12 3v18M7 8c0-2 10-2 10 1s-10 2-10 5 10 3 10 1"},
  {id:"lowPB", name:"低股價淨值比", cats:["價值"], desc:"股價相對每股淨值便宜，市場給的評價低；要確認不是資產價值正在縮水。", icon:"M4 14a8 8 0 1116 0M12 14l-3-3"},
  {id:"dividendUp", name:"現金股利調高", cats:["獲利","價值"], desc:"今年已公布的現金股利合計比去年高，代表公司對現金流有信心；實測當必要條件會扣分。需匯入現金股利資料庫（wpro_現金股利.json），依公告日判斷、不偷看未來。", icon:"M12 20V8M6 13l6-6 6 6"},
+ {id:"cbExpand", name:"CB擴廠", cats:["成長","熱門"], desc:"公司發行可轉換公司債（CB），公開說明書資金用途分類為擴廠／擴充產能／購置機器設備，才給買進訊號；償還借款、充實營運資金等其他用途不通過。訊號日在公告／發行可用日之後、參數天數內（預設 365 天）才算，不偷看未來。需匯入 CB 資料庫（wpro_CB資料庫.json），未匯入會明說未納入，不假裝有資料。", icon:"M4 21V10l6 4V10l6 4V5h4v16H4z"},
  {id:"smallCap", name:"小型股", cats:["價值","風險"], desc:"市值近似在門檻以下（預設新台幣 100 億元，門檻是參數可調）的公司，漲起來彈性大、波動也大，流動性通常較差。市值近似＝實收資本額÷10×股價，是目前股本快照回推歷史、增資期間有誤差；需匯入股本資料庫才能回測。", icon:"M7 12a3 3 0 106 0 3 3 0 00-6 0M16 17a2 2 0 104 0 2 2 0 00-4 0"},
  {id:"roe", name:"ROE 高", cats:["熱門","獲利"], desc:"股東權益報酬率高，代表公司用股東的錢賺錢的效率好，是獲利品質的指標。", icon:"M4 14a8 8 0 1116 0M12 14l5-5"},
  {id:"grossMargin", name:"毛利率高", cats:["獲利"], desc:"最近一季毛利占營收達門檻以上（預設 30%，門檻是參數可調），產品賣價扣除直接成本後剩得多，代表有定價能力或技術門檻。需匯入補充資料庫才能回測；財報依公布期限估可用日，訊號日到了才用該季。", icon:"M4 7h16M4 12h10M4 17h6"},
@@ -15356,6 +15401,7 @@ var CONDITIONS=[
  {id:"freeCash", name:"自由現金流為正", cats:["獲利"], desc:"最近一季營運現金流扣掉資本支出還有剩，代表真的有賺到錢。需匯入補充資料庫才能回測；財報依公布期限估可用日，訊號日到了才用該季。", icon:"M3 12c3-4 6 4 9 0s6 4 9 0"},
  {id:"quality", name:"品質分數高", cats:["獲利"], desc:"綜合獲利、財務穩健等面向的品質評分。目前沒有品質分數的資料與定義，尚無來源。", icon:"M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z"},
  {id:"momentum", name:"股價強勢", cats:["熱門","動能"], desc:"近 N 個月漲幅為正的股票（預設 6 個月，期間是參數可調），強者恆強的動量效應；追高時停損要先想好。", icon:"M3 19l6-7 4 3 7-9M15 6h5v5"},
+ {id:"momRankTop", name:"近60日漲幅前50%", cats:["熱門","動能"], desc:"近 60 個交易日還原收盤漲幅排在全市場前 50%（天數與比例都是參數可調），不是只看漲幅為正：漲得比一半股票多才通過。股價庫可直接回測，排名每個訊號日以全市場可評估股票計算。", icon:"M3 19l6-7 4 3 7-9M15 6h5v5M3 6h6"},
  {id:"newHigh1y", name:"創區間新高", cats:["熱門","動能"], desc:"收盤價突破前 N 個交易日的最高收盤價（預設 252 日約一年，天數是參數可調），上方沒有套牢賣壓。", icon:"M4 20V12M9 20V9M14 20V6M19 20V3"},
  {id:"near52", name:"接近高點", cats:["動能"], desc:"股價貼近近 N 個交易日最高點（預設 252 日、在最高收盤價 90% 以上，天數與比例都是參數可調），上方套牢賣壓少，突破後容易續漲。", icon:"M4 20V12M9 20V8M14 20V5M19 20V3"},
  {id:"aboveQuarter", name:"站上均線", cats:["動能"], desc:"收盤價站上 N 日均線（預設 60 日即季線，天數是參數可調、也可由 AI 自動優化選），代表中期趨勢偏多。", icon:"M3 16c5 0 6-6 10-6s5 3 8 3M3 20h18"},
@@ -16096,7 +16142,7 @@ function runFixedSignalBacktest(st){
       splitConds.skipped.map(function(x){
         return condLabel(x.cond,params)+"（"+x.reason+"）";
       }).join("；")+"。匯入對應資料庫或移除該條件後再開始。");
-  var need={chip:false,hist:false,extra:false,capital:false,director:false,dividend:false};
+  var need={chip:false,hist:false,extra:false,capital:false,director:false,dividend:false,cb:false};
   conds.forEach(function(c){
     var sup=condSupport(c.id);
     if(sup.ok&&need[sup.kind]!=null) need[sup.kind]=true;
@@ -16272,6 +16318,10 @@ var COND_PARAMS={
   revYoy:[{key:"revenueYoyMin",label:"營收年增門檻（%）",def:20,min:-50,max:500,step:1,store:"both"}],
   revMom:[{key:"revenueMomMin",label:"營收月增門檻（%）",def:0,min:-50,max:500,step:1,store:"both"}],
   lowPE:[{key:"peMax",label:"本益比上限",def:15,min:1,max:100,step:0.5,store:"value"}],
+  peRankLow:[{key:"peRankPct",label:"本益比排名前（%）",def:50,min:5,max:100,step:5,store:"value"}],
+  momRankTop:[{key:"momRankDays",label:"漲幅期間（交易日）",def:60,min:5,max:250,step:1,store:"params"},
+              {key:"momRankPct",label:"漲幅排名前（%）",def:50,min:5,max:100,step:5,store:"value"}],
+  cbExpand:[{key:"cbWindowDays",label:"CB 公告後有效天數（天）",def:365,min:30,max:1825,step:30,store:"params"}],
   yield:[{key:"yieldMin",label:"殖利率門檻（%）",def:4,min:0,max:20,step:0.1,store:"value"}],
   lowPB:[{key:"pbMax",label:"股價淨值比上限",def:1.5,min:0.1,max:10,step:0.1,store:"value"}],
   /* 出場條件參數：每種出場條件自己的欄位，多選不覆蓋 */
@@ -16353,6 +16403,9 @@ function condParamSummary(c,params){
     case "volRatio": return "前"+vals.volRatioDays+"日・"+vals.volRatioMin+"–"+(vals.volRatioMax||"∞");
     case "lowVol": return vals.lowVolDays+"日・≤"+vals.lowVolMaxPct+"%";
     case "volEnough": return vals.volEnoughDays+"日・≥"+Math.round(vals.volEnoughMin/10000)+"萬股";
+    case "peRankLow": return "前"+vals.peRankPct+"%低・為正";
+    case "momRankTop": return "近"+vals.momRankDays+"日・前"+vals.momRankPct+"%";
+    case "cbExpand": return "公告後"+vals.cbWindowDays+"天內";
     case "liquidityTop50": case "liquidityTop70":
       return "前"+vals.liquidityPct+"%・"+vals.liquidityDays+"日";
     case "sortRevYoy3m": return "近"+vals.sortRevMonths+"月";
@@ -16399,6 +16452,9 @@ function condLabel(c,params){
   if(c.id==="revYoy") return "營收年增 >"+condParamValue(c,condParamSpecs(c.id)[0],params)+"%";
   if(c.id==="revMom") return "營收月增 >"+condParamValue(c,condParamSpecs(c.id)[0],params)+"%";
   if(c.id==="lowPE") return "本益比 ≤"+condParamValue(c,condParamSpecs(c.id)[0],params);
+  if(c.id==="peRankLow") return "本益比為正且前"+condParamValue(c,condParamSpecs(c.id)[0],params)+"%低";
+  if(c.id==="momRankTop") return "近"+condParamValue(c,condParamSpecs(c.id)[0],params)+"日漲幅前"+condParamValue(c,condParamSpecs(c.id)[1],params)+"%";
+  if(c.id==="cbExpand") return "CB擴廠（公告後"+condParamValue(c,condParamSpecs(c.id)[0],params)+"天內）";
   if(c.id==="yield") return "殖利率 ≥"+condParamValue(c,condParamSpecs(c.id)[0],params)+"%";
   if(c.id==="lowPB") return "股價淨值比 ≤"+condParamValue(c,condParamSpecs(c.id)[0],params);
   var sum=condParamSummary(c,params);
@@ -16801,8 +16857,12 @@ function paramChipsHTML(st){
   var hasMom=st.research&&st.research.conditions&&st.research.conditions.some(function(c){return c.id==="revMom";});
   if(p.revenueMomMin!=null && (p.revenueMomMin!==0||hasMom)) chips.push("營收月增 <b>&gt;"+p.revenueMomMin+"%</b>");
   if(p.volRatioMin||p.volRatioMax) chips.push("量比 <b>"+(p.volRatioMin||0)+"–"+(p.volRatioMax||"∞")+"</b>");
-  chips.push("持股 <b>"+p.holdingsCount+" 檔</b>");
-  chips.push("每訊號買 <b>"+fmtNum(entrySharesOf(p))+" 股</b>（"+(unitModeOf(p)==="odd"?"零股":"整張")+"）");
+  if(p.weightMode==="equal"){
+    chips.push("<b>等權重</b>（全部符合檔平均分配）");
+  }else{
+    chips.push("持股 <b>"+p.holdingsCount+" 檔</b>");
+    chips.push("每訊號買 <b>"+fmtNum(entrySharesOf(p))+" 股</b>（"+(unitModeOf(p)==="odd"?"零股":"整張")+"）");
+  }
   if(p.stopLoss) chips.push("停損 <b>"+p.stopLoss+"%</b>");
   if(p.trailingStop) chips.push("移動停利 <b>"+p.trailingStop+"%</b>"+(p.trailingArm?"（漲到 +"+p.trailingArm+"% 後啟動）":""));
   if(p.exitBelowQuarter) chips.push("跌破<b>"+(p.exitMaDays&&p.exitMaDays!==60?p.exitMaDays+" 日均線":"季線")+"出場</b>");
@@ -17049,6 +17109,35 @@ function applyCandidatePreset(st,opts){
   goalOf(st).rebalance=st.params.rebalance;
   st.code=generatedCode(st);
 }
+/* 營收強勢低本益比選股（King 2026-12-23 FinLab 同邏輯）：
+   營收年增>20%、本益比為正且全市場前50%低、近60交易日
+   漲幅前50%、收盤>10、每週換股、全部符合檔等權重、無停損。
+   邏輯與 FinLab 那組相同；資料用 King 自己的 FinMind 歷史
+   基本面與還原股價，月營收次月 11 日起可用，成本照 W Pro
+   參數（滑價設 0），所以年化不會與 FinLab 數字完全相同。 */
+function finlabPresetConditions(){
+  return [{id:"revYoy",value:20},{id:"peRankLow",value:50},
+          {id:"momRankTop",value:50}];
+}
+function finlabPresetParams(){
+  return { holdingsCount:30, rebalance:"weekly", /* 等權重不設檔數上限，此值不截斷 */
+    revenueYoyMin:20, peRankPct:50, momRankDays:60, momRankPct:50,
+    weightMode:"equal", stopLoss:0, stopLossNetCap:0, takeProfit:0,
+    trailingStop:0, trailingArm:0, exitBelowQuarter:false,
+    exitModel:"", fourDigitOnly:false, minClose:10, slippage:0,
+    timeStopDays:0, maxHoldDays:0, slowDays:0, slowTrailingStop:0 };
+}
+function applyFinlabPreset(st,opts){
+  var r=researchOf(st), before=Object.assign({},st.params);
+  r.conditions=finlabPresetConditions();
+  Object.assign(st.params,finlabPresetParams());
+  /* 這組邏輯本身就是每週換股：套用即改每週並鎖定，
+     不被先前鎖定的換股方式跳掉（King 明說照這邏輯建） */
+  st.params.rebalance="weekly";
+  st.params.rebalanceLocked=true;
+  goalOf(st).rebalance="weekly";
+  st.code=generatedCode(st);
+}
 function aiOptFieldCheck(conds){
   var kinds={};
   conds.forEach(function(c){ kinds[COND_KIND[c.id]||"none"]=true; });
@@ -17075,6 +17164,9 @@ function aiOptFieldCheck(conds){
   if(kinds.dividend) items.push({name:"現金股利資料庫（現金股利調高）",
     ok:!!(ui.dividend&&ui.dividend.parsedCount), text:dividendStatusText(),
     next:"把下載完成的 wpro_現金股利.json 選進「現金股利資料庫」匯入欄位"});
+  if(kinds.cb) items.push({name:"CB 資料庫（CB擴廠）",
+    ok:!!(ui.cb&&ui.cb.count&&ui.cb.rows), text:cbStatusText(),
+    next:"把 wpro_CB資料庫.json 選進「CB 資料庫（擴廠用途）」匯入欄位"});
   if(kinds.none) items.push({name:"品質分數高",
     ok:false, text:"尚無資料來源，相關條件未納入回測",
     next:"目前沒有來源，先移除這個條件或接受未納入"});
@@ -18247,7 +18339,7 @@ function optDbStamp(){
   }
   return [part(ui.priceDb,"updatedAt"),part(ui.chip),
     part(ui.hist),part(ui.extra),part(ui.capital),
-    part(ui.director),part(ui.dividend)].join("|");
+    part(ui.director),part(ui.dividend),part(ui.cb)].join("|");
 }
 function optEvalCacheMap(){
   var stamp=optDbStamp();
@@ -18278,7 +18370,7 @@ function metaLiteOf(result,cfg){
 }
 function loadUniverseForOpt(need,onProgress){
   need=need||{};
-  var keys2=["chip","hist","extra","capital","director","dividend"];
+  var keys2=["chip","hist","extra","capital","director","dividend","cb"];
   var stamp=optDbStamp(), c=optUniverseCache;
   function covers(have){
     return !!have&&keys2.every(function(k){
@@ -18333,6 +18425,8 @@ function loadUniverseForOptFresh(need,onProgress){
             slim.director=x||null; }).catch(function(){ slim.director=null; }));
           if(need.dividend) loads.push(dividendDbGet(sym).then(function(x){
             slim.dividend=x||null; }).catch(function(){ slim.dividend=null; }));
+          if(need.cb) loads.push(cbDbGet(sym).then(function(x){
+            slim.cb=x||null; }).catch(function(){ slim.cb=null; }));
           return Promise.all(loads).then(function(){
             stocks.push(slim); bySymbol[sym]=slim;
             if(done%100===0){
@@ -19923,7 +20017,7 @@ function runAiOptimizationOnce(st,direction,opts){
      原本在快捷選項下方一整屏外，跑了也看不到）；字卡
      固定基礎流程由字卡下方展開區自己捲，不搶。 */
   if(!continuing&&!baseFixedFlow) scrollOptLiveIntoView();
-  var need={chip:false,hist:false,extra:false,capital:false,director:false,dividend:false};
+  var need={chip:false,hist:false,extra:false,capital:false,director:false,dividend:false,cb:false};
   baseConds.concat(CONDITIONS).forEach(function(c){
     var sup=condSupport(c.id);
     if(sup.ok&&need[sup.kind]!=null) need[sup.kind]=true;
@@ -21651,7 +21745,7 @@ function optWorkerBootstrap(){
     summaries:null};
   function covers(have,need){
     return !!have&&["chip","hist","extra","capital","director",
-      "dividend"].every(function(k){ return !need[k]||have[k]; });
+      "dividend","cb"].every(function(k){ return !need[k]||have[k]; });
   }
   function loadUni(need,summaries,stamp,progress){
     if(summaries) uniCache.summaries=summaries;
@@ -21661,7 +21755,7 @@ function optWorkerBootstrap(){
       if(uniCache.promise) return uniCache.promise;
     }
     var loadNeed={};
-    ["chip","hist","extra","capital","director","dividend"]
+    ["chip","hist","extra","capital","director","dividend","cb"]
     .forEach(function(k){
       loadNeed[k]=!!(need[k]||(uniCache.stamp===stamp&&
         uniCache.need&&uniCache.need[k]));
@@ -21697,6 +21791,9 @@ function optWorkerBootstrap(){
             if(loadNeed.dividend) loads.push(dividendDbGet(sym)
               .then(function(x){ slim.dividend=x||null; })
               .catch(function(){ slim.dividend=null; }));
+            if(loadNeed.cb) loads.push(cbDbGet(sym)
+              .then(function(x){ slim.cb=x||null; })
+              .catch(function(){ slim.cb=null; }));
             return Promise.all(loads).then(function(){
               stocks.push(slim); bySymbol[sym]=slim;
               if(done%200===0&&progress)
@@ -21784,14 +21881,15 @@ function buildOptWorkerCode(){
     "diffDaysInt","openPriceDb","idbRequest","priceDbStore",
     "priceDbGet","priceDbKeys","openAuxDb","auxStore","auxGet",
     "chipDbGet","histDbGet","extraDbGet","capitalDbGet",
-    "directorDbGet","dividendDbGet","btDefinitions",
+    "directorDbGet","dividendDbGet","cbDbGet","btDefinitions",
     "rebalanceIndices","rollingMaxClose","rollingMinClose",
     "revMapOf","stockSignalSeries","benchLagAbortCheck",
     "abortNoteText","simulateBacktest","pickCalendarEntry",
     "pickCalendarSymbol","optMaskStats","optMaskKeyOf",
     "optMaskCfgFor","optScoreKeyOf","optScoreCfgFor",
     "optBuildMaskArray","optMaskEnsure","optScoreEnsure",
-    "optLiqEnsure","optLiqThresholds","runBacktestCore"];
+    "optLiqEnsure","optLiqThresholds","optPeEnsure","optMomEnsure",
+    "optRankThresholds","runBacktestCore"];
   var parts=["var window=self;",
     "var ENTRY_SHARES="+JSON.stringify(ENTRY_SHARES)+";",
     "var EXIT_COND_MODEL="+JSON.stringify(EXIT_COND_MODEL)+";",
@@ -21806,6 +21904,7 @@ function buildOptWorkerCode(){
     "var CAPITAL_DB_NAME="+JSON.stringify(CAPITAL_DB_NAME)+";",
     "var DIRECTOR_DB_NAME="+JSON.stringify(DIRECTOR_DB_NAME)+";",
     "var DIVIDEND_DB_NAME="+JSON.stringify(DIVIDEND_DB_NAME)+";",
+    "var CB_DB_NAME="+JSON.stringify(CB_DB_NAME)+";",
     "var DAYS_YEAR_START=null;",
     "var DAYS_MONTH_CUM="+JSON.stringify(DAYS_MONTH_CUM)+";",
     "var priceDbPromise=null;var auxDbPromises={};",
@@ -21814,6 +21913,7 @@ function buildOptWorkerCode(){
     "var optMaskCache={ctxKey:null,gridIdx:null,gridDates:null,"+
       "stocks:null,masks:{},order:[],bytes:0,closeArr:null,"+
       "validArr:null,scoreArrs:{},liqArr:null,liqThresh:{},"+
+      "peArr:null,momArr:null,momArrDays:null,rankThresh:{},"+
       "stats:{built:0,hits:0,evals:0,noTradeSkip:0,aborted:0,"+
       "benchLagAborted:0}};",
     "function tick(){return new Promise(function(res){"+
@@ -23390,6 +23490,148 @@ function monthlyClosedOnlySyntheticTest(){
 }
 window.__wproMonthlyClosedOnlyTest=monthlyClosedOnlySyntheticTest;
 
+/* 合成測試（後台驗證用，不顯示在畫面）：FinLab 同邏輯
+   （營收年增>20%、本益比前50%低、近60日漲幅前50%、收盤>10、
+   每週換股等權重）快路徑與舊路徑結果一致、現金不違規；
+   CB 用途分類擴廠才通過、未匯入明說未納入。 */
+function finlabCbSyntheticTest(){
+  var checks={};
+  checks.classifyEquipment=cbClassifyPurpose(
+    "購置機器設備及擴充產能","").expansion===true;
+  checks.classifyRepay=cbClassifyPurpose(
+    "償還銀行借款","").expansion===false;
+  checks.classifyWorking=cbClassifyPurpose(
+    "充實營運資金","").expansion===false;
+  checks.classifyMixed=cbClassifyPurpose(
+    "償還借款及購置機器設備","").expansion===true;
+  var parsed=parseCbJSON(JSON.stringify({產生日期:"2026-12-23",
+    股票:{"3081":[{債券代號:"30811",公告日:"2026-01-05",
+      到期日:"2029-01-05",資金用途:"購置機器設備擴充磊晶片產能"}],
+      "2330":[{債券代號:"23301",公告日:"2026-01-05",
+      資金用途:"償還銀行借款"}]}}));
+  checks.parseDiag=parsed.diag.expansion===1&&parsed.diag.other===1;
+  var savedCb=ui.cb,savedHist=ui.hist;
+  ui.hist=Object.assign({},ui.hist,{count:9});
+  ui.cb={status:"empty",count:0,rows:0,summaries:{}};
+  var sup=condSupport("cbExpand");
+  checks.cbNotImported=!sup.ok&&/未納入/.test(sup.reason);
+  ui.cb={status:"ready",count:2,rows:2,summaries:{}};
+  var dates=[],d=new Date(2018,0,1);
+  while(d<new Date(2022,0,1)){
+    if(d.getDay()!==0&&d.getDay()!==6)
+      dates.push(d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate());
+    d.setDate(d.getDate()+1);
+  }
+  function mkHist(revGrowth,pe){
+    var revYM=[],rev=[],valDates=[],peArr=[];
+    for(var y=2017;y<=2021;y++)for(var m=1;m<=12;m++){
+      var idx=(y-2017)*12+(m-1);
+      revYM.push(y*100+m);
+      rev.push(100*Math.pow(1+revGrowth,idx));
+      valDates.push(y*10000+m*100+1); peArr.push(pe);
+    }
+    return {revYM:new Int32Array(revYM),rev:new Float64Array(rev),
+      valDates:new Int32Array(valDates),pe:new Float32Array(peArr),
+      yld:new Float32Array(peArr.length),pb:new Float32Array(peArr.length),
+      finDates:new Int32Array(0),finAvail:new Int32Array(0),
+      eps:new Float32Array(0),net:new Float64Array(0),
+      equity:new Float64Array(0)};
+  }
+  function mkStock(symbol,base,growth,revGrowth,pe,cb){
+    var c=[],o=[],h=[],l=[],v=[];
+    dates.forEach(function(dt,i){
+      var price=base*Math.pow(1+growth,i/252);
+      c.push(price);o.push(price);h.push(price);l.push(price);
+      v.push(2000000);
+    });
+    return {symbol:symbol,name:symbol,dates:dates.slice(),
+      c:c,o:o,h:h,l:l,v:v,hist:mkHist(revGrowth,pe),cb:cb||null};
+  }
+  var stocks=[mkStock("0050",80,0.08,0.03,15),
+    mkStock("1001",50,0.30,0.03,5),
+    mkStock("1002",60,0.25,0.03,8),
+    mkStock("1003",70,0.20,0.03,10),
+    mkStock("1004",80,0.15,0.03,12),
+    mkStock("1005",90,0.05,0.03,20),
+    mkStock("1006",100,0.02,0.03,30),
+    mkStock("1007",110,0.28,0.03,-5),
+    mkStock("1008",120,0.26,0,6),
+    mkStock("1009",5,0.40,0.03,4)];
+  var bySymbol={};
+  stocks.forEach(function(x){ bySymbol[x.symbol]=x; });
+  var uni={stocks:stocks,bySymbol:bySymbol,
+    calendarStock:bySymbol["1001"]};
+  var st={params:Object.assign(defaultParams(),finlabPresetParams(),
+      {start:"2019-01-01",end:"2021-12-31",capital:1000000}),
+    research:{conditions:finlabPresetConditions(),chat:[]}};
+  var cfg=btConfig(st,{conditions:st.research.conditions,
+    params:st.params});
+  checks.cfgEqual=cfg.equalWeight===true&&cfg.rebalance==="weekly"&&
+    cfg.minClose===10&&cfg.peRankPct===50&&cfg.momRankDays===60;
+  function runCore(withUniverse,runCfg){
+    return runBacktestCore({cfg:runCfg,
+      calendarStock:uni.calendarStock,benchStock:bySymbol["0050"],
+      universe:withUniverse?uni:null,maskStamp:"finlab-cb-test",
+      forEachStock:function(cb){
+        var chain=Promise.resolve();
+        stocks.forEach(function(stock){
+          chain=chain.then(function(){ cb(stock); });
+        });
+        return chain;
+      },
+      getStock:function(sym){
+        return Promise.resolve(bySymbol[sym]||null); }});
+  }
+  return runCore(true,cfg).then(function(fast){
+    return runCore(false,cfg).then(function(slow){
+      var fe=fast.equity[fast.equity.length-1].value;
+      var se=slow.equity[slow.equity.length-1].value;
+      checks.fastSlowSame=Math.abs(fe-se)<1&&
+        fast.meta.tradesTotal===slow.meta.tradesTotal;
+      checks.equalMeta=fast.meta.equalWeight===true;
+      checks.cashOk=fast.meta.cashCheck.violations===0;
+      checks.hasHoldings=fast.holdings.length>0&&
+        fast.meta.avgHoldings>0;
+      checks.noLowPrice=fast.holdings.every(function(x){
+        return x.price>10; });
+      var vals=fast.holdings.map(function(x){
+        return x.qty*x.price; });
+      checks.roughlyEqual=vals.length<2||
+        Math.max.apply(null,vals)/Math.min.apply(null,vals)<1.6;
+      /* CB擴廠單條件：只有擴廠檔被買、公告前不買 */
+      bySymbol["1001"].cb=normalizeCbRecord("1001","",[{
+        債券代號:"10011",公告日:"2019-06-03",到期日:"2022-06-03",
+        資金用途:"擴廠購置機器設備"}],null);
+      bySymbol["1002"].cb=normalizeCbRecord("1002","",[{
+        債券代號:"10021",公告日:"2019-06-03",到期日:"2022-06-03",
+        資金用途:"償還銀行借款"}],null);
+      var st2={params:Object.assign(defaultParams(),
+          {start:"2019-01-01",end:"2020-12-31",capital:1000000,
+           rebalance:"weekly",weightMode:"equal",stopLoss:0}),
+        research:{conditions:[{id:"cbExpand"}],chat:[]}};
+      var cfg2=btConfig(st2,{conditions:st2.research.conditions,
+        params:st2.params});
+      return runCore(true,cfg2).then(function(cbRes){
+        var buys=cbRes.trades.filter(function(t){
+          return t.side==="buy"; });
+        checks.cbOnlyExpansion=buys.length>0&&buys.every(
+          function(t){ return t.symbol==="1001"; });
+        checks.cbNoLookahead=buys.every(function(t){
+          return t.date>="2019-06-03"; });
+        ui.cb=savedCb; ui.hist=savedHist;
+        checks.pass=Object.keys(checks).every(function(k){
+          return checks[k]===true; });
+        return {checks:checks,finalEquity:fe,
+          trades:fast.meta.tradesTotal,
+          avgHoldings:fast.meta.avgHoldings,
+          holdings:fast.holdings.map(function(x){
+            return x.symbol; })};
+      });
+    });
+  });
+}
+window.__wproFinlabCbTest=finlabCbSyntheticTest;
+
 function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var cfg=btConfig(st,{conditions:conditions,params:params});
   if(!cfg.used.length||cfg.skipped.length){
@@ -24683,7 +24925,7 @@ function runAutoOptLoop(st,rounds,opts){
   loop.progress="讓 AI 自動優化（第 "+session.runNo+
     " 次）：確認資料欄位可用與全市場資料（已載入就直接沿用，不重新載入）…";
   renderContent(); scrollOptLiveIntoView();
-  var need={chip:false,hist:false,extra:false,capital:false,director:false,dividend:false};
+  var need={chip:false,hist:false,extra:false,capital:false,director:false,dividend:false,cb:false};
   origConds.concat(CONDITIONS).forEach(function(c){
     var sup=condSupport(c.id);
     if(sup.ok&&need[sup.kind]!=null) need[sup.kind]=true;
@@ -28995,7 +29237,7 @@ function runOptTry(st){
     renderContent();return;}
   t.running=true;t.error="";t.result=null;t.progress="自己試一版：確認全市場資料（已載入就直接沿用，不重新載入）…";
   renderContent();
-  var need={chip:false,hist:false,extra:false,capital:false,director:false,dividend:false};
+  var need={chip:false,hist:false,extra:false,capital:false,director:false,dividend:false,cb:false};
   conds.forEach(function(c){var sup=condSupport(c.id);
     if(sup.ok&&need[sup.kind]!=null)need[sup.kind]=true;});
   loadUniverseForOpt(need,function(msg){t.progress="自己試一版："+msg;})
@@ -30603,7 +30845,8 @@ function aiOptPanelHTML(st){
           (dis?" disabled":"")+' aria-label="一鍵套用'+label+'並跑回測">'+txt+'</button>';
       }
       return presetBtn("applyGrowthPreset","growth","成長股波段正式版")+
-        presetBtn("applyCandidatePreset","candidate","未命名1最佳候選");
+        presetBtn("applyCandidatePreset","candidate","未命名1最佳候選")+
+        presetBtn("applyFinlabPreset","finlab","營收強勢低本益比（FinLab 同邏輯）");
     })()+'</div>'+
     ((applyStatusCurrent(st)&&ui.applyStatus.kind==="preset")
       ?applyStatusHTML(st):"")+
@@ -30888,7 +31131,7 @@ function exitModelNameOf(p){
 }
 function optNeedForConditions(conds){
   var need={chip:false,hist:false,extra:false,capital:false,
-    director:false,dividend:false};
+    director:false,dividend:false,cb:false};
   (conds||[]).forEach(function(c){
     var sup=condSupport(c.id);
     if(sup.ok&&need[sup.kind]!=null) need[sup.kind]=true;
@@ -31603,6 +31846,9 @@ function parseCommand(raw){
    ["revStreak",/營收連續成長|連續成長/],["epsGrowth",/獲利成長|EPS\s*成長/i],
    ["lowPB",/低股價淨值比|股價淨值比低/],
    ["dividendUp",/股利調高|現金股利.*調高|調高.*股利/],
+   ["cbExpand",/CB\s*擴廠|可轉債擴廠|發行CB.*擴廠|擴廠.*CB/i],
+   ["peRankLow",/本益比.*前\s*50%|本益比.*排名.*低|低本益比排名/],
+   ["momRankTop",/60\s*(?:日|交易日).*漲幅.*前\s*50%|漲幅前\s*50%/],
    ["grossMarginUp",/毛利率提升|毛利率提高/],["grossMargin",/毛利率高/],
    ["opMargin",/營業利益率/],["freeCash",/自由現金流/],["quality",/品質分數/],
    ["bigHolder",/大戶持股/],["marginDown",/融資減少|融資下降/],["insider",/董監持股/],
@@ -31737,7 +31983,7 @@ function generatedCode(st){
       fixedBlankSummaryText(r.conditions,p)+'",',
     '    "換股方式（獨立條件）": "'+freqSwap(p.rebalance)+
       (rebalanceLockedOf(p)?'（已鎖定，AI 優化不可改變）':'（未鎖定，AI 優化可比較其他方式）')+'",',
-    '    "持股檔數": '+p.holdingsCount+',',
+    '    "持股檔數": '+(p.weightMode==="equal"?"全部符合檔（等權重，不設上限）":p.holdingsCount)+',',
     '    "開始投資日期": "'+(p.start||"資料第一天")+'",  # 指定日期空手開始，開始日先建倉',
     '    "資金規模": '+(p.capital||1000000)+',  # 起始本金現金池，賣出款回到現金池，現金不足跳過',
     '    "買賣單位": "'+(unitModeOf(p)==="odd"?"零股":"整張")+'", "每訊號買進股數": '+entrySharesOf(p)+',  # 用起始本金現金池買，總資產變大不放大股數，現金不足跳過',
@@ -31767,8 +32013,12 @@ function generatedCode(st){
   r.conditions.forEach(function(c){
     lines.push('    股票池 = 股票池[股票池.符合("'+condLabel(c,p)+'")]');
   });
-  lines.push('    return 股票池.nlargest(參數["持股檔數"], "分數")','',
-    '# 執行：訊號日收盤進場（每訊號買 '+entrySharesOf(p)+' 股，起始本金現金池，現金不足跳過）→ 停損／移動停利／時損出場（賣出 '+entrySharesOf(p)+' 股）→ 成本依參數（買＝手續費×折扣＋滑價，賣加證交稅，淨損益已扣）→ 輸出淨值 CSV','');
+  if(p.weightMode==="equal")
+    lines.push('    return 股票池  # 全部符合檔等權重，不取前幾檔','',
+      '# 執行：換股日收盤全部符合檔平均分配總資產（等權重、股數可為小數），續抱調回等權重、未入選全數賣出，先賣後買、買進含成本不可超過剩餘現金 → 成本依參數 → 輸出淨值 CSV','');
+  else
+    lines.push('    return 股票池.nlargest(參數["持股檔數"], "分數")','',
+      '# 執行：訊號日收盤進場（每訊號買 '+entrySharesOf(p)+' 股，起始本金現金池，現金不足跳過）→ 停損／移動停利／時損出場（賣出 '+entrySharesOf(p)+' 股）→ 成本依參數（買＝手續費×折扣＋滑價，賣加證交稅，淨損益已扣）→ 輸出淨值 CSV','');
   return lines.join("\n");
 }
 function applyParsed(st,parsed){
@@ -32488,25 +32738,31 @@ function bindResearch(st){
      填條件與參數＋研究對話留訊息＋已匯入股價庫就直接跑回測
      （手改口徑：比先前好直接套用跳窗，較差留一鍵套用按鈕）；
      沒匯入股價庫就捲回上方條件欄，讓填入的條件直接看得到。 */
-  function applyPresetAndBacktest(isGrowth){
+  function applyPresetAndBacktest(presetKey){
     if(ui.btRunning||ui.autoOptLoop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)){
       toast("回測或 AI 自動優化進行中，等完成或停止後再一鍵套用");
       return;
     }
-    if(isGrowth) applyGrowthPreset(st); else applyCandidatePreset(st);
+    if(presetKey==="growth") applyGrowthPreset(st);
+    else if(presetKey==="finlab") applyFinlabPreset(st);
+    else applyCandidatePreset(st);
     ui.researchSel=null;
-    var name=isGrowth?"成長股波段正式版":"未命名1最佳候選";
+    var name=presetKey==="growth"?"成長股波段正式版"
+      :presetKey==="finlab"?"營收強勢低本益比選股（FinLab 同邏輯）"
+      :"未命名1最佳候選";
     var conds=r.conditions.map(function(c){
       return condLabel(c,st.params); }).join("、");
     var hasDb=!!(ui.priceDb&&ui.priceDb.count);
     ui.applyStatus={strategyId:st.id,kind:"preset",
-      key:isGrowth?"growth":"candidate",label:name,
+      key:presetKey,label:name,
       condsText:appliedCondsText(r.conditions,st.params),
       phase:hasDb?"running":"done",
       msg:hasDb?"":"已全部填入條件格，尚未匯入股價資料庫所以尚未回測。"};
     pushChat(st,"bot",null,'<p>已一鍵套用「<b>'+name+'</b>」：'+
-      esc(conds)+'，'+freqSwap(st.params.rebalance)+'（換股方式已鎖定，不跳掉）、持股上限 '+(st.params.holdingsCount||20)+
-      ' 檔、'+unitPhraseOf(st.params)+'。條件與參數已填入上方條件欄。</p>'+
+      esc(conds)+'，'+freqSwap(st.params.rebalance)+'（換股方式已鎖定，不跳掉）、'+
+      (st.params.weightMode==="equal"?"全部符合檔等權重"
+        :"持股上限 "+(st.params.holdingsCount||20)+" 檔")+
+      '、'+unitPhraseOf(st.params)+'。條件與參數已填入上方條件欄。</p>'+
       (hasDb
         ?'<p>正在用股價資料庫跑回測：比先前好就直接套用到「'+
           esc(st.name)+'」並跳視窗通知；較差不自動覆蓋、報告維持先前結果，'+
@@ -32530,11 +32786,15 @@ function bindResearch(st){
   }
   var presetBtn=document.getElementById("applyGrowthPreset");
   if(presetBtn) presetBtn.addEventListener("click",function(){
-    applyPresetAndBacktest(true);
+    applyPresetAndBacktest("growth");
   });
   var candBtn=document.getElementById("applyCandidatePreset");
   if(candBtn) candBtn.addEventListener("click",function(){
-    applyPresetAndBacktest(false);
+    applyPresetAndBacktest("candidate");
+  });
+  var finlabBtn=document.getElementById("applyFinlabPreset");
+  if(finlabBtn) finlabBtn.addEventListener("click",function(){
+    applyPresetAndBacktest("finlab");
   });
   document.querySelectorAll("[data-gen-mode]").forEach(function(b){
     b.addEventListener("click",function(){
@@ -32855,7 +33115,8 @@ var COND_KIND={
   sortRevYoy:"hist", sortRevYoy3m:"hist",
   smallCap:"capital", largeCap:"capital",
   insider:"director",
-  quality:"none", dividendUp:"dividend",
+  quality:"none", dividendUp:"dividend", cbExpand:"cb",
+  peRankLow:"hist", momRankTop:"price",
   exFixed:"price", exBreakeven:"price", exTrailing:"price",
   exMaExit:"price", exTimeStop:"price", exPartial:"price",
   exNetCap:"price", exConfirmK:"price", exRiskReward:"price",
@@ -32910,6 +33171,12 @@ function condSupport(id){
         reason:"現金股利已匯入但解析不到可比較的年度股利，未納入回測，不用假數字（重新匯入 wpro_現金股利.json；仍解析不到時把匯入完成訊息截圖給助理看）"};
     return {ok:false,kind:kind,label:"可回測（需匯入現金股利）",
       reason:"尚未匯入現金股利資料庫，本次回測未納入（把下載完成的 wpro_現金股利.json 選進「現金股利資料庫」匯入欄位）"};
+  }
+  if(kind==="cb"){
+    if(ui.cb&&ui.cb.count&&ui.cb.rows)
+      return {ok:true,kind:kind,label:"可回測（CB 資料庫）"};
+    return {ok:false,kind:kind,label:"需匯入 CB 資料庫",
+      reason:"尚未匯入 CB 資料庫，本次回測未納入（把 wpro_CB資料庫.json 選進「CB 資料庫（擴廠用途）」匯入欄位；每檔 CB 要有公告／發行日與公開說明書資金用途，擴廠／購置機器設備才給買進訊號）"};
   }
   return {ok:false,kind:kind,label:"尚無資料來源",
     reason:"需要"+(COND_NEED[id]||"其他資料")+"，目前尚無資料來源，本次回測未納入"};
@@ -35783,6 +36050,7 @@ var EXTRA_DB_NAME="wpro_extra_db_v1";
 var CAPITAL_DB_NAME="wpro_capital_db_v1";
 var DIRECTOR_DB_NAME="wpro_director_db_v1";
 var DIVIDEND_DB_NAME="wpro_dividend_db_v1";
+var CB_DB_NAME="wpro_cb_db_v1";
 /* 財報可用日：依公布期限估計（防偷看未來）。
    第 1 季（3 月季末）5 月 15 日、第 2 季（6 月季末）8 月 14 日、
    第 3 季（9 月季末）11 月 14 日、第 4 季（12 月季末）次年 3 月 31 日。
@@ -36236,6 +36504,136 @@ function parseDividendJSON(text){
   return { generated:String(root["產生日期"]||root.generated||""),
     items:items, invalid:codes.length-items.length, diag:diag };
 }
+/* CB 資料庫（King 2026-12-23）：wpro_CB資料庫.json
+   {說明,產生日期,名稱:{代號:名稱},股票:{代號:[{債券代號,
+   公告日／發行日,到期日,資金用途,用途分類,發行金額}]}}
+   也接受 {data:[{代號／stock_id,公告日,資金用途,...}]}。
+   資金用途分類：擴廠／擴充產能／購置機器設備才算擴廠
+   訊號；償還借款、充實營運資金、轉投資等不通過。用途
+   文字同時含擴廠與其他用途時，以含擴廠成分計（公開
+   說明書常見併列），分類結果在匯入明細列出可核對。 */
+function cbClassifyPurpose(text,category){
+  var t=String(text||"")+" "+String(category||"");
+  var expansion=/擴廠|擴充產能|產能擴充|擴建|新建廠房|興建廠房|建廠|購置機器設備|購買機器設備|機器設備|購置設備|設備投資|資本支出|擴充設備|廠房及設備|生產設備/.test(t);
+  if(expansion) return {category:/機器設備|購置設備|設備/.test(t)
+    &&!/擴廠|擴充產能|產能擴充|擴建|建廠/.test(t)
+    ?"購置機器設備":"擴廠",expansion:true};
+  if(/償還.*借款|償還.*債務|還債|借新還舊/.test(t))
+    return {category:"償還借款",expansion:false};
+  if(/充實營運資金|營運資金|週轉/.test(t))
+    return {category:"充實營運資金",expansion:false};
+  if(/轉投資|投資子公司|併購|收購/.test(t))
+    return {category:"轉投資",expansion:false};
+  return {category:String(category||"其他"),expansion:false};
+}
+function normalizeCbRecord(symbol,name,rows,diag){
+  var events=[], seen={};
+  (Array.isArray(rows)?rows:[]).forEach(function(r){
+    if(diag) diag.rows++;
+    if(!r||typeof r!=="object"){ if(diag) diag.invalid++; return; }
+    var avail=ymdIntFromStr(r["公告日"]||r["可用日"]||r["發行日"]||
+      r["申報日"]||r.announcementDate||r.issueDate||r.date);
+    var purpose=String(r["資金用途"]||r["用途"]||r.purpose||"");
+    var category=String(r["用途分類"]||r.category||"");
+    if(avail==null){ if(diag) diag.noDate++; return; }
+    if(!purpose&&!category){ if(diag) diag.noPurpose++; return; }
+    var cls=cbClassifyPurpose(purpose,category);
+    var cbCode=String(r["債券代號"]||r["CB代號"]||r.cbCode||r.code||"");
+    var key=cbCode+"|"+avail+"|"+purpose;
+    if(seen[key]){ if(diag) diag.dup++; return; }
+    seen[key]=true;
+    if(diag){ if(cls.expansion) diag.expansion++;
+      else diag.other++; }
+    events.push({avail:avail,
+      maturity:ymdIntFromStr(r["到期日"]||r.maturityDate||r.maturity),
+      cbCode:cbCode,purpose:purpose,category:cls.category,
+      expansion:cls.expansion,
+      amount:toNum(r["發行金額"]||r.amount)});
+  });
+  if(!events.length) return null;
+  events.sort(function(a,b){ return a.avail-b.avail; });
+  var expansionCount=events.filter(function(e){
+    return e.expansion; }).length;
+  return { symbol:String(symbol).trim(), name:String(name||""),
+    events:events, rows:events.length,
+    expansionCount:expansionCount,
+    latestAvail:events[events.length-1].avail };
+}
+function parseCbJSON(text){
+  var root=parseDbJSONRoot(text,"wpro_CB資料庫.json");
+  var stocks=root["股票"]||root.stocks||null;
+  if(!stocks&&Array.isArray(root.data)){
+    stocks={};
+    root.data.forEach(function(r){
+      var code=String((r&&(r["代號"]||r.stock_id||r.symbol))||"").trim();
+      if(!code) return;
+      if(!stocks[code]) stocks[code]=[];
+      stocks[code].push(r);
+    });
+  }
+  if(!stocks||typeof stocks!=="object"||Array.isArray(stocks))
+    throw new Error("這份 JSON 裡找不到「股票」對照表，預期是 wpro_CB資料庫.json（每檔 CB 有公告／發行日與資金用途），請確認沒有選錯檔案");
+  var codes=Object.keys(stocks);
+  if(!codes.length)
+    throw new Error("這份 CB JSON 裡沒有股票資料，預期是 wpro_CB資料庫.json");
+  var names=root["名稱"]||{};
+  var diag={stocks:codes.length,parsed:0,rows:0,expansion:0,
+    other:0,noDate:0,noPurpose:0,invalid:0,dup:0};
+  var items=[];
+  codes.forEach(function(code){
+    var rec=normalizeCbRecord(code,names[code]||"",stocks[code],diag);
+    if(rec){ diag.parsed++; items.push({symbol:rec.symbol,
+      name:rec.name,record:rec}); }
+  });
+  if(!items.length)
+    throw new Error("這份檔案解析不到 CB 資料（共 "+fmtNum(codes.length)+
+      " 檔、"+fmtNum(diag.rows)+" 列，缺公告／發行日 "+
+      fmtNum(diag.noDate)+" 列、缺資金用途 "+
+      fmtNum(diag.noPurpose)+" 列），請確認選的是 wpro_CB資料庫.json；仍不行把這段訊息截圖給助理看");
+  return { generated:String(root["產生日期"]||root.generated||""),
+    items:items, invalid:codes.length-items.length, diag:diag };
+}
+function cbDbGet(symbol){
+  return auxGet(CB_DB_NAME,["stocks","meta"],"stocks",symbol);
+}
+function refreshCbState(meta){
+  var symbols=(meta&&meta.symbols)||{};
+  var codes=Object.keys(symbols);
+  var rows=0, expansion=0, latestAvail=null;
+  codes.forEach(function(code){
+    var x=symbols[code]||{};
+    rows+=x.rows||0; expansion+=x.expansionCount||0;
+    if(x.latestAvail&&(!latestAvail||x.latestAvail>latestAvail))
+      latestAvail=x.latestAvail;
+  });
+  ui.cb={ status:codes.length?"ready":"empty", count:codes.length,
+    rows:rows, expansionCount:expansion, latestAvail:latestAvail,
+    generated:(meta&&meta.generated)||"",
+    importedAt:(meta&&meta.updatedAt)||null, summaries:symbols };
+  return ui.cb;
+}
+function loadCbDbMeta(){
+  return auxGet(CB_DB_NAME,["stocks","meta"],"meta","summary")
+    .then(function(meta){ return refreshCbState(meta); })
+    .catch(function(e){
+      ui.cb={ status:"error", count:0, rows:0, expansionCount:0,
+        latestAvail:null, generated:"", importedAt:null,
+        summaries:{}, error:(e&&e.message)||"讀取失敗" };
+      return ui.cb;
+    });
+}
+function cbStatusText(){
+  var x=ui.cb;
+  if(!x||x.status==="loading") return "CB 資料庫讀取中…";
+  if(x.status==="error") return "CB 資料庫讀取失敗："+(x.error||"");
+  if(!x.count) return "尚未匯入 CB 資料庫（CB擴廠條件未納入）";
+  return "CB 已匯入 "+fmtNum(x.count)+" 檔・CB 紀錄 "+
+    fmtNum(x.rows)+" 筆・擴廠／購置機器設備 "+
+    fmtNum(x.expansionCount)+" 筆"+
+    (x.latestAvail?"（最新公告日 "+
+      fmtFullDate(intToDateStr(x.latestAvail))+"）":"")+
+    (x.generated?"・產生日期 "+rocDateText(x.generated):"");
+}
 function extraDbGet(symbol){
   return auxGet(EXTRA_DB_NAME,["stocks","meta"],"stocks",symbol);
 }
@@ -36405,7 +36803,7 @@ function dbStatusOverviewHTML(suffix){
       '" style="padding:2px 10px;font-size:12.5px;margin-left:6px">'+
       (done?"匯入／更新":"去匯入")+'</button></span></li>';
   }
-  var extra=ui.extra||{}, capital=ui.capital||{}, director=ui.director||{}, dividend=ui.dividend||{};
+  var extra=ui.extra||{}, capital=ui.capital||{}, director=ui.director||{}, dividend=ui.dividend||{}, cb=ui.cb||{};
   return '<div class="db-status"><h3>資料庫狀態</h3>'+
     sortBarHTML("dbStatusList"+suffix,[{key:"name",label:"名稱"},{key:"status",label:"狀態（已匯入優先）"}])+
     '<ul class="db-status-list" id="dbStatusList'+suffix+'">'+
@@ -36433,6 +36831,10 @@ function dbStatusOverviewHTML(suffix){
       fmtNum(dividend.count||0)+" 檔・股利紀錄 "+fmtNum(dividend.rows||0)+
         " 筆・可判斷調高 "+fmtNum(dividend.parsedCount||0)+" 檔",
       "把下載完成的 wpro_現金股利.json 選進來","dividend")+
+    row("CB 資料庫",cb,
+      fmtNum(cb.count||0)+" 檔・CB 紀錄 "+fmtNum(cb.rows||0)+
+        " 筆・擴廠 "+fmtNum(cb.expansionCount||0)+" 筆",
+      "把 wpro_CB資料庫.json 選進來（公告日＋資金用途）","cb")+
     '</ul></div>';
 }
 function renderDbStatusOverview(){
@@ -36498,7 +36900,19 @@ var AUX_DB_CFG={
     refresh:refreshDividendState, statusText:dividendStatusText,
     renderSummary:function(){ renderDividendSummary(); },
     progressIds:["dividendImportText","dividendImportBarFill","dividendImportProgress"],
-    doneNote:"現金股利調高現在可納入回測：今年已公告合計高於去年全年、依公告日判斷不偷看未來，最近公告須在 400 天內。實測當必要條件會扣分，用之前先看回測結果。" }
+    doneNote:"現金股利調高現在可納入回測：今年已公告合計高於去年全年、依公告日判斷不偷看未來，最近公告須在 400 天內。實測當必要條件會扣分，用之前先看回測結果。" },
+  cb:{ dbName:CB_DB_NAME, label:"CB 資料庫",
+    parse:parseCbJSON,
+    toRecord:function(item){ return item.record; },
+    summaryOf:function(rec){ return {name:rec.name||"",
+      rows:rec.rows||0, expansionCount:rec.expansionCount||0,
+      latestAvail:rec.latestAvail||null}; },
+    state:function(){ return ui.cb; },
+    importState:function(){ return ui.cbImport; },
+    refresh:refreshCbState, statusText:cbStatusText,
+    renderSummary:function(){ renderCbSummary(); },
+    progressIds:["cbImportText","cbImportBarFill","cbImportProgress"],
+    doneNote:"CB擴廠現在可納入回測：資金用途分類為擴廠／擴充產能／購置機器設備才給買進訊號，償還借款、充實營運資金不通過；訊號日在公告／發行可用日之後才算，不偷看未來。" }
 };
 function setAuxImportProgress(kind,text,pct){
   var cfg=AUX_DB_CFG[kind], st=cfg.importState();
@@ -36608,6 +37022,14 @@ function importAuxDbFiles(kind,fileList){
             (diagTotal.noCash?"，缺現金股利金額 "+fmtNum(diagTotal.noCash)+" 列":"")+
             (diagTotal.noDate?"，缺公告日 "+fmtNum(diagTotal.noDate)+" 列":"")+
             (diagTotal.dup?"，重複列略過 "+fmtNum(diagTotal.dup)+" 列":"")+"。";
+        if(kind==="cb"&&diagTotal)
+          msg+="解析明細：本次檔案共 "+fmtNum(diagTotal.stocks||0)+
+            " 檔、"+fmtNum(diagTotal.rows||0)+" 列 CB 紀錄，分類為擴廠／購置機器設備 "+
+            fmtNum(diagTotal.expansion||0)+" 筆、其他用途 "+
+            fmtNum(diagTotal.other||0)+" 筆"+
+            (diagTotal.noDate?"，缺公告／發行日 "+fmtNum(diagTotal.noDate)+" 列":"")+
+            (diagTotal.noPurpose?"，缺資金用途 "+fmtNum(diagTotal.noPurpose)+" 列":"")+
+            (diagTotal.dup?"，重複列略過 "+fmtNum(diagTotal.dup)+" 列":"")+"。";
         if(cfg.doneNote) msg+=cfg.doneNote;
       }
     }else{
@@ -36707,6 +37129,12 @@ function renderDividendSummary(){
   renderAuxSummary("dividend","dividendSummary","clearDividendDb",
     "尚未匯入。把下載完成的 wpro_現金股利.json（在 C:\\Wpro\\data 裡）選進來。資料存在此瀏覽器的 IndexedDB；設定共用資料庫後，會同步到你的私人倉庫供另一台裝置下載同一組，策略操作仍各裝置獨立。",
     "現金股利調高以公告日判斷：今年已公告的現金股利合計（盈餘分配＋法定盈餘公積）高於去年全年、且最近公告在 400 天內才通過，公告日之前不偷看未來；季配息公司要累計超過去年才算調高。可納入回測引擎真跑。實測當必要條件會扣分，用之前先看回測結果。");
+}
+
+function renderCbSummary(){
+  renderAuxSummary("cb","cbSummary","clearCbDb",
+    "尚未匯入。把 wpro_CB資料庫.json 選進來（每檔 CB 含公告／發行日與公開說明書資金用途）。資料存在此瀏覽器的 IndexedDB；設定共用資料庫後，會同步到你的私人倉庫供另一台裝置下載同一組。尚未匯入時「CB擴廠」條件明說未納入，不假裝有資料。",
+    "資金用途自動分類：擴廠／擴充產能／購置機器設備才給「CB擴廠」買進訊號，償還借款、充實營運資金、轉投資不通過；訊號日在公告／發行可用日之後、參數天數內（預設 365 天）且未到期才算，不偷看未來。可納入回測引擎真跑。");
 }
 
 /* ----- 最新選股清單（基本面快照篩選，不回測） ----- */
@@ -36853,6 +37281,12 @@ function btConfig(st,overrides){
     fourDigitOnly:!!p.fourDigitOnly, minClose:p.minClose||0,
     breakoutDays:20, volRatioMin:0, volRatioMax:0,
     revYoyMin:20, revMomMin:0, peMax:15, yieldMin:4, roeMin:15, pbMax:1.5,
+    /* FinLab 同邏輯：本益比排名／60日漲幅排名／等權重／CB */
+    peRankPct:num(p.peRankPct,50,5,100,false),
+    momRankDays:num(p.momRankDays,60,5,250,true),
+    momRankPct:num(p.momRankPct,50,5,100,false),
+    cbWindowDays:num(p.cbWindowDays,365,30,1825,true),
+    equalWeight:p.weightMode==="equal"&&p.rebalance!=="daily",
     /* 天數／期間／門檻參數（條件名稱不寫死數字，預設只是起點） */
     maDays:num(p.maDays,60,5,250,true),
     maAbovePct:num(p.maAbovePct,100,50,200,false),
@@ -37061,6 +37495,8 @@ function btConfig(st,overrides){
     if(c.id==="revYoy") cfg.revYoyMin=(c.value!=null&&isFinite(+c.value))?+c.value:(p.revenueYoyMin||20);
     if(c.id==="revMom") cfg.revMomMin=(c.value!=null&&isFinite(+c.value))?+c.value:(p.revenueMomMin||0);
     if(c.id==="lowPE") cfg.peMax=(c.value!=null&&isFinite(+c.value)&&+c.value>0)?+c.value:15;
+    if(c.id==="peRankLow") cfg.peRankPct=num(c.value,50,5,100,false);
+    if(c.id==="momRankTop") cfg.momRankPct=num(c.value,50,5,100,false);
     if(c.id==="yield") cfg.yieldMin=(c.value!=null&&isFinite(+c.value))?+c.value:4;
     if(c.id==="roe") cfg.roeMin=(c.value!=null&&isFinite(+c.value))?+c.value:15;
     if(c.id==="lowPB") cfg.pbMax=(c.value!=null&&isFinite(+c.value)&&+c.value>0)?+c.value:1.5;
@@ -37093,7 +37529,7 @@ function btConfig(st,overrides){
   var ids=split.used.map(function(c){return c.id;});
   cfg.ids=ids;
   cfg.needsChip=["foreignBuy","trustBuy","instBuy"].some(function(id){return ids.indexOf(id)>=0;});
-  cfg.needsHist=["revYoy","revMom","revNewHigh","revStreak","epsGrowth","lowPE","yield","lowPB","roe","sortRevYoy","sortRevYoy3m","netGrowth"].some(function(id){
+  cfg.needsHist=["revYoy","revMom","revNewHigh","revStreak","epsGrowth","lowPE","peRankLow","yield","lowPB","roe","sortRevYoy","sortRevYoy3m","netGrowth"].some(function(id){
     return ids.indexOf(id)>=0; });
   cfg.needsExtra=["grossMargin","grossMarginUp","opMargin","lowDebt","freeCash","marginDown","bigHolder","opGrowth"].some(function(id){
     return ids.indexOf(id)>=0; });
@@ -37101,9 +37537,11 @@ function btConfig(st,overrides){
     return ids.indexOf(id)>=0; });
   cfg.needsDirector=ids.indexOf("insider")>=0;
   cfg.needsDividend=ids.indexOf("dividendUp")>=0;
+  cfg.needsCb=ids.indexOf("cbExpand")>=0;
   cfg.lookback=Math.max(126,cfg.rankDays); /* 排序動量暖身 */
   if(ids.indexOf("breakout")>=0) cfg.lookback=Math.max(cfg.lookback,cfg.breakoutDays+1);
   if(ids.indexOf("momentum")>=0) cfg.lookback=Math.max(cfg.lookback,cfg.momentumDays);
+  if(ids.indexOf("momRankTop")>=0) cfg.lookback=Math.max(cfg.lookback,cfg.momRankDays);
   if(ids.indexOf("near52")>=0) cfg.lookback=Math.max(cfg.lookback,cfg.nearHighDays);
   if(ids.indexOf("newHigh1y")>=0) cfg.lookback=Math.max(cfg.lookback,cfg.newHighDays+1);
   if(ids.indexOf("aboveQuarter")>=0) cfg.lookback=Math.max(cfg.lookback,cfg.maDays);
@@ -37141,6 +37579,9 @@ function btDefinitions(cfg){
     if(c.id==="revYoy") defs.push("營收年增：訊號日已公布的最新月營收（營收年月次月 11 日起才可用，防偷看未來）比去年同月成長 >"+cfg.revYoyMin+"%（歷史基本面 FinMind 月營收；合併等一次性跳升未排除）");
     if(c.id==="revMom") defs.push("營收月增：訊號日已公布的最新月營收（營收年月次月 11 日起才可用，防偷看未來）比上個月成長 >"+cfg.revMomMin+"%（歷史基本面 FinMind 月營收；合併等一次性跳升未排除）");
     if(c.id==="lowPE") defs.push("低本益比：訊號日當日或之前最近一筆估值的本益比為正且 ≤"+cfg.peMax+"（歷史基本面 FinMind 估值歷史）");
+    if(c.id==="peRankLow") defs.push("本益比前"+cfg.peRankPct+"%低：本益比為正，且在訊號日全市場正本益比股票中排名前 "+cfg.peRankPct+"% 低（百分位門檻以當日全市場可評估股票計算，負本益比不參與排名也不通過；歷史基本面 FinMind 估值歷史，取訊號日當日或之前最近一筆）");
+    if(c.id==="momRankTop") defs.push("近"+cfg.momRankDays+"日漲幅前"+cfg.momRankPct+"%：近 "+cfg.momRankDays+" 個交易日還原收盤漲幅排在訊號日全市場可評估股票前 "+cfg.momRankPct+"%（百分位門檻以當日全市場計算）");
+    if(c.id==="cbExpand") defs.push("CB擴廠：公司發行可轉換公司債，公開說明書資金用途分類為擴廠／擴充產能／購置機器設備，訊號日在公告／發行可用日之後 "+cfg.cbWindowDays+" 天內（且未到期）才通過；償還借款、充實營運資金等其他用途不通過。CB 資料庫匯入的用途文字分類，公告日之前不偷看未來；未匯入 CB 資料庫時本條件未納入");
     if(c.id==="yield") defs.push("高殖利率：訊號日當日或之前最近一筆估值的殖利率 ≥"+cfg.yieldMin+"%（歷史基本面 FinMind 估值歷史）");
     if(c.id==="roe") defs.push("ROE 高：近 "+cfg.roeQuarters+" 季稅後淨利合計／最新權益 ≥"+cfg.roeMin+"%，財報公布日以季底＋45 天、年報（12 月季底）＋90 天估計，訊號日在估計公布日之後才計入該季（歷史基本面 FinMind 財報，公布日為估計）");
     if(c.id==="newHigh1y") defs.push("創區間新高：收盤價突破前 "+cfg.newHighDays+" 個交易日最高收盤價（天數為參數）");
@@ -37225,7 +37666,8 @@ function btDefinitions(cfg){
   if(cfg.minClose) defs.push("股票池：訊號日收盤價 > "+cfg.minClose+" 元");
   if(cfg.rebalance==="daily") defs.push("換股方式：不定期（逐日訊號）——每個交易日收盤檢查條件，符合且持股未滿 "+cfg.holdingsCount+" 檔（有空位）才依排序遞補進場，不等換股日；已持有者不因條件不符合自動賣出，也不加碼／減碼再平衡，出場只靠停損／停利／移動停利／時損"+(cfg.exitBelowQuarter?"／跌破均線":"")+"；當日出場的股票當天不買回，隔日訊號仍符合才再進場（時損／最長持有出場者須等訊號曾不符合才可再進場）");
   defs.push("交易成本（跟參數一致）："+costText(cfg.params)+"，買賣各計一次、不重複算滑價；持股明細與交易紀錄同一口徑");
-  defs.push("部位大小與股數：買賣單位是"+unitLabelOf(cfg.params)+"，每一次買進就是 "+fmtNum(cfg.entryShares)+" 股，買入金額＝"+fmtNum(cfg.entryShares)+" 股×買價，賣出淨損益＝（賣出價－買入價）×"+fmtNum(cfg.entryShares)+" 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢；用起始本金 "+fmtNum(cfg.capital)+" 元現金池買股，賣出款回到現金池，之後不加碼、不減碼，賣出也是 "+fmtNum(cfg.entryShares)+" 股。每次買進先檢查當時剩餘現金，買進金額（含成本）不可超過買進前剩餘現金；現金不足買滿 "+fmtNum(cfg.entryShares)+" 股的訊號跳過、不借錢，跳過次數會在回測假設列出。買進金額可以超過起始本金，前提是先前賣出獲利已回到現金池、當時剩餘現金真的夠；買賣最低單位 1 股，股數一律整股");
+  if(cfg.equalWeight) defs.push("部位大小與股數（等權重）：換股日全部符合條件的股票平均分配當時總資產（現金＋持股市值），每檔目標金額相同、股數＝目標金額÷收盤價，可為小數（金額等分概念，與整張固定股數不同）；續抱檔在換股日加碼／減碼調回等權重，未入選檔全數賣出。先賣出未入選與超重部位、賣出款回到現金池，再買進新進與不足部位，每筆買進金額（含成本）不可超過當時剩餘現金、不借錢。起始本金 "+fmtNum(cfg.capital)+" 元，買賣成本照參數逐筆扣除");
+  else   defs.push("部位大小與股數：買賣單位是"+unitLabelOf(cfg.params)+"，每一次買進就是 "+fmtNum(cfg.entryShares)+" 股，買入金額＝"+fmtNum(cfg.entryShares)+" 股×買價，賣出淨損益＝（賣出價－買入價）×"+fmtNum(cfg.entryShares)+" 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢；用起始本金 "+fmtNum(cfg.capital)+" 元現金池買股，賣出款回到現金池，之後不加碼、不減碼，賣出也是 "+fmtNum(cfg.entryShares)+" 股。每次買進先檢查當時剩餘現金，買進金額（含成本）不可超過買進前剩餘現金；現金不足買滿 "+fmtNum(cfg.entryShares)+" 股的訊號跳過、不借錢，跳過次數會在回測假設列出。買進金額可以超過起始本金，前提是先前賣出獲利已回到現金池、當時剩餘現金真的夠；買賣最低單位 1 股，股數一律整股");
   if(cfg.stopLoss>0||cfg.stopLossNetCap>0) defs.push("單檔停損：持有期間盤中最低價跌到觸發價就出場（開盤跳空跌破觸發價時以開盤價出場，跌停鎖死賣不掉的跳空可能賠超過上限，這是市場限制、不是沒設停損）"+(cfg.stopLossNetCap>0?"；單筆淨賠上限 "+cfg.stopLossNetCap+"%：觸發價已把買進／賣出成本算進去，正常成交時每筆淨損益不低於 -"+cfg.stopLossNetCap+"%（開盤跳空跌破觸發價時以開盤價出場、淨賠可超過上限，交易紀錄逐筆標觸發價／開盤價／是否跳空）":"；停損 "+cfg.stopLoss+"% 指價格跌幅，淨損益還要再扣買賣成本")); 
   if(cfg.timeStopDays) defs.push("時損：持有達 "+cfg.timeStopDays+" 天（日曆天，買進當天算第 1 天）且報酬（現價÷加權進場價－1，未扣成本）低於 "+cfg.timeStopReturn+"% 即以收盤價出場；出場後該股須等曾不在選股名單（訊號重置）才可再進場，避免賣掉又立刻買回");
   if(cfg.maxHoldDays) defs.push("最長持有上限：持有達 "+cfg.maxHoldDays+" 天（買進當天算第 1 天）不論報酬一律以收盤價出場；出場後同樣須等訊號重置才可再進場");
@@ -37237,7 +37679,9 @@ function btDefinitions(cfg){
     :"近 "+cfg.rankDays+" 日漲幅由高到低";
   defs.push("賣出成交價（King 定版）：開盤就跌破賣出觸發價（停損／均線／關鍵K等）以開盤價賣出，不用觸發價假裝成交；盤中跌到停損觸發價以觸發價賣；收盤訊號（均線／指標／時損／換股）以收盤價賣，開盤已跌破觸發價時改以開盤價賣；停利目標開盤跳空漲破以開盤價賣。損益含成本以實際賣出價計算，交易紀錄逐筆標出場理由與開盤價／觸發價");
   defs.push("股價資料結束出場：持股最後一根K之後超過 30 天沒有新K、後面也沒有資料（下市／停牌未復牌／資料抓取中斷），以最後一根K收盤價、最後K日期出場並逐筆標明，不拿最後價格凍結抱到期末；停牌／缺K超過 30 天後復牌者，斷層期間賣不掉、出場等復牌，報告每月損益上方會列出斷層期間。抱超過一年的持股，報告會列長抱查核（期間最低／最高離進場價多遠），證明出場條件逐日檢查過、只是沒觸發");
-  defs.push(cfg.rebalance==="daily"
+  defs.push(cfg.equalWeight
+    ?"等權重取股：符合條件者全部持有、不取前幾檔、不排序截斷，換股日平均分配總資產"
+    :cfg.rebalance==="daily"
     ?"逐日遞補順序：當日符合條件者依排序（"+rankDesc+
       "），未持有、有空位且現金夠買 "+fmtNum(cfg.entryShares)+" 股才進場"
     :"符合條件者依排序（"+rankDesc+"）取前 "+
@@ -37438,7 +37882,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
      以前連淨成長這種只看財報的條件也每格重算八季。 */
   var histKeyRev=(has.revYoy||has.revMom||has.revNewHigh||
     has.revStreak||has.sortRevYoy||has.sortRevYoy3m);
-  var histKeyVal=(has.lowPE||has.lowPB||has.yield);
+  var histKeyVal=(has.lowPE||has.peRankLow||has.lowPB||has.yield);
   var histKeyFin=(has.netGrowth||has.epsGrowth||has.roe);
   function histPass(){
     var memoKey=(histKeyRev?revPtr:0)+"|"+(histKeyVal?valPtr:0)+
@@ -37519,6 +37963,12 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
       if(valPtr<0) return false;
       var pe=hist.pe[valPtr];
       if(!(pe>0&&pe<=cfg.peMax)) return false;
+    }
+    if(has.peRankLow){
+      /* 排名門檻在全市場層級套用（finishWithCandidates／
+         快路徑百分位），這裡先擋本益比為正 */
+      if(valPtr<0) return false;
+      if(!(hist.pe[valPtr]>0)) return false;
     }
     if(has.yield){
       if(valPtr<0) return false;
@@ -37682,6 +38132,25 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     if(diffDaysInt(rd,lastAvail)>400) return false;
     return cur.cum>prev.cum&&cur.cum>0;
   }
+  /* CB擴廠（King 2026-12-23）：公開說明書資金用途分類為
+     擴廠／擴充產能／購置機器設備才通過；訊號日須在公告／
+     發行可用日之後 cbWindowDays 天內且未到期，公告日之前
+     不偷看未來。沒匯入 CB 資料庫時 condSupport 已擋下、
+     本條件未納入，不會走到這裡假裝有資料。 */
+  function cbExpandEvent(rd){
+    var cb=stock.cb;
+    if(!cb||!Array.isArray(cb.events)) return null;
+    var best=null;
+    cb.events.forEach(function(ev){
+      if(!ev.expansion) return;
+      if(ev.avail>rd) return;
+      if(diffDaysInt(rd,ev.avail)>(cfg.cbWindowDays||365)) return;
+      if(ev.maturity&&rd>ev.maturity) return;
+      if(!best||ev.avail>best.avail) best=ev;
+    });
+    return best;
+  }
+  function cbPass(rd){ return !!cbExpandEvent(rd); }
   /* 進場理由短句（King 2026-12-23：文字愈簡單愈好）：
      只在正式報告回測（opts.detail）且該檔通過時組，
      每個條件一句「名稱＋當時實際值」，不寫長說明。
@@ -37736,6 +38205,11 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
       else if(id==="revNewHigh") t="營收創"+(cfg.revNewHighMonths||12)+"個月新高";
       else if(id==="revStreak") t="營收連"+(cfg.revStreakMonths||3)+"個月年增為正";
       else if(id==="lowPE") t="本益比"+f2(hist.pe[valPtr]);
+      else if(id==="peRankLow") t="本益比"+f2(hist.pe[valPtr])+"（全市場前"+cfg.peRankPct+"%低）";
+      else if(id==="momRankTop") t="近"+cfg.momRankDays+"日漲"+p1((c[ptr]/c[ptr-cfg.momRankDays]-1)*100)+"（前"+cfg.momRankPct+"%）";
+      else if(id==="cbExpand"){ var cbev=cbExpandEvent(rd);
+        t="CB擴廠（"+(cbev?(cbev.category||"擴廠")+"・"+
+          intToDateStr(cbev.avail).slice(5).replace("-","/")+"公告":"")+"）"; }
       else if(id==="lowPB") t="股價淨值比"+f2(hist.pb[valPtr]);
       else if(id==="yield") t="殖利率"+f2(hist.yld[valPtr])+"%";
       else if(id==="epsGrowth"||id==="netGrowth"){
@@ -37799,8 +38273,11 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
   var tScore=typed?new Float64Array(rebDatesInt.length):null;
   var tLiq=typed?new Float64Array(rebDatesInt.length):null;
   var tKeyStop=typed?new Float64Array(rebDatesInt.length):null;
+  var tPe=typed?new Float64Array(rebDatesInt.length):null;
+  var tMom=typed?new Float64Array(rebDatesInt.length):null;
   var tKeyDate=typed?new Int32Array(rebDatesInt.length):null;
-  if(typed){ tLiq.fill(NaN); tKeyStop.fill(NaN); tScore.fill(NaN); }
+  if(typed){ tLiq.fill(NaN); tKeyStop.fill(NaN); tScore.fill(NaN);
+    tPe.fill(NaN); tMom.fill(NaN); }
   var minPtr=Math.max(126,cfg.rankDays||126);
   var needChipPtr=!!(chip&&cfg.needsChip);
   var needHistPtr=!!(hist&&cfg.needsHist);
@@ -37918,27 +38395,40 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     if(pass&&cfg.needsCapital&&!capitalPass(c[ptr])) pass=false;
     if(pass&&cfg.needsDirector&&!directorPass()) pass=false;
     if(pass&&cfg.needsDividend&&!dividendPass(rd)) pass=false;
+    if(pass&&has.momRankTop&&!(ptr>=cfg.momRankDays&&
+        c[ptr-cfg.momRankDays]>0)) pass=false;
+    if(pass&&cfg.needsCb&&!cbPass(rd)) pass=false;
     var score=cfg.rankByRevYoy3m?(revYoy3mValue()==null?-Infinity:revYoy3mValue())
       :cfg.rankByRevYoy?(revYoyValue()==null?-Infinity:revYoyValue())
       :cfg.rankByVol?(vol==null?-Infinity:-vol):(c[ptr]/c[ptr-(cfg.rankDays||126)]-1);
     outPtr[k]=ptr;
     var liqVal=(has.liquidityTop50||has.liquidityTop70)
       ?avgTraded60(ptr):null;
+    /* 全市場排名用原始值：本益比（正值才參與排名）與
+       近 momRankDays 日漲幅，門檻在全市場層級算 */
+    var peVal=(hist&&valPtr>=0&&hist.pe[valPtr]>0)
+      ?hist.pe[valPtr]:null;
+    var momVal=(ptr>=cfg.momRankDays&&c[ptr-cfg.momRankDays]>0)
+      ?(c[ptr]/c[ptr-cfg.momRankDays]-1):null;
     if(typed){
       tValid[k]=1; tPass[k]=pass?1:0; tClose[k]=c[ptr];
       tScore[k]=score;
       tLiq[k]=(liqVal==null?NaN:liqVal);
+      tPe[k]=(peVal==null?NaN:peVal);
+      tMom[k]=(momVal==null?NaN:momVal);
       tKeyStop[k]=(keyStopPrice==null?NaN:keyStopPrice);
       tKeyDate[k]=keyDateInt||0;
     }else{
       out[k]={pass:pass,score:score,close:c[ptr],
         keyStop:keyStopPrice,keyDate:keyDateInt,liq:liqVal,
+        pe:peVal,mom:momVal,
         detail:(pass&&opts&&opts.detail)
           ?buildEntryDetail(ptr,rd,keyStopPrice,keyDateInt,vol):null};
     }
   }
   if(typed) return {pass:tPass,valid:tValid,close:tClose,
-    score:tScore,liq:tLiq,keyStop:tKeyStop,keyDate:tKeyDate};
+    score:tScore,liq:tLiq,keyStop:tKeyStop,keyDate:tKeyDate,
+    pe:tPe,mom:tMom};
   return out;
 }
 /* ---------- 0050 落後提早結束（King 2026-12-22） ----------
@@ -38064,9 +38554,11 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
   var minCashAfterBuy=null, maxBuyAmount=0, maxBuyCashBefore=null;
   var maxBuyDate=null, maxBuySymbol=null;
   function buyCostFor(price){ return entryShares*price*(1+buyCost); }
-  function tryBuy(pick,price,dateInt,dateStr,reason){
+  function tryBuy(pick,price,dateInt,dateStr,reason,sharesOverride){
     if(!(price>0)) return false;
-    var spend=buyCostFor(price);
+    var buyShares=(sharesOverride!=null&&sharesOverride>0)
+      ?sharesOverride:entryShares;
+    var spend=buyShares*price*(1+buyCost);
     var cashBefore=cash;
     if(cash<spend){ if(!skippedCashSet[pick.symbol]){
         skippedCashSet[pick.symbol]=true; skippedCashBuys++; } return false; }
@@ -38078,9 +38570,9 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         return !isExitCondId(c.id); }).map(function(c){
         return condLabel(c,cfg.params); }).join("、")+"符合")+
       (pick.confirmNote?"・"+pick.confirmNote:"");
-    var pos={symbol:pick.symbol,name:pick.name||"",shares:entryShares,
+    var pos={symbol:pick.symbol,name:pick.name||"",shares:buyShares,
       entryReason:entryReason,continueReason:null,
-      costBasis:spend,entryPrice:price,entryShares:entryShares,
+      costBasis:spend,entryPrice:price,entryShares:buyShares,
       peak:price,lastPrice:price,lastOpen:price,lastLow:price,
       lastHigh:price,prevClose:price,ptr:-1,
       entryDateInt:dateInt,signalDateInt:dateInt,
@@ -38149,11 +38641,12 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       maxBuyCashBefore=cashBefore; maxBuyDate=dateStr;
       maxBuySymbol=pick.symbol; }
     if(!lite) trades.push({date:dateStr,symbol:pick.symbol,
-      name:pick.name||"",side:"buy",qty:entryShares,
+      name:pick.name||"",side:"buy",
+      qty:Math.round(buyShares*10000)/10000,
       price:Math.round(price*10000)/10000,pnl:null,
       reason:reason,signalDate:intToDateStr(pos.signalDateInt),
       entryReason:entryReason,
-      entryQty:entryShares,
+      entryQty:Math.round(buyShares*10000)/10000,
       cashBefore:Math.round(cashBefore*100)/100,
       cashAfter:Math.round(cash*100)/100});
     return true;
@@ -38325,6 +38818,36 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     }
     return pos.lastPrice;
   }
+  /* 等權重加碼：續抱檔補到目標金額，成本與進場價加權平均，
+     現金檢查同 tryBuy（買進含成本不可超過剩餘現金） */
+  function addToPosition(pos,pick,shares,price,dateInt,dateStr){
+    if(!(shares>0)||!(price>0)) return false;
+    var spend=shares*price*(1+buyCost);
+    if(cash<spend) return false;
+    var cashBefore=cash;
+    pos.entryPrice=(pos.entryPrice*pos.shares+price*shares)/
+      (pos.shares+shares);
+    pos.shares+=shares; pos.costBasis+=spend;
+    pos.entryShares=pos.shares;
+    cash-=spend; cashBuys++;
+    if(spend>cashBefore+1) cashViolations++;
+    if(minCashAfterBuy==null||cash<minCashAfterBuy)
+      minCashAfterBuy=cash;
+    if(spend>maxBuyAmount){ maxBuyAmount=spend;
+      maxBuyCashBefore=cashBefore; maxBuyDate=dateStr;
+      maxBuySymbol=pos.symbol; }
+    if(!lite) trades.push({date:dateStr,symbol:pos.symbol,
+      name:pos.name||"",side:"buy",
+      qty:Math.round(shares*10000)/10000,
+      price:Math.round(price*10000)/10000,pnl:null,
+      reason:"等權重加碼",
+      signalDate:intToDateStr(dateInt),
+      entryReason:pos.entryReason||null,
+      entryQty:Math.round(pos.shares*10000)/10000,
+      cashBefore:Math.round(cashBefore*100)/100,
+      cashAfter:Math.round(cash*100)/100});
+    return true;
+  }
   function sellShares(pos,shares,price,dateStr,reason,exitDetail){
     if(shares<=0||price<=0) return;
     shares=Math.min(shares,pos.shares);
@@ -38464,6 +38987,44 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         sellShares(pos,pos.shares,priceAt(pos,dateInt),dateStr,"換股未入選");
       }
     });
+    if(cfg.equalWeight){
+      /* 等權重（FinLab 同邏輯）：全部符合檔平均分配總資產。
+         先賣未入選（上方已賣）與續抱超重部位，賣出款回現金，
+         再買新進與不足部位；每筆買進含成本不可超過剩餘現金。 */
+      if(!picks.length) return;
+      var equityNow=cash;
+      picks.forEach(function(p){
+        var pos0=positions[p.symbol];
+        if(pos0) equityNow+=pos0.shares*priceAt(pos0,dateInt);
+      });
+      var targetAmt=equityNow/picks.length;
+      picks.forEach(function(p){
+        var pos=positions[p.symbol];
+        if(!pos) return;
+        var px=priceAt(pos,dateInt);
+        var want=px>0?targetAmt/px:0;
+        if(pos.shares>want+1e-9)
+          sellShares(pos,pos.shares-want,px,dateStr,"等權重減碼");
+      });
+      picks.forEach(function(p){
+        if(timeStopBan[p.symbol]) return;
+        var pos=positions[p.symbol];
+        var px=pos?priceAt(pos,dateInt):p.close;
+        if(!(px>0)) return;
+        var want=targetAmt/px;
+        if(!pos){
+          var afford=cash/(px*(1+buyCost));
+          var sh=Math.min(want,afford);
+          if(sh>1e-9) tryBuy(p,px,dateInt,dateStr,
+            "等權重買進",sh);
+        }else if(pos.shares<want-1e-9){
+          var afford2=cash/(px*(1+buyCost));
+          var add=Math.min(want-pos.shares,afford2);
+          if(add>1e-9) addToPosition(pos,p,add,px,dateInt,dateStr);
+        }
+      });
+      return;
+    }
     /* 續抱部位不加碼、不減碼（固定 1,000 股）；換股只賣出不在
        名單者、新進名單者每訊號買 1,000 股，現金不足跳過該檔、
        繼續看下一檔（不因一檔太貴擋住後面買得起的） */
@@ -39096,6 +39657,7 @@ var OPT_MASK_FIELDS={
   epsGrowth:["growthQuarters"],
   roe:["roeQuarters","roeMin"],
   lowPE:["peMax"],lowPB:["pbMax"],yield:["yieldMin"],
+  peRankLow:[],momRankTop:["momRankDays"],cbExpand:["cbWindowDays"],
   grossMargin:["grossMarginMin"],opMargin:["opMarginMin"],
   lowDebt:["lowDebtMax"],opGrowth:["opGrowthMin"],
   marginDown:["holderCompareDays"],bigHolder:["holderCompareDays"],
@@ -39124,7 +39686,7 @@ function optMaskCfgFor(cfg,cond){
   c1.ids=[cond.id]; c1.used=[cond];
   c1.needsChip=["foreignBuy","trustBuy","instBuy"].indexOf(cond.id)>=0;
   c1.needsHist=["revYoy","revMom","revNewHigh","revStreak",
-    "epsGrowth","lowPE","yield","lowPB","roe","sortRevYoy",
+    "epsGrowth","lowPE","peRankLow","yield","lowPB","roe","sortRevYoy",
     "sortRevYoy3m","netGrowth"].indexOf(cond.id)>=0;
   c1.needsExtra=["grossMargin","grossMarginUp","opMargin",
     "lowDebt","freeCash","marginDown","bigHolder","opGrowth"]
@@ -39132,6 +39694,7 @@ function optMaskCfgFor(cfg,cond){
   c1.needsCapital=["largeCap","smallCap"].indexOf(cond.id)>=0;
   c1.needsDirector=cond.id==="insider";
   c1.needsDividend=cond.id==="dividendUp";
+  c1.needsCb=cond.id==="cbExpand";
   c1.rankByRevYoy=cond.id==="sortRevYoy";
   c1.rankByRevYoy3m=cond.id==="sortRevYoy3m";
   c1.rankByVol=false;
@@ -39147,7 +39710,7 @@ function optScoreCfgFor(cfg){
   var c1=Object.assign({},cfg);
   c1.ids=[]; c1.used=[];
   c1.needsChip=false; c1.needsExtra=false; c1.needsCapital=false;
-  c1.needsDirector=false; c1.needsDividend=false;
+  c1.needsDirector=false; c1.needsDividend=false; c1.needsCb=false;
   c1.needsHist=!!(cfg.rankByRevYoy||cfg.rankByRevYoy3m);
   return c1;
 }
@@ -39163,6 +39726,8 @@ function optBuildMaskArray(cfg1,kind,onProgress,label){
   var keyDate=kind==="key"?new Int32Array(total*gridLen):null;
   var score=kind==="score"?new Float64Array(total*gridLen):null;
   var liq=kind==="liq"?new Float64Array(total*gridLen):null;
+  var peArr=kind==="pe"?new Float64Array(total*gridLen):null;
+  var momArr=kind==="mom"?new Float64Array(total*gridLen):null;
   var needClose=!cache.closeArr;
   var closeArr=needClose?new Float64Array(total*gridLen):null;
   var validArr=needClose?new Uint8Array(total*gridLen):null;
@@ -39177,6 +39742,8 @@ function optBuildMaskArray(cfg1,kind,onProgress,label){
         keyStop[base+k]=sig.keyStop[k]; keyDate[base+k]=sig.keyDate[k]; } }
       if(score) score.set(sig.score,base);
       if(liq) liq.set(sig.liq,base);
+      if(peArr) peArr.set(sig.pe,base);
+      if(momArr) momArr.set(sig.mom,base);
       if(needClose){ closeArr.set(sig.close,base);
         validArr.set(sig.valid,base); }
       idx++;
@@ -39191,6 +39758,8 @@ function optBuildMaskArray(cfg1,kind,onProgress,label){
     if(kind==="mask") return {pass:pass};
     if(kind==="key") return {pass:pass,keyStop:keyStop,keyDate:keyDate};
     if(kind==="score") return score;
+    if(kind==="pe") return peArr;
+    if(kind==="mom") return momArr;
     return liq;
   }
   return Promise.resolve().then(step);
@@ -39239,7 +39808,7 @@ function optLiqEnsure(cfg,onProgress){
   c1.ids=["liquidityTop70"]; c1.used=[];
   c1.needsChip=false; c1.needsHist=false; c1.needsExtra=false;
   c1.needsCapital=false; c1.needsDirector=false;
-  c1.needsDividend=false;
+  c1.needsDividend=false; c1.needsCb=false;
   c1.rankByRevYoy=false; c1.rankByRevYoy3m=false; c1.rankByVol=false;
   return optBuildMaskArray(c1,"liq",onProgress,"計算流動性值")
     .then(function(arr){ cache.liqArr=arr; return arr; });
@@ -39261,6 +39830,59 @@ function optLiqThresholds(pct){
     out[k]=vals[Math.floor((1-pct)*(vals.length-1))];
   }
   cache.liqThresh[pct]=out;
+  return out;
+}
+function optPeEnsure(cfg,onProgress){
+  var cache=optMaskCache;
+  if(cache.peArr) return Promise.resolve(cache.peArr);
+  var c1=Object.assign({},cfg);
+  c1.ids=["peRankLow"]; c1.used=[];
+  c1.needsChip=false; c1.needsHist=true; c1.needsExtra=false;
+  c1.needsCapital=false; c1.needsDirector=false;
+  c1.needsDividend=false; c1.needsCb=false;
+  c1.rankByRevYoy=false; c1.rankByRevYoy3m=false; c1.rankByVol=false;
+  return optBuildMaskArray(c1,"pe",onProgress,"計算全市場本益比排名值")
+    .then(function(arr){ cache.peArr=arr; return arr; });
+}
+function optMomEnsure(cfg,onProgress){
+  var cache=optMaskCache;
+  if(cache.momArr&&cache.momArrDays===cfg.momRankDays)
+    return Promise.resolve(cache.momArr);
+  var c1=Object.assign({},cfg);
+  c1.ids=["momRankTop"]; c1.used=[];
+  c1.needsChip=false; c1.needsHist=false; c1.needsExtra=false;
+  c1.needsCapital=false; c1.needsDirector=false;
+  c1.needsDividend=false; c1.needsCb=false;
+  c1.rankByRevYoy=false; c1.rankByRevYoy3m=false; c1.rankByVol=false;
+  return optBuildMaskArray(c1,"mom",onProgress,
+    "計算全市場近"+cfg.momRankDays+"日漲幅排名值")
+    .then(function(arr){ cache.momArr=arr;
+      cache.momArrDays=cfg.momRankDays; return arr; });
+}
+/* 全市場排名門檻：pe＝正本益比中前 pct% 低的上限值；
+   mom＝漲幅前 pct% 的下限值（須嚴格大於門檻，同 FinLab
+   rank>0.5 的口徑近似） */
+function optRankThresholds(kind,pct){
+  var cache=optMaskCache;
+  var key=kind+"|"+pct+"|"+(kind==="mom"?cache.momArrDays:"");
+  cache.rankThresh=cache.rankThresh||{};
+  if(cache.rankThresh[key]) return cache.rankThresh[key];
+  var arr=kind==="pe"?cache.peArr:cache.momArr;
+  var gridLen=cache.gridDates.length, total=cache.stocks.length;
+  var out=new Float64Array(gridLen);
+  for(var k=0;k<gridLen;k++){
+    var vals=[];
+    for(var s2=0;s2<total;s2++){
+      var i=s2*gridLen+k;
+      if(cache.validArr[i]&&arr&&isFinite(arr[i])) vals.push(arr[i]);
+    }
+    if(!vals.length){ out[k]=NaN; continue; }
+    vals.sort(function(a,b){ return a-b; });
+    out[k]=kind==="pe"
+      ?vals[Math.max(0,Math.ceil(pct*vals.length)-1)]
+      :vals[Math.floor((1-pct)*(vals.length-1))];
+  }
+  cache.rankThresh[key]=out;
   return out;
 }
 function runBacktestCore(opts){
@@ -39318,7 +39940,35 @@ function runBacktestCore(opts){
      這一份，排序同分代號小到大、取股檔數、現金檢查口徑
      完全相同。liqValues 有值時才做流動性百分位篩選（舊
      路徑）；快路徑在交集時已套快取門檻。 */
-  function finishWithCandidates(candidates,scanned,liqValues){
+  function finishWithCandidates(candidates,scanned,liqValues,rankValues){
+    /* 全市場排名條件（本益比前%低／漲幅前%）：舊路徑用
+       rankValues 的全市場原始值算百分位門檻再篩；快路徑
+       已用遮罩門檻篩過、rankValues 為空不重複篩 */
+    if(rankValues&&(cfg.ids.indexOf("peRankLow")>=0||
+        cfg.ids.indexOf("momRankTop")>=0)){
+      candidates=candidates.map(function(list,k){
+        var out=list;
+        if(cfg.ids.indexOf("peRankLow")>=0){
+          var pv=(rankValues.pe[k]||[]).slice()
+            .sort(function(a,b){return a-b;});
+          if(!pv.length) return [];
+          var pThr=pv[Math.max(0,
+            Math.ceil(cfg.peRankPct/100*pv.length)-1)];
+          out=out.filter(function(x){
+            return x.pe!=null&&isFinite(x.pe)&&x.pe<=pThr; });
+        }
+        if(cfg.ids.indexOf("momRankTop")>=0){
+          var mv=(rankValues.mom[k]||[]).slice()
+            .sort(function(a,b){return a-b;});
+          if(!mv.length) return [];
+          var mThr=mv[Math.floor(
+            (1-cfg.momRankPct/100)*(mv.length-1))];
+          out=out.filter(function(x){
+            return x.mom!=null&&isFinite(x.mom)&&x.mom>mThr; });
+        }
+        return out;
+      });
+    }
     if(liqValues&&(cfg.ids.indexOf("liquidityTop50")>=0||cfg.ids.indexOf("liquidityTop70")>=0)){
       /* 流動性排名：每個訊號日以全市場（可評估股票）近 liquidityDays 日
          平均成交值百分位為門檻（前 liquidityPct%，天數與比例都是參數；
@@ -39346,8 +39996,9 @@ function runBacktestCore(opts){
         p.entryRank=pi+1; p.eligibleCount=list.length;
         p.signalDateInt=calDates[dayIdx]; });
       /* 逐日模式遞補時要跳過已持有者，名單留兩倍檔數備遞補 */
-      var picks=list.slice(0,cfg.rebalance==="daily"
-        ?cfg.holdingsCount*2:cfg.holdingsCount);
+      var picks=cfg.equalWeight?list.slice()
+        :list.slice(0,cfg.rebalance==="daily"
+          ?cfg.holdingsCount*2:cfg.holdingsCount);
       picksByReb[dayIdx]=picks;
       picks.forEach(function(p){ everPicked[p.symbol]=true; });
     });
@@ -39395,7 +40046,9 @@ function runBacktestCore(opts){
           if(!inList[sym]) delete skippedSet[sym]; });
         if(cfg.rebalance==="daily"&&cfg.capital<=1) return;
         picks.forEach(function(p){
-          if(p.close>0&&cfg.capital>=
+          if(cfg.equalWeight&&p.close>0&&cfg.capital>0)
+            anyAffordable=true;
+          else if(p.close>0&&cfg.capital>=
               entryShares0*p.close*(1+buyCost0)) anyAffordable=true;
           else if(p.close>0&&!skippedSet[p.symbol]){
             skippedSet[p.symbol]=true; skippedCnt++; }
@@ -39508,6 +40161,7 @@ function runBacktestCore(opts){
           periodEnd:sim.equity.length?sim.equity[sim.equity.length-1].date:null,
           rebalance:cfg.rebalance, rebalanceCount:rebIdxList.length,
           holdingsCount:cfg.holdingsCount, entryShares:sim.entryShares,
+          equalWeight:!!cfg.equalWeight,
           unitMode:unitModeOf(cfg.params), oddShares:oddSharesOf(cfg.params),
           fixedShares:!!sim.fixedShares, skippedCashBuys:sim.skippedCashBuys||0,
           cashCheck:sim.cashCheck||null,
@@ -39576,6 +40230,7 @@ function runBacktestCore(opts){
             (/^[1-9]\d{3}$/.test(s.symbol)&&!/^91/.test(s.symbol))); }),
         masks:{},order:[],bytes:0,closeArr:null,validArr:null,
         scoreArrs:{},liqArr:null,liqThresh:{},
+        peArr:null,momArr:null,momArrDays:null,rankThresh:{},
         stats:cache.stats};
       cache=optMaskCache;
     }
@@ -39588,6 +40243,8 @@ function runBacktestCore(opts){
       var masks=[], scoreArr=null;
       var needLiq=cfg.ids.indexOf("liquidityTop50")>=0||
         cfg.ids.indexOf("liquidityTop70")>=0;
+      var needPe=cfg.ids.indexOf("peRankLow")>=0;
+      var needMom=cfg.ids.indexOf("momRankTop")>=0;
       var chain2=Promise.resolve();
       cfg.used.forEach(function(cond){
         chain2=chain2.then(function(){
@@ -39601,10 +40258,16 @@ function runBacktestCore(opts){
       });
       if(needLiq) chain2=chain2.then(function(){
         return optLiqEnsure(cfg,opts.onProgress); });
+      if(needPe) chain2=chain2.then(function(){
+        return optPeEnsure(cfg,opts.onProgress); });
+      if(needMom) chain2=chain2.then(function(){
+        return optMomEnsure(cfg,opts.onProgress); });
       return chain2.then(function(){
         var liqPct=(cfg.liquidityPct!=null?cfg.liquidityPct:
           (cfg.ids.indexOf("liquidityTop50")>=0?50:70))/100;
         var thresh=needLiq?optLiqThresholds(liqPct):null;
+        var peThr=needPe?optRankThresholds("pe",cfg.peRankPct/100):null;
+        var momThr=needMom?optRankThresholds("mom",cfg.momRankPct/100):null;
         var keyMask=null;
         cfg.used.forEach(function(cond,i){
           if(cond.id==="keyCandle") keyMask=masks[i]; });
@@ -39625,9 +40288,15 @@ function runBacktestCore(opts){
             var liqVal=needLiq?cache.liqArr[i]:null;
             if(thresh&&!(isFinite(liqVal)&&
                 liqVal>=thresh[gridKs[kk]])) continue;
+            if(peThr&&!(cache.peArr&&isFinite(cache.peArr[i])&&
+                cache.peArr[i]<=peThr[gridKs[kk]])) continue;
+            if(momThr&&!(cache.momArr&&isFinite(cache.momArr[i])&&
+                cache.momArr[i]>momThr[gridKs[kk]])) continue;
             cands[kk].push({symbol:stock.symbol,
               name:stock.name||"",score:scoreArr[i],
               close:cache.closeArr[i],
+              pe:needPe?cache.peArr[i]:null,
+              mom:needMom?cache.momArr[i]:null,
               liq:needLiq?(isFinite(liqVal)?liqVal:null):null,
               keyStop:keyMask?(isFinite(keyMask.keyStop[i])
                 ?keyMask.keyStop[i]:null):null,
@@ -39640,6 +40309,8 @@ function runBacktestCore(opts){
   }
   var candidates=rebIdxList.map(function(){ return []; });
   var liqValues=rebIdxList.map(function(){ return []; });
+  var rankValues={pe:rebIdxList.map(function(){ return []; }),
+    mom:rebIdxList.map(function(){ return []; })};
   var scanned=0;
   return opts.forEachStock(function(stock){
     if(!stock||stock.symbol==="0050") return;
@@ -39651,14 +40322,19 @@ function runBacktestCore(opts){
     for(var k=0;k<sig.length;k++){
       if(sig[k]&&sig[k].liq!=null&&isFinite(sig[k].liq))
         liqValues[k].push(sig[k].liq);
+      if(sig[k]&&sig[k].pe!=null&&isFinite(sig[k].pe))
+        rankValues.pe[k].push(sig[k].pe);
+      if(sig[k]&&sig[k].mom!=null&&isFinite(sig[k].mom))
+        rankValues.mom[k].push(sig[k].mom);
       if(sig[k]&&sig[k].pass)
         candidates[k].push({symbol:stock.symbol,name:stock.name||"",
           score:sig[k].score,close:sig[k].close,liq:sig[k].liq,
+          pe:sig[k].pe,mom:sig[k].mom,
           keyStop:sig[k].keyStop,keyDate:sig[k].keyDate,
           detail:sig[k].detail||null});
     }
   }).then(function(){
-    return finishWithCandidates(candidates,scanned,liqValues);
+    return finishWithCandidates(candidates,scanned,liqValues,rankValues);
   });
 }
 function setBtProgress(text,pct){
@@ -40660,6 +41336,9 @@ function runBacktestFlow(st,opts){
           if(runCfg.needsDividend) loads.push(dividendDbGet(sym).then(function(dv){
             stock.dividend=dv||null;
           }).catch(function(){ stock.dividend=null; }));
+          if(runCfg.needsCb) loads.push(cbDbGet(sym).then(function(cv){
+            stock.cb=cv||null;
+          }).catch(function(){ stock.cb=null; }));
           if(loads.length) return Promise.all(loads).then(function(){ return stock; });
           return stock;
         });
@@ -41076,6 +41755,7 @@ function runBacktestFlow(st,opts){
       (cfg.needsCapital?'大型／小型股用市值近似真跑（實收資本額÷10×股價，股本快照回推歷史、增資期間有誤差）。':"")+
       (cfg.needsDirector?'董監持股高用持股股數÷（實收資本額÷10）換算比例真跑（最新月份快照、無歷史日期、全期間套用同一比例，有前視限制）。':"")+
       (cfg.needsDividend?'現金股利調高用現金股利資料庫真跑（今年已公告合計高於去年全年、依公告日判斷不偷看未來，最近公告須在 400 天內）。':"")+
+      (cfg.needsCb?'CB擴廠用 CB 資料庫真跑（資金用途分類擴廠／購置機器設備才通過，公告日之後才算）。':"")+
       '成本跟參數一致（'+esc(costText(st.params))+'）已計入，持股與交易紀錄同一口徑。</p>'+
       skippedNoteHTML(split.skipped,st.params)+
       '<p class="small muted">限制：股票池是目前上市櫃名單，含存活者偏差，絕對報酬高估；滑價已依參數計入，但低流動性股票的成交困難未計；每訊號買 '+fmtNum(result.meta.entryShares||1000)+' 股、用起始本金現金池買股，總資產變大不放大股數，現金不足的訊號跳過'+(result.meta.skippedCashBuys?'（這次跳過 '+fmtNum(result.meta.skippedCashBuys)+' 次）':"")+'。完整假設在報告頁。</p>'+
@@ -41196,7 +41876,7 @@ function backtestMetaHTML(st){
     '<span class="note">股價資料庫真跑・'+fmtShortDate(String(meta.ranAt||"").slice(0,10))+'</span></div>'+
     '<div class="card oos-card">'+
     '<p class="oos-verdict">用全市場 <b>'+fmtNum(meta.universeCount)+' 檔</b>還原股價日K，'+
-    fmtShortDate(meta.periodStart)+' 至 '+fmtShortDate(meta.periodEnd)+'，'+freqCountPhrase(meta.rebalance,meta.rebalanceCount)+'，目標持有 '+meta.holdingsCount+' 檔（每訊號買 '+fmtNum(meta.entryShares||1000)+' 股），平均實際持有 '+meta.avgHoldings.toFixed(1)+
+    fmtShortDate(meta.periodStart)+' 至 '+fmtShortDate(meta.periodEnd)+'，'+freqCountPhrase(meta.rebalance,meta.rebalanceCount)+'，'+(meta.equalWeight?'全部符合檔等權重':'目標持有 '+meta.holdingsCount+' 檔（每訊號買 '+fmtNum(meta.entryShares||1000)+' 股）')+'，平均實際持有 '+meta.avgHoldings.toFixed(1)+
     ' 檔、平均現金比重 '+fmtPct(meta.avgCashRatio,1).replace("+","")+'，共 '+
     fmtNum(meta.tradesTotal)+' 筆原始買賣紀錄（配對交易筆數見上方交易紀錄）'+
     (meta.tradesStored<meta.tradesTotal?"（這份是舊版紀錄，當時只保存最近 "+fmtNum(meta.tradesStored)+" 筆原始紀錄，勝率等統計以保存的紀錄配對計算；重跑回測後明細全部保留、不再切）":"（交易明細全部保留）")+'。</p>'+
@@ -41222,7 +41902,9 @@ function backtestMetaHTML(st){
           slippage:meta.slippage}))+'，同時扣在淨值與每筆淨損益裡；每列買入金額＝股數×買價、淨損益＝（賣價－買價）×股數－買進成本－賣出成本（手續費折扣後＋證交稅＋滑價）'
       :'這次回測是舊版成本口徑（寫死買賣成本、滑價重複計算）；持股明細與交易紀錄「持有中」已改依目前參數（'+esc(costText(st.params))+'）計算，重跑回測後淨值與已平倉損益才會全部同口徑')+
     '；起始本金 '+
-    fmtNum(meta.capital)+' 元現金池；'+(isFixedSharesMeta(meta)
+    fmtNum(meta.capital)+' 元現金池；'+(meta.equalWeight
+      ?'等權重：換股日全部符合檔平均分配總資產、股數可為小數，續抱調回等權重、未入選全數賣出，先賣後買、買進含成本不可超過剩餘現金。'
+      :isFixedSharesMeta(meta)
       ?'每訊號買 '+fmtNum(meta.entryShares||1000)+' 股（'+(meta.unitMode==="odd"?"零股":"整張 1 張")+'），賣出款回到現金池，總資產漲多大都不放大股數，之後不加碼、不減碼，賣出也是 '+fmtNum(meta.entryShares||1000)+' 股；現金不足買滿 '+fmtNum(meta.entryShares||1000)+' 股的訊號跳過'+(meta.skippedCashBuys?'，這次共跳過 '+fmtNum(meta.skippedCashBuys)+' 次':'，這次沒有跳過')+'。'
       :'舊紀錄已依每筆買進 1,000 股顯示（買入金額＝1,000×買價，淨損益＝（賣價－買價）×1,000－買進／賣出成本）；淨值曲線重跑回測後更新。')+'</li>'+
     (meta.split?'<li><b>訓練／驗證切分：</b>切分日 '+
@@ -45217,6 +45899,8 @@ var FORMAT_HELP={
     '<pre>wpro_現金股利.json（fetch_dividend_v1.js 輸出，在 C:\\Wpro\\data）</pre>',
   director:'<b>董監持股資料庫</b>：富邦董監持股原始回傳，匯入時加總最新月份董事／監察人持股股數，比例以股數÷（實收資本額÷10）換算（需股本資料庫），10% 以上判斷董監持股高，解析不到明說未納入、不用假數字；最新月份快照、無歷史日期，有前視限制。等富邦視窗空出來跑 fetch_director_v2.js。'+
     '<pre>wpro_董監持股_01.json、_02.json…（fetch_director_v2.js 輸出，一次全選）</pre>',
+  cb:'<b>CB 資料庫（擴廠用途）</b>：可轉換公司債清單與公開說明書資金用途，匯入時自動分類：擴廠／擴充產能／購置機器設備才給「CB擴廠」買進訊號，償還借款、充實營運資金不通過；訊號日在公告／發行可用日之後才算，不偷看未來。尚未匯入時 CB擴廠條件明說未納入，不假裝有資料。'+
+    '<pre>wpro_CB資料庫.json\n{說明,產生日期,股票:{代號:[{債券代號,公告日,到期日,資金用途}]}}</pre>',
   equity:'<b>淨值序列</b>：每一列一個交易日的策略總淨值（或總資產），可加「大盤」欄做比較。'+
     '<pre>日期,淨值,大盤\n2020-01-02,1000000,12100\n2020-01-03,1008500,12180</pre>',
   trades:'<b>交易紀錄</b>：每一列一筆成交；「損益」欄（實現損益）用來算勝率與盈虧比，可省略。'+
@@ -45227,7 +45911,7 @@ var FORMAT_HELP={
 function openImport(type){
   ui.importType=type||"equity";
   document.getElementById("importModal").classList.add("open");
-  var msgByType={prices:ui.priceImport.msg,fund:ui.fundImport.msg,chip:ui.chipImport.msg,hist:ui.histImport.msg,extra:ui.extraImport.msg,capital:ui.capitalImport.msg,director:ui.directorImport.msg,dividend:ui.dividendImport.msg};
+  var msgByType={prices:ui.priceImport.msg,fund:ui.fundImport.msg,chip:ui.chipImport.msg,hist:ui.histImport.msg,extra:ui.extraImport.msg,capital:ui.capitalImport.msg,director:ui.directorImport.msg,dividend:ui.dividendImport.msg,cb:ui.cbImport.msg};
   var showMsg=msgByType[ui.importType]||"";
   document.getElementById("importMsg").textContent=showMsg;
   document.getElementById("importMsg").className=showMsg?"ok":"";
@@ -45245,7 +45929,7 @@ function syncImportType(){
     b.classList.toggle("on", b.getAttribute("data-type")===ui.importType);
   });
   document.getElementById("formatBox").innerHTML=FORMAT_HELP[ui.importType];
-  var isDb=["prices","fund","chip","hist","extra","capital","director","dividend"].indexOf(ui.importType)>=0;
+  var isDb=["prices","fund","chip","hist","extra","capital","director","dividend","cb"].indexOf(ui.importType)>=0;
   document.getElementById("priceImportSection").style.display=ui.importType==="prices"?"block":"none";
   document.getElementById("fundImportSection").style.display=ui.importType==="fund"?"block":"none";
   document.getElementById("chipImportSection").style.display=ui.importType==="chip"?"block":"none";
@@ -45254,10 +45938,11 @@ function syncImportType(){
   document.getElementById("capitalImportSection").style.display=ui.importType==="capital"?"block":"none";
   document.getElementById("directorImportSection").style.display=ui.importType==="director"?"block":"none";
   document.getElementById("dividendImportSection").style.display=ui.importType==="dividend"?"block":"none";
+  document.getElementById("cbImportSection").style.display=ui.importType==="cb"?"block":"none";
   renderDbStatusOverview();
   document.getElementById("importText").style.display=isDb?"none":"block";
   document.getElementById("importActions").style.display=isDb?"none":"flex";
-  var msgByType={prices:ui.priceImport.msg,fund:ui.fundImport.msg,chip:ui.chipImport.msg,hist:ui.histImport.msg,extra:ui.extraImport.msg,capital:ui.capitalImport.msg,director:ui.directorImport.msg,dividend:ui.dividendImport.msg};
+  var msgByType={prices:ui.priceImport.msg,fund:ui.fundImport.msg,chip:ui.chipImport.msg,hist:ui.histImport.msg,extra:ui.extraImport.msg,capital:ui.capitalImport.msg,director:ui.directorImport.msg,dividend:ui.dividendImport.msg,cb:ui.cbImport.msg};
   var msgEl=document.getElementById("importMsg");
   if(isDb){ msgEl.textContent=msgByType[ui.importType]||""; msgEl.className=msgByType[ui.importType]?"ok":""; }
   if(ui.importType==="prices"){ renderPriceSummary(); renderAutoUpdateStatus(); setPriceImportProgress(ui.priceImport.text,ui.priceImport.pct); }
@@ -45268,9 +45953,10 @@ function syncImportType(){
   if(ui.importType==="capital"){ renderCapitalSummary(); setAuxImportProgress("capital",ui.capitalImport.text,ui.capitalImport.pct); }
   if(ui.importType==="director"){ renderDirectorSummary(); setAuxImportProgress("director",ui.directorImport.text,ui.directorImport.pct); }
   if(ui.importType==="dividend"){ renderDividendSummary(); setAuxImportProgress("dividend",ui.dividendImport.text,ui.dividendImport.pct); }
+  if(ui.importType==="cb"){ renderCbSummary(); setAuxImportProgress("cb",ui.cbImport.text,ui.cbImport.pct); }
 }
 function doImport(){
-  if(["prices","fund","chip","hist","extra","capital","director","dividend"].indexOf(ui.importType)>=0) return;
+  if(["prices","fund","chip","hist","extra","capital","director","dividend","cb"].indexOf(ui.importType)>=0) return;
   var text=document.getElementById("importText").value;
   var msg=document.getElementById("importMsg");
   var st=active();
@@ -45507,6 +46193,12 @@ document.getElementById("dividendFiles").addEventListener("change",function(e){
   e.target.value="";
 });
 document.getElementById("clearDividendDb").addEventListener("click",function(){ clearAuxDbFlow("dividend"); });
+document.getElementById("cbFiles").addEventListener("change",function(e){
+  var files=e.target.files;
+  importAuxDbFiles("cb",files);
+  e.target.value="";
+});
+document.getElementById("clearCbDb").addEventListener("click",function(){ clearAuxDbFlow("cb"); });
 document.getElementById("priceSearch").addEventListener("input",function(e){
   ui.priceSearch=e.target.value; renderPriceSummary();
 });
@@ -45541,7 +46233,8 @@ var auxDbReady=Promise.all([
   loadExtraDbMeta().then(function(){ renderAll(); renderExtraSummary(); renderDbStatusOverview(); }),
   loadCapitalDbMeta().then(function(){ renderAll(); renderCapitalSummary(); renderDbStatusOverview(); }),
   loadDirectorDbMeta().then(function(){ renderAll(); renderDirectorSummary(); renderDbStatusOverview(); }),
-  loadDividendDbMeta().then(function(){ renderAll(); renderDividendSummary(); renderDbStatusOverview(); })
+  loadDividendDbMeta().then(function(){ renderAll(); renderDividendSummary(); renderDbStatusOverview(); }),
+  loadCbDbMeta().then(function(){ renderAll(); renderCbSummary(); renderDbStatusOverview(); })
 ]);
 loadApiQuotes().then(function(){ renderAll(); startLiveRelay(); maybeAutoConnectRt(); });
 /* 本機報價載入若卡住（資料庫被另一分頁鎖住等），3 秒後照樣
