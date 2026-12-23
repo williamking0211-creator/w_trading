@@ -2621,7 +2621,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-20">2026.12.23-20</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-21">2026.12.23-21</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2653,7 +2653,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-20">2026.12.23-20</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-21">2026.12.23-21</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -6211,15 +6211,12 @@ function monthlyTradeAmounts(st,m){
   /* 淨值有的月份全部列出（沒賣出就是 0 元），
      交易計入月份不在淨值範圍內也補列，不漏加任何一筆 */
   ((m&&m.monthsList)||[]).forEach(ensureMonth);
-  /* 每月彙總（King 2026-12-23 截圖：改完連續多年沒交易）：
-     原始買賣紀錄只保存最近 8,000 筆明細，交易多的策略
-     早期紀錄被切掉，每月只用保存下來的算，早期年份全變
-     0.0，看起來像多年沒交易，其實是明細保存上限切的。
-     回測完成當下先用全部交易算好已平倉每月彙總存進
-     meta.monthlyAgg，每月金額／筆數／年化用已平倉彙總，
-     不受明細保存上限影響；交易明細清單仍只列
-     保存下來的最近紀錄，畫面明說。彙總筆數與 meta 總筆數
-     對不上（舊紀錄／換策略）就不套用，退回保存紀錄計算。 */
+  /* 每月彙總（King 2026-12-23 定版）：回測交易明細全部
+     保留、不切筆數，每月金額／筆數／年化用全部交易算。
+     回測完成當下另算已平倉每月彙總存進 meta.monthlyAgg
+     對帳；舊紀錄明細曾被切到最近 8,000 筆時，彙總把
+     早期月份補回。彙總筆數與 meta 總筆數對不上
+     （舊紀錄／換策略）就不套用，退回保存紀錄計算。 */
   var agg=(st&&st.backtestMeta&&st.backtestMeta.monthlyAgg)||null;
   var useAgg=!!(agg&&agg.closedByKey&&
     agg.tradesTotal!=null&&st.backtestMeta.tradesTotal!=null&&
@@ -6328,8 +6325,8 @@ function monthlyTradeAmounts(st,m){
     unknownMonths:monthsList.filter(function(k){ return byKey[k].gain==null; }).length};
 }
 /* 回測完成當下用全部交易算已平倉每月彙總（口徑與
-   monthlyTradeAmounts 同一份配對）：原始明細只保存最近
-   8,000 筆，彙總保存全部，早期月份不再被切成 0。
+   monthlyTradeAmounts 同一份配對），供每月對帳；
+   交易明細本身全部保留、不切筆數。
    持有中不進彙總、也不算進每月，賣出才照賣出月份計入。 */
 function monthlyAggOfResult(result,params){
   try{
@@ -6356,6 +6353,20 @@ function monthlyAggOfResult(result,params){
       closedCount:closedCount,
       tradesTotal:result.trades.length};
   }catch(e){ return null; }
+}
+/* 回測結果寫入策略：交易明細全部保留、不切筆數
+   （King 2026-12-23 定版：回測資料之後套用時都要用，
+   不可以刪）。以前只存最近 8,000 筆，早期交易被切掉，
+   每月損益與交易紀錄早期全變 0。monthlyAgg 仍照算，
+   當每月彙總對帳與舊紀錄補早期月份用；新紀錄
+   tradesStored＝tradesTotal，明細清單列全部。 */
+function storeFullBacktestResult(st,result,params){
+  result.meta.monthlyAgg=monthlyAggOfResult(result,params);
+  result.meta.tradesStored=result.trades.length;
+  st.equity=result.equity;
+  st.trades=result.trades;
+  st.holdings=result.holdings;
+  st.backtestMeta=result.meta;
 }
 /* 缺金額合計顯示：全缺寫無法計算、部分缺寫已知部分合計，
    絕不把未知損益寫成 0 元 */
@@ -6659,14 +6670,14 @@ function monthlyHTML(st,m){
         meta.tradesStored<meta.tradesTotal)
       reconNote+='<p class="small" style="font-weight:700">'+
         (amts.useAgg
-          ?'交易明細只保存最近 '+fmtNum(meta.tradesStored)+'／'+
+          ?'這份是舊版紀錄，交易明細當時只保存最近 '+fmtNum(meta.tradesStored)+'／'+
            fmtNum(meta.tradesTotal)+' 筆原始買賣（下方明細清單只列保存下來的）；'+
            '上方每月金額、筆數與年化已用全部 '+fmtNum(meta.tradesTotal)+
-           ' 筆交易計算，早期月份不是沒交易、不受保存上限影響。'
-          :'⚠ 交易紀錄只保存最近 '+fmtNum(meta.tradesStored)+'／'+
-           fmtNum(meta.tradesTotal)+' 筆原始買賣，這份是舊紀錄、'+
+           ' 筆交易計算，早期月份不是沒交易。重跑回測後明細全部保留、不再切。'
+          :'⚠ 這份是舊版紀錄，交易紀錄當時只保存最近 '+fmtNum(meta.tradesStored)+'／'+
+           fmtNum(meta.tradesTotal)+' 筆原始買賣、'+
            '每月損益只含保存下來的紀錄，早期月份顯示 0 不代表沒交易；'+
-           '重跑一次回測後，每月會改用全部交易計算、早期月份補回來。')+
+           '重跑一次回測後，明細全部保留、不再切，早期月份補回來。')+
         '</p>';
     /* 前段空白查核：第一筆損益月份之前整段每月 0 筆時明說
        原因與影響（King 2026-12-23 截圖 2015/1–2020/7 全 0） */
@@ -13783,7 +13794,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-20";
+var APP_VERSION="2026.12.23-21";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -23029,6 +23040,52 @@ function monthlyAggSyntheticTest(){
     aggClosedCount:agg?agg.closedCount:null}};
 }
 window.__wproMonthlyAggTest=monthlyAggSyntheticTest;
+/* 合成測試（King 2026-12-23 定版：回測資料不可以刪）：
+   18,000 筆原始買賣寫入策略後必須全部保留，最早一筆
+   還在、tradesStored＝tradesTotal、每月總筆數與總金額
+   與全部交易一致，不再切到 8,000 筆。 */
+function fullTradesSyntheticTest(){
+  var trades=[], equity=[];
+  var base=new Date(2016,9,1).getTime();
+  function fmt(ms){ var d=new Date(ms);
+    return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+
+      "-"+String(d.getDate()).padStart(2,"0"); }
+  for(var i=0;i<9000;i++){
+    var buyMs=base+i*0.4*86400000, sellMs=buyMs+14*86400000;
+    var sym=String(1101+(i%500));
+    trades.push({date:fmt(buyMs),symbol:sym,name:sym,side:"buy",
+      qty:1000,price:50,pnl:null,entryQty:1000});
+    trades.push({date:fmt(sellMs),symbol:sym,name:sym,side:"sell",
+      qty:1000,price:51,pnl:1000,buyDate:fmt(buyMs),buyPrice:50,
+      entryQty:1000});
+  }
+  trades.sort(function(a,b){ return a.date<b.date?1:-1; });
+  for(var y=2015;y<=2026;y++) for(var mo=1;mo<=12;mo++)
+    equity.push({date:y+"-"+String(mo).padStart(2,"0")+"-28",
+      value:1000000,bench:100});
+  var params=Object.assign(defaultParams(),{capital:1000000});
+  var result={trades:trades,holdings:[],equity:equity,
+    meta:{capital:1000000,periodStart:"2015-01-28",
+      periodEnd:"2026-12-28",tradesTotal:trades.length}};
+  var st={params:params};
+  storeFullBacktestResult(st,result,params);
+  var earliest=trades[trades.length-1].date;
+  var amts=monthlyTradeAmounts(st,computeMetrics(equity));
+  var checks={};
+  checks.allKept=st.trades.length===18000;
+  checks.storedEqualsTotal=
+    st.backtestMeta.tradesStored===st.backtestMeta.tradesTotal;
+  checks.earliestKept=st.trades.some(function(t){
+    return t.date===earliest; });
+  checks.monthlyFull=amts.total.count===9000&&
+    Math.abs(amts.total.gain-9000000)<9000*600;
+  var ok=Object.keys(checks).every(function(k){ return checks[k]; });
+  return {ok:ok,checks:checks,evidence:{
+    stored:st.trades.length,total:st.backtestMeta.tradesTotal,
+    earliest:earliest,monthlyCount:amts.total.count,
+    monthlyGain:amts.total.gain}};
+}
+window.__wproFullTradesTest=fullTradesSyntheticTest;
 /* 合成測試（King 2026-12-23 定版：已平倉算賣出月份、
    持有中未實現不要算進每月）：重現截圖型態——已平倉多年
    小額虧損、持有中未實現 +743 萬。每月只剩已平倉，拆解
@@ -39787,17 +39844,8 @@ function applyManualTrial(trialId){
   if(trial){
     researchOf(st).conditions=cloneJSON(trial.conditions);
     st.params=cloneJSON(trial.params);
-    var MAX_TRADES=8000;
-    /* 明細切到最近 8,000 筆前，先用全部交易算每月彙總，
-       早期月份金額／筆數不被保存上限切成 0（King 2026-12-23） */
-    trial.result.meta.monthlyAgg=
-      monthlyAggOfResult(trial.result,trial.params);
-    var storedTrades=trial.result.trades.slice(0,MAX_TRADES);
-    trial.result.meta.tradesStored=storedTrades.length;
-    st.equity=trial.result.equity;
-    st.trades=storedTrades;
-    st.holdings=trial.result.holdings;
-    st.backtestMeta=trial.result.meta;
+    /* 交易明細全部保留、不切筆數（King 2026-12-23 定版） */
+    storeFullBacktestResult(st,trial.result,trial.params);
     st.source="股價資料庫回測（全市場 "+
       fmtNum(trial.result.meta.universeCount)+" 檔）";
     st.benchName=trial.benchName;
@@ -40597,9 +40645,9 @@ function runBacktestFlow(st,opts){
         st.pendingManualTrials=[];
       st.pendingManualTrials=st.pendingManualTrials.filter(
         function(t){ return t&&t.id!==trialId; });
+      /* 待套用試跑全部保留、不切組數（King 2026-12-23：
+         回測資料之後都有套用的時候，不可以刪） */
       st.pendingManualTrials.push(st.pendingManualTrial);
-      if(st.pendingManualTrials.length>5)
-        st.pendingManualTrials=st.pendingManualTrials.slice(-5);
       var cmpNote="";
       if(baseline&&cmpOldScore!=null&&newScore!=null)
         cmpNote=cmpLabel+"綜合評分 "+newScore.toFixed(3)+"，先前 "+
@@ -40660,16 +40708,8 @@ function runBacktestFlow(st,opts){
         '<button type="button" class="btn" data-goto-report="1">看完整報告（先前結果）</button></div>';
       return worseHtml;
     }
-    var MAX_TRADES=8000;
-    /* 明細切到最近 8,000 筆前，先用全部交易算每月彙總，
-       早期月份金額／筆數不被保存上限切成 0（King 2026-12-23） */
-    result.meta.monthlyAgg=monthlyAggOfResult(result,st.params);
-    var storedTrades=result.trades.slice(0,MAX_TRADES);
-    result.meta.tradesStored=storedTrades.length;
-    st.equity=result.equity;
-    st.trades=storedTrades;
-    st.holdings=result.holdings;
-    st.backtestMeta=result.meta;
+    /* 交易明細全部保留、不切筆數（King 2026-12-23 定版） */
+    storeFullBacktestResult(st,result,st.params);
     st.source="股價資料庫回測（全市場 "+fmtNum(result.meta.universeCount)+" 檔）";
     st.benchName=benchSymbol?"0050 元大台灣50":null;
     delete st.oos;
@@ -40832,7 +40872,7 @@ function backtestMetaHTML(st){
     fmtShortDate(meta.periodStart)+' 至 '+fmtShortDate(meta.periodEnd)+'，'+freqCountPhrase(meta.rebalance,meta.rebalanceCount)+'，目標持有 '+meta.holdingsCount+' 檔（每訊號買 '+fmtNum(meta.entryShares||1000)+' 股），平均實際持有 '+meta.avgHoldings.toFixed(1)+
     ' 檔、平均現金比重 '+fmtPct(meta.avgCashRatio,1).replace("+","")+'，共 '+
     fmtNum(meta.tradesTotal)+' 筆原始買賣紀錄（配對交易筆數見上方交易紀錄）'+
-    (meta.tradesStored<meta.tradesTotal?"（瀏覽器只保存最近 "+fmtNum(meta.tradesStored)+" 筆原始紀錄，勝率等統計以保存的紀錄配對計算）":"")+'。</p>'+
+    (meta.tradesStored<meta.tradesTotal?"（這份是舊版紀錄，當時只保存最近 "+fmtNum(meta.tradesStored)+" 筆原始紀錄，勝率等統計以保存的紀錄配對計算；重跑回測後明細全部保留、不再切）":"（交易明細全部保留）")+'。</p>'+
     '<ul class="oos-rules">'+
     '<li><b>實際納入條件：</b>'+meta.used.map(esc).join("、")+'。</li>'+
     (meta.skipped.length?'<li><b>未納入條件：</b>'+meta.skipped.map(esc).join("；")+
