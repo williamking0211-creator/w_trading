@@ -1914,6 +1914,12 @@ tr.applied-row td{background:#e9f7ef}
 .fin-sub{color:#47536b;font-size:14px;line-height:1.75;margin:8px 0}
 .fixed-signal{border-top:1px solid var(--line);padding:16px 0 4px;margin:18px 0 0}
 .opt-live-chart{margin-top:14px;border:1px solid var(--line-soft);border-radius:14px;background:#fff;padding:12px 14px 10px}
+.live-chart-wrap{position:relative}
+.live-chart-tip{position:absolute;pointer-events:none;background:rgba(18,20,18,.93);color:#fff;border-radius:10px;padding:8px 11px;font-size:12.5px;line-height:1.65;z-index:6;max-width:82%;box-shadow:0 6px 18px rgba(0,0,0,.28);white-space:nowrap}
+.live-chart-tip .tip-head{font-weight:800;font-size:13.5px}
+.live-chart-tip .tip-row{display:flex;align-items:center;gap:6px}
+.live-chart-tip .tip-dot{width:14px;height:3px;border-radius:2px;flex:none}
+.live-chart-tip .tip-val{margin-left:auto;padding-left:14px;font-weight:800;font-variant-numeric:tabular-nums}
 .opt-live-chart h4{font-size:15px;margin:0 0 4px}
 .opt-live-chart .live-note{font-size:12.5px;color:var(--muted);line-height:1.65;margin:4px 0 0}
 /* 條件尋優單一版面（King 2026-12-22 重新設計）：全頁只有
@@ -2621,7 +2627,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-22">2026.12.23-22</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-23">2026.12.23-23</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2653,7 +2659,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-22">2026.12.23-22</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次：日期＋當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始" aria-label="版次 2026.12.23-23">2026.12.23-23</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -3422,6 +3428,7 @@ function defaultParams(){
     riskRewardMultiple:2,
     swingDays:20, swingBufferPct:1, swingTrailPct:10,
     atrDays:14, atrMultiple:2,
+    atrTrailDays:14, atrTrailMultiple:2,
     chandelierDays:22, chandelierMultiple:3,
     bollingerDays:20, bollingerStd:2, bollingerBand:"mid",
     rsiExitDays:14, rsiExitLevel:70,
@@ -13795,7 +13802,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-22";
+var APP_VERSION="2026.12.23-23";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -15269,6 +15276,7 @@ var EXIT_COND_MODEL={
   exMaExit:"maExit", exTimeStop:"timeStop", exPartial:"partial",
   exNetCap:"netCap", exConfirmK:"confirmK",
   exRiskReward:"riskReward", exSwing:"swing", exAtr:"atr",
+  exAtrTrail:"atrTrail",
   exChandelier:"chandelier", exBollinger:"bollinger",
   exRsiExit:"rsiExit", exMacd:"macd", exTurtle:"turtle",
   exSar:"sar", exSr:"sr", exAdam:"adam", keyCandle:"keyCandle"};
@@ -15380,6 +15388,7 @@ var CONDITIONS=[
  {id:"exRiskReward", name:"風報比模式", cats:["停損/利"], desc:"出場條件：先定停損距離（預設 8% 可調），停利距離＝停損距離 × 風報比倍數（預設 2 倍，可自行輸入）。例：停損 8%、2 倍，停利 16%。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M12 4v16M6 8l6-4 6 4M4 14a3 3 0 006 0M14 14a3 3 0 006 0"},
  {id:"exSwing", name:"前高／前低模式", cats:["停損/利"], desc:"出場條件：以進場前 20 日最高價為前高、最低價為前低（天數可調）。停損放前低下方 1%（緩衝可調），盤中觸發；收盤站上前高後改移動停利：自收盤高點回跌 10% 出場（幅度可調），或收盤又跌回前高下方出場，兩者先到先出。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 8h18M3 16h18M7 16l5-6 5 4"},
  {id:"exAtr", name:"ATR 波動停損", cats:["停損/利"], desc:"出場條件：停損價＝進場價 − 2 × 進場時 14 日 ATR（天數與倍數可調）。盤中最低價觸發，跳空開盤跌破以開盤價出場。波動大的股票停損距離自動放寬、波動小的收緊。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 12h4l3-7 4 14 3-7h4"},
+ {id:"exAtrTrail", name:"ATR 移動停損", cats:["停損/利"], desc:"出場條件：停損價跟著持有期最高價往上移，停損價＝持有期最高價 − 2 × 14 日 ATR（天數與倍數可調），只升不降；一進場先用進場價 − 2 × ATR 保護，股價漲出新高停損就跟著抬高。盤中最低價跌到停損價出場，跳空開盤跌破以開盤價出場。跟 ATR 波動停損的差別：那個停損固定在進場價下方不動，這個會跟著高點上移鎖住獲利。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 17l6-7 4 3 6-8M3 21h18M15 5h4v4"},
  {id:"exChandelier", name:"吊燈停損", cats:["停損/利"], desc:"出場條件：吊燈價＝進場後最高價 − 3 × 22 日 ATR（天數與倍數可調），收盤跌破吊燈價出場。像吊燈一樣掛在最高價下方跟著抬高，只升不降。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M12 3v6M6 9h12l-2 5H8L6 9zM12 14v4"},
  {id:"exBollinger", name:"布林通道出場", cats:["停損/利"], desc:"出場條件：預設 20 日、2 倍標準差；收盤跌破布林中軌（20 日均線）出場，可在手動輸入參數區改跌破下軌出場（天數、標準差倍數、軌道可調）。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 6c6 3 12 3 18 0M3 12h18M3 18c6-3 12-3 18 0"},
  {id:"exRsiExit", name:"RSI 過熱賣出", cats:["停損/利"], desc:"出場條件：14 日 RSI 達 70 以上，收盤賣出（天數與門檻可調）。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M4 19a9 9 0 1116 0M12 19l5-6"},
@@ -16284,6 +16293,8 @@ var COND_PARAMS={
            {key:"swingTrailPct",label:"突破後移動停利回跌（%）",def:10,min:0.5,max:80,step:0.5,store:"params"}],
   exAtr:[{key:"atrDays",label:"ATR 天數（日）",def:14,min:2,max:100,step:1,store:"params"},
            {key:"atrMultiple",label:"倍數（倍）",def:2,min:0.5,max:10,step:0.5,store:"params"}],
+  exAtrTrail:[{key:"atrTrailDays",label:"ATR 天數（日）",def:14,min:2,max:100,step:1,store:"params"},
+           {key:"atrTrailMultiple",label:"倍數（倍）",def:2,min:0.5,max:10,step:0.5,store:"params"}],
   exChandelier:[{key:"chandelierDays",label:"ATR 天數（日）",def:22,min:2,max:100,step:1,store:"params"},
            {key:"chandelierMultiple",label:"倍數（倍）",def:3,min:0.5,max:10,step:0.5,store:"params"}],
   exBollinger:[{key:"bollingerDays",label:"天數（日）",def:20,min:5,max:250,step:1,store:"params"},
@@ -16364,6 +16375,7 @@ function condParamSummary(c,params){
     case "exRiskReward": return "停損"+vals.exRrStop+"%・"+vals.riskRewardMultiple+"倍";
     case "exSwing": return "前"+vals.swingDays+"日高低";
     case "exAtr": return vals.atrDays+"日・"+vals.atrMultiple+"倍";
+    case "exAtrTrail": return vals.atrTrailDays+"日・"+vals.atrTrailMultiple+"倍";
     case "exChandelier": return vals.chandelierDays+"日・"+vals.chandelierMultiple+"倍";
     case "exBollinger": return vals.bollingerDays+"日・"+vals.bollingerStd+"倍標準差";
     case "exRsiExit": return vals.rsiExitDays+"日・≥"+vals.rsiExitLevel;
@@ -17573,19 +17585,19 @@ function aiOptDirectionBias(direction){
     ["小型股",["smallCap"]],
     ["停損停利",["exFixed","exBreakeven","exTrailing","exMaExit",
       "exTimeStop","exPartial","exNetCap","exConfirmK",
-      "exRiskReward","exSwing","exAtr","exChandelier",
+      "exRiskReward","exSwing","exAtr","exAtrTrail","exChandelier",
       "exBollinger","exRsiExit","exMacd","exTurtle","exSar",
       "exSr","exAdam","keyCandle"]],
     ["出場",["exFixed","exBreakeven","exTrailing","exMaExit",
       "exTimeStop","exPartial","exNetCap","exConfirmK",
-      "exRiskReward","exSwing","exAtr","exChandelier",
+      "exRiskReward","exSwing","exAtr","exAtrTrail","exChandelier",
       "exBollinger","exRsiExit","exMacd","exTurtle","exSar",
       "exSr","exAdam","keyCandle"]],
     ["風險",["lowVol","largeCap","volEnough","dualMA",
       "liquidityTop50","liquidityTop70","lowDebt","smallCap",
       "exFixed","exBreakeven","exTrailing","exMaExit",
       "exTimeStop","exPartial","exNetCap","exConfirmK",
-      "exRiskReward","exSwing","exAtr","exChandelier",
+      "exRiskReward","exSwing","exAtr","exAtrTrail","exChandelier",
       "exBollinger","exRsiExit","exMacd","exTurtle","exSar",
       "exSr","exAdam","keyCandle"]]
   ];
@@ -20764,6 +20776,8 @@ function cfgSignature(cfg){
       cfg.macdSignal,cfg.turtleEntryDays,cfg.turtleExitDays,
       cfg.sarStep,cfg.sarMax,cfg.srDays,cfg.srBufferPct,
       cfg.adamDays,cfg.adamBufferPct,cfg.adamInitStopPct];
+  if(sigObj.exit3&&cfg.exitSet&&cfg.exitSet.atrTrail)
+    sigObj.exit3.push(cfg.atrTrailDays,cfg.atrTrailMultiple);
   if(cfg.exitModel) sigObj.exit2=[cfg.exitModel,
     cfg.breakevenArmPct,cfg.partialGainPct,cfg.partialSellPct,
     cfg.partialTrailPct,cfg.confirmWindowDays,
@@ -20776,6 +20790,8 @@ function cfgSignature(cfg){
     cfg.macdSignal,cfg.turtleEntryDays,cfg.turtleExitDays,
     cfg.sarStep,cfg.sarMax,cfg.srDays,cfg.srBufferPct,
     cfg.adamDays,cfg.adamBufferPct,cfg.adamInitStopPct];
+  if(cfg.exitModel==="atrTrail")
+    sigObj.exit2.push(cfg.atrTrailDays,cfg.atrTrailMultiple);
   return JSON.stringify(sigObj);
 }
 function aiOptScore(metrics,avgHoldDays,goal){
@@ -22723,6 +22739,149 @@ function riskRewardSyntheticTest(){
   });
 }
 window.__wproRiskRewardTest=riskRewardSyntheticTest;
+/* 合成測試（King 2026-12-23 新增 ATR 移動停損＋尋優圖
+   年份座標點按查詢）：真跑引擎——股價漲約 3 倍後回跌，
+   ATR 移動停損要在高點下方 2 倍 ATR 附近出場鎖住獲利；
+   同路徑固定 ATR 版停損在進場價下方、不出場，證明原
+   固定版沒被改動。圖表檢查年份刻度與點按查詢數值。 */
+function atrTrailSyntheticTest(){
+  var dates=[],d=new Date(2018,0,1);
+  while(d<new Date(2024,0,1)){
+    if(d.getDay()!==0&&d.getDay()!==6)
+      dates.push(d.getFullYear()*10000+(d.getMonth()+1)*100+
+        d.getDate());
+    d.setDate(d.getDate()+1);
+  }
+  function mk(symbol,fn,vol){
+    var c=[],o=[],h=[],l=[],v=[];
+    dates.forEach(function(dt,i){
+      var p=fn(i);
+      c.push(p); o.push(p); h.push(p*1.002); l.push(p*0.998);
+      v.push(vol);
+    });
+    return {symbol:symbol,name:symbol,dates:dates.slice(),
+      c:c,o:o,h:h,l:l,v:v};
+  }
+  function warm(i){ return 100+5*Math.sin(i/3); }
+  var peak=106*Math.pow(1.012,100);
+  var stocks=[
+    mk("0050",function(i){ return 80*Math.pow(1.0002,i); },9000000),
+    mk("1111",function(i){
+      if(i<200) return warm(i);
+      if(i<300) return 106*Math.pow(1.012,i-200);
+      if(i<360) return peak*Math.pow(0.985,i-300);
+      return peak*Math.pow(0.985,60);
+    },5000000),
+    mk("3333",function(){ return 50; },100000),
+    mk("4444",function(){ return 50; },100000),
+    mk("5555",function(){ return 50; },100000),
+    mk("6666",function(){ return 50; },100000)];
+  var bySymbol={};
+  stocks.forEach(function(x){ bySymbol[x.symbol]=x; });
+  var uni={stocks:stocks,bySymbol:bySymbol,
+    calendarStock:bySymbol["0050"]};
+  function run(condIds,stamp){
+    var conditions=condIds.map(function(id){ return {id:id}; });
+    var params=Object.assign(defaultParams(),{
+      start:"",end:"",capital:10000000,holdingsCount:2,
+      rebalance:"daily",stopLoss:0,takeProfit:0,
+      stopLossNetCap:0,trailingStop:0,trailingArm:0,
+      timeStopDays:0,exitBelowQuarter:false,exitModel:"",
+      atrDays:14,atrMultiple:2,
+      atrTrailDays:14,atrTrailMultiple:2,
+      liquidityDays:60,breakoutDays:20});
+    var st={params:params,
+      research:{conditions:conditions,chat:[]}};
+    var cfg=btConfig(st,{conditions:conditions,params:params});
+    return runBacktestCore({cfg:cfg,
+      calendarStock:uni.calendarStock,
+      benchStock:bySymbol["0050"],universe:uni,
+      maskStamp:stamp,abortCagr:null,onProgress:function(){},
+      forEachStock:function(cb){
+        var ch=Promise.resolve();
+        stocks.forEach(function(x){
+          ch=ch.then(function(){ cb(x); }); });
+        return ch;
+      },
+      getStock:function(sym){
+        return Promise.resolve(bySymbol[sym]||null); }
+    }).then(function(res){ return {cfg:cfg,res:res}; });
+  }
+  return run(["breakout","exAtrTrail"],"atrtrail-test-a")
+  .then(function(a){
+    return run(["breakout","exAtr"],"atrtrail-test-b")
+    .then(function(b){
+      var checks={};
+      var cond=condById("exAtrTrail");
+      checks.condRegistered=!!cond&&cond.name==="ATR 移動停損"&&
+        EXIT_COND_MODEL.exAtrTrail==="atrTrail"&&
+        condSupport("exAtrTrail").ok===true;
+      var aSells=a.res.trades.filter(function(t){
+        return t.side==="sell"&&t.symbol==="1111"; });
+      var aBuy=a.res.trades.filter(function(t){
+        return t.side==="buy"&&t.symbol==="1111"; })[0];
+      /* 暖身震盪期也會先有小筆買賣，取漲段最高價那筆
+         移動停損賣出來驗證鎖利 */
+      var trailSell=aSells.filter(function(t){
+        return t.reason.indexOf("ATR 移動停損")===0; })
+        .sort(function(x,y){ return y.price-x.price; })[0];
+      checks.trailSellLocksProfit=!!trailSell&&!!aBuy&&
+        trailSell.price>200&&
+        trailSell.stopTrigger!=null&&
+        Math.abs(trailSell.price-trailSell.stopTrigger)<
+          trailSell.stopTrigger*0.02;
+      checks.trailSellNearPeak=!!trailSell&&
+        trailSell.price>peak*0.9&&trailSell.price<peak;
+      var bSells=b.res.trades.filter(function(t){
+        return t.side==="sell"&&t.symbol==="1111"; });
+      /* 固定版停損留在進場價下方：漲段回跌不會在高點
+         附近出場（暖身期小筆 ATR 停損不算） */
+      checks.fixedAtrUnchangedNoSell=!bSells.some(function(t){
+        return /ATR/.test(t.reason)&&t.price>peak*0.5; });
+      checks.definitionsTrail=a.res.meta.definitions
+        .some(function(x){
+          return x.indexOf("ATR 移動停損")>=0&&
+            x.indexOf("只升不降")>=0; });
+      checks.usedListsTrail=a.res.meta.used.some(function(x){
+        return x.indexOf("ATR 移動停損（14日・2倍）")>=0; });
+      /* 尋優圖年份座標＋點按查詢數值 */
+      var rows=[],d0=Date.UTC(2015,0,1);
+      for(var i=0;i<=140;i++){
+        var dd=new Date(d0+i*30.4375*86400000);
+        var yrs=(dd.getTime()-d0)/86400000/365.25;
+        rows.push({date:dd.getUTCFullYear()+"-"+
+          String(dd.getUTCMonth()+1).padStart(2,"0")+"-"+
+          String(dd.getUTCDate()).padStart(2,"0"),
+          value:1000000*Math.pow(1.12,yrs),
+          bench:100*Math.pow(1.187,yrs)});
+      }
+      var html=liveEquityChartHTML("合成圖","",
+        [{rows:rows,color:"#2563eb",dash:false,kind:"best",
+          label:"藍線：這次最佳版",cagr:0.12}],
+        rows,"2015/1/1 至 2026/1/1",false,null,null,{});
+      checks.yearTicks=html.indexOf(">2015<")>=0&&
+        html.indexOf(">2020<")>=0&&
+        html.indexOf(">2026<")>=0&&
+        html.indexOf("橫軸：年份")>=0&&
+        html.indexOf("live-chart-hit")>=0;
+      var m=html.match(/data-live-probe="(lc\d+)"/);
+      var data=m?liveChartProbes[m[1]]:null;
+      var probeRows=data?liveChartProbeRows(data,
+        new Date(2020,5,15).getTime()):[];
+      checks.probeValue2020=probeRows.length===1&&
+        Math.abs(probeRows[0].value-0.12)<0.01&&
+        /^2020-/.test(probeRows[0].date);
+      var ok=Object.keys(checks).every(function(k){
+        return checks[k]; });
+      return {ok:ok,checks:checks,evidence:{
+        buy:aBuy||null,trailSell:trailSell||null,
+        peak:Math.round(peak*100)/100,
+        fixedSells:bSells,probeRows:probeRows}};
+    });
+  });
+}
+window.__wproAtrTrailTest=atrTrailSyntheticTest;
+
 /* 合成測試（King 2026-12-23：不定期＋8%停損卻 2015
    只買一次抱到今天）：四情境真跑引擎——跌破停損要賣、
    價格卡在停損停利之間長抱要有查核紀錄、股價資料
@@ -23801,6 +23960,7 @@ var OPT_PARAM_RANGES={
   exRrStop:[0.5,50],riskRewardMultiple:[0.5,10],
   swingDays:[5,250],swingBufferPct:[0,50],swingTrailPct:[0.5,80],
   atrDays:[2,100],atrMultiple:[0.5,10],
+  atrTrailDays:[2,100],atrTrailMultiple:[0.5,10],
   chandelierDays:[2,100],chandelierMultiple:[0.5,10],
   bollingerDays:[5,250],bollingerStd:[0.5,5],
   rsiExitDays:[2,100],rsiExitLevel:[50,95],
@@ -25453,6 +25613,99 @@ function autoOptMetricCells(metrics,avgHoldDays){
    不重複兩條。訓練／驗證切分開啟時逐回合圖只畫
    訓練期，橘線超出圖期間的部分裁掉、圖例年化仍是
    報告全期間年化並在對帳說明寫清。 */
+/* 尋優圖點按查詢（King 2026-12-23）：橫軸改年份刻度，
+   點／移過去顯示那一年該日各線年化（到該日為止的年化，
+   未滿 1 年為累計報酬，與縱軸同一口徑）。圖每次重畫
+   把各線點位登記進來，事件用委派綁在 document 上，
+   重畫換掉 DOM 也不用重綁；查詢只改提示框與十字線，
+   不觸發整頁重繪，尋優進行中也能點。 */
+var liveChartProbes={}, liveChartProbeSeq=0;
+function liveChartProbeRows(data,t){
+  return data.lines.map(function(l){
+    var pts=l.pts, hi=pts.length-1, pick;
+    if(t<=pts[0][0]) pick=pts[0];
+    else if(t>=pts[hi][0]) pick=pts[hi];
+    else{
+      var lo=0, hh=hi;
+      while(lo<hh){ var mid=(lo+hh)>>1;
+        if(pts[mid][0]<t) lo=mid+1; else hh=mid; }
+      var a=pts[lo-1], b=pts[lo];
+      pick=(t-a[0]<=b[0]-t)?a:b;
+    }
+    return {label:l.label,color:l.color,date:pick[2],
+      value:pick[1]};
+  });
+}
+function liveChartProbeShow(hit,e){
+  var svg=hit.ownerSVGElement, wrap=svg.parentElement;
+  var tip=wrap.querySelector(".live-chart-tip");
+  var data=liveChartProbes[svg.getAttribute("data-live-probe")];
+  if(!data||!tip) return;
+  var rect=svg.getBoundingClientRect();
+  if(!rect.width) return;
+  var xSvg=(e.clientX-rect.left)/rect.width*data.W;
+  var frac=(xSvg-data.padL)/(data.W-data.padL-data.padR);
+  frac=Math.max(0,Math.min(1,frac));
+  var t=data.t0+frac*(data.t1-data.t0);
+  var rows=liveChartProbeRows(data,t);
+  var d=new Date(t);
+  var head=d.getFullYear()+" 年（"+d.getFullYear()+"/"+
+    (d.getMonth()+1)+"/"+d.getDate()+"）各線年化";
+  tip.innerHTML='<div class="tip-head">'+esc(head)+'</div>'+
+    rows.map(function(r){
+      return '<div class="tip-row"><span class="tip-dot" '+
+        'style="background:'+r.color+'"></span><span>'+
+        esc(r.label)+'</span><span class="tip-val '+
+        cls(r.value)+'">'+fmtPct(r.value)+'</span></div>';
+    }).join("")+
+    '<div style="opacity:.75">到該日為止的年化，未滿1年為累計</div>';
+  tip.style.display="block";
+  var wrapRect=wrap.getBoundingClientRect();
+  var px=e.clientX-wrapRect.left, py=e.clientY-wrapRect.top;
+  var tw=tip.offsetWidth, th=tip.offsetHeight;
+  var left=px+14;
+  if(left+tw>wrapRect.width) left=Math.max(0,px-tw-14);
+  var top=py-th-12;
+  if(top<0) top=py+16;
+  tip.style.left=left+"px"; tip.style.top=top+"px";
+  var g=svg.querySelector(".live-probe-g");
+  if(g){
+    var cx=data.padL+frac*(data.W-data.padL-data.padR);
+    var line=g.querySelector(".live-probe-line");
+    line.setAttribute("x1",cx); line.setAttribute("x2",cx);
+    var dots=g.querySelector(".live-probe-dots");
+    dots.innerHTML=rows.map(function(r){
+      var cv=Math.max(data.min,Math.min(data.max,r.value));
+      var cy=data.padT+(data.H-data.padT-data.padB)*
+        (1-(cv-data.min)/(data.max-data.min));
+      return '<circle cx="'+cx.toFixed(1)+'" cy="'+
+        cy.toFixed(1)+'" r="3.6" fill="'+r.color+
+        '" stroke="#fff" stroke-width="1.4"/>';
+    }).join("");
+    g.style.display="";
+  }
+}
+function liveChartProbeHide(hit){
+  var svg=hit.ownerSVGElement, wrap=svg.parentElement;
+  var tip=wrap.querySelector(".live-chart-tip");
+  if(tip) tip.style.display="none";
+  var g=svg.querySelector(".live-probe-g");
+  if(g) g.style.display="none";
+}
+document.addEventListener("pointerdown",function(e){
+  var hit=e.target.closest?e.target.closest(".live-chart-hit"):null;
+  if(hit) liveChartProbeShow(hit,e);
+});
+document.addEventListener("pointermove",function(e){
+  var hit=e.target.closest?e.target.closest(".live-chart-hit"):null;
+  if(hit&&(e.pointerType==="mouse"||e.buttons))
+    liveChartProbeShow(hit,e);
+});
+document.addEventListener("pointerout",function(e){
+  var hit=e.target.closest?e.target.closest(".live-chart-hit"):null;
+  if(hit&&!(e.relatedTarget&&hit.contains(e.relatedTarget)))
+    liveChartProbeHide(hit);
+});
 function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,threshold,runHigh,scaleHolder){
   var t0=parseDate(baseRows[0].date).getTime();
   var t1=parseDate(baseRows[baseRows.length-1].date).getTime();
@@ -25695,14 +25948,50 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
          :'紅線那組淨值線還沒補到（舊紀錄沒存線），圖例先標門檻年化，補跑完成會畫上；不拿別組線冒充。'))+
      '</p>'
     :"";
+  /* 橫軸改年份刻度（King 2026-12-23）：每年 1 月 1 日
+     一個刻度標年份，起始年若從年中開始標在左緣；
+     確切起訖日期看圖上方回測區間。 */
+  var yearTicksHTML=(function(){
+    var y0=new Date(t0).getFullYear(),
+        y1=new Date(t1).getFullYear();
+    var step=(y1-y0>16)?2:1, out="";
+    for(var y=y0;y<=y1;y+=step){
+      var ty=new Date(y,0,1).getTime();
+      var tx=padL+(W-padL-padR)*
+        (Math.max(t0,Math.min(t1,ty))-t0)/(t1-t0);
+      var lx=Math.max(padL+16,Math.min(W-padR-16,tx));
+      out+='<line x1="'+tx.toFixed(1)+'" y1="'+(H-padB)+
+        '" x2="'+tx.toFixed(1)+'" y2="'+(H-padB+5)+
+        '" stroke="#c9cec9" stroke-width="1"/>'+
+        '<text x="'+lx.toFixed(1)+'" y="'+(H-26)+
+        '" font-size="12.5" fill="#7a807a" '+
+        'text-anchor="middle">'+y+'</text>';
+    }
+    return out;
+  })();
+  var probeId="lc"+(++liveChartProbeSeq);
+  liveChartProbes[probeId]={t0:t0,t1:t1,W:W,H:H,padL:padL,
+    padR:padR,padT:padT,padB:padB,min:min,max:max,
+    lines:lines.slice().reverse().map(function(l){
+      return {label:l.label,color:l.color,
+        pts:l.pts.map(function(p){
+          return [parseDate(p.date).getTime(),p.value,p.date];
+        })};
+    })};
+  Object.keys(liveChartProbes).forEach(function(k){
+    if(liveChartProbeSeq-parseInt(k.slice(2),10)>4)
+      delete liveChartProbes[k];
+  });
   return '<div class="opt-live-chart" aria-label="即時走勢圖">'+
     '<h4>'+esc(title)+'</h4>'+
     '<p class="live-note">'+(running?"目前正在回測區間：":"回測區間：")+
     esc(periodText)+'・縱軸年化報酬率（未滿1年以累計報酬顯示）</p>'+
     thrNote+visNote+
     '<div class="small live-legend">'+legend+'</div>'+
+    '<div class="live-chart-wrap">'+
     '<svg viewBox="0 0 '+W+' '+H+'" role="img" '+
-    'aria-label="藍線這次最佳版、紫虛線回測中、橘線報告套用組、紅線門檻與灰虛線 0050 年化報酬率走勢：橫軸日期，縱軸年化報酬率百分比，未滿一年以累計報酬顯示" '+
+    'data-live-probe="'+probeId+'" '+
+    'aria-label="藍線這次最佳版、紫虛線回測中、橘線報告套用組、紅線門檻與灰虛線 0050 年化報酬率走勢：橫軸年份，縱軸年化報酬率百分比，未滿一年以累計報酬顯示，點圖可看該日各線年化" '+
     'style="width:100%;height:auto;display:block">'+
     (function(){
       var raw=(max-min)/4||0.1;
@@ -25744,14 +26033,17 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
         (l.dash?' stroke-dasharray="5 4"':"")+
         ' points="'+ptsStr(l.pts)+'"/>';
     }).join("")+
-    '<text x="'+padL+'" y="'+(H-26)+'" font-size="12.5" '+
-    'fill="#7a807a">'+esc(fmtFullDate(baseRows[0].date))+'</text>'+
-    '<text x="'+(W-padR)+'" y="'+(H-26)+'" font-size="12.5" '+
-    'fill="#7a807a" text-anchor="end">'+
-    esc(fmtFullDate(baseRows[baseRows.length-1].date))+'</text>'+
+    yearTicksHTML+
     '<text x="'+((padL+W-padR)/2)+'" y="'+(H-6)+'" font-size="13.5" font-weight="700" '+
-    'fill="#555b55" text-anchor="middle">橫軸：日期（左邊較舊、右邊較新）</text>'+
-    '</svg></div>';
+    'fill="#555b55" text-anchor="middle">橫軸：年份（左邊較舊、右邊較新，點圖看該日各線年化）</text>'+
+    '<g class="live-probe-g" style="display:none">'+
+    '<line class="live-probe-line" y1="'+padT+'" y2="'+(H-padB)+
+    '" stroke="#8a908a" stroke-width="1" stroke-dasharray="4 3"/>'+
+    '<g class="live-probe-dots"></g></g>'+
+    '<rect class="live-chart-hit" x="'+padL+'" y="'+padT+
+    '" width="'+(W-padL-padR)+'" height="'+(H-padT-padB)+
+    '" fill="transparent" style="cursor:crosshair;touch-action:pan-y"/>'+
+    '</svg><div class="live-chart-tip" style="display:none"></div></div></div>';
 }
 function autoOptLiveChartHTML(){
   var loop=ui.autoOptLoop, session=loop.session;
@@ -30545,6 +30837,9 @@ function exitModelDefs(){
     {id:"atr",name:"ATR 波動停損",
      desc:"停損價＝進場價 − 2 × 進場時 14 日 ATR（天數與倍數可調）。盤中最低價觸發，跳空開盤跌破以開盤價出場。波動大的股票停損距離自動放寬、波動小的收緊。",
      params:[P("atrDays","ATR 天數","日"),P("atrMultiple","倍數","倍")]},
+    {id:"atrTrail",name:"ATR 移動停損",
+     desc:"停損價跟著持有期最高價往上移：停損價＝持有期最高價（前一交易日為止）− 2 × 14 日 ATR（前一交易日 ATR，天數與倍數可調），只升不降；一進場先用進場價 − 2 × 進場時 ATR 保護。盤中最低價跌到停損價以停損價出場，跳空開盤跌破以開盤價出場。觸發價用開盤前已知數字，不偷看當日高低點。跟 ATR 波動停損的差別：那個固定在進場價下方不動，這個跟著高點上移鎖住獲利。",
+     params:[P("atrTrailDays","ATR 天數","日"),P("atrTrailMultiple","倍數","倍")]},
     {id:"chandelier",name:"吊燈停損",
      desc:"吊燈價＝進場後最高價 − 3 × 22 日 ATR（天數與倍數可調），收盤跌破吊燈價出場。像吊燈一樣掛在最高價下方跟著抬高，只升不降。",
      params:[P("chandelierDays","ATR 天數","日"),P("chandelierMultiple","倍數","倍")]},
@@ -32557,7 +32852,7 @@ var COND_KIND={
   exFixed:"price", exBreakeven:"price", exTrailing:"price",
   exMaExit:"price", exTimeStop:"price", exPartial:"price",
   exNetCap:"price", exConfirmK:"price", exRiskReward:"price",
-  exSwing:"price", exAtr:"price", exChandelier:"price",
+  exSwing:"price", exAtr:"price", exAtrTrail:"price", exChandelier:"price",
   exBollinger:"price", exRsiExit:"price", exMacd:"price",
   exTurtle:"price", exSar:"price", exSr:"price", exAdam:"price"
 };
@@ -36601,6 +36896,8 @@ function btConfig(st,overrides){
     swingTrailPct:num(p.swingTrailPct,10,0.5,80,false),
     atrDays:num(p.atrDays,14,2,100,true),
     atrMultiple:num(p.atrMultiple,2,0.5,10,false),
+    atrTrailDays:num(p.atrTrailDays,14,2,100,true),
+    atrTrailMultiple:num(p.atrTrailMultiple,2,0.5,10,false),
     chandelierDays:num(p.chandelierDays,22,2,100,true),
     chandelierMultiple:num(p.chandelierMultiple,3,0.5,10,false),
     bollingerDays:num(p.bollingerDays,20,5,250,true),
@@ -37826,6 +38123,14 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       var atrV=atrAtIdx(pick.symbol,pos.ptr,cfg.atrDays);
       pos.atrStop=atrV!=null?price-cfg.atrMultiple*atrV:null;
     }
+    /* ATR 移動停損（King 2026-12-23 新增，原固定 ATR
+       不動）：進場先用進場價 − 倍數×進場時 ATR 保護，
+       之後停損跟著持有期最高價往上移、只升不降。 */
+    if(cfg.exitSet.atrTrail){
+      var atrTV=atrAtIdx(pick.symbol,pos.ptr,cfg.atrTrailDays);
+      pos.atrTrailStop=atrTV!=null
+        ?price-cfg.atrTrailMultiple*atrTV:null;
+    }
     positions[pick.symbol]=pos;
     delete skippedCashSet[pick.symbol];
     cash-=spend;
@@ -38301,6 +38606,20 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         stopList.push({price:pos.entryPrice,reason:"保本移動出場"});
       if(cfg.exitSet.atr&&pos.atrStop!=null)
         stopList.push({price:pos.atrStop,reason:"ATR 停損"});
+      if(cfg.exitSet.atrTrail){
+        var atrTrailPrev=atrAtIdx(sym,pos.ptr-1,
+          cfg.atrTrailDays);
+        if(atrTrailPrev!=null){
+          var atrTrailCand=peakHighPrev-
+            cfg.atrTrailMultiple*atrTrailPrev;
+          if(pos.atrTrailStop==null||
+             atrTrailCand>pos.atrTrailStop)
+            pos.atrTrailStop=atrTrailCand;
+        }
+        if(pos.atrTrailStop!=null)
+          stopList.push({price:pos.atrTrailStop,
+            reason:"ATR 移動停損"});
+      }
       if(cfg.exitSet.swing&&pos.swingPreLow!=null)
         stopList.push({price:pos.swingPreLow*(1-cfg.swingBufferPct/100),
           reason:"前低停損"});
@@ -38783,7 +39102,7 @@ var OPT_MASK_FIELDS={
      尋優加出場條件不變慢；出場在逐日模擬真執行 */
   exFixed:[],exBreakeven:[],exTrailing:[],exMaExit:[],
   exTimeStop:[],exPartial:[],exNetCap:[],exConfirmK:[],
-  exRiskReward:[],exSwing:[],exAtr:[],exChandelier:[],
+  exRiskReward:[],exSwing:[],exAtr:[],exAtrTrail:[],exChandelier:[],
   exBollinger:[],exRsiExit:[],exMacd:[],exTurtle:[],
   exSar:[],exSr:[],exAdam:[]};
 function optMaskKeyOf(cfg,cond){
