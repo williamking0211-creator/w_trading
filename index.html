@@ -2769,7 +2769,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.23-44（每年起始本金可設定預設100萬，單利複利分開按先單利再複利，尋優不跑單利只估算）" aria-label="版次 2026.12.23-44">2026.12.23-44</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.23-45（單利複利按鈕移到條件組合優化：先單利組合挑最佳，再依單利組合條件跑複利看年化；逐年表不再放按鈕）" aria-label="版次 2026.12.23-45">2026.12.23-45</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2801,7 +2801,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.23-44（每年起始本金可設定預設100萬，單利複利分開按先單利再複利，尋優不跑單利只估算）" aria-label="版次 2026.12.23-44">2026.12.23-44</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.23-45（單利複利按鈕移到條件組合優化：先單利組合挑最佳，再依單利組合條件跑複利看年化；逐年表不再放按鈕）" aria-label="版次 2026.12.23-45">2026.12.23-45</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -3582,6 +3582,50 @@ function yearlyCompLabel(cap){
 function yearlyModeLabel(mode){
   return mode==="fresh"?"單利（每年起始本金重來）"
     :mode==="comp"?"複利（起始本金滾存）":"單利＋複利兩種都跑";
+}
+/* 單利組合分數（King 2026-12-23 版次 -45）：條件組合
+   優化第一顆按鈕「單利組合」每一組都真跑逐年單利，
+   以完整年度單利報酬平均挑最佳（與逐年表「單利平均
+   報酬」同一口徑）；沒有完整年度算不出來回 null，
+   不拿複利年化冒充。挑出的最佳組留住，第二顆按鈕
+   再依這一組條件真跑複利看年化。 */
+function freshScoreOfYearly(ym){
+  if(!ym||!Array.isArray(ym.rows)) return null;
+  var vals=ym.rows.filter(function(r){
+    return r.full&&r.ret!=null&&isFinite(r.ret); })
+    .map(function(r){ return r.ret; });
+  if(!vals.length) return null;
+  return vals.reduce(function(a,v){ return a+v; },0)/
+    vals.length;
+}
+function aiOptFreshBestOf(st){
+  var k=st&&st.aiOptFreshBest;
+  if(!(k&&Array.isArray(k.conditions)&&k.conditions.length&&
+    k.freshAvg!=null&&isFinite(k.freshAvg))) return null;
+  return k;
+}
+function recordAiOptFreshBest(st,row){
+  if(!st||!row||row.gated||row.fromMemory||
+     row.status!=="done"||!row.metrics||
+     row.metrics.cagr==null||!isFinite(row.metrics.cagr))
+    return null;
+  var prev=aiOptFreshBestOf(st);
+  if(prev&&row.metrics.cagr<=prev.freshAvg+1e-9&&
+     prev.baseKey===(row._freshBaseKey||null)) return prev;
+  st.aiOptFreshBest={
+    conditions:cloneJSON(row.conditions),
+    params:cloneJSON(row.effectiveParams||row.params||{}),
+    freshAvg:row.metrics.cagr,
+    compoundCagr:(row.metrics.compoundCagr!=null
+      ?row.metrics.compoundCagr:null),
+    sharpe:row.metrics.sharpe,maxDD:row.metrics.maxDD,
+    avgHoldDays:row.avgHoldDays!=null?row.avgHoldDays:null,
+    label:(row.group?row.group+"・":"")+(row.name||"單利組合"),
+    baseKey:row._freshBaseKey||null,
+    dataLast:(ui.priceDb&&ui.priceDb.last)||null,
+    dataStamp:optDbStamp(),at:Date.now()};
+  try{ save(); }catch(e){}
+  return st.aiOptFreshBest;
 }
 
 var uidCounter=0;
@@ -7370,8 +7414,8 @@ function monthlyHTML(st,m){
     ?'中間格子'+(modeTwo==="both"
         ?'每格上下兩值：上＝'+freshLblTwo+'單月已平倉金額、下＝'+compLblTwo+'單月已平倉金額'
         :(wantFreshTwo?freshLblTwo:compLblTwo)+'單月已平倉金額')+
-      '（照賣出月份歸月，持有中未實現不算進每月，賣出時才算），只顯示數字（1＝10000，0.1＝1000）。點月份往下跳到主回測該月收益，再點收益跳到該月交易明細。最右欄顯示加總金額（12 個月單月金額加總，萬）與年化：'+(wantFreshTwo?'單利分母每年重置 '+yearlyWanLabel(capTwo):"")+(wantFreshTwo&&wantCompTwo?'、':"")+(wantCompTwo?'複利分母 '+yearlyWanLabel(capTwo)+'＋以前年度累計已平倉損益':"")+(modeTwo==="fresh"?'；複利按逐年表「再跑複利」後才顯示':modeTwo==="comp"?'；單利按逐年表「先跑單利」後才顯示':"")+'。年份連續顯示。下方「每月獲利格子」含持有中未實現，口徑不同，兩邊數字不會一樣。'
-    :'中間格子上面是每月已平倉損益金額（照賣出月份歸月，持有中未實現不算進每月，賣出時才算），只顯示數字（1＝10000，0.1＝1000）；下面是損益率 %（每月金額÷起始本金）。0.0／0.0%＝該月沒有已平倉、損益 0，不是漏算。點月份往下跳到該月收益，再點收益跳到該月交易明細。最右欄顯示加總金額（12 個月單月金額加總，萬）與年化：這份舊紀錄還沒有逐年真跑單月金額，先用同一份已平倉加總金額換分母（'+(wantFreshTwo?'單利分母每年重置 '+yearlyWanLabel(capTwo):"")+(wantFreshTwo&&wantCompTwo?'、':"")+(wantCompTwo?'複利分母 '+yearlyWanLabel(capTwo)+'＋以前年度累計已平倉損益':"")+(modeTwo==="fresh"?'；複利按逐年表「再跑複利」後才顯示':modeTwo==="comp"?'；單利按逐年表「先跑單利」後才顯示':"")+'），重跑回測後單月格子改顯示真跑金額。年份連續顯示。';
+      '（照賣出月份歸月，持有中未實現不算進每月，賣出時才算），只顯示數字（1＝10000，0.1＝1000）。點月份往下跳到主回測該月收益，再點收益跳到該月交易明細。最右欄顯示加總金額（12 個月單月金額加總，萬）與年化：'+(wantFreshTwo?'單利分母每年重置 '+yearlyWanLabel(capTwo):"")+(wantFreshTwo&&wantCompTwo?'、':"")+(wantCompTwo?'複利分母 '+yearlyWanLabel(capTwo)+'＋以前年度累計已平倉損益':"")+(modeTwo==="fresh"?'；複利在「條件組合優化」按「依單利組合跑複利」看年化':modeTwo==="comp"?'；單利在「條件組合優化」按「單利組合」挑最佳':"")+'。年份連續顯示。下方「每月獲利格子」含持有中未實現，口徑不同，兩邊數字不會一樣。'
+    :'中間格子上面是每月已平倉損益金額（照賣出月份歸月，持有中未實現不算進每月，賣出時才算），只顯示數字（1＝10000，0.1＝1000）；下面是損益率 %（每月金額÷起始本金）。0.0／0.0%＝該月沒有已平倉、損益 0，不是漏算。點月份往下跳到該月收益，再點收益跳到該月交易明細。最右欄顯示加總金額（12 個月單月金額加總，萬）與年化：這份舊紀錄還沒有逐年真跑單月金額，先用同一份已平倉加總金額換分母（'+(wantFreshTwo?'單利分母每年重置 '+yearlyWanLabel(capTwo):"")+(wantFreshTwo&&wantCompTwo?'、':"")+(wantCompTwo?'複利分母 '+yearlyWanLabel(capTwo)+'＋以前年度累計已平倉損益':"")+(modeTwo==="fresh"?'；複利在「條件組合優化」按「依單利組合跑複利」看年化':modeTwo==="comp"?'；單利在「條件組合優化」按「單利組合」挑最佳':"")+'），重跑回測後單月格子改顯示真跑金額。年份連續顯示。';
   /* 點選月份明細：未點選時先顯示最新月份 */
   var selKey=(ui.monthFilter&&amts.byKey[ui.monthFilter])?ui.monthFilter:amts.monthsList[amts.monthsList.length-1];
   var sa=amts.byKey[selKey], sp=selKey.split("-");
@@ -7889,29 +7933,11 @@ function yearlyMillionHTML(st,m){
     (ymode==="both"
       ?yearlyFreshLabel(cap)+'・'+yearlyCompLabel(cap)+'並列'
       :yearlyModeLabel(ymode))+'</span></div>';
-  /* 分開按按鈕（King 定版）：先按單利跑，再按複利跑；
-     試跑訊息的假策略沒有 params/id，不顯示按鈕 */
+  /* 單利／複利按鈕不在逐年表（King 2026-12-23 版次
+     -45）：移到「條件組合優化」——第一顆「單利組合」
+     挑最佳、第二顆依單利組合條件跑複利看年化。這裡
+     只顯示逐年結果，不放按鈕與金額輸入框。 */
   var runRow="";
-  if(st.params&&st.id){
-    var hasFresh=!!(ym&&ymode!=="comp"&&ym.rows&&ym.rows.length);
-    var hasComp=!!(ym&&ymode!=="fresh"&&ym.rows&&ym.rows.length);
-    runRow='<div class="ym-run-row">'+
-      '<label>每年起始本金 <input type="number" step="10000" '+
-      'min="1" data-yearly-capital value="'+
-      yearlyCapitalOf(st.params)+'" aria-label="每年起始本金（元）"> 元</label>'+
-      '<button type="button" class="btn primary" '+
-      'data-yearly-run="fresh"'+
-      ((ui.btRunning||st.oos)?" disabled":"")+'>先跑單利'+
-      (hasFresh?"（已跑，重跑更新）":"")+'</button>'+
-      '<button type="button" class="btn" '+
-      'data-yearly-run="comp"'+
-      ((ui.btRunning||st.oos)?" disabled":"")+'>再跑複利'+
-      (hasComp?"（已跑，重跑更新）":"")+'</button>'+
-      '<span class="small muted">'+
-      (st.oos?"樣本外驗證策略參數已鎖定，複製成自己的策略後可跑。"
-        :"分開按：先按單利跑，再按複利跑，兩份結果合併在這一表；尋優不跑單利。")+
-      '</span></div>';
-  }
   if(!ym){
     if(!((st.equity||[]).length||(st.trades||[]).length))
       return runRow?head+runRow+'</section>':"";
@@ -7920,8 +7946,8 @@ function yearlyMillionHTML(st,m){
       '就會多出這一表：照設定每年起始本金 '+
       yearlyWanLabel(cap)+'、'+yearlyModeLabel(ymode)+
       '真跑，逐年年末結算賠賺與報酬率，'+
-      '看每一年的獲利是不是差不多。每年起始本金與單利／複利'+
-      '在進階參數或研究目標可改。</p>'+
+      '看每一年的獲利是不是差不多。每年起始本金在進階參數或研究目標可改；'+
+      '單利組合與複利年化在「條件組合優化」那邊按。</p>'+
       '</div></section>';
   }
   if(ym.unavailable||!ym.rows||!ym.rows.length)
@@ -8007,7 +8033,7 @@ function yearlyMillionHTML(st,m){
       :'每訊號買 '+fmtNum(ym.entryShares||1000)+
        ' 股不放大：複利版資產變大後股數沒跟著變大、閒置現金變多，逐年報酬率會被稀釋；'+
        '單利固定規模，看的是策略本身每一年的表現。')+
-    '每年起始本金與單利／複利在進階參數或研究目標可改，改了重跑回測才照新設定真跑（先跑單利、再跑複利）；尋優不跑單利、淡線是單利估算。'+
+    '每年起始本金在進階參數或研究目標可改，改了重跑回測才照新設定真跑；單利／複利按鈕在「條件組合優化」：先按「單利組合」以單利平均挑最佳，再按「依單利組合跑複利」看該組複利年化。'+
     '首年年初沒有上一期名單可建倉、未滿一年只算到資料最後一天，兩者照列但不算進完整年度平均。'+
     (violations?'<b style="color:var(--red-dark)">⚠ 逐年版有 '+
       fmtNum(violations)+' 筆買進超過當時剩餘現金，這份結果不可信，請重跑回測。</b>':"")+
@@ -14809,7 +14835,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-44";
+var APP_VERSION="2026.12.23-45";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -16135,7 +16161,7 @@ function aiHTML(st){
       '<div class="field"><label for="param-yearlyMode">逐年算法（單利／複利）</label><select id="param-yearlyMode" data-param="yearlyMode">'+
         [["fresh","單利（每年起始本金重來）"],["comp","複利（起始本金滾存）"],["both","單利＋複利兩種都跑（先單利再複利）"]].map(function(o){
           return '<option value="'+o[0]+'"'+(yearlyModeOf(p)===o[0]?" selected":"")+'>'+o[1]+'</option>';
-        }).join("")+'</select><div class="help">單利只在報告重跑回測時真算；尋優不跑單利、淡線是單利估算，不拖慢尋優。只選一種就只跑那一種</div></div>'+
+        }).join("")+'</select><div class="help">報告逐年表照這個設定顯示；條件組合優化第一顆「單利組合」以單利平均挑最佳、第二顆依單利組合條件跑複利看年化。只選一種就只跑那一種</div></div>'+
       field("momentumMonths","動量期間（月）","number","1")+
       field("revenueYoyMin","月營收年增下限（%）","number","0.5","選股條件，排除合併一次性跳升")+
       field("revenueMomMin","月營收月增下限（%）","number","0.5","月與月之間的營收差條件")+
@@ -20467,7 +20493,7 @@ function runAiOptimization(st,direction,opts){
       var period="驗證期";
       var triedTxt=res.triedTotal!=null
         ?"累計已試 "+res.triedTotal+" 組":"已試組合都記住了";
-      var keepNow=aiOptKeepOf(st);
+      var keepNow=opts.scoreMode==="fresh"?null:aiOptKeepOf(st);
       var keepTxt=keepNow
         ?"KEEP 住的年化 "+fmtPct(keepNow.metrics.cagr)+
          " 還在，後面沒有比它更好的話，按上方 KEEP 卡"+
@@ -21018,6 +21044,11 @@ function runAiOptimizationOnce(st,direction,opts){
     ui.aiOpt.direction=direction; ui.baseOptInline=null; }
   if(continueBase) ui.aiOpt.direction=direction;
   var goal=goalOf(st);
+  /* 單利組合（King 版次 -45）：scoreMode=fresh 時每一組
+     真跑逐年單利、以完整年度單利平均挑最佳；分數與
+     複利年化不同口徑，記憶／門檻／KEEP 全部與複利
+     分開，不混比。 */
+  var freshMode=opts.scoreMode==="fresh";
   if(direction&&!baseFixedFlow) goal.direction=direction;
   /* 給方向不用先套用、也不換基準（King 定版）：方向只引導
      挑哪一類組合；只有明寫預設版全名才換成該預設版基準，
@@ -21059,6 +21090,7 @@ function runAiOptimizationOnce(st,direction,opts){
     });
     enforceFixedEffective(baseConds,baseParams);
   }
+  if(freshMode) baseParams.yearlyMode="fresh";
   baseParams=Object.assign({},baseParams,{
     start:goal.start||baseParams.start||"", end:goal.end||baseParams.end||"",
     capital:goal.capital||baseParams.capital,
@@ -21191,7 +21223,8 @@ function runAiOptimizationOnce(st,direction,opts){
      條件以不同子集加進來排列組合。記住試過的組合與上次最佳
      版：每次按都配對沒試過的新組合，年化高於上次最佳才算新
      最佳並存為下次基礎；沒高於就明說，再按接著試下一批。 */
-  var memKey=optMemoryContextKey(baseConds,baseParams,goal,split);
+  var memKey=optMemoryContextKey(baseConds,baseParams,goal,split)+
+    (freshMode?"|freshScore":"");
   if(dirRestrictions&&(dirRestrictions.fixedParams||
      dirRestrictions.maxDDCap!=null||dirRestrictions.minWinRate!=null))
     memKey=optHashText(memKey+"|fx|"+
@@ -21239,6 +21272,7 @@ function runAiOptimizationOnce(st,direction,opts){
     /* 原基礎一律存著：最高年化字卡按「繼續優化」時沿用這組
        原樣接續，就算條件格後來改了也不偷換基礎。 */
     baseConds:cloneCondList(baseConds),
+    scoreMode:freshMode?"fresh":"comp",
     baseParams:Object.assign({},baseParams),
     preset:usePreset,candidate:useCandidate,goal:Object.assign({},goal),
     split:split,validation:null,dupSkipped:[],
@@ -21305,6 +21339,7 @@ function runAiOptimizationOnce(st,direction,opts){
         {end:(v.params&&v.params.end)||""}),
       metaLite:null,status:"done",note:"",metrics:null,
       avgHoldings:null,avgEligible:null,avgHoldDays:null,best:false,
+      _freshBaseKey:freshMode?memKey:null,
       _sig:cfgSignature(cfg)};
     /* 接續下一輪時基準版已在累積的線圖裡：沿用那一列，
        不重跑、不在圖上多疊一條一模一樣的線。 */
@@ -21329,7 +21364,8 @@ function runAiOptimizationOnce(st,direction,opts){
     }
     /* 評估快取鍵含實際帶到檔數：資料修好帶到更多檔，
        舊的無交易結果不沿用（2026-12-23 全面檢查）。 */
-    var key=row._sig+"|"+(optUni?optAuxFingerprint(optUni.stocks):"");
+    var key=row._sig+"|"+(optUni?optAuxFingerprint(optUni.stocks):"")+
+      (freshMode?"|freshScore":"");
     if(cache[key]){
       var hit=cache[key];
       row.metrics=hit.metrics; row.equityLite=hit.equityLite||null;
@@ -21351,9 +21387,14 @@ function runAiOptimizationOnce(st,direction,opts){
     }
     return runBacktestCoreOpt({
       cfg:cfg, calendarStock:optUni.calendarStock, benchStock:optUni.bySymbol["0050"]||null,
-      universe:optUni,yearlyMillion:null, /* 尋優不跑單利（-44）：淡線估算，套用重跑報告才真算 */
+      universe:optUni,
+      /* 單利組合每一組真跑逐年單利（lite 只留逐年報酬）；
+         複利尋優不跑單利、淡線估算（-44） */
+      yearlyMillion:freshMode?"lite":null,
       maskStamp:(optUni&&optUni._stamp)||optDbStamp(),
-      abortCagr:(!isBase&&validThresholdCagr!=null)
+      /* 提早結束門檻是複利年化口徑，單利組合不套用，
+         每一組跑完才有單利平均可比 */
+      abortCagr:(!freshMode&&!isBase&&validThresholdCagr!=null)
         ?validThresholdCagr:null,
       onProgress:function(text){
         ui.aiOpt.progress="條件組合優化："+text;
@@ -21397,7 +21438,22 @@ function runAiOptimizationOnce(st,direction,opts){
       }else{
         var stopStats2=stopOverStatsFromTrades(result.trades,cfg);
         row.metrics=m?Object.assign({cagr:m.cagr,sharpe:m.sharpe,maxDD:m.maxDD,benchCagr:m.benchCagr},stopStats2):null;
-        if(!row.metrics){
+        if(freshMode&&row.metrics){
+          /* 單利分數取代挑組用的 cagr 欄位（完整年度
+             單利平均），複利年化另存 compoundCagr，
+             圖例深色線與第二顆按鈕用複利數字，不混用 */
+          var freshAvg=freshScoreOfYearly(
+            result.meta.yearlyMillion);
+          if(freshAvg==null){
+            row.metrics=null; row.status="skipped";
+            row.note="跳過：沒有完整年度，算不出單利平均，不拿複利年化冒充單利分數";
+          }else{
+            row.metrics.compoundCagr=m.cagr;
+            row.metrics.cagr=freshAvg;
+            row._freshBaseKey=memKey;
+          }
+        }
+        if(!row.metrics&&row.status!=="skipped"){
           row.status="skipped";
           row.note="跳過：回測淨值不足，算不出年化／夏普／最大回撤";
         }
@@ -21464,7 +21520,7 @@ function runAiOptimizationOnce(st,direction,opts){
       var hasPrevRow=ui.aiOpt.results.rows.some(function(r){
         return r.fromMemory&&r.equityLite&&
           r.equityLite.length>=2; });
-      if(prevBest&&!prevBest.equityLite&&!hasPrevRow){
+      if(!freshMode&&prevBest&&!prevBest.equityLite&&!hasPrevRow){
         ui.aiOpt.progress="先補跑上次最佳版淨值線（舊紀錄沒存線，補齊後藍線才是它自己的走勢）…";
         renderContent();
         return runVariantOnUniverse(st,uni,prevBest.conditions,
@@ -21492,6 +21548,7 @@ function runAiOptimizationOnce(st,direction,opts){
       /* 舊 KEEP 沒存淨值線：補跑該組取得紅線（King
          2026-12-23）；KEEP 低於報告套用年化已作廢
          不當門檻時不補跑，補不到圖例明說不編造。 */
+      if(freshMode) return Promise.resolve(false);
       return backfillKeepEquityLite(st,uni,split,
         dirRestrictions.fixedParams,evalParams,cache,
         function(){
@@ -21517,7 +21574,8 @@ function runAiOptimizationOnce(st,direction,opts){
          跑出來的，跑完先記進目前最高留存，後面候選更高
          才換；候選全無交易時，藍線那組（基準版）重新整理
          後還在藍框卡上，不會只剩圖例數字。 */
-      recordAiOptRunHigh(st,baseRow,
+      if(freshMode) recordAiOptFreshBest(st,baseRow);
+      else recordAiOptRunHigh(st,baseRow,
         {contextKey:memKey,split:split});
       save();
       function pushPrevBestRow(){
@@ -21582,7 +21640,7 @@ function runAiOptimizationOnce(st,direction,opts){
          幾輪「原本」不跟著往上移（顯示比原本高多少用），
          但挑組合的基礎跟著目前最高往上找；再按一次重新
          定原本水準（那時 KEEP 已是新最高）。 */
-      var keepFloor=aiOptKeepFloor(st,split);
+      var keepFloor=freshMode?null:aiOptKeepFloor(st,split);
       /* 舊 KEEP 沒含這次交代的硬條件（例如單筆最多賠 8%）
          時，年化不可比：不拿舊年化當最低要求擋新條件的
          組合，找到符合交代條件的更好組合就更新 KEEP。 */
@@ -21593,7 +21651,7 @@ function runAiOptimizationOnce(st,direction,opts){
       /* 門檻以報告套用組驗證期年化為主（King 2026-12-23 定版
          統一）：超過套用年化才替換 KEEP／套用；舊 KEEP
          年化低於或等於套用值直接清掉不顯示。 */
-      var appliedInfo=reportAppliedInfo(st);
+      var appliedInfo=freshMode?null:reportAppliedInfo(st);
       var appliedCagr=appliedInfo?appliedInfo.cagr:null;
       if(keepFloor!=null&&appliedCagr!=null&&
          keepFloor<=appliedCagr+1e-9)
@@ -21804,7 +21862,7 @@ function runAiOptimizationOnce(st,direction,opts){
             /* 目前跑出最高留著比較（King 2026-12-23）：
                低於報告套用也記，與 KEEP 清掉分開；
                gated 組在函式裡擋下不記。 */
-            recordAiOptRunHigh(st,row,
+            if(!freshMode) recordAiOptRunHigh(st,row,
               {contextKey:memKey,split:split});
             optMemoryRecord(st,bucket,triedSet,row._sig,{
               conditions:row.conditions,params:row.params,
@@ -21859,14 +21917,23 @@ function runAiOptimizationOnce(st,direction,opts){
                     fmtPct(row.metrics.cagr)+
                     "，已顯示在最高年化字卡，繼續尋優找最高"+
                     "（可隨時終止）");
-                var kept=setAiOptKeep(st,row,{
-                  baseConds:baseConds,baseParams:baseParams,
-                  prevCagr:pressStartBest,
-                  benchCagr:benchCagrNow,split:split,
-                  fixedParams:dirRestrictions.fixedParams});
-                if(kept)
-                  ui.aiOpt.results.keepCagr=kept.metrics.cagr;
-                row.note+="這一組比原本高，已顯示在最高年化"+
+                if(freshMode){
+                  /* 單利最佳另外留住，不覆蓋複利 KEEP；
+                     第二顆按鈕依這一組跑複利 */
+                  var fb=recordAiOptFreshBest(st,row);
+                  if(fb) ui.aiOpt.results.keepCagr=fb.freshAvg;
+                }else{
+                  var kept=setAiOptKeep(st,row,{
+                    baseConds:baseConds,baseParams:baseParams,
+                    prevCagr:pressStartBest,
+                    benchCagr:benchCagrNow,split:split,
+                    fixedParams:dirRestrictions.fixedParams});
+                  if(kept)
+                    ui.aiOpt.results.keepCagr=kept.metrics.cagr;
+                }
+                row.note+=freshMode
+                  ?"這一組單利平均比原本高，已顯示在字卡並留住為單利最佳；跑完按「依單利組合跑複利」看這一組複利年化"
+                  :"這一組比原本高，已顯示在最高年化"+
                   "字卡並 KEEP 住"+
                   (ui.aiOpt.autoGoal
                     ?"，尋優不停、繼續跑找最高報酬組合，"+
@@ -25251,14 +25318,17 @@ function yearlyMillionSyntheticTest(){
     backtestMeta:{yearlyMillion:ymFresh},
     equity:[{date:"2022-06-28",value:1}],
     trades:[{date:"2020-01-02"}]},null);
+  /* -45：逐年表不放單利／複利按鈕，移到條件組合優化 */
   checks.separateButtons=
-    btnHtml.indexOf('data-yearly-run="fresh"')>=0&&
-    btnHtml.indexOf('data-yearly-run="comp"')>=0&&
-    btnHtml.indexOf("先跑單利")>=0&&
-    btnHtml.indexOf("再跑複利")>=0&&
-    btnHtml.indexOf('data-yearly-capital value="2000000"')>=0&&
+    btnHtml.indexOf("data-yearly-run")<0&&
+    btnHtml.indexOf("先跑單利")<0&&
+    btnHtml.indexOf("再跑複利")<0&&
+    btnHtml.indexOf("data-yearly-capital")<0&&
     btnHtml.indexOf("每年重新 200 萬（單利）")>=0&&
-    btnHtml.indexOf("複利滾存（深藍）")<0;
+    btnHtml.indexOf("複利滾存（深藍）")<0&&
+    Math.abs(freshScoreOfYearly(ymFresh)-
+      yearlyMillionSummary(ymFresh).fresh.avg)<1e-12&&
+    freshScoreOfYearly({rows:[{full:false,ret:0.5}]})===null;
   var est=yearlyEstimateSpec(eqRows,YM_COLORS.best.light,
     "bestYearly","淡藍線：目前最佳・每年200萬單利估算");
   checks.estimateSpec=!!est&&est.yearlyRows.length>=2&&
@@ -28725,7 +28795,7 @@ function autoOptLiveChartHTML(){
       color:YM_COLORS.best.deep,
       dash:false,kind:"best",
       label:"深藍線：目前最佳・複利",
-      cagr:best.metrics?best.metrics.cagr:null});
+      cagr:best.metrics?(best.metrics.compoundCagr!=null?best.metrics.compoundCagr:best.metrics.cagr):null});
   }
   var baseRows=orig.equityLite;
   var periodText='（驗證期）'+
@@ -28813,8 +28883,9 @@ function aiOptThresholdInfo(st,res){
     if(topIdx<0||row.metrics.cagr>
         rows[topIdx].metrics.cagr) topIdx=i;
   });
-  var keepTop=aiOptKeepOf(st);
-  var applied=reportAppliedInfo(st);
+  var freshRes=!!res&&res.scoreMode==="fresh";
+  var keepTop=freshRes?null:aiOptKeepOf(st);
+  var applied=freshRes?null:reportAppliedInfo(st);
   var baseRow=(rows[0]&&rows[0].status==="done"&&
     rows[0].metrics&&rows[0].metrics.cagr!=null)
     ?rows[0]:null;
@@ -29016,7 +29087,7 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
           :(thr.kind==="top"
             ?(thrInfo.topIsKeep?"KEEP":"新最佳")
             :(thr.kind==="prev"?"上次最佳":"基準版")))+"）",
-      cagr:thr.metrics.cagr});
+      cagr:(thr.metrics.compoundCagr!=null?thr.metrics.compoundCagr:thr.metrics.cagr)});
   }
   if(applied&&applied.rows&&applied.rows.length>=2){
     if(merged)
@@ -29050,7 +29121,7 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
       label:(thr&&thr.kind==="base")
         ?"深橘線：原版・複利（基準版＝門檻，報告尚無套用結果）"
         :"深橘線：原版・複利（基準版，報告尚無套用結果）",
-      cagr:base.metrics?base.metrics.cagr:null});
+      cagr:base.metrics?(base.metrics.compoundCagr!=null?base.metrics.compoundCagr:base.metrics.cagr):null});
   }
   /* 最近一組就是新藍線時紫線與藍線重合，不另外畫紫線，
      圖例「回測中」列由共用函式補上、目前高不消失。 */
@@ -29061,7 +29132,7 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
     specs.push({rows:tr.equityLite,
       color:YM_COLORS.trial.deep,dash:true,
       kind:"trial",label:"深紫線：回測中複利",
-      cagr:tr.metrics?tr.metrics.cagr:null});
+      cagr:tr.metrics?(tr.metrics.compoundCagr!=null?tr.metrics.compoundCagr:tr.metrics.cagr):null});
   }
   pushYearly(best.yearlyMillion,best.equityLite,YM_COLORS.best.light,
     "bestYearly","淡藍線：目前最佳・每年 100 萬");
@@ -29069,7 +29140,7 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
     color:YM_COLORS.best.deep,dash:false,kind:"best",
     label:best.fromMemory?"深藍線：上次最佳・複利"
       :"深藍線：目前最佳・複利",
-    cagr:best.metrics?best.metrics.cagr:null});
+    cagr:best.metrics?(best.metrics.compoundCagr!=null?best.metrics.compoundCagr:best.metrics.cagr):null});
   var baseRows=base.equityLite;
   var periodText='（驗證期）'+
     fmtFullDate(baseRows[0].date)+' 至 '+
@@ -29087,7 +29158,7 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
     '這一趟累計已跑完 <b>'+(doneN+notradeN+skipN)+' 組</b>（跑出結果 '+
     doneN+' 組'+(notradeN?'・無交易 '+notradeN+' 組':"")+
     (skipN?'・跳過 '+skipN+' 組':"")+
-    '）。深色線是複利年化、淡色線是單利逐年報酬（尋優為估算，套用重跑報告才真算）'+
+    '）。'+(res.scoreMode==="fresh"?'單利組合：每一組真跑逐年單利、以完整年度單利平均挑最佳（淡色線真值）；深色線是該組複利年化，只作對照、不參與挑組':'深色線是複利年化、淡色線是單利逐年報酬（尋優為估算，套用重跑報告才真算）')+
     '（圖例寫完整年度平均）；深紫線高於深藍線就換目前'+
     '最佳，超過紅框才換 KEEP。</p>'+
     (ymMissing
@@ -33081,13 +33152,16 @@ function aiOptResultsHTML(st,res,running){
        就是目前最高時，報告年化與差距直接寫在紅框旁邊、
        不重複一張卡；門檻是套用／KEEP／上次最佳時，
        目前最高另外留一張比較卡，低於報告也不清掉。 */
+    var freshRes=res.scoreMode==="fresh";
     var thrIsRunHigh=!!(thr&&candBest&&
       ((thr.kind==="top"&&thr.idx===candIdx)||
        (thr.kind==="base"&&candIdx===0)));
-    var compareCard=(!thrIsRunHigh&&candBest)
+    var compareCard=(!freshRes&&!thrIsRunHigh&&candBest)
       ?aiOptRunHighCardHTML(st,res,candBest,candIdx,running):"";
     var bcCompare="";
-    if(thrIsRunHigh){
+    if(thrIsRunHigh&&freshRes){
+      bcCompare='<div class="bc-compare"><span>單利平均（完整年度）挑最佳；複利年化按上方「依單利組合跑複利」看這一組。</span></div>';
+    }else if(thrIsRunHigh){
       var bd=runHighDiffInfo(candBest.metrics.cagr,applied);
       bcCompare='<div class="bc-compare"><span>報告套用年化 '+
         (applied?'<span class="bc-applied-num num">'+
@@ -33159,7 +33233,7 @@ function aiOptResultsHTML(st,res,running){
           'aria-label="回到KEEP住的這一組條件（填回條件格，還不套用）"'+
           (topBusy?" disabled":"")+'>回到KEEP住的這一組</button>';
       topCard='<div class="best-cagr-card" aria-label="目前最高・門檻（跑出來的年化要比紅框高才會替換）">'+
-        '<div class="best-return-col"><div class="bc-label">目前最高・門檻'+
+        '<div class="best-return-col"><div class="bc-label">'+(freshRes?"單利最佳・門檻（單利平均）":"目前最高・門檻")+
         "（驗證期）"+"・"+thrKindText+
         (running?"・尋優進行中":"")+'</div>'+
         '<div class="bc-num bc-threshold-num num '+cls(gm.cagr)+'">'+
@@ -33308,6 +33382,118 @@ function aiMaxCondsOf(goal){
   var checks=aiMaxCondChecksOf(goal);
   return checks[checks.length-1];
 }
+/* 依單利組合跑複利（King 版次 -45 第二顆按鈕）：拿
+   「單利組合」挑出的最佳組條件與參數原樣真跑複利，
+   只顯示複利年化，不套用、不改報告與 KEEP。還沒跑
+   單利組合就明說先按第一顆，不拿別組冒充。 */
+function aiOptCompoundSource(st){
+  var res=ui.aiOpt&&ui.aiOpt.results;
+  if(res&&res.scoreMode==="fresh"&&res.rows&&res.rows.length){
+    var best=null;
+    res.rows.forEach(function(r){
+      if(r.fromMemory||r.gated||r.sameAsBase) return;
+      if(r.status!=="done"||!r.metrics||
+         r.metrics.cagr==null) return;
+      if(!best||r.metrics.cagr>best.metrics.cagr) best=r;
+    });
+    if(best) return {conditions:cloneJSON(best.conditions),
+      params:cloneJSON(best.effectiveParams||best.params||{}),
+      freshAvg:best.metrics.cagr,
+      label:(best.group?best.group+"・":"")+(best.name||"單利組合")};
+  }
+  var fb=aiOptFreshBestOf(st);
+  if(fb) return {conditions:cloneJSON(fb.conditions),
+    params:cloneJSON(fb.params||{}),freshAvg:fb.freshAvg,
+    label:fb.label||"單利組合"};
+  return null;
+}
+function runAiOptCompoundCheck(st){
+  if(optIsBusy()||ui.aiOpt.compoundRunning){
+    optBusyFeedback(); return Promise.resolve(); }
+  var src=aiOptCompoundSource(st);
+  if(!src){
+    ui.aiOpt.note="還沒有單利組合結果：先按第一顆「單利組合」跑出單利最佳，再按「依單利組合跑複利」看那一組的複利年化。";
+    ui.aiOpt.noteKind="blocked"; renderContent();
+    toast("先按「單利組合」跑出單利最佳，再跑複利");
+    return Promise.resolve(); }
+  if(!ui.priceDb||!ui.priceDb.count){
+    ui.aiOpt.note="尚未匯入股價資料庫，複利無法真跑，不會假裝有結果。先匯入股價資料庫再按。";
+    ui.aiOpt.noteKind="blocked"; renderContent();
+    return Promise.resolve(); }
+  if(priceCountTooSmall(ui.priceDb.count)){
+    ui.aiOpt.note=priceTooSmallText(ui.priceDb.count);
+    ui.aiOpt.noteKind="blocked"; renderContent();
+    return Promise.resolve(); }
+  ui.aiOpt.compoundRunning=true;
+  ui.aiOpt.note="正在依單利組合最佳那一組條件真跑複利…";
+  ui.aiOpt.noteKind=""; renderContent();
+  var need=optNeedForConditions(src.conditions);
+  var params=Object.assign({},src.params,{yearlyMode:"comp"});
+  return loadUniverseForOpt(need,function(msg){
+    ui.aiOpt.note="依單利組合跑複利："+msg;
+    if(!updateOptProgressDOM()) renderContent();
+  },need).then(function(uni){
+    return runVariantOnUniverse(st,uni,src.conditions,
+      params,optEvalCacheMap(),params.end,{
+        onProgress:function(text){
+          ui.aiOpt.note="依單利組合跑複利："+text;
+          if(!updateOptProgressDOM()) renderContent(); }});
+  }).then(function(r){
+    ui.aiOpt.compoundRunning=false;
+    if(r.status==="done"&&r.metrics){
+      st.aiOptCompoundCheck={
+        conditions:src.conditions,params:params,
+        freshAvg:src.freshAvg,label:src.label,
+        compoundCagr:r.metrics.cagr,sharpe:r.metrics.sharpe,
+        maxDD:r.metrics.maxDD,benchCagr:r.metrics.benchCagr,
+        avgHoldDays:r.avgHoldDays,
+        tradesTotal:r.tradesTotal||0,
+        dataLast:(ui.priceDb&&ui.priceDb.last)||null,
+        at:Date.now()};
+      ui.aiOpt.note="複利跑完了：單利最佳這一組複利年化 "+
+        fmtPct(r.metrics.cagr)+"（單利平均 "+
+        fmtPct(src.freshAvg)+"）。結果在按鈕下方，報告與 KEEP 沒有被改動，滿意再按套用。";
+      save();
+    }else{
+      ui.aiOpt.note="複利沒有跑出年化："+(r.note||"這一組無交易或資料不足")+"。單利最佳還留著，沒有被改動。";
+      ui.aiOpt.noteKind="blocked";
+    }
+    renderContent();
+  }).catch(function(e){
+    ui.aiOpt.compoundRunning=false;
+    ui.aiOpt.note="複利沒有跑成："+((e&&e.message)||"未知錯誤")+"。單利最佳還留著，沒有被改動。";
+    ui.aiOpt.noteKind="blocked"; renderContent();
+  });
+}
+function aiOptCompoundCheckHTML(st){
+  if(ui.aiOpt&&ui.aiOpt.compoundRunning)
+    return '<p class="small" role="status" style="margin:10px 0 0"><b>依單利組合跑複利中…</b></p>';
+  var c=st&&st.aiOptCompoundCheck;
+  if(!(c&&c.compoundCagr!=null&&isFinite(c.compoundCagr)))
+    return "";
+  var conds=(c.conditions||[]).map(function(x){
+    return condLabel(x,c.params||{}); }).join("、");
+  return '<div class="best-cagr-card" aria-label="依單利組合跑複利結果" style="margin-top:10px">'+
+    '<div class="best-return-col"><div class="bc-label">依單利組合跑複利・年化報酬</div>'+
+    '<div class="bc-num num '+cls(c.compoundCagr)+'">'+
+    fmtPct(c.compoundCagr)+'</div>'+
+    '<div class="bc-compare"><span>單利平均 '+
+    fmtPct(c.freshAvg)+'</span>'+
+    (c.benchCagr!=null?'<span>同期 0050 年化 '+
+      fmtPct(c.benchCagr)+'</span>':"")+'</div></div>'+
+    '<div class="bc-main"><div class="bc-name">'+
+    esc(c.label||"單利組合最佳")+'</div>'+
+    '<div class="bc-sub">夏普 '+
+    (c.sharpe==null?"—":c.sharpe.toFixed(2))+
+    '・最大回撤 <span class="'+cls(c.maxDD)+'">'+
+    fmtPct(c.maxDD)+'</span>'+
+    (c.avgHoldDays!=null?'・平均持有 '+
+      Math.round(c.avgHoldDays)+" 天":"")+
+    '・交易 '+fmtNum(c.tradesTotal||0)+' 筆</div>'+
+    '<div class="best-version-note">條件：'+esc(conds)+
+    '。這一組是「單利組合」以單利平均挑出的最佳，複利照同一組條件與參數真跑；報告與 KEEP 沒有被改動。</div>'+
+    '</div></div>';
+}
 function aiOptPanelHTML(st){
   var ao=ui.aiOpt||{};
   var res=ao.results;
@@ -33321,7 +33507,7 @@ function aiOptPanelHTML(st){
   return '<section class="fund-panel" id="aiOptPanel" aria-label="條件組合優化">'+
     '<div class="gemini-head"><h3>條件組合優化</h3>'+
     '<span class="gemini-status'+(running?" on":"")+'">'+
-    (running?"尋優進行中…":"原條件固定，貝氏＋遺傳挑其他條件")+'</span></div>'+
+    (running?"單利尋優進行中…":"先單利組合挑最佳，再依單利組合跑複利")+'</span></div>'+
     '<div class="field"><label for="aiOptDirection">給條件組合優化的方向（不用先套用）</label>'+
     '<input type="text" id="aiOptDirection" value="'+esc(ao.direction||"")+
     '" placeholder="例如：波段、籌碼、不要低波動（留空也可以）" autocomplete="off" '+
@@ -33340,12 +33526,18 @@ function aiOptPanelHTML(st){
     '<button type="button" class="btn primary" id="runAiOpt"'+
     ((running||ui.btRunning||ui.autoOptLoop.running)
       ?' aria-disabled="true"':"")+'>'+
-    (running?"條件尋優進行中…"
-      :"開始條件組合優化（不用一直按）")+'</button>'+
+    (running?"單利組合進行中…"
+      :"單利組合（不用一直按）")+'</button>'+
+    '<button type="button" class="btn" id="runAiOptCompound"'+
+    ((running||ui.btRunning||ui.autoOptLoop.running||
+      ui.aiOpt.compoundRunning)
+      ?' aria-disabled="true"':"")+'>'+
+    (ui.aiOpt.compoundRunning?"複利回測中…"
+      :"依單利組合跑複利看年化")+'</button>'+
     '<button type="button" class="btn" id="runAiOptSingle"'+
     ((running||ui.btRunning||ui.autoOptLoop.running)
       ?' aria-disabled="true"':"")+'>'+
-    '只跑一輪（24 組）</button>'+
+    '只跑一輪（單利 24 組）</button>'+
     aiOptStopBtnHTML()+
     (function(){
       var a=applyStatusCurrent(st);
@@ -33367,6 +33559,7 @@ function aiOptPanelHTML(st){
     })()+'</div>'+
     ((applyStatusCurrent(st)&&ui.applyStatus.kind==="preset")
       ?applyStatusHTML(st):"")+
+    aiOptCompoundCheckHTML(st)+
     '<div id="aiOptLive">'+
     ((running||ao.progress)&&!(ao.blockedShort&&ao.blockedShort.strategyId===st.id)
       ?'<p class="small" id="aiOptProgress" role="status" style="margin:10px 0 0"><b id="aiOptProgressText">'+esc(aiOptProgressText())+'</b></p>':"")+
@@ -33385,6 +33578,7 @@ function aiOptPanelHTML(st){
       ?aiOptRunHighCardHTML(st,null,aiOptRunHighOf(st),-1,false):"")+
     (hasRows?aiOptKeepCardHTML(st,true):aiOptKeepCardHTML(st))+
     '<details class="opt-rules"><summary>尋優規則、固定基礎與記憶（點開看）</summary>'+
+    '<p><b>單利／複利兩顆按鈕</b>：先按「單利組合」，每一組真跑逐年單利（每年起始本金重來）、以完整年度單利平均挑最佳；再按「依單利組合跑複利看年化」，照單利最佳那一組條件與參數真跑複利、只顯示年化，不套用、不改報告。單利分數與複利年化不同口徑，門檻與記憶分開不混比。</p>'+
     '<p><b>條件組合優化</b>：原本條件整組固定，AI 把其他條件以不同子集加進來逐組真回測，按一次自動一輪一輪接著跑（每輪 24 組）；<b>全市場資料整趟只載入一次</b>，跑完一輪直接接下一輪，不重新載入、不關閉，<b>線圖累積一直跑</b>（已試組合都記住、不重跑）。<b>有比原本更高的組合，就顯示出來就好</b>（最高年化字卡與 KEEP 即時更新，同期 0050 年化作對照；<b>前幾年累計倍數不到同期 0050 一半、且剩餘期間每年翻倍（需年化超過 +100%）也追不上有效門檻的組，每年檢查點提早結束標無效，不用跑完整段；還追得上的組不砍、照常跑完</b>），<b>不停下來，繼續跑，目標是找到最高報酬的組合</b>；<b>你沒有按套用也沒關係，系統先 KEEP 住目前最高這一組</b>，想停隨時按「終止尋優」，停下後再按尋優以目前最高年化為最低要求接續找更高，後面都沒有更高的，按 KEEP 列「回到KEEP住的這一組」就回到那一組條件組合（試過的組合不重跑）。<b>給方向不用先套用</b>：在上方方向欄寫波段／趨勢／成長／籌碼／價值等，或直接寫條件名（例如「不要低波動」），AI 就優先往那個方向挑組合，不會換掉目前最佳的基礎、也不會改動目前策略與報告；只有明寫「成長股波段正式版」或「未命名1最佳候選」才換成該預設版基準。尋優不會自己停：一直跑到你按終止尋優，或系統逐一掃描證明真的沒有沒試過的新組合、或跑出錯誤才停下，並明說原因與累計已試組數；停下後改好條件／方向或匯入資料再按，會接續試沒試過的組合，不重跑。抽樣一時挑不到不算試完，會改系統掃描接著找。一鍵套用預設版會把條件與參數填入上方條件欄，已匯入股價資料庫就直接跑回測；營業利益成長需補充資料庫、稅後淨利成長需歷史基本面，未匯入會明說未納入。AI 快捷選項在下方，由 AI 依目前策略自動生成（含波段與趨勢），不是固定幾項。</p>'+
     (res&&res.baseFixedFlow&&res.baseConds
       ?'<p class="small"><b>固定基礎'+(ao.running?"進行中":"（最近一次）")+'：</b>'+
@@ -35523,7 +35717,7 @@ function bindResearch(st){
        運算擋住畫面更新，按了像沒反應。開始跑或被擋下
        都會重繪成正確狀態、原因與圖的位置。 */
     optDeferStart(aiOptBtn,"檢查中…").then(function(){
-      runAiOptimization(st,dir); });
+      runAiOptimization(st,dir,{scoreMode:"fresh"}); });
   });
   var aiOptSingleBtn=document.getElementById("runAiOptSingle");
   if(aiOptSingleBtn) aiOptSingleBtn.addEventListener("click",
@@ -35532,7 +35726,16 @@ function bindResearch(st){
       var inp=document.getElementById("aiOptDirection");
       var dir=inp?inp.value:"";
       optDeferStart(aiOptSingleBtn,"檢查中…").then(function(){
-        runAiOptimization(st,dir,{singleRound:true}); });
+        runAiOptimization(st,dir,
+          {singleRound:true,scoreMode:"fresh"}); });
+    });
+  var aiOptCompoundBtn=document.getElementById("runAiOptCompound");
+  if(aiOptCompoundBtn) aiOptCompoundBtn.addEventListener("click",
+    function(){
+      if(optIsBusy()||ui.aiOpt.compoundRunning){
+        optBusyFeedback(); return; }
+      optDeferStart(aiOptCompoundBtn,"檢查中…").then(function(){
+        runAiOptCompoundCheck(st); });
     });
   var aiDirInp=document.getElementById("aiOptDirection");
   if(aiDirInp) aiDirInp.addEventListener("input",function(){
@@ -46103,12 +46306,14 @@ function continueAiOptimization(st,res){
   if(res.baseConds&&res.baseConds.length){
     runAiOptimization(st,direction,{
       continueConditions:res.baseConds,
-      continueParams:res.baseParams});
+      continueParams:res.baseParams,
+      scoreMode:res.scoreMode==="fresh"?"fresh":undefined});
     return;
   }
   /* 舊結果沒有存原基礎（改版前跑的）：照原本的接續方式，
      以目前條件為基礎、門檻以目前最佳為準接著找更高。 */
-  runAiOptimization(st,direction);
+  runAiOptimization(st,direction,
+    {scoreMode:res.scoreMode==="fresh"?"fresh":undefined});
 }
 document.addEventListener("click",function(e){
   if(!e.target.closest) return;
@@ -49779,10 +49984,9 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
-  ["每年起始本金可設定・單利複利分開按（版次 2026.12.23-44）","2026年12月23日",[
-    "King 指定：每年起始本金也要給設定，預設 100 萬；設定含單利跑（每年起始本金重來）與複利跑切換，金額可改。進階參數、研究目標與逐年表上方都有每年起始本金與逐年算法設定，三處同步；逐年表、每月交易損益格子、每月獲利格子、圖與標籤全部照設定金額顯示（例如改 200 萬就寫每年重新 200 萬），舊紀錄照目前設定換分母並明說重跑後真跑。",
-    "King 定版：先跑單利，再跑複利；按鈕分開按。逐年表上方「先跑單利」「再跑複利」兩個按鈕分開按，預設單利；同一組條件與參數先後跑的單利與複利合併在同一表顯示，條件或參數改過不合併。選兩種都跑時引擎也是先跑單利、再跑複利。",
-    "不要多一倍時間：單利只在報告重跑時真算，尋優不跑單利。尋優淡色線改單利估算（用該組複利逐年報酬近似，圖例明標「單利估算」），不參與挑組與門檻判定；套用後重跑報告才真算單利。其他數字與邏輯不動。"]],
+  ["單利組合與依單利組合跑複利移到條件組合優化（版次 2026.12.23-45）","2026年12月23日",[
+    "King 指定：每年起始本金也要給設定，預設 100 萬；設定含單利跑（每年起始本金重來）與複利跑切換，金額可改。每年起始本金在進階參數與研究目標設定、兩處同步，逐年表只顯示結果不放設定與按鈕，單利／複利按鈕在「條件組合優化」；逐年表、每月交易損益格子、每月獲利格子、圖與標籤全部照設定金額顯示（例如改 200 萬就寫每年重新 200 萬），舊紀錄照目前設定換分母並明說重跑後真跑。",
+    "King 定版（版次 -45）：單利／複利按鈕不在逐年表，移到「條件組合優化」。第一顆「單利組合」每一組真跑逐年單利、以完整年度單利平均挑最佳；第二顆「依單利組合跑複利看年化」照單利最佳那一組條件與參數真跑複利、只顯示年化，不套用、不改報告與 KEEP。單利分數與複利年化不同口徑，尋優記憶與門檻分開不混比；逐年表只顯示結果。"]],
   ["每月交易損益格子加每年100萬與複利（版次 2026.12.23-43）","2026年12月23日",[
     "King 指定：「每月交易損益」這份格子也要加每年 100 萬與複利，單月金額、加總金額、年化兩組，年份連續。同一份格子年份一列接一列連著排；重跑回測後每格上下兩值（上每年重新 100 萬、下 100 萬複利滾存的單月已平倉金額，照賣出月份歸月、持有中未實現不算進每月），最右欄每年 100 萬與複利兩組都顯示加總金額（12 個月單月金額加總，萬）與年化（每年 100 萬分母每年重置 100 萬、複利分母 100 萬＋以前年度累計已平倉損益），標籤直接寫「加總／年化」，欄標題「加總金額・年化」。舊紀錄還沒有逐年真跑單月金額時，單月格子維持主回測已平倉金額＋損益率，最右欄先用同一份已平倉加總金額換兩種分母顯示兩組並明說，重跑後改真跑上下兩值。下方「每月獲利格子」含未實現口徑不變，其他數字與邏輯不動。"]],
   ["每月格子最右欄加總金額＋年化（版次 2026.12.23-42）","2026年12月23日",[
@@ -50570,44 +50774,6 @@ function bindContent(st){
       state.strategies.push(copy); state.activeId=copy.id;
       save(); renderAll();
       toast("已複製成「"+copy.name+"」，現在可以切換整張／零股");
-    });
-  });
-  /* 單利／複利分開按（King 定版）：先按單利跑，再按
-     複利跑；金額照逐年表輸入框，結果合併同一表 */
-  document.querySelectorAll("[data-yearly-run]").forEach(function(b){
-    b.addEventListener("click",function(){
-      var cur=active();
-      if(cur.oos){ toast("樣本外驗證策略參數已鎖定，不能跑逐年版"); return; }
-      if(ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
-          ui.autoOptLoop.running||ui.fixedSignal.running){
-        toast("回測或 AI 自動優化正在計算中，等它完成後再跑"); return;
-      }
-      var inp=document.querySelector("[data-yearly-capital]");
-      var amt=inp?Math.round(parseFloat(inp.value)):NaN;
-      if(isFinite(amt)&&amt>0) cur.params.yearlyCapital=amt;
-      cur.params.yearlyCapital=yearlyCapitalOf(cur.params);
-      cur.params.yearlyMode=
-        b.getAttribute("data-yearly-run")==="comp"
-          ?"comp":"fresh";
-      goalOf(cur).yearlyCapital=cur.params.yearlyCapital;
-      goalOf(cur).yearlyMode=cur.params.yearlyMode;
-      touch(); renderAll();
-      toast("正在跑"+(cur.params.yearlyMode==="comp"
-        ?"複利":"單利")+"（每年起始本金 "+
-        fmtNum(cur.params.yearlyCapital)+" 元）…");
-      runBacktestFlow(cur).then(function(html){
-        pushChat(cur,"bot",null,html);
-        touch(); renderAll();
-        var ym2=cur.backtestMeta&&
-          cur.backtestMeta.yearlyMillion;
-        toast(ym2&&ym2.rows&&ym2.rows.length
-          ?(ym2.mode==="both"
-            ?"單利＋複利都跑完了，合併顯示在逐年表"
-            :(ym2.mode==="comp"
-              ?"複利跑完了；單利按「先跑單利」補跑"
-              :"單利跑完了；複利按「再跑複利」補跑"))
-          :"逐年版沒有完成，原因寫在 AI 研究對話");
-      });
     });
   });
   document.querySelectorAll("[data-unit-rerun]").forEach(function(b){
