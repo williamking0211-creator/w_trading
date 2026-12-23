@@ -2670,7 +2670,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.23-33 預覽版，尚未推 GitHub；King 看過同意才推送" aria-label="版次 2026.12.23-33">2026.12.23-33</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.23-34 預覽版，尚未推 GitHub；King 看過同意才推送" aria-label="版次 2026.12.23-34">2026.12.23-34</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2702,7 +2702,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.23-33 預覽版，尚未推 GitHub；King 看過同意才推送" aria-label="版次 2026.12.23-33">2026.12.23-33</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.23-34 預覽版，尚未推 GitHub；King 看過同意才推送" aria-label="版次 2026.12.23-34">2026.12.23-34</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -9739,6 +9739,7 @@ function downloadDatabasesFromPrivate(opts){
       if(typeof loadCapitalDbMeta==="function") prep.push(loadCapitalDbMeta());
       if(typeof loadDirectorDbMeta==="function") prep.push(loadDirectorDbMeta());
       if(typeof loadDividendDbMeta==="function") prep.push(loadDividendDbMeta());
+      if(typeof loadCbDbMeta==="function") prep.push(loadCbDbMeta());
       if(typeof loadFundDb==="function") prep.push(loadFundDb());
       return Promise.all(prep).catch(function(){}).then(function(){
         var progress={done:0};
@@ -9767,6 +9768,11 @@ function downloadDatabasesFromPrivate(opts){
       reloads.push(loadDirectorDbMeta());
     if(typeof loadDividendDbMeta==="function")
       reloads.push(loadDividendDbMeta());
+    /* CB 以前漏在下載後重載清單外：手機下載到 CB 資料庫，
+       畫面與資料版本還停在舊的（沒匯入），CB擴廠條件
+       不重建、要重開頁面才出現（2026-12-23 全面檢查）。 */
+    if(typeof loadCbDbMeta==="function")
+      reloads.push(loadCbDbMeta());
     if(typeof loadFundDb==="function")
       reloads.push(loadFundDb());
     return Promise.all(reloads).then(function(){
@@ -9781,7 +9787,8 @@ function downloadDatabasesFromPrivate(opts){
           return {key:d.key,label:d.label,
             stockCount:d.stockCount,recordCount:d.recordCount}; })};
       ui.market={status:"waiting"}; ui.briefAi=null;
-      ui.tradePriceTried={};
+      ui.tradePriceTried={}; ui.paperPrices={};
+      if(typeof renderCbSummary==="function") renderCbSummary();
       renderAll();
       if(typeof renderPriceSummary==="function") renderPriceSummary();
       if(typeof extendSeedStrategiesToDb==="function")
@@ -13966,7 +13973,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.23-33";
+var APP_VERSION="2026.12.23-34";
 var LIVE_RELAY_FILE="wpro-live-quotes.json";
 var LIVE_REQUEST_FILE="wpro-live-request.json";
 var LIVE_RELAY_PUBLISH_MS=20000;
@@ -17449,13 +17456,29 @@ function optMemoryContextKey(baseConds,baseParams,goal,split,mode){
            baseParams.taxRate,baseParams.slippage],
     unit:[baseParams.unitMode||"lot",baseParams.oddShares||100],
     cap:goal.holdingsCap||30,
+    /* 資料指紋逐庫齊全（2026-12-23 全面檢查）：以前漏
+       現金股利／CB、也沒看各庫檔數，補匯股利／CB 或
+       基本面補齊更多檔時，已試／最佳記憶不換格，
+       缺資料時誤判無交易的組合永遠不重跑。 */
     data:[ui.priceDb?ui.priceDb.last:null,
           ui.priceDb?ui.priceDb.count:0,
+          ui.priceDb?ui.priceDb.basis:null,
+          ui.hist?ui.hist.count:0,
           ui.hist?ui.hist.revLast:null,
+          ui.chip?ui.chip.count:0,
           ui.chip?ui.chip.last:null,
-          ui.extra?ui.extra.last:null,
+          ui.extra?ui.extra.count:0,
+          ui.extra?ui.extra.finRows:0,
+          ui.extra?ui.extra.marginRows:0,
+          ui.extra?ui.extra.foreignRows:0,
           ui.capital?ui.capital.count:0,
-          ui.director?ui.director.parsedCount:0]
+          ui.director?ui.director.parsedCount:0,
+          ui.dividend?ui.dividend.count:0,
+          ui.dividend?ui.dividend.parsedCount:0,
+          ui.dividend?ui.dividend.latestAvail:null,
+          ui.cb?ui.cb.count:0,
+          ui.cb?ui.cb.rows:0,
+          ui.cb?ui.cb.latestAvail:null]
   };
   /* 停損不同（例如交代單筆最多賠 8%）的年化不可比：
      分開記憶格，不拿無停損的舊最佳版當門檻或基礎；
@@ -18433,9 +18456,20 @@ function optDbStamp(){
     return (db.count||0)+"@"+(db[atKey]||db.importedAt||
       db.updatedAt||"");
   }
-  return [part(ui.priceDb,"updatedAt"),part(ui.chip),
-    part(ui.hist),part(ui.extra),part(ui.capital),
-    part(ui.director),part(ui.dividend),part(ui.cb)].join("|");
+  function rows(db,keys){
+    db=db||{};
+    return keys.map(function(k){ return db[k]||0; }).join("/");
+  }
+  return [part(ui.priceDb,"updatedAt")+"/"+rows(ui.priceDb,
+      ["totalRows","lastMode"]),
+    part(ui.chip)+"/"+rows(ui.chip,["totalRows"]),
+    part(ui.hist)+"/"+rows(ui.hist,["revRows","valRows","finRows"]),
+    part(ui.extra)+"/"+rows(ui.extra,
+      ["finRows","marginRows","foreignRows"]),
+    part(ui.capital),part(ui.director)+"/"+
+      rows(ui.director,["parsedCount"]),
+    part(ui.dividend)+"/"+rows(ui.dividend,["rows","parsedCount"]),
+    part(ui.cb)+"/"+rows(ui.cb,["rows","expansionCount"])].join("|");
 }
 function optEvalCacheMap(){
   var stamp=optDbStamp();
@@ -18481,9 +18515,38 @@ function loadUniverseForOpt(need,onProgress){
     loadNeed[k]=!!(need[k]||
       (c.stamp===stamp&&c.need&&c.need[k]));
   });
-  var p=loadUniverseForOptFresh(loadNeed,onProgress);
+  var p=loadUniverseForOptFresh(loadNeed,onProgress)
+  .then(function(uni){
+    /* 摘要說有匯入、股票卻一檔都沒帶到該資料庫：多半是
+       同步下載換入中斷、摘要與紀錄不一致。重讀摘要再
+       載一次；仍帶不到就把帶到檔數留在 uni._attach，
+       無交易診斷明說是哪個資料庫讀不到，不假裝條件太嚴。 */
+    var attach=optAttachCounts(uni.stocks);
+    uni._attach=attach;
+    var missing=keys2.filter(function(k){
+      return loadNeed[k]&&ui[k]&&ui[k].count>0&&!attach[k]; });
+    if(!missing.length) return uni;
+    var reloads=[];
+    missing.forEach(function(k){
+      var fn={chip:loadChipDbMeta,hist:loadHistDbMeta,
+        extra:loadExtraDbMeta,capital:loadCapitalDbMeta,
+        director:loadDirectorDbMeta,
+        dividend:loadDividendDbMeta,cb:loadCbDbMeta}[k];
+      if(fn) reloads.push(fn().catch(function(){}));
+    });
+    return Promise.all(reloads).then(function(){
+      return loadUniverseForOptFresh(loadNeed,onProgress);
+    }).then(function(uni2){
+      uni2._attach=optAttachCounts(uni2.stocks);
+      return uni2;
+    });
+  });
   optUniverseCache={stamp:stamp,need:loadNeed,uni:null,promise:p};
   p.then(function(uni){
+    /* 這批股票的資料版本釘在資料上：尋優進行中途匯入
+       新資料，後面組合仍用同一批資料與同一版本跑完，
+       不一半舊資料一半新資料混著比。 */
+    uni._stamp=stamp;
     if(optUniverseCache.promise===p) optUniverseCache.uni=uni;
   },function(){
     if(optUniverseCache.promise===p)
@@ -18695,6 +18758,11 @@ function aiOptKeepFloor(st,split){
   if((k.splitDate||null)!==ALL_VALIDATION_SOURCE) return null;
   var last=(ui.priceDb&&ui.priceDb.last)||null;
   if(k.dataLast&&last&&k.dataLast!==last) return null;
+  /* 任一資料庫重新匯入／補載（不只股價最新日）後，
+     舊 KEEP 年化不可比，不拿來擋新尋優（組合還留著，
+     套用後用新資料重跑）。舊紀錄沒存資料版本時照舊
+     只看股價最新日，不無故作廢。 */
+  if(k.dataStamp&&k.dataStamp!==optDbStamp()) return null;
   return k.metrics.cagr;
 }
 /* 報告套用組（King 2026-12-23 定版統一）：門檻以報告
@@ -18825,6 +18893,8 @@ function aiOptKeepStaleText(st){
   var last=(ui.priceDb&&ui.priceDb.last)||null;
   if(k.dataLast&&last&&k.dataLast!==last)
     return "股價資料已更新，年化是當時資料跑出的，不拿舊年化當最低要求；組合還 KEEP 著，套用後用新資料重跑。";
+  if(k.dataStamp&&k.dataStamp!==optDbStamp())
+    return "資料庫已重新匯入／補載，年化是當時資料跑出的，不拿舊年化當最低要求；組合還 KEEP 著，套用後用新資料重跑。";
   return "";
 }
 function setAiOptKeep(st,row,info){
@@ -18866,6 +18936,7 @@ function setAiOptKeep(st,row,info){
     benchCagr:info.benchCagr!=null?info.benchCagr:null,
     splitDate:ALL_VALIDATION_SOURCE,
     dataLast:(ui.priceDb&&ui.priceDb.last)||null,
+    dataStamp:optDbStamp(),
     at:Date.now()};
   save();
   return st.aiOptKeep;
@@ -18909,6 +18980,7 @@ function recordAiOptRunHigh(st,row,info){
     contextKey:info.contextKey||null,
     splitDate:splitDate,
     dataLast:(ui.priceDb&&ui.priceDb.last)||null,
+    dataStamp:optDbStamp(),
     at:Date.now()};
   try{ save(); }catch(e){}
   return st.aiOptRunHigh;
@@ -18998,6 +19070,9 @@ function aiOptRunHighCardHTML(st,res,cand,candIdx,running){
     (cand.avgHoldDays!=null?Math.round(cand.avgHoldDays)+" 天":"—")+
     '</div>'+
     bestVersionDetailHTML(cand)+
+    ((cand.dataStamp&&cand.dataStamp!==optDbStamp())
+      ?'<div class="rh-note">資料庫已重新匯入／補載，這一組年化是當時資料跑出的；套用後會用新資料重跑，年化可能不同。</div>'
+      :"")+
     '<div class="rh-note">'+
     (isApplied
       ?'這一組已經套用在報告裡，差距 0；尋優再跑到更高的會換成新的一組。'
@@ -20190,7 +20265,9 @@ function runAiOptimizationOnce(st,direction,opts){
       if(!updateOptLiveDOM(st)) renderContent();
       return Promise.resolve(row);
     }
-    var key=row._sig;
+    /* 評估快取鍵含實際帶到檔數：資料修好帶到更多檔，
+       舊的無交易結果不沿用（2026-12-23 全面檢查）。 */
+    var key=row._sig+"|"+(optUni?optAuxFingerprint(optUni.stocks):"");
     if(cache[key]){
       var hit=cache[key];
       row.metrics=hit.metrics; row.equityLite=hit.equityLite||null;
@@ -20211,7 +20288,8 @@ function runAiOptimizationOnce(st,direction,opts){
     }
     return runBacktestCoreOpt({
       cfg:cfg, calendarStock:optUni.calendarStock, benchStock:optUni.bySymbol["0050"]||null,
-      universe:optUni,maskStamp:optDbStamp(),
+      universe:optUni,
+      maskStamp:(optUni&&optUni._stamp)||optDbStamp(),
       abortCagr:(!isBase&&validThresholdCagr!=null)
         ?validThresholdCagr:null,
       onProgress:function(text){
@@ -20979,6 +21057,19 @@ function cfgSignature(cfg){
     cfg.adamDays,cfg.adamBufferPct,cfg.adamInitStopPct];
   if(cfg.exitModel==="atrTrail")
     sigObj.exit2.push(cfg.atrTrailDays,cfg.atrTrailMultiple);
+  /* 以前漏進簽章的參數（2026-12-23 全面檢查）：排序漲幅
+     期間被同名 rank 鍵蓋掉、本益比／漲幅排名門檻與天數、
+     CB 天數、等權重都沒進簽章，改了參數還沿用舊結果／
+     已試記憶。只在非預設時加欄位，既有預設組合簽章
+     不變、已試不重置（同 exit3 做法）。 */
+  var sigExtra=[];
+  if(cfg.rankDays!==126) sigExtra.push("rd"+cfg.rankDays);
+  if(cfg.peRankPct!==50) sigExtra.push("pe"+cfg.peRankPct);
+  if(cfg.momRankDays!==60) sigExtra.push("md"+cfg.momRankDays);
+  if(cfg.momRankPct!==50) sigExtra.push("mp"+cfg.momRankPct);
+  if(cfg.cbWindowDays!==365) sigExtra.push("cb"+cfg.cbWindowDays);
+  if(cfg.equalWeight) sigExtra.push("eq1");
+  if(sigExtra.length) sigObj.x2=sigExtra;
   return JSON.stringify(sigObj);
 }
 function aiOptScore(metrics,avgHoldDays,goal){
@@ -21800,15 +21891,21 @@ function conditionFunnel(st,uni,conditions,params){
     });
   });
   return chain.then(function(){
+    var attach=optAttachCounts(uni.stocks);
+    var attachText=" 全市場 "+fmtNum(attach.total)+" 檔實際帶到："+
+      "歷史基本面 "+fmtNum(attach.hist)+" 檔（營收可用 "+
+      fmtNum(attach.histRev)+" 檔）、籌碼 "+fmtNum(attach.chip)+
+      " 檔、補充 "+fmtNum(attach.extra)+" 檔、現金股利 "+
+      fmtNum(attach.dividend)+" 檔、CB "+fmtNum(attach.cb)+" 檔。";
     var rated=results.filter(function(x){ return x.rate!=null; })
       .sort(function(a,b){ return a.rate-b.rate; });
-    if(!rated.length) return "";
+    if(!rated.length) return attachText;
     var low=rated.slice(0,3).map(function(x){
       return "「"+x.label+"」"+(x.rate*100).toFixed(1)+"%";
     }).join("、");
     var skipped=results.filter(function(x){ return x.rate==null&&x.note; })
       .map(function(x){ return "「"+x.label+"」"+x.note; }).join("、");
-    return " 逐條件單獨通過率最低的是："+low+
+    return attachText+" 逐條件單獨通過率最低的是："+low+
       "（全部條件同時符合才進場，通過率越低越卡；先放寬這幾個門檻或拿掉其中一兩個再跑）"+
       (skipped?"；未列入通過率："+skipped:"")+"。";
   }).catch(function(){ return ""; });
@@ -21833,7 +21930,7 @@ function optWorkerBootstrap(){
     return !!have&&["chip","hist","extra","capital","director",
       "dividend","cb"].every(function(k){ return !need[k]||have[k]; });
   }
-  function loadUni(need,summaries,stamp,progress){
+  function loadUni(need,summaries,stamp,progress,expected){
     if(summaries) uniCache.summaries=summaries;
     summaries=uniCache.summaries||{};
     if(uniCache.stamp===stamp&&covers(uniCache.need,need)){
@@ -21901,6 +21998,17 @@ function optWorkerBootstrap(){
           calSymbol=calPick?calPick.symbol:
             (stocks[0]&&stocks[0].symbol);
         }
+        /* 摘要說有匯入、背景卻一檔都沒帶到：丟回主執行緒
+           重載診斷，不在背景把條件全算成 0 通過。 */
+        if(expected){
+          var attach=optAttachCounts(stocks);
+          var miss=["chip","hist","extra","capital","director",
+            "dividend","cb"].filter(function(k){
+              return loadNeed[k]&&expected[k]>0&&!attach[k]; });
+          if(miss.length)
+            throw new Error("資料帶不到："+miss.join("、")+
+              "摘要有匯入但背景讀不到紀錄");
+        }
         return {stocks:stocks,bySymbol:bySymbol,
           calendarStock:bySymbol[calSymbol]};
       });
@@ -21925,7 +22033,8 @@ function optWorkerBootstrap(){
     };
     var uniPromise=msg.universe
       ?Promise.resolve(msg.universe)
-      :loadUni(msg.need||{},msg.summaries,msg.stamp,progress);
+      :loadUni(msg.need||{},msg.summaries,msg.stamp,progress,
+        msg.expected||null);
     uniPromise.then(function(uni){
       var bySymbol=uni.bySymbol||{};
       if(!uni.bySymbol) uni.stocks.forEach(function(x){
@@ -21966,13 +22075,13 @@ function buildOptWorkerCode(){
     "intToDateStr","intToUTCms","daysFromCivilInt",
     "diffDaysInt","openPriceDb","idbRequest","priceDbStore",
     "priceDbGet","priceDbKeys","openAuxDb","auxStore","auxGet",
-    "chipDbGet","histDbGet","extraDbGet","capitalDbGet",
+    "auxDbGetSymbol","chipDbGet","histDbGet","extraDbGet","capitalDbGet",
     "directorDbGet","dividendDbGet","cbDbGet","btDefinitions",
     "rebalanceIndices","rollingMaxClose","rollingMinClose",
     "revMapOf","splitFactorsOf","splitCumOf","splitAdjClose",
     "stockSignalSeries","benchLagAbortCheck",
     "abortNoteText","simulateBacktest","pickCalendarEntry",
-    "pickCalendarSymbol","optMaskStats","optAuxFingerprint",
+    "pickCalendarSymbol","optMaskStats","optAuxFingerprint","optAttachCounts",
     "optMaskKeyOf",
     "optMaskCfgFor","optScoreKeyOf","optScoreCfgFor",
     "optBuildMaskArray","optMaskEnsure","optScoreEnsure",
@@ -22051,6 +22160,9 @@ function ensureOptWorker(){
         optWorkerState.worker=null;
     };
     optWorkerState.worker=worker;
+    /* 新 Worker 沒有摘要快取：下次送出要重送摘要，
+       不然日曆股票挑法與股票名稱會跟主執行緒不同。 */
+    optWorkerState.summariesStamp=null;
     return worker;
   }catch(e){
     optWorkerState.failed=true;
@@ -22074,6 +22186,13 @@ function runBacktestCoreOpt(opts,need){
         cfg:cloneJSON(opts.cfg),
         abortCagr:(opts.abortCagr!=null?opts.abortCagr:null),
         maskStamp:stamp,stamp:stamp,need:need||{},
+        expected:{chip:(ui.chip&&ui.chip.count)||0,
+          hist:(ui.hist&&ui.hist.count)||0,
+          extra:(ui.extra&&ui.extra.count)||0,
+          capital:(ui.capital&&ui.capital.count)||0,
+          director:(ui.director&&ui.director.count)||0,
+          dividend:(ui.dividend&&ui.dividend.count)||0,
+          cb:(ui.cb&&ui.cb.count)||0},
         summaries:sendSummaries
           ?((ui.priceDb&&ui.priceDb.summaries)||null):null,
         calendarSymbol:opts.calendarStock
@@ -22087,7 +22206,7 @@ function runBacktestCoreOpt(opts,need){
     /* 背景基礎建設失敗（函式缺失／資料庫打不開／Worker
        錯誤）退回主執行緒重跑同一組；引擎本身的錯誤
        （期間太短等）照原樣回報，不重跑。 */
-    if(/is not defined|背景計算|indexedDB|IndexedDB|Worker|postMessage/i
+    if(/is not defined|背景計算|indexedDB|IndexedDB|Worker|postMessage|資料帶不到/i
         .test(msg)){
       optWorkerState.failed=true;
       optWorkerState.note="背景計算沒跑起來，已退回原本方式計算（切走畫面可能變慢，結果一樣）。";
@@ -23976,6 +24095,103 @@ function revMomMaskCacheSyntheticTest(){
 }
 window.__wproRevMomMaskCacheTest=revMomMaskCacheSyntheticTest;
 
+/* 合成測試（後台驗證用，不顯示在畫面）：2026-12-23
+   全面檢查快取補載重建——逐類資料補載指紋要變、已試
+   記憶指紋含股利／CB／各庫檔數、簽章分得出以前漏掉
+   的參數、KEEP 門檻在資料版本變了就不用舊年化、
+   工作階段舊結論會被失效。 */
+function cacheRebuildAuditSyntheticTest(){
+  var checks={};
+  var kinds=["chip","hist","extra","capital","director",
+    "dividend","cb"];
+  var fp0=optAuxFingerprint([{symbol:"1101"}]);
+  checks.fingerprintEachKind=kinds.every(function(k){
+    var stock={symbol:"1101"}; stock[k]={};
+    return optAuxFingerprint([stock])!==fp0; });
+  var saved={};
+  ["priceDb","hist","chip","extra","capital","director",
+   "dividend","cb"].forEach(function(k){ saved[k]=ui[k]; });
+  var savedDirFail=ui.optDirFail, savedCapacity=ui.optCapacity;
+  function restore(){
+    Object.keys(saved).forEach(function(k){ ui[k]=saved[k]; });
+    ui.optDirFail=savedDirFail; ui.optCapacity=savedCapacity;
+  }
+  try{
+    ui.priceDb={count:100,last:20261222,basis:"raw",
+      updatedAt:1,summaries:{}};
+    ui.hist={count:90,revLast:202611,importedAt:1};
+    ui.chip={count:80,last:20261222,importedAt:1};
+    ui.extra={count:70,finRows:100,marginRows:200,foreignRows:300,importedAt:1};
+    ui.capital={count:60,importedAt:1};
+    ui.director={count:50,parsedCount:50,importedAt:1};
+    ui.dividend={count:40,parsedCount:30,
+      latestAvail:20261201,importedAt:1};
+    ui.cb={count:20,rows:25,latestAvail:20261201,
+      importedAt:1};
+    var params=defaultParams();
+    var conds=[{id:"revMom",value:0}];
+    var key0=optMemoryContextKey(conds,params,null,null);
+    ui.dividend=Object.assign({},ui.dividend,{count:41});
+    checks.memoryDividend=optMemoryContextKey(
+      conds,params,null,null)!==key0;
+    ui.dividend=Object.assign({},ui.dividend,{count:40});
+    ui.cb=Object.assign({},ui.cb,{rows:26});
+    checks.memoryCb=optMemoryContextKey(
+      conds,params,null,null)!==key0;
+    ui.cb=Object.assign({},ui.cb,{rows:25});
+    ui.hist=Object.assign({},ui.hist,{count:91});
+    checks.memoryHistCount=optMemoryContextKey(
+      conds,params,null,null)!==key0;
+    ui.hist=Object.assign({},ui.hist,{count:90});
+    ui.chip=Object.assign({},ui.chip,{count:81});
+    checks.memoryChipCount=optMemoryContextKey(
+      conds,params,null,null)!==key0;
+    ui.chip=Object.assign({},ui.chip,{count:80});
+    checks.memorySameWhenSameData=optMemoryContextKey(
+      conds,params,null,null)===key0;
+    function sigOf(conds2,over){
+      var st={params:Object.assign(defaultParams(),over||{}),
+        research:{conditions:conds2,chat:[]}};
+      return cfgSignature(btConfig(st,
+        {conditions:conds2,params:st.params}));
+    }
+    var base=[{id:"breakout",value:20}];
+    checks.sigRankDays=sigOf(base,{rankDays:63})!==
+      sigOf(base,{rankDays:126});
+    checks.sigCbWindow=sigOf([{id:"cbExpand"}],
+      {cbWindowDays:180})!==sigOf([{id:"cbExpand"}],{});
+    checks.sigPeRank=sigOf([{id:"peRankLow",value:30}],{})!==
+      sigOf([{id:"peRankLow"}],{});
+    checks.sigMomRank=sigOf([{id:"momRankTop"}],
+      {momRankDays:30})!==sigOf([{id:"momRankTop"}],{})&&
+      sigOf([{id:"momRankTop",value:30}],{})!==
+      sigOf([{id:"momRankTop"}],{});
+    checks.sigEqualWeight=sigOf(base,
+      {weightMode:"equal",rebalance:"weekly"})!==
+      sigOf(base,{rebalance:"weekly"});
+    checks.sigDefaultStable=sigOf(base,{})===sigOf(base,{});
+    var stKeep={equity:[],params:defaultParams(),
+      research:{conditions:base,chat:[]},
+      aiOptKeep:{conditions:base,params:defaultParams(),
+        metrics:{cagr:0.3},splitDate:ALL_VALIDATION_SOURCE,
+        dataLast:20261222,dataStamp:"old-stamp"}};
+    checks.keepFloorOldStamp=
+      aiOptKeepFloor(stKeep,null)===null;
+    stKeep.aiOptKeep.dataStamp=optDbStamp();
+    checks.keepFloorNowStamp=
+      aiOptKeepFloor(stKeep,null)===0.3;
+    ui.optDirFail={x:"舊失敗"}; ui.optCapacity={amount:1};
+    invalidateSessionDataCaches();
+    checks.sessionInvalidated=
+      Object.keys(ui.optDirFail).length===0&&
+      ui.optCapacity===null;
+  }finally{ restore(); }
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]===true; });
+  return {ok:ok,checks:checks};
+}
+window.__wproCacheRebuildTest=cacheRebuildAuditSyntheticTest;
+
 function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var cfg=btConfig(st,{conditions:conditions,params:params});
   if(!cfg.used.length||cfg.skipped.length){
@@ -23988,7 +24204,7 @@ function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   if(cache&&cache[key]) return Promise.resolve(cache[key]);
   return runBacktestCoreOpt({
     cfg:cfg,calendarStock:uni.calendarStock,benchStock:uni.bySymbol["0050"]||null,
-    universe:uni,maskStamp:optDbStamp(),
+    universe:uni,maskStamp:(uni&&uni._stamp)||optDbStamp(),
     abortCagr:(runOpts&&runOpts.abortCagr!=null)?runOpts.abortCagr:null,
     onProgress:(runOpts&&runOpts.onProgress)||function(){},
     forEachStock:function(cb){
@@ -34027,6 +34243,20 @@ function priceDbClearAll(){
     });
   });
 }
+/* 任一資料庫匯入／同步下載／清除後，工作階段裡用舊資料
+   算出的診斷、容量、方向失敗與出場模型比較結果作廢，
+   下次顯示重算（2026-12-23 全面檢查：以前補載後這些
+   還停在舊資料結論，要重開頁面才更新）。尋優已試／
+   KEEP／最佳版不在這裡清，它們有自己的資料版本判定。 */
+function invalidateSessionDataCaches(){
+  ui.optDirFail={};
+  if(ui.optDiag) ui.optDiag.results={};
+  ui.optCapacity=null;
+  ui.optLuckCache=null;
+  if(ui.exitCompare&&!ui.exitCompare.running)
+    ui.exitCompare=null;
+  if(ui.optTry&&!ui.optTry.running) ui.optTry.result=null;
+}
 function refreshPriceDbState(meta){
   var symbols=(meta&&meta.symbols)||{};
   var codes=Object.keys(symbols);
@@ -34060,6 +34290,7 @@ function refreshPriceDbState(meta){
     /* 股價資料庫匯入／更新／清除後，舊對帳結果作廢，下次顯示重查 */
     ui.tradeRecon=null; ui.priceCheckCache={}; ui.priceCheckTried={};
     ui.tradeEst={}; ui.tradeEstTried={};
+    invalidateSessionDataCaches();
   }
   ui.priceDb={ status:codes.length?"ready":"empty", count:codes.length,
     basis:codes.length?((meta&&meta.basis==="raw")?"raw":"adjusted"):null,
@@ -36128,6 +36359,21 @@ function auxPut(name,stores,store,val){
 function auxGet(name,stores,store,key){
   return auxStore(name,stores,store,"readonly").then(function(s){ return idbRequest(s.get(key)); });
 }
+/* 輔助資料庫代號對照：有些匯入檔代號帶 .TW／.TWO 後綴，
+   股價庫是純代號時直接查會整批查不到、條件遮罩全算 0
+   通過（2026-12-23 King 營收月增無交易查修）。查不到
+   純代號就依序試後綴代號，不必重新匯入。 */
+function auxDbGetSymbol(name,symbol){
+  return auxGet(name,["stocks","meta"],"stocks",symbol)
+  .then(function(x){
+    if(x) return x;
+    return auxGet(name,["stocks","meta"],"stocks",symbol+".TW")
+    .then(function(y){
+      if(y) return y;
+      return auxGet(name,["stocks","meta"],"stocks",symbol+".TWO");
+    });
+  });
+}
 function auxClear(name,stores,storeNames){
   return openAuxDb(name,stores).then(function(db){
     return new Promise(function(resolve,reject){
@@ -36221,6 +36467,9 @@ function importFundFile(file){
         "。這是最新一期快照，只能做目前選股篩選，不能回測歷史。";
       renderFundSummary(); renderAll();
       toast("基本面資料庫匯入完成，共 "+fmtNum(ui.fund.count)+" 檔");
+      if(typeof autoDbSyncCheck==="function"&&
+         typeof syncConfigured==="function"&&syncConfigured())
+        setTimeout(function(){ autoDbSyncCheck("基本面快照匯入完成"); },300);
     });
   }).catch(function(e){
     ui.fundImport.busy=false;
@@ -36344,9 +36593,10 @@ function parseChipJSON(text){
     startDate:String(root["起始日"]||""), items:out };
 }
 function chipDbGet(symbol){
-  return auxGet(CHIP_DB_NAME,["stocks","meta"],"stocks",symbol);
+  return auxDbGetSymbol(CHIP_DB_NAME,symbol);
 }
 function refreshChipState(meta){
+  var prevAt=ui.chip&&ui.chip.importedAt;
   var symbols=(meta&&meta.symbols)||{};
   var codes=Object.keys(symbols);
   var totalRows=0, first=null, last=null, nonzeroRows=0, nonzeroKnown=false;
@@ -36362,6 +36612,7 @@ function refreshChipState(meta){
     nonzeroRows:nonzeroKnown?nonzeroRows:null,
     generated:(meta&&meta.generated)||"", startDate:(meta&&meta.startDate)||"",
     importedAt:(meta&&meta.updatedAt)||null, summaries:symbols };
+  if(prevAt!==ui.chip.importedAt) invalidateSessionDataCaches();
   return ui.chip;
 }
 function loadChipDbMeta(){
@@ -36464,6 +36715,9 @@ function importChipFiles(fileList){
     setChipImportProgress("",null);
     renderChipSummary(); renderAll();
     toast("籌碼資料庫匯入完成，共 "+fmtNum(c.count)+" 檔");
+    if(doneStocks>0&&typeof autoDbSyncCheck==="function"&&
+       typeof syncConfigured==="function"&&syncConfigured())
+      setTimeout(function(){ autoDbSyncCheck("籌碼匯入完成"); },300);
   }).catch(function(e){
     ui.chipImport.busy=false;
     ui.chipImport.msg="匯入失敗："+((e&&e.message)||"未知錯誤")+
@@ -36642,9 +36896,10 @@ function parseHistJSON(text){
     startDate:String(root["起始日"]||root.startDate||""), items:out };
 }
 function histDbGet(symbol){
-  return auxGet(HIST_DB_NAME,["stocks","meta"],"stocks",symbol);
+  return auxDbGetSymbol(HIST_DB_NAME,symbol);
 }
 function refreshHistState(meta){
+  var prevAt=ui.hist&&ui.hist.importedAt;
   var symbols=(meta&&meta.symbols)||{};
   var codes=Object.keys(symbols);
   var revRows=0,valRows=0,finRows=0,revFirst=null,revLast=null;
@@ -36661,6 +36916,7 @@ function refreshHistState(meta){
     startDate:(meta&&meta.startDate)||"",
     importedAt:(meta&&meta.updatedAt)||null, summaries:symbols,
     industries:(meta&&meta.industries)||{} };
+  if(prevAt!==ui.hist.importedAt) invalidateSessionDataCaches();
   return ui.hist;
 }
 function loadHistDbMeta(){
@@ -36764,6 +37020,9 @@ function importHistFiles(fileList){
     if(h.count) ensureMarketData(true);
     renderHistSummary(); renderAll();
     toast("歷史基本面資料庫匯入完成，共 "+fmtNum(h.count)+" 檔");
+    if(doneStocks>0&&typeof autoDbSyncCheck==="function"&&
+       typeof syncConfigured==="function"&&syncConfigured())
+      setTimeout(function(){ autoDbSyncCheck("歷史基本面匯入完成"); },300);
   }).catch(function(e){
     ui.histImport.busy=false;
     ui.histImport.msg="匯入失敗："+((e&&e.message)||"未知錯誤")+
@@ -37376,9 +37635,10 @@ function parseCbJSON(text){
     items:items, invalid:codes.length-items.length, diag:diag };
 }
 function cbDbGet(symbol){
-  return auxGet(CB_DB_NAME,["stocks","meta"],"stocks",symbol);
+  return auxDbGetSymbol(CB_DB_NAME,symbol);
 }
 function refreshCbState(meta){
+  var prevAt=ui.cb&&ui.cb.importedAt;
   var symbols=(meta&&meta.symbols)||{};
   var codes=Object.keys(symbols);
   var rows=0, expansion=0, latestAvail=null;
@@ -37392,6 +37652,7 @@ function refreshCbState(meta){
     rows:rows, expansionCount:expansion, latestAvail:latestAvail,
     generated:(meta&&meta.generated)||"",
     importedAt:(meta&&meta.updatedAt)||null, summaries:symbols };
+  if(prevAt!==ui.cb.importedAt) invalidateSessionDataCaches();
   return ui.cb;
 }
 function loadCbDbMeta(){
@@ -37417,18 +37678,19 @@ function cbStatusText(){
     (x.generated?"・產生日期 "+rocDateText(x.generated):"");
 }
 function extraDbGet(symbol){
-  return auxGet(EXTRA_DB_NAME,["stocks","meta"],"stocks",symbol);
+  return auxDbGetSymbol(EXTRA_DB_NAME,symbol);
 }
 function capitalDbGet(symbol){
-  return auxGet(CAPITAL_DB_NAME,["stocks","meta"],"stocks",symbol);
+  return auxDbGetSymbol(CAPITAL_DB_NAME,symbol);
 }
 function directorDbGet(symbol){
-  return auxGet(DIRECTOR_DB_NAME,["stocks","meta"],"stocks",symbol);
+  return auxDbGetSymbol(DIRECTOR_DB_NAME,symbol);
 }
 function dividendDbGet(symbol){
-  return auxGet(DIVIDEND_DB_NAME,["stocks","meta"],"stocks",symbol);
+  return auxDbGetSymbol(DIVIDEND_DB_NAME,symbol);
 }
 function refreshExtraState(meta){
+  var prevAt=ui.extra&&ui.extra.importedAt;
   var symbols=(meta&&meta.symbols)||{};
   var codes=Object.keys(symbols);
   var finRows=0,marginRows=0,foreignRows=0;
@@ -37442,17 +37704,21 @@ function refreshExtraState(meta){
     generated:(meta&&meta.generated)||"",
     startDate:(meta&&meta.startDate)||"",
     importedAt:(meta&&meta.updatedAt)||null, summaries:symbols };
+  if(prevAt!==ui.extra.importedAt) invalidateSessionDataCaches();
   return ui.extra;
 }
 function refreshCapitalState(meta){
+  var prevAt=ui.capital&&ui.capital.importedAt;
   var symbols=(meta&&meta.symbols)||{};
   var codes=Object.keys(symbols);
   ui.capital={ status:codes.length?"ready":"empty", count:codes.length,
     generated:(meta&&meta.generated)||"",
     importedAt:(meta&&meta.updatedAt)||null, summaries:symbols };
+  if(prevAt!==ui.capital.importedAt) invalidateSessionDataCaches();
   return ui.capital;
 }
 function refreshDirectorState(meta){
+  var prevAt=ui.director&&ui.director.importedAt;
   var symbols=(meta&&meta.symbols)||{};
   var codes=Object.keys(symbols);
   var parsed=0, heldCount=0, ratioCount=0, latestMonth="";
@@ -37467,9 +37733,11 @@ function refreshDirectorState(meta){
     latestMonth:latestMonth,
     generated:(meta&&meta.generated)||"",
     importedAt:(meta&&meta.updatedAt)||null, summaries:symbols };
+  if(prevAt!==ui.director.importedAt) invalidateSessionDataCaches();
   return ui.director;
 }
 function refreshDividendState(meta){
+  var prevAt=ui.dividend&&ui.dividend.importedAt;
   var symbols=(meta&&meta.symbols)||{};
   var codes=Object.keys(symbols);
   var rows=0, parsed=0, latestAvail=null;
@@ -37484,6 +37752,7 @@ function refreshDividendState(meta){
     rows:rows, parsedCount:parsed, latestAvail:latestAvail,
     generated:(meta&&meta.generated)||"",
     importedAt:(meta&&meta.updatedAt)||null, summaries:symbols };
+  if(prevAt!==ui.dividend.importedAt) invalidateSessionDataCaches();
   return ui.dividend;
 }
 function loadDividendDbMeta(){
@@ -40489,11 +40758,34 @@ function optAuxFingerprint(stocks){
   var kinds=["chip","hist","extra","capital","director",
     "dividend","cb"], counts={};
   kinds.forEach(function(k){ counts[k]=0; });
+  var histRev=0,histVal=0,histFin=0;
   (stocks||[]).forEach(function(s){
     if(!s) return;
     kinds.forEach(function(k){ if(s[k]) counts[k]++; });
+    /* 帶到紀錄但營收陣列是空的，一樣算不到營收條件：
+       可用檔數也要進指紋，補齊內容就重建遮罩。 */
+    if(s.hist){
+      if(s.hist.revYM&&s.hist.revYM.length>1) histRev++;
+      if(s.hist.valDates&&s.hist.valDates.length) histVal++;
+      if(s.hist.finDates&&s.hist.finDates.length) histFin++;
+    }
   });
-  return kinds.map(function(k){ return k+counts[k]; }).join(",");
+  return kinds.map(function(k){ return k+counts[k]; }).join(",")+
+    ",histRev"+histRev+",histVal"+histVal+",histFin"+histFin;
+}
+/* 全市場股票實際帶到各資料庫幾檔（診斷與異常判定共用） */
+function optAttachCounts(stocks){
+  var kinds=["chip","hist","extra","capital","director",
+    "dividend","cb"], counts={total:(stocks||[]).length};
+  kinds.forEach(function(k){ counts[k]=0; });
+  counts.histRev=0;
+  (stocks||[]).forEach(function(s){
+    if(!s) return;
+    kinds.forEach(function(k){ if(s[k]) counts[k]++; });
+    if(s.hist&&s.hist.revYM&&s.hist.revYM.length>1)
+      counts.histRev++;
+  });
+  return counts;
 }
 var optMaskCache={ctxKey:null,gridIdx:null,gridDates:null,
   stocks:null,masks:{},order:[],bytes:0,closeArr:null,
