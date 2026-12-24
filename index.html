@@ -2847,7 +2847,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-25（刪除小型股（≤100億）快照無歷史條件：條件庫、參數、AI 尋優與建議、聊天解析、回測引擎與說明文字全部移除，舊策略存檔若還選著會自動清掉該條件；大型股與董監快照擋下不變，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-25">2026.12.24-25</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-27（策略匯出分享與匯入鈕：匯出目前策略成分享檔傳給朋友，朋友按匯入策略選檔即建同條件同參數新策略；分享檔只含名稱、條件、參數、研究目標與程式碼，不含金鑰、持股、交易紀錄、淨值與資料庫；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-27">2026.12.24-27</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2879,7 +2879,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-25（刪除小型股（≤100億）快照無歷史條件：條件庫、參數、AI 尋優與建議、聊天解析、回測引擎與說明文字全部移除，舊策略存檔若還選著會自動清掉該條件；大型股與董監快照擋下不變，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-25">2026.12.24-25</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-27（策略匯出分享與匯入鈕：匯出目前策略成分享檔傳給朋友，朋友按匯入策略選檔即建同條件同參數新策略；分享檔只含名稱、條件、參數、研究目標與程式碼，不含金鑰、持股、交易紀錄、淨值與資料庫；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-27">2026.12.24-27</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -2910,6 +2910,13 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
         <button type="button" class="btn" id="dupBtn" title="複製這支策略">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="8" r="2.6"/><path d="M6 8.6v6.8M18 10.6c0 4-5 3.4-8.4 5"/></svg><span>複製策略</span>
         </button>
+        <button type="button" class="btn" id="exportStrategyBtn" title="匯出目前策略成分享檔，傳給朋友匯入用同策略（不含金鑰、持股與資料庫）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5"/><path d="M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4"/></svg><span>匯出策略</span>
+        </button>
+        <button type="button" class="btn" id="importStrategyBtn" title="匯入朋友分享的策略檔，建立同條件同參數的新策略">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M4 19h16"/></svg><span>匯入策略</span>
+        </button>
+        <input type="file" id="importStrategyFile" accept=".json,application/json" hidden aria-label="選擇策略分享檔">
       </div>
     </header>
 
@@ -3698,10 +3705,92 @@ function freshScoreOfYearly(ym){
   return vals.reduce(function(a,v){ return a+v; },0)/
     vals.length;
 }
+/* 最差年下限／最大回撤上限自行輸入（King 2026-12-24
+   版次 -26）：單利尋優（條件組合單利＋AI 優化單利）
+   判定帶入回測，兩個都空白＝不限制。最差年填 -20
+   代表完整年度單利報酬最差那一年不可低於 -20%；
+   最大回撤填 30 代表單利逐年回撤最深不可超過 -30%。
+   違反的組單利平均再高也不換最佳、不留單利最佳；
+   原版基準照跑當搜尋基礎，但違反就不登記為最佳。 */
+function worstYearMinOf(goal){
+  var v=goal?goal.worstYearMin:null;
+  if(v===""||v==null) return null;
+  v=+v;
+  return isFinite(v)?v/100:null;
+}
+function maxDdCapOf(goal){
+  var v=goal?goal.maxDdCap:null;
+  if(v===""||v==null) return null;
+  v=+v;
+  return (isFinite(v)&&v>0)?v/100:null;
+}
+function freshGateViolation(metrics,goal){
+  if(!metrics) return "";
+  var wMin=worstYearMinOf(goal), ddCap=maxDdCapOf(goal);
+  var parts=[];
+  if(wMin!=null&&metrics.worstYearRet!=null&&
+     metrics.worstYearRet<wMin-1e-9)
+    parts.push("最差一年 "+fmtPct(metrics.worstYearRet,1)+
+      " 低於你輸入的最差年下限 "+fmtPct(wMin,1));
+  if(ddCap!=null&&metrics.maxDD!=null&&
+     metrics.maxDD<-ddCap-1e-9)
+    parts.push("最大回撤 "+fmtPct(metrics.maxDD,1)+
+      " 超過你輸入的回撤上限 -"+(ddCap*100)+"%");
+  return parts.join("；");
+}
+function freshGateLabel(goal){
+  var wMin=worstYearMinOf(goal), ddCap=maxDdCapOf(goal);
+  var parts=[];
+  if(wMin!=null) parts.push("最差年不低於 "+fmtPct(wMin,1));
+  if(ddCap!=null) parts.push("最大回撤不超過 -"+(ddCap*100)+"%");
+  return parts.length?parts.join("、"):"";
+}
+function freshGateInputsHTML(st,idPrefix){
+  var goal=goalOf(st);
+  var wv=goal.worstYearMin==null?"":goal.worstYearMin;
+  var dv=goal.maxDdCap==null?"":goal.maxDdCap;
+  var inpStyle='width:110px;border:1px solid var(--line);'+
+    'border-radius:10px;padding:9px 11px;background:#fff;'+
+    'font-size:15px';
+  return '<div class="field"><span style="font-weight:600">'+
+    '單利挑穩定門檻（自行輸入，空白不限制）</span>'+
+    '<div style="display:flex;gap:14px;flex-wrap:wrap;'+
+    'margin-top:6px">'+
+    '<label for="'+idPrefix+'WorstYearMin">最差年下限 % '+
+    '<input type="number" step="1" id="'+idPrefix+
+    'WorstYearMin" data-fresh-gate="worstYearMin" value="'+
+    esc(wv)+'" placeholder="例如 -20" style="'+inpStyle+
+    '"></label>'+
+    '<label for="'+idPrefix+'MaxDdCap">最大回撤上限 % '+
+    '<input type="number" step="1" min="0" id="'+idPrefix+
+    'MaxDdCap" data-fresh-gate="maxDdCap" value="'+esc(dv)+
+    '" placeholder="例如 30" style="'+inpStyle+'"></label>'+
+    '</div><div class="help">輸入完按下方單利按鈕就帶入'+
+    '回測判定：單利平均高才換最佳，同時最差一年不可低於'+
+    '下限、最大回撤不可超過上限，違反的組平均再高也不換'+
+    '最佳。空白＝不限制那一項。兩個門檻條件組合單利與'+
+    'AI 優化單利共用，改了下一趟尋優照新門檻判定。</div></div>';
+}
+function syncFreshGateInputs(st){
+  if(!st||typeof document==="undefined") return;
+  var goal=goalOf(st), changed=false;
+  document.querySelectorAll("[data-fresh-gate]").forEach(
+    function(inp){
+      var k=inp.getAttribute("data-fresh-gate");
+      var v=String(inp.value==null?"":inp.value).trim();
+      var nv=v===""?"":parseFloat(v);
+      if(v!==""&&!isFinite(nv)) nv="";
+      if(goal[k]!==nv){ goal[k]=nv; changed=true; }
+    });
+  if(changed){ st.updatedAt=Date.now(); save(); }
+}
 function aiOptFreshBestOf(st){
   var k=st&&st.aiOptFreshBest;
   if(!(k&&Array.isArray(k.conditions)&&k.conditions.length&&
     k.freshAvg!=null&&isFinite(k.freshAvg))) return null;
+  /* 舊單利最佳違反現在輸入的最差年／回撤門檻就不留用 */
+  if(freshGateViolation({worstYearRet:k.worstYearRet,
+      maxDD:k.maxDD},goalOf(st))) return null;
   return k;
 }
 function recordAiOptFreshBest(st,row){
@@ -3709,6 +3798,7 @@ function recordAiOptFreshBest(st,row){
      row.status!=="done"||!row.metrics||
      row.metrics.cagr==null||!isFinite(row.metrics.cagr))
     return null;
+  if(freshGateViolation(row.metrics,goalOf(st))) return null;
   var prev=aiOptFreshBestOf(st);
   if(prev&&row.metrics.cagr<=prev.freshAvg+1e-9&&
      prev.baseKey===(row._freshBaseKey||null)) return prev;
@@ -3719,6 +3809,8 @@ function recordAiOptFreshBest(st,row){
     /* 2026.12.24-02：單利只跑單利，不存複利年化；
        複利按第二顆按鈕才真跑 */
     sharpe:row.metrics.sharpe,maxDD:row.metrics.maxDD,
+    worstYearRet:row.metrics.worstYearRet!=null
+      ?row.metrics.worstYearRet:null,
     avgHoldDays:row.avgHoldDays!=null?row.avgHoldDays:null,
     label:(row.group?row.group+"・":"")+(row.name||"單利組合"),
     baseKey:row._freshBaseKey||null,
@@ -3736,12 +3828,16 @@ function autoOptFreshBestOf(st){
   var k=st&&st.autoOptFreshBest;
   if(!(k&&Array.isArray(k.conditions)&&k.conditions.length&&
     k.freshAvg!=null&&isFinite(k.freshAvg))) return null;
+  if(freshGateViolation({worstYearRet:k.worstYearRet,
+      maxDD:k.maxDD},goalOf(st))) return null;
   return k;
 }
 function recordAutoOptFreshBest(st,version){
   if(!st||!version||!version.metrics||
      version.metrics.cagr==null||
      !isFinite(version.metrics.cagr)) return null;
+  if(freshGateViolation(version.metrics,goalOf(st)))
+    return null;
   var prev=autoOptFreshBestOf(st);
   if(prev&&version.metrics.cagr<=prev.freshAvg+1e-9)
     return prev;
@@ -3752,6 +3848,8 @@ function recordAutoOptFreshBest(st,version){
     freshAvg:version.metrics.cagr,
     sharpe:version.metrics.sharpe,
     maxDD:version.metrics.maxDD,
+    worstYearRet:version.metrics.worstYearRet!=null
+      ?version.metrics.worstYearRet:null,
     avgHoldDays:version.avgHoldDays!=null
       ?version.avgHoldDays:null,
     label:version.label||"單利優化最佳",
@@ -5575,7 +5673,9 @@ function renderSidebar(){
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>'+
     '<input type="search" id="mobileStrategySearch" placeholder="搜尋策略關鍵字" aria-label="搜尋策略關鍵字" autocomplete="off" value="'+esc(ui.strategySearch||"")+'">'+
     '</div>'+
-    '<button type="button" id="mobileNew" class="mstrat-new">＋ 新增策略</button></div>';
+    '<button type="button" id="mobileNew" class="mstrat-new">＋ 新增策略</button>'+
+    '<button type="button" id="mobileExportStrategy" class="mstrat-new">匯出目前策略（分享給朋友）</button>'+
+    '<button type="button" id="mobileImportStrategy" class="mstrat-new">匯入策略（朋友分享的策略檔）</button></div>';
   document.getElementById("strategyTitle").textContent=active().name;
   document.title=active().name+"｜W Pro 交易系統";
   document.querySelectorAll("[data-strategy]").forEach(function(el){
@@ -5596,6 +5696,10 @@ function renderSidebar(){
   });
   var mn=document.getElementById("mobileNew");
   if(mn) mn.addEventListener("click",addStrategy);
+  var mex=document.getElementById("mobileExportStrategy");
+  if(mex) mex.addEventListener("click",exportActiveStrategy);
+  var mim=document.getElementById("mobileImportStrategy");
+  if(mim) mim.addEventListener("click",pickStrategyFile);
   bindStrategySearchInput(document.getElementById("strategySearch"));
   bindStrategySearchInput(document.getElementById("mobileStrategySearch"));
   applyStrategySearch();
@@ -8044,7 +8148,7 @@ function yearlyMillionChartHTML(ym,s){
   var rows=(ym.rows||[]).filter(function(r){
     return r.ret!=null||r.compRet!=null; });
   if(rows.length<2) return "";
-  var W=720,H=230,padL=54,padR=14,padT=18,padB=42;
+  var W=720,H=230,padL=54,padR=14,padT=18,padB=30;
   var vals=[];
   rows.forEach(function(r){
     if(r.ret!=null) vals.push(r.ret);
@@ -8102,7 +8206,7 @@ function yearlyMillionChartHTML(ym,s){
   var xlabels=rows.map(function(r,i){
     if(rows.length>14&&i%2===1&&i!==rows.length-1)
       return "";
-    return '<text x="'+xOf(i).toFixed(1)+'" y="'+(H-20)+
+    return '<text x="'+xOf(i).toFixed(1)+'" y="'+(H-8)+
       '" font-size="12" fill="#7a807a" text-anchor="middle">'+
       r.year+'</text>';
   }).join("");
@@ -8124,9 +8228,6 @@ function yearlyMillionChartHTML(ym,s){
     (wantFresh?line("ret",YM_COLORS.best.light,2.6,false):"")+
     (wantComp?dots("compRet",YM_COLORS.best.deep):"")+
     (wantFresh?dots("ret",YM_COLORS.best.light):"")+xlabels+
-    '<text x="'+((padL+W-padR)/2)+'" y="'+(H-4)+
-    '" font-size="12.5" font-weight="700" fill="#555b55" '+
-    'text-anchor="middle">橫軸：年份・縱軸：逐年報酬率（空心點不算進平均）</text>'+
     '</svg>';
 }
 /* 每月獲利格子合成一張表（King 2026-12-24 版次 -05）：
@@ -16902,6 +17003,7 @@ function aiHTML(st){
     '<textarea id="optInstruction" rows="3" placeholder="留空就由 AI 自己挑；寫了的條件會真的加進回測，例如：單筆最多賠8%、停利15%、持股20檔、每週換股、最多持有180天、回撤不能超過30%、加營收年增。下方會即時顯示解析出哪些條件，確認有套上再按開始。" aria-label="每回合交代 AI"'+(loop.running?" disabled":"")+'>'+esc(loop.instruction||"")+'</textarea>'+
     '<div id="optInstructionPreview" style="margin-top:8px" aria-live="polite">'+
     instructionPreviewHTML(loop.instruction||"")+'</div>'+
+    freshGateInputsHTML(st,"autoOpt")+
     '<div class="opt-controls">'+
     '<select class="opt-pill" id="optModel" aria-label="AI 模型"'+(loop.running?" disabled":"")+'>'+
       '<option value="local"'+(loop.model!=="gemini"?" selected":"")+'>✦ 本機貝氏＋遺傳引擎</option>'+
@@ -17191,6 +17293,7 @@ function defaultGoal(){
   return { direction:"", question:"", start:"2015-01-01", end:"",
     splitEnabled:false, allValidation:true,
     scoring:"綜合評分", avoidOverfit:true, targetCagr:20, maxDrawdown:40,
+    worstYearMin:"", maxDdCap:"",
     benchmark:"大盤", benchPrice:"收盤", capital:1000000,
     yearlyCapital:1000000, yearlyMode:"fresh", feeRate:0.1425,
     feeDiscount:6, taxRate:0.3,
@@ -21805,6 +21908,8 @@ function runAiOptimizationOnce(st,direction,opts){
      複利年化不同口徑，記憶／門檻／KEEP 全部與複利
      分開，不混比。 */
   var freshMode=opts.scoreMode==="fresh";
+  syncFreshGateInputs(st);
+  var freshGateText=freshMode?freshGateLabel(goal):"";
   if(direction&&!baseFixedFlow) goal.direction=direction;
   /* 給方向不用先套用、也不換基準（King 定版）：方向只引導
      挑哪一類組合；只有明寫預設版全名才換成該預設版基準，
@@ -21980,7 +22085,9 @@ function runAiOptimizationOnce(st,direction,opts){
      版：每次按都配對沒試過的新組合，年化高於上次最佳才算新
      最佳並存為下次基礎；沒高於就明說，再按接著試下一批。 */
   var memKey=optMemoryContextKey(baseConds,baseParams,goal,split)+
-    (freshMode?"|freshScore":"");
+    (freshMode?"|freshScore|gate:"+
+      (goal.worstYearMin==null?"":goal.worstYearMin)+"/"+
+      (goal.maxDdCap==null?"":goal.maxDdCap):"");
   if(dirRestrictions&&(dirRestrictions.fixedParams||
      dirRestrictions.maxDDCap!=null||dirRestrictions.minWinRate!=null))
     memKey=optHashText(memKey+"|fx|"+
@@ -21996,6 +22103,9 @@ function runAiOptimizationOnce(st,direction,opts){
      (fixedParamsMismatch(prevBest.params,dirRestrictions.fixedParams)||
       instructionGateViolation(prevBest.metrics,dirRestrictions)))
     prevBest=null;
+  if(freshMode&&prevBest&&
+     freshGateViolation(prevBest.metrics,goal))
+    prevBest=null; /* 上次最佳違反你輸入的門檻，不當基礎／門檻 */
   var prevBestCagr=prevBest?prevBest.metrics.cagr:null;
   bucket.runCount=(bucket.runCount||0)+1;
   var runNo=bucket.runCount;
@@ -22445,9 +22555,15 @@ function runAiOptimizationOnce(st,direction,opts){
       conditions:cloneCondList(baseConds),
       params:Object.assign({},baseParams)},true)
     .then(function(baseRow){
+      var baseGateV=freshMode
+        ?freshGateViolation(baseRow.metrics,goal):"";
+      if(baseGateV) baseRow.note=(baseRow.note?baseRow.note+"；":"")+
+        "原版基準"+baseGateV+
+        "，照跑當搜尋基礎，但不登記為單利最佳；要找符合門檻的組。";
       optMemoryRecord(st,bucket,triedSet,baseRow._sig,{
         conditions:baseRow.conditions,params:baseRow.params,
-        metrics:baseRow.status==="done"?baseRow.metrics:null,
+        metrics:(baseRow.status==="done"&&!baseGateV)
+          ?baseRow.metrics:null,
         equityLite:baseRow.equityLite||null,
         yearlyMillion:baseRow.yearlyMillion||null,
         status:baseRow.status,
@@ -22687,7 +22803,9 @@ function runAiOptimizationOnce(st,direction,opts){
             (thresholdCagr!=null
               ?"，目前最佳"+(freshMode?"單利平均":"年化")+" "+
                 fmtPct(thresholdCagr)+"，目標高於它":"")+
-            (freshMode?"。只跑單利、圖只畫單利曲線，複利先隱藏"
+            (freshMode?("。只跑單利、圖只畫單利曲線，複利先隱藏"+
+              (freshGateText?("；你輸入的門檻："+freshGateText+
+                "，違反的組平均再高也不換最佳"):""))
               :(validThresholdCagr!=null
               ?"。有效門檻年化 "+fmtPct(validThresholdCagr)+
                 "（以報告套用年化 "+
@@ -22737,7 +22855,8 @@ function runAiOptimizationOnce(st,direction,opts){
             /* 交代門檻是硬條件：違反回撤／勝率門檻的組先判，
                不登記為最佳（試過仍記錄、不重跑）。 */
             var gateV=instructionGateViolation(row.metrics,
-              dirRestrictions);
+              dirRestrictions)||(freshMode
+              ?freshGateViolation(row.metrics,goal):"");
             if(gateV) row.gated=true;
             /* 無效標記：無交易、提早結束、或年化低於或等於
                有效門檻，都是無效搜尋；可作搜尋踏腳石幫
@@ -22778,8 +22897,9 @@ function runAiOptimizationOnce(st,direction,opts){
             ui.aiOpt.results.triedTotal=bucket.tried.length;
             if(row.status==="done"&&row.metrics&&gateV){
               row.note=(row.note?row.note+"；":"")+
-                "年化 "+fmtPct(row.metrics.cagr)+" 但"+gateV+
-                "，依交代門檻不算新最佳、不 KEEP；這一組已記錄不重跑。";
+                (freshMode?"單利平均 ":"年化 ")+
+                fmtPct(row.metrics.cagr)+" 但"+gateV+
+                "，不算新最佳、不留單利最佳；這一組已記錄不重跑。";
             }else if(row.status==="done"&&row.metrics&&
                (wasThreshold==null||
                 row.metrics.cagr>wasThreshold+1e-9)){
@@ -22904,7 +23024,7 @@ function runAiOptimizationOnce(st,direction,opts){
     }
     var bestIdx=-1, bestScore=-Infinity;
     ui.aiOpt.results.rows.forEach(function(row,i){
-      if(row.sameAsBase||row.invalid) return;
+      if(row.sameAsBase||row.invalid||row.gated) return;
       if(row.status!=="done"||!row.metrics||row.metrics.sharpe==null) return;
       var dd=Math.abs(row.metrics.maxDD||0);
       var score=row.metrics.sharpe-dd;
@@ -22918,7 +23038,7 @@ function runAiOptimizationOnce(st,direction,opts){
     if(bestIdx>=0) ui.aiOpt.results.rows[bestIdx].best=true;
     var topIdx=-1;
     ui.aiOpt.results.rows.forEach(function(row,i){
-      if(row.sameAsBase||row.invalid) return;
+      if(row.sameAsBase||row.invalid||row.gated) return;
       if(row.status!=="done"||!row.metrics||row.metrics.cagr==null) return;
       if(topIdx<0||row.metrics.cagr>ui.aiOpt.results.rows[topIdx].metrics.cagr) topIdx=i;
     });
@@ -25715,7 +25835,8 @@ function atrTrailSyntheticTest(){
       checks.yearTicks=html.indexOf(">2015<")>=0&&
         html.indexOf(">2020<")>=0&&
         html.indexOf(">2026<")>=0&&
-        html.indexOf("橫軸：年份")>=0&&
+        html.indexOf("橫軸：年份")<0&&
+        html.indexOf("縱軸：報酬率")<0&&
         html.indexOf("live-chart-hit")>=0;
       var m=html.match(/data-live-probe="(lc\d+)"/);
       var data=m?liveChartProbes[m[1]]:null;
@@ -27673,6 +27794,56 @@ function priceTinyGuardSyntheticTest(){
 }
 window.__wproPriceTinyGuardTest=priceTinyGuardSyntheticTest;
 
+/* 合成測試（版次 -26）：最差年下限／最大回撤上限自行
+   輸入帶入判定——空白不限制、違反不登記單利最佳、
+   符合才登記、舊最佳違反新門檻不留用、兩處輸入框
+   都在、曲線圖軸字已刪。 */
+function worstYearDdGateSyntheticTest(){
+  var checks={};
+  checks.blankNoLimit=worstYearMinOf({worstYearMin:""})===null&&
+    maxDdCapOf({maxDdCap:""})===null&&
+    freshGateViolation({worstYearRet:-0.9,maxDD:-0.9},
+      {worstYearMin:"",maxDdCap:""})==="";
+  var goal={worstYearMin:-20,maxDdCap:30};
+  checks.worstViolates=/最差一年/.test(freshGateViolation(
+    {worstYearRet:-0.55,maxDD:-0.1},goal));
+  checks.ddViolates=/最大回撤/.test(freshGateViolation(
+    {worstYearRet:-0.1,maxDD:-0.45},goal));
+  checks.passOk=freshGateViolation(
+    {worstYearRet:-0.2,maxDD:-0.3},goal)==="";
+  var st={id:"gate-test",name:"門檻測試",params:{},
+    research:{conditions:[{id:"breakout"}],chat:[],
+      goal:{worstYearMin:-20,maxDdCap:30}}};
+  var badRow={status:"done",conditions:[{id:"breakout"}],
+    params:{},metrics:{cagr:0.5,freshScore:true,
+      worstYearRet:-0.55,maxDD:-0.45}};
+  checks.badNotRecorded=recordAiOptFreshBest(st,badRow)===null&&
+    !st.aiOptFreshBest;
+  var goodRow={status:"done",conditions:[{id:"breakout"}],
+    params:{},metrics:{cagr:0.3,freshScore:true,
+      worstYearRet:-0.1,maxDD:-0.2}};
+  var rec=recordAiOptFreshBest(st,goodRow);
+  checks.goodRecorded=!!rec&&rec.freshAvg===0.3&&
+    rec.worstYearRet===-0.1;
+  checks.badAutoNotRecorded=recordAutoOptFreshBest(st,
+    {conditions:[{id:"breakout"}],params:{},
+     metrics:{cagr:0.6,freshScore:true,worstYearRet:-0.6,
+       maxDD:-0.1}})==null&&!st.autoOptFreshBest;
+  st.research.goal.worstYearMin=-5;
+  checks.oldBestDropped=aiOptFreshBestOf(st)===null;
+  st.research.goal.worstYearMin=-20;
+  var html=freshGateInputsHTML(st,"t");
+  checks.inputsHtml=html.indexOf('data-fresh-gate="worstYearMin"')>=0&&
+    html.indexOf('data-fresh-gate="maxDdCap"')>=0&&
+    html.indexOf('value="-20"')>=0&&
+    html.indexOf('value="30"')>=0&&
+    html.indexOf("空白不限制")>=0;
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]===true; });
+  return {ok:ok,checks:checks};
+}
+window.__wproWorstYearDdGateTest=worstYearDdGateSyntheticTest;
+
 function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var cfg=btConfig(st,{conditions:conditions,params:params});
   if(!cfg.used.length||cfg.skipped.length){
@@ -28803,7 +28974,13 @@ function runAutoOptLoop(st,rounds,opts){
   }
   if(opts.onlyDirection){restrictions.allowed=[opts.onlyDirection];
     restrictions.notes.push("單獨研究「"+opts.onlyDirection+"」方向");}
+  syncFreshGateInputs(st);
   var goal=Object.assign({},goalOf(st));
+  var freshGateText=freshGateLabel(goal);
+  function gateViolationOf(metrics){
+    return instructionGateViolation(metrics,restrictions)||
+      freshGateViolation(metrics,goal);
+  }
   if(restrictions.mode){ goal.autoOptMode=restrictions.mode; goal.scoring=restrictions.mode; }
   var origConds=opts.baseConditions
     ?cloneCondList(opts.baseConditions)
@@ -28908,7 +29085,9 @@ function runAutoOptLoop(st,rounds,opts){
      不沿用舊複利年化挑參數或當門檻。 */
   var memKey=optMemoryContextKey(origConds,origParams,goal,splitCfg,
     (paramMode?"parameter-combination":"direction")+
-    "-fresh-score");
+    "-fresh-score|gate:"+
+    (goal.worstYearMin==null?"":goal.worstYearMin)+"/"+
+    (goal.maxDdCap==null?"":goal.maxDdCap));
   if(restrictions.fixedParams||restrictions.maxDDCap!=null||
      restrictions.minWinRate!=null)
     memKey=optHashText(memKey+"|fx|"+
@@ -28925,6 +29104,7 @@ function runAutoOptLoop(st,rounds,opts){
     instruction:instruction,model:model,branchTop:branchTop,onlyDirection:opts.onlyDirection||null,currentCategory:null,
     baseFixedFlow:!!opts.baseFixedFlow,paramMode:paramMode,
     scoreMode:"fresh",
+    freshGateText:freshGateText,
     fixedParams:restrictions.fixedParams||null,
     maxDDCap:restrictions.maxDDCap!=null?restrictions.maxDDCap:null,
     minCagr:restrictions.minCagr!=null?restrictions.minCagr:null,
@@ -29021,8 +29201,8 @@ function runAutoOptLoop(st,rounds,opts){
   if(prevBest&&fixedParamsMismatch(prevBest.params,
        restrictions.fixedParams))
     prevBest=null; /* 舊最佳版沒含交代條件，不可當基礎或門檻 */
-  if(prevBest&&instructionGateViolation(prevBest.metrics,restrictions))
-    prevBest=null; /* 舊最佳版過不了交代門檻，不可當基礎或門檻 */
+  if(prevBest&&gateViolationOf(prevBest.metrics))
+    prevBest=null; /* 舊最佳版過不了交代／最差年／回撤門檻，不可當基礎或門檻 */
   if(paramMode&&prevBest){
     var origIdSet={};
     origConds.forEach(function(c){ origIdSet[c.id]=true; });
@@ -29187,9 +29367,13 @@ function runAutoOptLoop(st,rounds,opts){
         var baseGenomeV={};
         condBlankEntries(origConds,origParams).forEach(
           function(e){ baseGenomeV[e.key]=e.value; });
+        var baseGateV=freshGateViolation(base.metrics,goal);
+        if(baseGateV) loop.note="原版基準"+baseGateV+
+          "，照跑當搜尋基礎，但不登記為單利最佳；要找符合你輸入門檻的組。";
         optMemoryRecord(st,bucket,tried,cfgSignature(base.cfg),{
           conditions:origConds,params:origParams,
-          metrics:base.metrics,avgHoldDays:base.avgHoldDays,
+          metrics:baseGateV?null:base.metrics,
+          avgHoldDays:base.avgHoldDays,
           equityLite:base.equityLite||null,
           yearlyMillion:base.yearlyMillion||null,
           status:"done",
@@ -29578,13 +29762,20 @@ function runAutoOptLoop(st,rounds,opts){
                         "・"+candidate.name}:null};
                   subResults.push(sub);
                   session.doneGroups=(session.doneGroups||1)+1;
+                  var candGateV=res.status==="done"
+                    ?gateViolationOf(res.metrics):"";
+                  if(candGateV) sub.note=(sub.note?sub.note+"；":"")+
+                    candGateV+"，不換最佳";
                   optMemoryRecord(st,bucket,tried,sig,{
                     conditions:candidate.conditions,
                     params:candidate.params,
-                    metrics:res.status==="done"?res.metrics:null,
+                    metrics:(res.status==="done"&&!candGateV)
+                      ?res.metrics:null,
+                    learnY:candGateV&&res.metrics
+                      ?res.metrics.cagr-0.5:null,
+                    status:candGateV?"gated":res.status,
                     equityLite:res.equityLite||null,
                     yearlyMillion:res.yearlyMillion||null,
-                    status:res.status,
                     avgHoldDays:res.avgHoldDays,
                     label:"第 "+roundNo+" 回合・"+picked.cat.name+
                       "・"+candidate.name},
@@ -29622,8 +29813,7 @@ function runAutoOptLoop(st,rounds,opts){
                   if(res.status==="done"&&res.metrics&&
                      res.metrics.cagr!=null&&
                      isFinite(res.metrics.cagr)&&
-                     !instructionGateViolation(res.metrics,
-                       restrictions)&&
+                     !gateViolationOf(res.metrics)&&
                      (session.runHighCagr==null||
                       res.metrics.cagr>session.runHighCagr))
                     session.runHighCagr=res.metrics.cagr;
@@ -29637,8 +29827,7 @@ function runAutoOptLoop(st,rounds,opts){
                      res.metrics.cagr!=null&&
                      isFinite(res.metrics.cagr)&&
                      res.yearlyMillion&&
-                     !instructionGateViolation(res.metrics,
-                       restrictions)&&
+                     !gateViolationOf(res.metrics)&&
                      (!session.runBest||!session.runBest.metrics||
                       session.runBest.metrics.cagr==null||
                       res.metrics.cagr>
@@ -29666,8 +29855,7 @@ function runAutoOptLoop(st,rounds,opts){
                   if(res.status==="done"&&res.metrics&&
                      res.metrics.cagr!=null&&
                      isFinite(res.metrics.cagr)&&
-                     !instructionGateViolation(res.metrics,
-                       restrictions)){
+                     !gateViolationOf(res.metrics)){
                     var gateNow=Math.max(
                       session.best&&session.best.metrics
                         ?session.best.metrics.cagr:-Infinity,
@@ -29732,8 +29920,8 @@ function runAutoOptLoop(st,rounds,opts){
                 var top=evaluated[0];
                 /* King 定版：單利平均高於上次最佳才算新最佳，
                    綜合評分只作參考顯示，不用評分換掉最佳版。 */
-                var gateViolation=instructionGateViolation(
-                  top.result.metrics,restrictions);
+                var gateViolation=gateViolationOf(
+                  top.result.metrics);
                 /* 超過紅框門檻才替換（King 2026-12-22）：
                    只贏這次最佳、沒贏目前使用中／KEEP／上次
                    最佳最高者，不換新最佳。 */
@@ -29800,7 +29988,7 @@ function runAutoOptLoop(st,rounds,opts){
                   note:gateViolation
                     ?"單利平均 "+fmtPct(top.result.metrics.cagr)+
                       " 但"+gateViolation+
-                      "，依交代門檻不留為最佳版；這一組已記錄不重跑，下一回合仍以目前最佳版為基礎挑新組合。"
+                      "，不留為最佳版；這一組已記錄不重跑，下一回合仍以目前最佳版為基礎挑新組合。"
                     :(kept
                     ?"單利平均 "+fmtPct(top.result.metrics.cagr)+
                       " 超過紅框門檻 "+fmtPct(thrGate)+
@@ -30497,7 +30685,7 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
       cagr:lineCagr,thrSame:!!sp.thrSame});
   });
   if(!lines.length) return "";
-  var W=720,H=248,padL=56,padR=12,padT=16,padB=50;
+  var W=720,H=248,padL=56,padR=12,padT=16,padB=34;
   /* 座標固定（King 2026-12-23：座標不要上下動，只要
      動線就好）：縱軸範圍尋優開始時依藍橘紅灰線定好，
      存進這一趟尋優的 scaleHolder（條件尋優是結果物件、
@@ -30807,8 +30995,8 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
     '<h4>'+esc(title)+'</h4>'+
     '<p class="live-note">'+(running?"目前正在回測區間：":"回測區間：")+
     esc(periodText)+(freshOnly
-      ?'・縱軸單利逐年報酬率（只畫單利曲線，複利曲線先隱藏；每點是一年，圖例寫完整年度平均）</p>'
-      :'・縱軸報酬率（深色線年化、淡色線單利逐年報酬（尋優為估算）；未滿1年以累計報酬顯示）</p>')+
+      ?'（只畫單利曲線，複利曲線先隱藏；每點是一年，圖例寫完整年度平均）</p>'
+      :'（深色線年化、淡色線單利逐年報酬（尋優為估算）；未滿1年以累計報酬顯示）</p>')+
     thrNote+visNote+
     '<div class="small live-legend">'+legend+'</div>'+
     '<div class="live-chart-wrap">'+
@@ -30831,10 +31019,6 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
           '<text x="'+(padL-8)+'" y="'+(gy+4.5).toFixed(1)+'" font-size="13" fill="#7a807a" '+
           'text-anchor="end">'+Math.round(v*100)+'%</text>';
       }
-      var cy=padT+(H-padT-padB)/2;
-      out+='<text x="17" y="'+cy+'" font-size="13.5" font-weight="700" fill="#555b55" '+
-        'text-anchor="middle" letter-spacing="2" transform="rotate(-90 17 '+cy+')">'+
-        '縱軸：報酬率</text>';
       return out;
     })()+
     lines.map(function(l){
@@ -30868,8 +31052,6 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
         ' points="'+ptsStr(l.pts)+'"/>'+dots;
     }).join("")+
     yearTicksHTML+
-    '<text x="'+((padL+W-padR)/2)+'" y="'+(H-6)+'" font-size="13.5" font-weight="700" '+
-    'fill="#555b55" text-anchor="middle">橫軸：年份（左邊較舊、右邊較新，點圖看該日各線數值）</text>'+
     '<g class="live-probe-g" style="display:none">'+
     '<line class="live-probe-line" y1="'+padT+'" y2="'+(H-padB)+
     '" stroke="#8a908a" stroke-width="1" stroke-dasharray="4 3"/>'+
@@ -36161,6 +36343,7 @@ function aiOptPanelHTML(st){
         ' aria-label="AI 組合最多 '+n+' 組">'+n+'組</label>';
     }).join("")+'</div>'+
      '<div class="help">目前勾選的最大組數是 <b>'+aiMaxCondsOf(goalOf(st))+'組</b>，AI 條件尋優就依這個上限跑：原條件整組固定不拿掉，AI 加入其他進場條件後進場總數不可超過 '+aiMaxCondsOf(goalOf(st))+' 個；<b>停損停利獨立搭配、不占組數上限、不限個數</b>，AI 可另外加入停損停利一起組合。原進場條件已達上限時不會再加進場條件（停損停利仍可加），也不會拿掉你選的條件。想只組到 4 組，就只勾 2組、3組、4組；想一直組到 10 組，就勾到 10組。</div></div>'+
+    freshGateInputsHTML(st,"aiOpt")+
     '<div class="gemini-actions">'+
     '<button type="button" class="btn primary" id="runAiOpt"'+
     ((running||ui.btRunning||ui.autoOptLoop.running)
@@ -36769,6 +36952,15 @@ document.addEventListener("click",function(e){
 });
 document.addEventListener("change",function(e){
   var st=active(); if(!st) return;
+  if(e.target.getAttribute&&
+     e.target.getAttribute("data-fresh-gate")){
+    syncFreshGateInputs(st);
+    var gl=freshGateLabel(goalOf(st));
+    toast(gl?("單利門檻已輸入："+gl+
+      "，按單利按鈕帶入回測判定，違反的組不換最佳")
+      :"單利門檻空白：最差年與最大回撤都不限制");
+    return;
+  }
   if(e.target.getAttribute&&e.target.getAttribute("data-ai-max-check")){
     var goal=goalOf(st);
     var checks=aiMaxCondChecksOf(goal);
@@ -53786,7 +53978,7 @@ function renderTabs(){
   var title=document.getElementById("strategyTitle");
   if(title) title.textContent=isStrategyTab(ui.tab)?active().name:moduleTitle(ui.tab);
   document.title=(isStrategyTab(ui.tab)?active().name:moduleTitle(ui.tab))+"｜W Pro 交易系統";
-  ["renameBtn","dupBtn","deleteBtn"].forEach(function(id){
+  ["renameBtn","dupBtn","deleteBtn","exportStrategyBtn","importStrategyBtn"].forEach(function(id){
     var el=document.getElementById(id);
     if(el) el.classList.toggle("hidden-nav", !isStrategyTab(ui.tab));
   });
@@ -54651,6 +54843,103 @@ document.getElementById("dupBtn").addEventListener("click",function(){
   state.strategies.push(copy); state.activeId=copy.id; save(); renderAll();
   toast("已複製策略");
 });
+/* 策略匯出分享／匯入（King 2026-12-24 版次 -27）：匯出目前
+   策略成分享檔傳給朋友，朋友按「匯入策略」選檔即建同條件
+   同參數新策略。分享檔白名單打包，只含名稱、條件、參數、
+   研究目標與程式碼；金鑰、持股、交易紀錄、淨值、回測紀錄
+   與資料庫一律不進分享檔。匯入同樣白名單驗證，未知條件
+   丟棄並明說，不把檔案裡其他欄位帶進策略。 */
+function sharePrimitive(v){
+  return v==null||typeof v==="string"||typeof v==="number"||
+    typeof v==="boolean";
+}
+function shareWhitelist(obj,defaults){
+  var out={};
+  if(!obj||typeof obj!=="object") return out;
+  Object.keys(defaults).forEach(function(k){
+    if(obj[k]!=null&&sharePrimitive(obj[k])) out[k]=obj[k];
+  });
+  return out;
+}
+function shareConditions(conds){
+  var out=[],dropped=0;
+  (Array.isArray(conds)?conds:[]).forEach(function(c){
+    if(!c||typeof c.id!=="string"||!condById(c.id)){ dropped++; return; }
+    var item={id:c.id};
+    Object.keys(c).forEach(function(k){
+      if(k!=="id"&&sharePrimitive(c[k])) item[k]=c[k];
+    });
+    out.push(item);
+  });
+  return {list:capEntryConditions(out),dropped:dropped};
+}
+function buildStrategyShare(st){
+  var r=researchOf(st);
+  return {
+    "格式":"W Pro 策略分享檔",
+    "版本":1,
+    "匯出時間":new Date().toISOString(),
+    "說明":"只含策略名稱、條件、參數、研究目標與程式碼；不含金鑰、持股、交易紀錄、淨值與資料庫。匯入後用自己的資料庫回測。",
+    "策略":{
+      "名稱":String(st.name||"未命名策略").slice(0,80),
+      "條件":shareConditions(r.conditions).list,
+      "參數":shareWhitelist(st.params,defaultParams()),
+      "研究目標":shareWhitelist(r.goal,defaultGoal()),
+      "程式碼":String(st.code||"").slice(0,200000)
+    }
+  };
+}
+function exportActiveStrategy(){
+  var st=active();
+  var blob=new Blob([JSON.stringify(buildStrategyShare(st),null,2)],
+    {type:"application/json;charset=utf-8"});
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="WPro策略_"+String(st.name||"未命名策略")
+    .replace(/[\\/:*?"<>|]/g,"_")+".json";
+  a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); },2000);
+  toast("已匯出「"+st.name+"」分享檔，傳給朋友按「匯入策略」選這個檔即可（不含金鑰、持股與資料庫）",4200);
+}
+function pickStrategyFile(){
+  var inp=document.getElementById("importStrategyFile");
+  if(inp){ inp.value=""; inp.click(); }
+}
+function importStrategyShare(data){
+  if(!data||typeof data!=="object"||data["格式"]!=="W Pro 策略分享檔"||
+     !data["策略"]||typeof data["策略"]!=="object")
+    throw new Error("這不是 W Pro 策略分享檔，請選朋友用「匯出策略」匯出的檔案。");
+  var src=data["策略"];
+  var conds=shareConditions(src["條件"]);
+  var st=newStrategy(uniqueStrategyName(
+    String(src["名稱"]||"匯入的策略").slice(0,80)||"匯入的策略"));
+  st.params=Object.assign(defaultParams(),
+    shareWhitelist(src["參數"],defaultParams()));
+  st.research={conditions:conds.list,chat:[],
+    goal:Object.assign(defaultGoal(),
+      shareWhitelist(src["研究目標"],defaultGoal()))};
+  st.code=String(src["程式碼"]||"").slice(0,200000)||defaultCode();
+  st.source="匯入分享策略檔（同條件同參數，績效用自己的資料庫回測）";
+  st.creationFlow={kind:"wpro",startedAt:Date.now()};
+  finishNewStrategy(st,"research",
+    "已匯入「"+st.name+"」：條件 "+conds.list.length+" 個已帶入"+
+    (conds.dropped?"，未知條件 "+conds.dropped+" 個已丟棄":"")+
+    "。先確認自己的資料庫已匯入，再試跑回測看績效");
+}
+document.getElementById("exportStrategyBtn")
+  .addEventListener("click",exportActiveStrategy);
+document.getElementById("importStrategyBtn")
+  .addEventListener("click",pickStrategyFile);
+document.getElementById("importStrategyFile")
+  .addEventListener("change",function(e){
+    var file=e.target.files&&e.target.files[0];
+    if(!file) return;
+    file.text().then(function(text){
+      importStrategyShare(JSON.parse(text));
+    }).catch(function(err){
+      toast("匯入策略失敗："+((err&&err.message)||"檔案讀不出來"),4200);
+    });
+  });
 var deleteArmed=false, deleteTimer=null;
 document.getElementById("deleteBtn").addEventListener("click",function(){
   var st=active(), btn=this;
