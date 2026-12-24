@@ -2787,7 +2787,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-15（持股上限修正：等權重不再全部符合檔全買，照排序取前設定檔數檔、持股不超過上限，單利／複利／尋優／AI優化同一上限；交易明細全部展開每頁50筆、點熱力圖月份金額直接篩選該月清單可解除、單複口徑標明；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-15">2026.12.24-15</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-16（單利尋優即時曲線修正：回測中紫線逐年算完一年就出現更新、第一組未跑完先畫報告套用橘線＋紫線、進度寫明載入／建遮罩已算檔數、組數時間即時跳動；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-16">2026.12.24-16</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2819,7 +2819,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-15（持股上限修正：等權重不再全部符合檔全買，照排序取前設定檔數檔、持股不超過上限，單利／複利／尋優／AI優化同一上限；交易明細全部展開每頁50筆、點熱力圖月份金額直接篩選該月清單可解除、單複口徑標明；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-15">2026.12.24-15</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-16（單利尋優即時曲線修正：回測中紫線逐年算完一年就出現更新、第一組未跑完先畫報告套用橘線＋紫線、進度寫明載入／建遮罩已算檔數、組數時間即時跳動；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-16">2026.12.24-16</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -21378,11 +21378,14 @@ function aiOptProgressText(){
       " 組跑完就停"+triedTxt+elapsed;
   if(live.phase==="validating")
     return "尋優進行中・正在跑驗證期"+triedTxt+elapsed;
+  var detail=live.detail||ao.loadDetail||"";
   if(!current)
     return "尋優進行中・載入資料中"+
-      (live.loadDetail?"・"+live.loadDetail:"")+triedTxt+elapsed;
+      (detail?"・"+detail:"")+triedTxt+elapsed;
+  /* 正在跑哪一段要看得到（版次 -16：以前只剩組數與時間，
+     載入／建遮罩已算幾檔全被丟掉，跑兩分半像卡住） */
   return "尋優進行中・正在跑第 "+fmtNum(current)+" 組"+
-    triedTxt+elapsed;
+    (detail?"・"+detail:"")+triedTxt+elapsed;
 }
 function autoOptProgressText(){
   var loop=ui.autoOptLoop||{};
@@ -21862,12 +21865,14 @@ function runAiOptimizationOnce(st,direction,opts){
         if(!existRow&&r._sig===row._sig) existRow=r; });
       if(existRow) return Promise.resolve(existRow);
     }
+    row._running=true;
     ui.aiOpt.results.rows.push(row);
     if(ui.aiOpt.live) ui.aiOpt.live.current=
       ui.aiOpt.results.rows.filter(function(r){
         return !r.fromMemory; }).length;
     row.sourceSplitDate=ALL_VALIDATION_SOURCE;
     if(!cfg.used.length||cfg.skipped.length){
+      row._running=false;
       row.status="skipped"; row.invalid=true;
       row.note="整組跳過：有條件缺資料，不少跑條件冒充完整組合（"+
         cfg.skipped.map(function(x){
@@ -21897,6 +21902,7 @@ function runAiOptimizationOnce(st,direction,opts){
           "結果不重跑";
       else
         row.note=(row.note?row.note+"；":"")+"與前面組合有效條件相同，結果相同";
+      row._running=false;
       return Promise.resolve(row);
     }
     return runBacktestCoreOpt({
@@ -21912,7 +21918,28 @@ function runAiOptimizationOnce(st,direction,opts){
         ?validThresholdCagr:null,
       onProgress:function(text){
         ui.aiOpt.progress="條件組合優化："+text;
+        if(ui.aiOpt.live) ui.aiOpt.live.detail=text;
         updateOptProgressDOM(); },
+      /* 回測中紫線即時出現更新（版次 -16）：逐年算完一年
+         就存進這一列並重畫即時圖，紫線逐年長出來、圖例
+         平均照已算完整年度；整組跑完換正式逐年線。 */
+      onYearlyPartial:freshMode?function(ym){
+        row._partialYearly=ym;
+        var nowMs=Date.now();
+        if(row._lastPartialDraw&&
+            nowMs-row._lastPartialDraw<350){
+          if(!row._partialTimer)
+            row._partialTimer=setTimeout(function(){
+              row._partialTimer=null;
+              row._lastPartialDraw=Date.now();
+              if(row._running&&
+                  !updateOptLiveDOM(st)) renderContent();
+            },360);
+          return;
+        }
+        row._lastPartialDraw=nowMs;
+        if(!updateOptLiveDOM(st)) renderContent();
+      }:null,
       forEachStock:function(cb){
         var inner=Promise.resolve(), idx=0;
         optUni.stocks.forEach(function(stock){
@@ -21927,6 +21954,7 @@ function runAiOptimizationOnce(st,direction,opts){
         return Promise.resolve(optUni.bySymbol[sym]||null);
       }
     },optNeedForConditions(v.conditions)).then(function(result){
+      row._running=false; row._partialYearly=null;
       var m=computeMetrics(result.equity);
       row.equityLite=slimEquityRows(result.equity);
       row.yearlyMillion=slimYearlyMillion(
@@ -22014,6 +22042,7 @@ function runAiOptimizationOnce(st,direction,opts){
       }
       return row;
     }).catch(function(e){
+      row._running=false; row._partialYearly=null;
       row.status="skipped";
       row.note="跳過："+((e&&e.message)||"回測失敗");
       return row;
@@ -23887,6 +23916,9 @@ function optWorkerBootstrap(){
         yearlyMillion:msg.yearlyMillion||null,
         maskStamp:msg.maskStamp,abortCagr:msg.abortCagr,
         onProgress:progress,
+        onYearlyPartial:function(ym){
+          self.postMessage({type:"partial",id:msg.id,
+            yearlyMillion:ym}); },
         forEachStock:function(cb){
           var chain=Promise.resolve();
           uni.stocks.forEach(function(stock,idx){
@@ -23987,6 +24019,9 @@ function ensureOptWorker(){
       if(msg.type==="progress"){
         if(pending.onProgress)
           pending.onProgress(msg.text,msg.pct);
+      }else if(msg.type==="partial"){
+        if(pending.onPartial)
+          pending.onPartial(msg.yearlyMillion);
       }else if(msg.type==="result"){
         delete optWorkerState.pending[msg.id];
         pending.resolve(msg.result);
@@ -24028,7 +24063,8 @@ function runBacktestCoreOpt(opts,need){
   if(sendSummaries) optWorkerState.summariesStamp=stamp;
   return new Promise(function(resolve,reject){
     optWorkerState.pending[id]={resolve:resolve,reject:reject,
-      onProgress:opts.onProgress};
+      onProgress:opts.onProgress,
+      onPartial:opts.onYearlyPartial||null};
     try{
       worker.postMessage({type:"eval",id:id,
         cfg:cloneJSON(opts.cfg),
@@ -26491,6 +26527,33 @@ function yearlyMillionSyntheticTest(){
     freshChart.indexOf("深紅線")<0&&
     freshChart.indexOf("灰虛線")<0&&
     freshChart.indexOf("複利曲線先隱藏")>=0;
+  /* 2026.12.24-16：回測中紫線逐年即時出現、第一組未跑完
+     先畫橘線＋紫線、組數不把回測中算成已跑完 */
+  var partialRow={group:"排列組合",name:"回測中",status:"done",
+    _running:true,conditions:[],params:{},avgHoldDays:null,
+    metrics:null,_partialYearly:{capital:1000000,mode:"fresh",
+      rows:(ymFresh.rows||[]).slice(0,2)}};
+  var partialChart=aiOptLiveChartHTML(
+    {params:Object.assign(defaultParams(),{yearlyMode:"comp"}),
+     backtestMeta:{yearlyMillion:ymFresh}},
+    {scoreMode:"fresh",rows:[freshRow("原版",0.10),partialRow]},
+    true);
+  checks.freshPartialPurple=
+    partialChart.indexOf("淡紫線")>=0&&
+    partialChart.indexOf("已算 2 年")>=0&&
+    partialChart.indexOf("正在跑第 2 組")>=0&&
+    partialChart.indexOf("已跑完 <b>1 組</b>")>=0;
+  var earlyChart16=aiOptLiveChartHTML(
+    {params:defaultParams(),
+     backtestMeta:{yearlyMillion:ymFresh}},
+    {scoreMode:"fresh",
+     baseParams:{start:"2020-01-01",end:"2026-12-23"},
+     rows:[Object.assign({},partialRow,{group:"第一版"})]},
+    true);
+  checks.freshEarlyChart=
+    earlyChart16.indexOf("淡紫線")>=0&&
+    earlyChart16.indexOf("淡橘線")>=0&&
+    earlyChart16.indexOf("第一組回測中")>=0;
   var savedAo={running:ui.aiOpt.running,
     autoGoal:ui.aiOpt.autoGoal,
     compoundQueued:ui.aiOpt.compoundQueued,
@@ -29563,7 +29626,7 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
     /* 淡色線（King 2026-12-23 顏色定版）：每年 100 萬
        逐年報酬率逐年一點，不做年化換算；深色線是複利
        年化走勢，兩種同縱軸百分比並列 */
-    if(sp.yearlyRows&&sp.yearlyRows.length>=2){
+    if(sp.yearlyRows&&sp.yearlyRows.length>=1){
       var yPts=sp.yearlyRows.filter(function(r){
         return r.ret!=null&&isFinite(r.ret)&&r.endDate;
       }).map(function(r){
@@ -29572,7 +29635,7 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
       var yIn=yPts.filter(function(pt){
         var t=parseDate(pt.date).getTime();
         return t>=t0&&t<=t1; });
-      if(yIn.length>=2)
+      if(yIn.length>=1)
         lines.push({pts:yIn,color:sp.color,dash:false,
           label:sp.label,kind:sp.kind||"",yearly:true,
           metricLabel:sp.metricLabel||"每年平均",
@@ -30306,6 +30369,19 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
       row.yearlyMillion.rows.filter(function(r){
         return r.ret!=null&&r.endDate; }).length>=2);
   }
+  function partialRowsOf(row){
+    return (row&&row._partialYearly&&
+      Array.isArray(row._partialYearly.rows))
+      ?row._partialYearly.rows.filter(function(r){
+        return r.ret!=null&&r.endDate; }):[];
+  }
+  function partialAvgOf(row){
+    var full=partialRowsOf(row).filter(function(r){
+      return r.full; });
+    if(!full.length) return null;
+    return full.reduce(function(a,r){return a+r.ret;},0)/
+      full.length;
+  }
   var baseIdx=-1;
   rows.forEach(function(row,i){
     if(baseIdx<0&&((row.equityLite&&row.equityLite.length>=2)||
@@ -30317,11 +30393,69 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
        短期間尋優每組都跳過時，不可讓人以為在有效尋優 */
     var dN=0,nN=0,sN=0;
     rows.forEach(function(row){
-      if(row.fromMemory) return;
+      if(row.fromMemory||row._running) return;
       if(row.status==="done") dN++;
       else if(row.status==="notrade") nN++;
       else if(row.status==="skipped") sN++;
     });
+    /* 第一組還沒跑完先畫曲線（King 2026-12-24 版次 -16：
+       跑一分多鐘沒曲線圖）：報告套用單利橘線本來就有、
+       回測中紫線逐年算完一年出現一點，不等第一組整組
+       跑完才有圖；還沒算到第一年就先畫橘線並明說紫線
+       逐年出現。 */
+    if(running&&freshRes){
+      var earlySpecs=[],earlyBase=null;
+      var appliedYm=(st.backtestMeta&&
+        st.backtestMeta.yearlyMillion)||null;
+      var runRow=null;
+      rows.forEach(function(row){
+        if(row._running&&partialRowsOf(row).length)
+          runRow=row; });
+      function earlyPush(ym,color,kind,label){
+        var sp=yearlyLineSpec(ym,color,kind,label);
+        if(sp){ earlySpecs.push(sp);
+          var dates=sp.yearlyRows.filter(function(r){
+            return r.endDate; }).map(function(r){
+              return {date:r.endDate,value:1,bench:null}; });
+          if(dates.length&&(!earlyBase||
+              dates.length>earlyBase.length))
+            earlyBase=dates; }
+      }
+      if(appliedYm) earlyPush(appliedYm,
+        YM_COLORS.applied.light,"baseYearly",
+        "淡橘線：原版・每年"+
+        yearlyWanLabel(appliedYm.capital).replace(" ","")+
+        "單利");
+      if(runRow) earlyPush(runRow._partialYearly,
+        YM_COLORS.trial.light,"trialYearly",
+        "淡紫線：回測中・每年"+
+        yearlyWanLabel(runRow._partialYearly.capital)
+          .replace(" ","")+"單利（已算 "+
+        partialRowsOf(runRow).length+" 年）");
+      if(earlySpecs.length&&earlyBase&&earlyBase.length>=1){
+        if(earlyBase.length<2)
+          earlyBase=[{date:(res.baseParams&&
+              res.baseParams.start)||earlyBase[0].date,
+            value:1,bench:null},earlyBase[0]];
+        var earlyChart=liveEquityChartHTML(
+          '即時走勢圖（條件組合優化進行中）',"",earlySpecs,
+          earlyBase,'（驗證期）'+
+            fmtFullDate(earlyBase[0].date)+' 至 '+
+            fmtFullDate(earlyBase[earlyBase.length-1].date),
+          true,null,
+          {cagr:null,
+           trialCagr:runRow?partialAvgOf(runRow):null,
+           prevBestCagr:null,prevThrCagr:null},
+          res,true);
+        if(earlyChart) return earlyChart+
+          '<p class="small" style="margin:8px 0 0" role="status">'+
+          '第一組回測中：淡紫線每算完一年就多一點、即時更新'+
+          (runRow?'（已算 '+partialRowsOf(runRow).length+
+            ' 年）':'（還在選股／算第一年）')+
+          '；淡橘線是報告套用組單利。第一組跑完補上淡藍最佳線，'+
+          '之後每一組回測中都照樣逐年畫紫線。</p>';
+      }
+    }
     var allSkip=(dN===0&&(nN+sN)>0)
       ?'<p class="live-note" role="alert"><b>目前還沒有任何一組跑出'+(freshRes?"單利平均":"年化")+
        '（跑出結果 0 組・無交易 '+nN+' 組・跳過 '+sN+' 組），'+
@@ -30334,7 +30468,9 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
       '<h4>即時走勢圖（條件組合優化'+(running?'進行中':'')+'）</h4>'+
       allSkip+
       (running
-        ?'<p class="live-note">目前正在回測區間：'+
+        ?'<p class="live-note ai-opt-chart-progress" role="status">'+
+         esc(aiOptProgressText())+'</p>'+
+         '<p class="live-note">目前正在回測區間：'+
          (res&&res.baseParams&&res.baseParams.start
            ?esc('（驗證期）'+
              fmtFullDate(res.baseParams.start)+' 至 '+
@@ -30372,6 +30508,12 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
        :(row.equityLite&&row.equityLite.length>=2))
       trialIdx=i;
   });
+  /* 回測中這一組優先當紫線（版次 -16）：逐年 partial
+     即時畫，不再停在上一組整組期間不動 */
+  rows.forEach(function(row,i){
+    if(row._running&&partialRowsOf(row).length)
+      trialIdx=i;
+  });
   var base=rows[baseIdx],best=rows[bestIdx];
   var benchCagr=aiOptBenchCagr(res);
   if(benchCagr==null) benchCagr=benchCagrFromEquity(base.equityLite);
@@ -30395,7 +30537,7 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
     /* 尋優不跑單利（-44）：有真跑紀錄（報告套用組）用
        真值，其餘用複利逐年報酬估算單利並明標估算；
        只選複利時不畫單利淡線 */
-    if(yearlyModeOf(st.params)==="comp") return;
+    if(!freshRes&&yearlyModeOf(st.params)==="comp") return;
     var cap=ym?(ym.capital||1000000)
       :yearlyCapitalOf(st.params);
     var hasTrue=!!(ym&&Array.isArray(ym.rows)&&
@@ -30403,7 +30545,8 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
     var lbl=label.replace("每年 100 萬",
       yearlyFreshShort(cap)+(hasTrue?"單利":"單利估算"));
     var sp=yearlyLineSpec(ym,color,kind,lbl)||
-      yearlyEstimateSpec(equityRows,color,kind,lbl);
+      (freshRes?null
+        :yearlyEstimateSpec(equityRows,color,kind,lbl));
     if(sp) specs.push(sp); else ymMissing=true;
   }
   if(thr&&!merged&&thr.row&&
@@ -30459,8 +30602,13 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
      圖例「回測中」列由共用函式補上、目前高不消失。 */
   if(trialIdx>=0&&trialIdx!==bestIdx){
     var tr=rows[trialIdx];
-    pushYearly(tr.yearlyMillion,tr.equityLite,YM_COLORS.trial.light,
-      "trialYearly","淡紫線：回測中・每年 100 萬");
+    if(tr._running&&partialRowsOf(tr).length)
+      pushYearly(tr._partialYearly,null,YM_COLORS.trial.light,
+        "trialYearly","淡紫線：回測中・每年 100 萬（已算 "+
+        partialRowsOf(tr).length+" 年）");
+    else
+      pushYearly(tr.yearlyMillion,tr.equityLite,YM_COLORS.trial.light,
+        "trialYearly","淡紫線：回測中・每年 100 萬");
     if(!freshRes) specs.push({rows:tr.equityLite,
       color:YM_COLORS.trial.deep,dash:true,
       kind:"trial",label:"深紫線：回測中複利",
@@ -30481,9 +30629,10 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
   var periodText='（驗證期）'+
     fmtFullDate(baseRows[0].date)+' 至 '+
     fmtFullDate(baseRows[baseRows.length-1].date);
-  var doneN=0,notradeN=0,skipN=0;
+  var doneN=0,notradeN=0,skipN=0,runningN=0;
   rows.forEach(function(row){
     if(row.fromMemory) return;
+    if(row._running){ runningN++; return; }
     if(row.status==="done") doneN++;
     else if(row.status==="notrade") notradeN++;
     else if(row.status==="skipped") skipN++;
@@ -30494,6 +30643,7 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
     '這一趟累計已跑完 <b>'+(doneN+notradeN+skipN)+' 組</b>（跑出結果 '+
     doneN+' 組'+(notradeN?'・無交易 '+notradeN+' 組':"")+
     (skipN?'・跳過 '+skipN+' 組':"")+
+    (runningN?'・正在跑第 '+(doneN+notradeN+skipN+1)+' 組':"")+
     '）。'+(freshRes
       ?'單利組合：每一組只真跑逐年單利、以完整年度單利平均挑最佳，圖上只有單利曲線（淡藍最佳、淡紫回測中、淡橘原版、淡紅門檻），複利曲線先隱藏、不跑也不畫；確定參數後按「依單利組合跑複利」才跑複利（圖例寫完整年度平均）；淡紫線高於淡藍線就換目前最佳，超過紅框才換最佳。</p>'
       :'深色線是複利年化、淡色線是單利逐年報酬（尋優為估算，套用重跑報告才真算）（圖例寫完整年度平均）；深紫線高於深藍線就換目前最佳，超過紅框才換 KEEP。</p>')+
@@ -30529,7 +30679,8 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
     if(i!==baseIdx&&!row.fromMemory){
       lastTrialIdx=i;
       lastTrialCagr=(row.metrics&&row.metrics.cagr!=null)
-        ?row.metrics.cagr:null;
+        ?row.metrics.cagr
+        :(row._running?partialAvgOf(row):null);
     }
   });
   /* 回測中顏色跟「這一組之前的」最佳／門檻比（King
@@ -46470,7 +46621,11 @@ function optRankThresholds(kind,pct){
    平均，避免拿半年的數字跟整年比。 */
 function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
     seriesMap,cfg,bench,startIdx,endIdx,noTradeFast,lite,
-    mainEquity,mainTrades,sharedCache,mainMaxHoldings){
+    mainEquity,mainTrades,sharedCache,mainMaxHoldings,onYear){
+  /* 逐年即時回報（King 2026-12-24 版次 -16）：單利尋優
+     以前整組跑完才有逐年線，回測中紫線整組期間不出現／
+     不更新，跑一分多鐘沒曲線。現在每算完一年就把已算
+     逐年列（真算值、未算年份不編）回報，紫線逐年長出來。 */
   /* 每年起始本金可設定、單利／複利可切換（-44）：
      CAPITAL＝設定金額（預設 100 萬），MODE 只選一種就
      只跑那一種（單利不跑複利重跑、複利不跑逐年重跑） */
@@ -46600,6 +46755,12 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
     return out;
   }
   var rows=[];
+  function emitYear(){
+    if(onYear) try{ onYear({capital:CAPITAL,mode:MODE,
+      rows:rows.map(function(r){
+        return {year:r.year,ret:r.ret,compRet:r.compRet,
+          full:!!r.full,endDate:r.endDate}; })}); }catch(e){}
+  }
   for(var y=firstYear;y<=lastYear;y++){
     var yStartIdx=-1,yEndIdx=-1,prevEndIdx=-1;
     for(var i=0;i<=endIdx;i++){
@@ -46667,7 +46828,7 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
         if(wantComp) row.monthsClosed.comp=zeroMonths(y,
           calDates[cohortStartIdx],endDi);
       }
-      rows.push(row); continue;
+      rows.push(row); emitYear(); continue;
     }
     /* 只選複利（-44）：不跑逐年單利重跑，單利欄位留空 */
     if(!wantFresh){
@@ -46676,7 +46837,7 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
       row.sells=null; row.endHoldings=null; row.finalCash=null;
       row.skippedCashBuys=0; row.cashViolations=0;
       row.firstBuyDate=null;
-      rows.push(row); continue;
+      rows.push(row); emitYear(); continue;
     }
     var rebY=[],picksY={};
     if(cfg.rebalance==="daily"){
@@ -46717,7 +46878,7 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
           calDates[cohortStartIdx],endDi);
         if(row.monthsClosed) row.monthsClosed.fresh=
           zeroMonths(y,calDates[cohortStartIdx],endDi);
-        rows.push(row); continue;
+        rows.push(row); emitYear(); continue;
       }
     }
     if(!rebY.length){
@@ -46731,7 +46892,7 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
         calDates[cohortStartIdx],endDi);
       if(row.monthsClosed) row.monthsClosed.fresh=
         zeroMonths(y,calDates[cohortStartIdx],endDi);
-      rows.push(row); continue;
+      rows.push(row); emitYear(); continue;
     }
     var cfgY=Object.assign({},cfg,{capital:CAPITAL,
       start:intToDateStr(calDates[cohortStartIdx])});
@@ -46791,7 +46952,7 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
     if(row.monthsClosed)
       row.monthsClosed.fresh=
         closedMonthlyOf(simY.trades||[],eqY,y,CAPITAL);
-    rows.push(row);
+    rows.push(row); emitYear();
   }
   /* 單利跑完，再跑複利（King 定版）：起始本金連續跑
      完整段（與主回測同一名單），逐年補複利欄位 */
@@ -47279,7 +47440,7 @@ function runBacktestCore(opts){
             startIdx,endIdx,!!simOverride,
             opts.yearlyMillion==="lite"||freshOnly,
             sim?sim.equity:null,sim?sim.trades:null,simCache,
-            sim?sim.maxHoldings:null);
+            sim?sim.maxHoldings:null,opts.onYearlyPartial||null);
         }catch(e){
           yearlyMillion={v:1,capital:yearlyCapitalOf(cfg),
             mode:yearlyModeOf(cfg),rows:[],
@@ -52088,6 +52249,9 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+  ["單利尋優即時曲線：回測中紫線逐年出現更新（版次 2026.12.24-16）","2026年12月24日",[
+    "King 回報：單利尋優跑了一分多鐘、已跑 02:46 仍第 1 組，沒有曲線圖。查明根源：每一組要整組逐年跑完才有逐年線，回測中紫線整組期間不出現／停在上一組；第一組未跑完時圖區只有文字；進度列只剩組數與時間，載入全市場／建條件遮罩已算幾檔的細節被丟掉，看起來像卡住。",
+    "全部要改的地方一次補齊：逐年單利每算完一年就即時回報已算逐年列（真算值、未算年份不編），背景計算與主執行緒退回路徑都傳回畫面；回測中這一組優先當淡紫線，逐年多一點、圖例寫已算幾年與已算完整年度平均；第一組未跑完先畫報告套用組淡橘線＋回測中淡紫線，不等整組跑完才有圖；進度列寫明正在載入／建遮罩已算幾檔，組數與已跑時間每 0.5 秒跳動，圖下組數把回測中與已跑完分開計；參數選複利時單利尋優圖照樣畫單利線。數字與挑組口徑不變，紫線只是提早畫出已算年份。先給 King 看、未推 GitHub，其他地方不動。"]],
   ["每月報酬率與收益合成一張表：單利／複利各一行（版次 2026.12.24-05）","2026年12月24日",[
     "King 指定照截圖一格一格顯示：全部每月表地方一次補齊——「每月交易損益」與「每月獲利格子」兩張都改成每年單利一行、複利一行合成同一張表，左邊年份與算法徽章（單利淡藍、複利深藍，複利列左邊「初」是該年年初資產萬元），1 至 12 月每格只顯示金額（萬元），% 不顯示在每個月，只在最右欄顯示全年萬與報酬 %。紅漲綠跌，顏色深淺照金額大小，年份連續顯示。每月獲利格子舊的合在一起／分開兩圖切換拿掉，只留合成一張表。",
     "數字與口徑不動：每月交易損益只算已平倉、照賣出月份歸月；每月獲利含持有中未實現，兩邊數字不會一樣。只跑單利或只跑複利時顯示該一行，不編另一行；舊紀錄還沒有逐年真跑單月金額時，每月交易損益照樣單利／複利兩列：複利列照主回測每月金額、單利列照每年起始本金／該年年初資產比例換算並明說是換算，重跑回測後改兩列真跑金額。下方每月損益清單每月只顯示金額與筆數，% 只留全年。點月份看收益與明細、排序整年兩列一起搬。先給 King 看、未推 GitHub，其他地方不動。"]],
