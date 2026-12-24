@@ -515,6 +515,9 @@ code.inline{background:#f1f3f1;border-radius:6px;padding:1px 6px;font-size:13px}
 .ym-heat-grid .yh{justify-content:flex-start;font-size:13px;font-weight:700;color:#3f463f}
 .ym-heat-cell{border-radius:5px;font-size:11px;letter-spacing:-.4px;padding:5px 0;text-align:center;font-variant-numeric:tabular-nums;min-height:34px;color:#2c322c;white-space:nowrap;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1.25;font-weight:700;overflow:hidden}
 .ym-heat-cell.blank{background:transparent;color:var(--faint);font-weight:400}
+button.ym-heat-cell{border:none;font:inherit;cursor:pointer;width:100%}
+button.ym-heat-cell:hover{outline:2px solid rgba(28,30,28,.35);outline-offset:-2px}
+button.ym-heat-cell.sel{outline:2px solid var(--ink);outline-offset:-2px}
 .ym-heat-grid .mh-total,.ym-heat-year{background:#eef1ee;border-radius:6px}
 .ym-heat-grid .mh-total{justify-content:flex-end;padding-right:10px;font-weight:800;color:#3f463f;white-space:nowrap}
 .ym-heat-year{display:flex;flex-direction:row;align-items:baseline;justify-content:flex-end;gap:7px;font-size:13.5px;font-weight:800;padding:3px 10px 3px 8px;white-space:nowrap;line-height:1.3}
@@ -2784,7 +2787,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-14（現金檢查與交易明細口徑一致：等權重明細照實際買進股數金額顯示、不照整張1,000股重算，買賣價正常小數位；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-14">2026.12.24-14</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-15（持股上限修正：等權重不再全部符合檔全買，照排序取前設定檔數檔、持股不超過上限，單利／複利／尋優／AI優化同一上限；交易明細全部展開每頁50筆、點熱力圖月份金額直接篩選該月清單可解除、單複口徑標明；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-15">2026.12.24-15</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2816,7 +2819,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-14（現金檢查與交易明細口徑一致：等權重明細照實際買進股數金額顯示、不照整張1,000股重算，買賣價正常小數位；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-14">2026.12.24-14</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-15（持股上限修正：等權重不再全部符合檔全買，照排序取前設定檔數檔、持股不超過上限，單利／複利／尋優／AI優化同一上限；交易明細全部展開每頁50筆、點熱力圖月份金額直接篩選該月清單可解除、單複口徑標明；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-15">2026.12.24-15</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -3154,7 +3157,7 @@ function unitLabelOf(p){
     :"整張（1 張，1,000 股）";
 }
 function unitPhraseOf(p){ if(p&&p.weightMode==="equal")
-  return "等權重（全部符合檔平均分配）";
+  return "等權重（取前 "+((p&&p.holdingsCount)||10)+" 檔平均分配）";
   return "每訊號買 "+fmtNum(entrySharesOf(p))+" 股"; }
 function isFixedSharesMeta(meta){ return !!(meta&&meta.fixedShares); }
 /* 等權重紀錄判定（King 2026-12-24 版次 -14）：回測紀錄以
@@ -3690,8 +3693,10 @@ function defaultParams(){
     /* 買賣單位：lot＝整張 1,000 股（預設）、odd＝零股自訂股數 */
     unitMode:"lot", oddShares:100,
     /* 權重模式：fixed＝每訊號固定股數（King 定版預設）；
-       equal＝等權重，換股日全部符合檔平均分配總資產
-       （FinLab 同邏輯預設用，股數可為小數） */
+       equal＝等權重，換股日依排序取前 holdingsCount 檔
+       平均分配總資產（持股不超過 holdingsCount 上限，
+       King 2026-12-24 版次 -15 更正：以前全部符合檔全買、
+       持股衝到 170 檔；股數可為小數） */
     weightMode:"fixed", peRankPct:50, momRankDays:60,
     momRankPct:50, cbWindowDays:365,
     exitBelowQuarter:false, fourDigitOnly:false, minClose:0,
@@ -4180,7 +4185,7 @@ function loadState(){
   return { strategies:[first,second], activeId:second.id, sort:"annual", dismissedSeeds:{} };
 }
 var state = loadState();
-var ui = { tab:"report", scale:"linear", monthFilter:null, importType:"equity",
+var ui = { tab:"report", scale:"linear", monthFilter:null, monthFilterKind:null, importType:"equity",
   openChecks:{}, hoverIdx:null, savedNote:"", researchCat:"熱門", researchSel:null, chatDraft:"", pendingTab:null, geminiBusy:false, geminiVerified:false, geminiDetecting:false, geminiModels:null, geminiModelNotice:"",
   priceDb:{status:"loading",count:0,totalRows:0,first:null,last:null,has0050:false,updatedAt:null,summaries:{}},
   priceImport:{busy:false,text:"",pct:null,msg:""}, priceSearch:"", priceClearArmed:false,
@@ -5600,7 +5605,7 @@ function uniqueStrategyName(base){
   return base+" "+i;
 }
 function paramSummaryText(p,conds){
-  var parts=[p.weightMode==="equal"?"等權重全部符合檔"
+  var parts=[p.weightMode==="equal"?"等權重取前 "+(p.holdingsCount||10)+" 檔"
     :"持股 "+p.holdingsCount+" 檔",freqSwap(p.rebalance)+""];
   var exConds=exitCondsOf(conds);
   if(exConds.length){
@@ -5666,7 +5671,7 @@ function newStrategyExamplesHTML(){
      conditions:growthPresetConditions(),
      params:Object.assign(defaultParams(),growthPresetParams())},
     {id:"finlab",name:"營收強勢低本益比選股（FinLab 同邏輯）",
-     desc:"營收年增 >20%、本益比為正且全市場前50%低、近60交易日漲幅前50%、收盤 >10 元、每週換股、全部符合檔等權重、無停損。邏輯與 FinLab 那組相同，資料用你的 FinMind 歷史基本面與當時股價（月營收次月11日起可用），年化不會與 FinLab 數字完全相同。",
+     desc:"營收年增 >20%、本益比為正且全市場前50%低、近60交易日漲幅前50%、收盤 >10 元、每週換股、等權重取前 30 檔、無停損。邏輯與 FinLab 那組相同，資料用你的 FinMind 歷史基本面與當時股價（月營收次月11日起可用），年化不會與 FinLab 數字完全相同。",
      conditions:finlabPresetConditions(),
      params:Object.assign(defaultParams(),finlabPresetParams())},
     {id:"candidate",name:"未命名1最佳候選",
@@ -7438,7 +7443,8 @@ function monthlyHTML(st,m){
       for(var mo=1;mo<=12;mo++){
         var key=y+"-"+String(mo).padStart(2,"0");
         var a=amts.byKey[key];
-        var sel=(ui.monthFilter===key)?" sel":"";
+        var sel=(ui.monthFilter===key&&
+          (!ui.monthFilterKind||ui.monthFilterKind===spec.kind))?" sel":"";
         var v=(spec.values&&spec.values[mo-1]!=null)
           ?spec.values[mo-1]:null;
         if(!a&&v==null){
@@ -7461,9 +7467,10 @@ function monthlyHTML(st,m){
               (a.gain==null?"無法計算":
                 fmtSignedMoney(a.gain)+' 元')+
               '・'+fmtNum(a.count)+' 筆':'')+
-            '（持有中未實現不算進每月，點看主回測該月明細）';
+            '（持有中未實現不算進每月，點了直接篩選下方交易明細該月清單）';
           grid+='<button type="button" class="heat-cell'+sel+
-            '" data-month="'+key+'" data-mo="'+mo+'月" '+
+            '" data-month="'+key+'" data-kind="'+spec.kind+
+            '" data-mo="'+mo+'月" '+
             'data-sort-value="'+(v==null?"":v)+
             '" aria-label="'+esc(cellTitleTwo)+'" title="'+
             esc(cellTitleTwo)+'" style="background:'+
@@ -7503,7 +7510,7 @@ function monthlyHTML(st,m){
   });
   grid+="</div>";
   var monthlyGridHint=!showTwoGroups
-    ?'每月一格只顯示已平倉損益金額（萬元，照賣出月份歸月，持有中未實現不算進每月，賣出時才算），% 不顯示在每月，只在最右欄顯示全年萬與報酬 %。0.0＝該月沒有已平倉、損益 0，不是漏算。紅漲綠跌，顏色越深金額越大。點月份往下跳到該月收益，再點收益跳到該月交易明細。'
+    ?'每月一格只顯示已平倉損益金額（萬元，照賣出月份歸月，持有中未實現不算進每月，賣出時才算），% 不顯示在每月，只在最右欄顯示全年萬與報酬 %。0.0＝該月沒有已平倉、損益 0，不是漏算。紅漲綠跌，顏色越深金額越大。點月份金額直接篩選下方交易明細該月清單（已平倉照賣出月份），明細上方按「解除篩選回到全部」看全部。'
     :'每年單利一行、複利一行合在同一張熱力圖：1 至 12 月一格一格只顯示單月已平倉金額（萬元，照賣出月份歸月，持有中未實現不算進每月，賣出時才算），% 不顯示在每月，只在最右欄顯示全年萬（12 個月加總）與報酬 %。紅漲綠跌，顏色越深金額越大；複利列左邊「初」是該年年初資產（萬元）。'+
       (derivedCompTwo&&!derivedFreshTwo
         ?'單利列是逐年真跑（每年重置 '+yearlyWanLabel(capTwo)+'）；複利列照主回測每月已平倉金額（主回測就是起始本金連續滾存的複利版），所以複利格與下方該月損益卡的複利金額是同一數字。'
@@ -7512,7 +7519,7 @@ function monthlyHTML(st,m){
         :derivedFreshTwo&&derivedCompTwo
         ?'這份舊紀錄還沒有逐年真跑單月金額，複利列照主回測每月金額、單利列照比例換算，重跑回測後改真跑兩列，數字可能不同。'
         :'單利、複利兩列都是真跑金額。')+
-      '點月份往下跳到該月收益，再點收益跳到該月交易明細。年份連續顯示。下方「每月獲利格子」含持有中未實現，口徑不同，兩邊數字不會一樣。';
+      '點單利／複利月份金額直接篩選下方交易明細該月清單，明細口徑標明是複利主回測已平倉，與單利格不同口徑不可混比；按「解除篩選回到全部」看全部。年份連續顯示。下方「每月獲利格子」含持有中未實現，口徑不同，兩邊數字不會一樣。';
   /* 點選月份明細：未點選時先顯示最新月份 */
   var selKey=(ui.monthFilter&&amts.byKey[ui.monthFilter])?ui.monthFilter:amts.monthsList[amts.monthsList.length-1];
   var sa=amts.byKey[selKey], sp=selKey.split("-");
@@ -8183,13 +8190,21 @@ function yearlyMonthGridHTML(ym,st){
       for(var m=0;m<12;m++){
         var v=(valsOf(r,spec.key)||[])[m];
         v=(v==null?null:v);
+        var ymKey=r.year+"-"+String(m+1).padStart(2,"0");
+        var ymKind="ym-"+spec.key;
+        var ymSel=(ui.monthFilter===ymKey&&
+          ui.monthFilterKind===ymKind)?" sel":"";
         g+=v==null
           ?'<div class="ym-heat-cell blank" title="'+
             esc(titleOf(r,m,null,spec.key))+'">—</div>'
-          :'<div class="ym-heat-cell num" style="'+
-            cellStyle(r,spec.key,v)+'" title="'+
-            esc(titleOf(r,m,v,spec.key))+'">'+
-            fmtHeatAmount(v)+'</div>';
+          :'<button type="button" class="ym-heat-cell num'+ymSel+
+            '" data-month="'+ymKey+'" data-kind="'+ymKind+
+            '" style="'+cellStyle(r,spec.key,v)+'" title="'+
+            esc(titleOf(r,m,v,spec.key)+
+              "（含持有中未實現；點了篩選下方交易明細該月已平倉清單，口徑不同金額不會一樣）")+
+            '" aria-label="'+
+            esc(titleOf(r,m,v,spec.key)+"，點了篩選該月交易明細")+'">'+
+            fmtHeatAmount(v)+'</button>';
       }
       var ann=annualOf(r,spec.key);
       g+='<div class="ym-heat-year num" title="'+
@@ -8209,6 +8224,7 @@ function yearlyMonthGridHTML(ym,st){
     '（萬元），格子紅底賺、綠底賠，顏色越深該月獲利'+
     '絕對值越大；% 只在最右欄全年萬與報酬顯示，複利列'+
     '左邊「初」是該年年初資產（萬元），滑鼠停留看精確金額。'+
+    '點單利／複利月份格直接篩選下方交易明細該月已平倉清單（明細口徑標明，含未實現的格子金額與明細加總不會一樣），按「解除篩選回到全部」看全部。'+
     (derivedCompG&&!derivedFreshG
       ?'單利列是逐年真跑；複利列照主回測淨值逐月資產增減'+
        '（主回測就是起始本金連續滾存的複利版），不是另外重跑。'
@@ -8819,7 +8835,7 @@ function unitSettingHTML(id,showJump,st){
        不可再寫下方紀錄依每筆 1,000 股，與明細矛盾 */
     status='<span>目前是<b>等權重</b>紀錄：下方明細照每檔實際買進股數與金額顯示與加總（股數可為小數），不照整張 1,000 股重算；買進前檢查剩餘現金（含成本），未賣出持股不算可用資金，現金不足不可買。整張／零股設定只影響改回固定股數後重跑的回測。</span>';
   else if(!locked&&p.weightMode==="equal"&&!hasRecord)
-    status='<span>目前設定：<b>等權重（全部符合檔平均分配）</b>，下次跑回測照實際分配股數買進，買進前檢查剩餘現金（含成本），現金不足不可買。</span>';
+    status='<span>目前設定：<b>等權重（取前 '+(p.holdingsCount||10)+' 檔平均分配）</b>，下次跑回測照實際分配股數買進，持股不超過 '+(p.holdingsCount||10)+' 檔，買進前檢查剩餘現金（含成本），現金不足不可買。</span>';
   else if(locked)
     status='<span>這支是樣本外驗證範例，參數已鎖定不能切換；複製成自己的策略後，就能切換整張／零股。</span>'+
       '<button type="button" class="btn primary" data-unit-copy>複製成我的策略並切換</button>';
@@ -8909,11 +8925,31 @@ function tradesHTML(st){
   var sortDir=ui.tradeSortDir<0?-1:1;
   var curSort=TRADE_SORTS.filter(function(o){
     return o[0]===ui.tradeSort; })[0];
+  /* 篩選來源口徑（King 新增需求）：點單利格／複利格／
+     每月獲利格進來，明細上方標明來源與明細口徑。
+     明細逐筆是主回測（複利連續滾存）已平倉，照賣出月份
+     歸月；單利格與每月獲利格（含未實現）金額與明細
+     加總不同口徑，不可混比，明說不假裝對得起來。 */
+  var kindLabel={"fresh":"單利格","comp":"複利格","main":"每月損益",
+    "ym-fresh":"每月獲利單利格","ym-comp":"每月獲利複利格"}
+    [ui.monthFilterKind]||"";
+  var caliberNote="";
+  if(ui.monthFilter){
+    caliberNote=(kindLabel?"篩選來源：熱力圖"+kindLabel+"・":"")+
+      "明細口徑：複利主回測已平倉（照賣出月份歸月，持有中未實現不計入）"+
+      ((ui.monthFilterKind==="fresh"||ui.monthFilterKind==="ym-fresh")
+        ?"；單利格金額是每年重置本金的口徑，與明細加總不同口徑、不可混比":"")+
+      ((ui.monthFilterKind==="ym-fresh"||ui.monthFilterKind==="ym-comp")
+        ?"；每月獲利格含持有中未實現，與明細加總不會一樣":"");
+  }
   var filterNote="";
   if(ui.monthFilter){
     var parts=ui.monthFilter.split("-");
     filterNote='<span class="filter-chip">'+parts[0]+' 年 '+Number(parts[1])+' 月'+
-      '<button type="button" id="clearMonth" aria-label="清除月份篩選">✕</button></span>';
+      (kindLabel?"・"+kindLabel:"")+
+      '<button type="button" id="clearMonth" '+
+      'style="width:auto;height:auto;border-radius:999px;padding:4px 12px;font-weight:700;color:var(--ink)" '+
+      'aria-label="解除月份篩選，回到全部交易明細">解除篩選回到全部</button></span>';
   }
   /* 加總列：含分頁全部筆數逐筆相加；篩選月份時只含該月
      已平倉，與上方每月金額完全相等 */
@@ -8924,7 +8960,9 @@ function tradesHTML(st){
     ?(ui.monthFilter.replace("-"," 年 ")+" 月已平倉合計")
     :"全部合計（含持有中未實現）";
   var sumNote='<div class="trade-sum" aria-live="polite"><span>'+sumLabel+
-    '（'+fmtNum(pairs.length)+' 筆）</span>'+
+    '（'+fmtNum(pairs.length)+' 筆'+
+    (ui.monthFilter?"／全部 "+fmtNum(totalPairs)+" 筆":"")+'）</span>'+
+    (caliberNote?'<span class="trade-sum-eq">'+esc(caliberNote)+'</span>':"")+
     '<b class="num '+cls(sumBucket.gain)+'">'+
     (sumBucket.gain==null?"無法計算":fmtSignedMoney(sumBucket.gain)+' 元')+'</b>'+
     (sumBucket.missing>0?'<span class="trade-sum-eq">另有 '+
@@ -8932,7 +8970,9 @@ function tradesHTML(st){
     '</div>';
   var tradeLiveNote=reportLiveShortNote(st);
   var head='<section class="block" id="tradesBlock"><div class="block-head trade-head"><h2>交易紀錄'+
-    '<span class="trade-count">共 '+fmtNum(pairs.length)+' 筆</span></h2>'+
+    '<span class="trade-count">共 '+fmtNum(pairs.length)+' 筆'+
+    (ui.monthFilter?"（全部 "+fmtNum(totalPairs)+" 筆）":"")+
+    '</span></h2>'+
     (tradeLiveNote?'<span class="note">'+esc(tradeLiveNote)+'</span>':"")+
     filterNote+'</div>'+
     unitSettingHTML("unitSettingTrades",true,st)+sumNote+
@@ -9116,13 +9156,17 @@ function tradesHTML(st){
         amtHtml+'</div></div>';
   });
   var pager="";
-  if(totalPages>1){
+  if(totalPages>=1){
     var pageNums=[];
     for(var pi=1;pi<=totalPages;pi++){
       if(pi===1||pi===totalPages||Math.abs(pi-page)<=2) pageNums.push(pi);
       else if(pageNums[pageNums.length-1]!=="…") pageNums.push("…");
     }
     pager='<nav class="trade-pager" aria-label="交易紀錄分頁">'+
+      '<span class="pager-info">全部展開・每頁 50 筆・第 '+
+      fmtNum(page)+'／'+fmtNum(totalPages)+' 頁・第 '+
+      fmtNum(startIdx+1)+'–'+fmtNum(startIdx+shown.length)+
+      ' 筆，共 '+fmtNum(sorted.length)+' 筆（明細全部保留、不刪不切）</span>'+
       '<button type="button" data-trade-page="'+(page-1)+'"'+
       (page<=1?" disabled":"")+'>上一頁</button>'+
       pageNums.map(function(n){
@@ -9163,7 +9207,7 @@ function tradesHTML(st){
     (totalPages>1?'・第 '+fmtNum(startIdx+1)+'–'+
       fmtNum(startIdx+shown.length)+' 筆，共 '+fmtNum(sorted.length)+' 筆':"")+
     '</span></div>';
-  return head+oldNote+sortBar+'<div class="card pair-list">'+body+pager+'</div></section>';
+  return head+oldNote+sortBar+'<div class="card pair-list">'+pager+body+pager+'</div></section>';
 }
 
 
@@ -9281,7 +9325,7 @@ function rulesBarHTML(st){
   if(conds.length){
     plain="白話規則："+(p.rebalance==="daily"?"不定期（逐日訊號）：每個交易日收盤檢查條件，符合且有空位就進場，不等換股日，挑符合「":freqLabel(p.rebalance)+"選股，挑符合「")+conds.join("、")+
       "」的股票，"+(isEqualWeightRecord(st)
-        ?"全部符合檔"+unitPhraseOf(p)+"（照實際分配股數買進，起始本金現金池，買進前檢查剩餘現金含成本、未賣出不算可用，現金不足不可買）"
+        ?"依原本選股順序（"+originalSortLabel(r.conditions,p)+"）取前 "+p.holdingsCount+" 檔，"+unitPhraseOf(p)+"（照實際分配股數買進，持股不超過 "+p.holdingsCount+" 檔，起始本金現金池，買進前檢查剩餘現金含成本、未賣出不算可用，現金不足不可買）"
         :"依原本選股順序（"+originalSortLabel(r.conditions,p)+"）取前 "+p.holdingsCount+" 檔，"+unitPhraseOf(p)+"（"+(unitModeOf(p)==="odd"?"零股":"整張")+"，起始本金現金池，現金不足跳過）")+
       (p.fourDigitOnly?"，只買四碼普通股（排除 00／91 開頭）":"")+
       (p.minClose?"，收盤價要高於 "+p.minClose+" 元":"")+
@@ -9311,7 +9355,7 @@ function rulesBarHTML(st){
   if(isOldSizingMeta(meta)){
     full.push("每一次買進就是 1,000 股，買入金額＝1,000 股×買價，賣出淨損益＝（賣出價－買入價）×1,000 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢。舊紀錄已依此顯示，淨值曲線重跑回測後更新。");
   }else if(isEqualWeightRecord(st)){
-    full.push("換股方式："+freqSwap(p.rebalance)+"，全部符合檔等權重平均分配總資產（股數可為小數），續抱在換股日調回等權重、未入選全數賣出；先賣後買，買進前檢查剩餘現金（含成本）、未賣出持股不算可用資金，現金不足不可買。明細照實際買進股數與金額顯示，不照整張 1,000 股重算。用起始本金 "+fmtMoney(p.capital)+" 元現金池。");
+    full.push("換股方式："+freqSwap(p.rebalance)+"，依排序取前 "+p.holdingsCount+" 檔等權重平均分配總資產（股數可為小數，持股不超過 "+p.holdingsCount+" 檔），續抱在換股日調回等權重、未入選全數賣出；先賣後買，買進前檢查剩餘現金（含成本）、未賣出持股不算可用資金，現金不足不可買。明細照實際買進股數與金額顯示，不照整張 1,000 股重算。用起始本金 "+fmtMoney(p.capital)+" 元現金池。");
   }else if(conds.length||isFixedSharesMeta(meta)){
     full.push("換股方式："+freqSwap(p.rebalance)+"，目標持有 "+p.holdingsCount+
       " 檔；買賣單位是"+unitLabelOf(p)+"，每一次買進就是 "+fmtNum(entrySharesOf(p))+" 股，買入金額＝"+fmtNum(entrySharesOf(p))+" 股×買價，賣出淨損益＝（賣出價－買入價）×"+fmtNum(entrySharesOf(p))+" 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢。用起始本金 "+fmtMoney(p.capital)+
@@ -16574,11 +16618,11 @@ function aiHTML(st){
       unitSettingHTML("unitSettingOpt",false,st)+
       field("start","開始投資日期","date","","指定日期空手開始；留空表示用資料第一天。報告頁上方「從指定日期開始投資」同一設定")+
       field("end","回測結束日期","date","","留空表示用資料最後一天")+
-      field("holdingsCount","持股檔數（等權重時不設上限）","number","1")+
+      field("holdingsCount","持股檔數（上限，等權重也照此截斷）","number","1")+
       '<div class="field"><label for="param-weightMode">權重模式</label><select id="param-weightMode" data-param="weightMode">'+
-        [["fixed","每訊號固定股數（整張／零股）"],["equal","等權重（全部符合檔平均分配）"]].map(function(o){
+        [["fixed","每訊號固定股數（整張／零股）"],["equal","等權重（取前幾檔平均分配）"]].map(function(o){
           return '<option value="'+o[0]+'"'+((p.weightMode||"fixed")===o[0]?" selected":"")+'>'+o[1]+'</option>';
-        }).join("")+'</select><div class="help">等權重：換股日全部符合檔平均分配總資產、股數可為小數，持股檔數不設上限</div></div>'+
+        }).join("")+'</select><div class="help">等權重：換股日依排序取前（持股檔數）檔平均分配總資產、股數可為小數，持股不超過持股檔數上限</div></div>'+
       '<div class="field"><label for="param-rebalance">換股方式（獨立條件・'+(rebalanceLockedOf(p)?"已鎖定":"未鎖定")+'）</label><select id="param-rebalance" data-param="rebalance">'+
         [["daily","不定期（逐日訊號）"],["weekly","每週"],["monthly","每月"],["quarterly","每季"],["semiannual","每半年"],["annual","每年"]].map(function(o){
           return '<option value="'+o[0]+'"'+(p.rebalance===o[0]?" selected":"")+'>'+o[1]+'</option>';
@@ -18243,7 +18287,7 @@ function paramChipsHTML(st){
   if(p.revenueMomMin!=null && (p.revenueMomMin!==0||hasMom)) chips.push("營收月增 <b>&gt;"+p.revenueMomMin+"%</b>");
   if(p.volRatioMin||p.volRatioMax) chips.push("量比 <b>"+(p.volRatioMin||0)+"–"+(p.volRatioMax||"∞")+"</b>");
   if(p.weightMode==="equal"){
-    chips.push("<b>等權重</b>（全部符合檔平均分配）");
+    chips.push("<b>等權重</b>（取前 "+(p.holdingsCount||10)+" 檔平均分配）");
   }else{
     chips.push("持股 <b>"+p.holdingsCount+" 檔</b>");
     chips.push("每訊號買 <b>"+fmtNum(entrySharesOf(p))+" 股</b>（"+(unitModeOf(p)==="odd"?"零股":"整張")+"）");
@@ -18496,7 +18540,7 @@ function applyCandidatePreset(st,opts){
 }
 /* 營收強勢低本益比選股（King 2026-12-23 FinLab 同邏輯）：
    營收年增>20%、本益比為正且全市場前50%低、近60交易日
-   漲幅前50%、收盤>10、每週換股、全部符合檔等權重、無停損。
+   漲幅前50%、收盤>10、每週換股、等權重取前30檔（持股上限30）、無停損。
    邏輯與 FinLab 那組相同；資料用 King 自己的 FinMind 歷史
    基本面與當時股價，月營收次月 11 日起可用，成本照 W Pro
    參數（滑價設 0），所以年化不會與 FinLab 數字完全相同。 */
@@ -18505,7 +18549,7 @@ function finlabPresetConditions(){
           {id:"momRankTop",value:50}];
 }
 function finlabPresetParams(){
-  return { holdingsCount:30, rebalance:"weekly", /* 等權重不設檔數上限，此值不截斷 */
+  return { holdingsCount:30, rebalance:"weekly", /* 等權重也照此上限取前30檔（版次 -15） */
     revenueYoyMin:20, peRankPct:50, momRankDays:60, momRankPct:50,
     weightMode:"equal", stopLoss:0, stopLossNetCap:0, takeProfit:0,
     trailingStop:0, trailingArm:0, exitBelowQuarter:false,
@@ -25585,6 +25629,317 @@ function equalWeightCashSyntheticTest(){
     fixedPnl:pairF?pairF.pnl:null}};
 }
 window.__wproEqualWeightCashTest=equalWeightCashSyntheticTest;
+/* 合成測試（King 2026-12-24 版次 -15：持股上限 30 未被
+   遵守、持股 170 檔）：170 檔全部符合條件、holdingsCount
+   固定 30，逐路徑真跑回測驗證最多同時持有不超過 30 檔
+   ——等權重每週換股（串流舊路徑＋遮罩快路徑）、整張、
+   零股、逐日遞補、單利＋複利逐年、尋優單利 liteFresh、
+   尋優／AI 優化背景路徑 runBacktestCoreOpt；同時驗證
+   排序取前 30 名、每週賣舊買新、現金檢查不違規，以及
+   固定條件／固定參數／換股方式／持股檔數／每回合交代
+   硬條件不可被拿掉或改掉。 */
+function holdingsCapSyntheticTest(){
+  var dates=[],d=new Date(2018,0,1);
+  while(d<new Date(2022,0,1)){
+    if(d.getDay()!==0&&d.getDay()!==6)
+      dates.push(d.getFullYear()*10000+(d.getMonth()+1)*100+
+        d.getDate());
+    d.setDate(d.getDate()+1);
+  }
+  function mkStock(symbol,base,growth,phase){
+    var c=[],o=[],h=[],l=[],v=[];
+    dates.forEach(function(dt,i){
+      var price=base*Math.pow(1+growth,i/252)*
+        (1+0.03*Math.sin(i/23+phase));
+      c.push(price); o.push(price*0.999);
+      h.push(price*1.01); l.push(price*0.99);
+      v.push(2000000);
+    });
+    return {symbol:symbol,name:symbol,dates:dates.slice(),
+      c:c,o:o,h:h,l:l,v:v};
+  }
+  var stocks=[mkStock("0050",80,0.08,0)];
+  for(var i=0;i<170;i++)
+    stocks.push(mkStock(String(1101+i),20+i*0.1,
+      0.30+(i%50)*0.01,i*0.7));
+  var bySymbol={};
+  stocks.forEach(function(x){ bySymbol[x.symbol]=x; });
+  var uni={stocks:stocks,bySymbol:bySymbol,
+    calendarStock:bySymbol["1101"]};
+  function cfgFor(extra){
+    var params=Object.assign(defaultParams(),{
+      start:"2019-01-01",end:"2021-12-31",capital:10000000,
+      holdingsCount:30,rebalance:"weekly",rebalanceLocked:true,
+      weightMode:"equal",stopLoss:0,stopLossNetCap:0,
+      takeProfit:0,trailingStop:0},extra||{});
+    var st={params:params,
+      research:{conditions:[{id:"aboveQuarter"}],chat:[]}};
+    return btConfig(st,{conditions:st.research.conditions,
+      params:params});
+  }
+  function runCore(cfg,opts){
+    opts=opts||{};
+    return runBacktestCore({cfg:cfg,
+      calendarStock:uni.calendarStock,
+      benchStock:bySymbol["0050"],
+      universe:opts.universe?uni:null,
+      maskStamp:"holdings-cap-test",
+      yearlyMillion:opts.yearlyMillion||null,
+      forEachStock:function(cb){
+        var chain=Promise.resolve();
+        stocks.forEach(function(stock){
+          chain=chain.then(function(){ cb(stock); });
+        });
+        return chain;
+      },
+      getStock:function(sym){
+        return Promise.resolve(bySymbol[sym]||null); }});
+  }
+  function runOpt(cfg){
+    return runBacktestCoreOpt({cfg:cfg,
+      calendarStock:uni.calendarStock,
+      benchStock:bySymbol["0050"],universe:uni,
+      maskStamp:"holdings-cap-test",yearlyMillion:"liteFresh",
+      forEachStock:function(cb){
+        var chain=Promise.resolve();
+        stocks.forEach(function(stock){
+          chain=chain.then(function(){ cb(stock); });
+        });
+        return chain;
+      },
+      getStock:function(sym){
+        return Promise.resolve(bySymbol[sym]||null); }},{});
+  }
+  var checks={}, evidence={};
+  function capOk(res){
+    return res&&res.meta&&res.meta.holdingsCount===30&&
+      res.meta.maxHoldings!=null&&res.meta.maxHoldings<=30&&
+      res.meta.avgHoldings<=30&&res.holdings.length<=30&&
+      res.meta.cashCheck&&res.meta.cashCheck.violations===0;
+  }
+  /* 固定條件／交代硬條件（不跑回測先驗解析與擋下邏輯） */
+  var parsed=parseOptInstruction(
+    "最多30檔、每週換股、單筆最多賠8%");
+  var fx=parsed.fixedParams||{};
+  checks.instructionParsed=fx.holdingsCount===30&&
+    fx.rebalance==="weekly"&&fx.rebalanceLocked===true&&
+    fx.stopLoss===8&&fx.stopLossNetCap===8&&
+    !parsed.unparsed;
+  checks.fixedMismatchHoldings=
+    fixedParamsMismatch({holdingsCount:20,rebalance:"weekly",
+      stopLoss:8,stopLossNetCap:8},fx)==="holdingsCount";
+  checks.fixedMismatchRebalance=
+    fixedParamsMismatch({holdingsCount:30,rebalance:"monthly",
+      stopLoss:8,stopLossNetCap:8},fx)==="rebalance";
+  var base={conditions:[{id:"aboveQuarter"}],
+    params:Object.assign(defaultParams(),{holdingsCount:30,
+      rebalance:"weekly",rebalanceLocked:true})};
+  var restrictions={lockedCondIds:["aboveQuarter"],
+    fixedParams:fx,noHoldings:true};
+  checks.lockedCondRemovedBlocked=!optCandidateAllowed(
+    {conditions:[],params:Object.assign({},base.params,
+      {stopLoss:8,stopLossNetCap:8})},base,restrictions);
+  checks.fixedParamChangedBlocked=!optCandidateAllowed(
+    {conditions:[{id:"aboveQuarter"}],
+     params:Object.assign({},base.params,
+      {holdingsCount:20,stopLoss:8,stopLossNetCap:8})},
+    base,restrictions);
+  checks.compliantCandidateAllowed=optCandidateAllowed(
+    {conditions:[{id:"aboveQuarter"}],
+     params:Object.assign({},base.params,
+      {stopLoss:8,stopLossNetCap:8})},base,restrictions);
+  checks.rebalanceLockBlocked=!!candidateFixedViolation(
+    {conditions:[{id:"aboveQuarter"}],
+     params:{rebalance:"monthly"}},base.conditions,base.params);
+  evidence.fixedParams=fx;
+  return runCore(cfgFor()).then(function(eqSlow){
+    checks.equalWeeklyStreamingCap=capOk(eqSlow)&&
+      eqSlow.meta.maxHoldings===30;
+    checks.eligibleOverCap=eqSlow.meta.avgEligible>30;
+    var ranks=eqSlow.trades.filter(function(t){
+      return t.side==="buy"&&t.entryReason; }).map(function(t){
+      var m=String(t.entryReason).match(/第(\d+)名/);
+      return m?+m[1]:0; });
+    checks.rankTop30=ranks.length>0&&
+      Math.max.apply(null,ranks)<=30;
+    checks.weeklySellOldBuyNew=eqSlow.trades.some(function(t){
+      return t.side==="sell"&&
+        /換股未入選|等權重減碼/.test(t.reason||""); })&&
+      eqSlow.trades.filter(function(t){
+        return t.side==="buy"; }).length>30;
+    evidence.equalStreaming={maxHoldings:eqSlow.meta.maxHoldings,
+      holdings:eqSlow.holdings.length,
+      avgEligible:Math.round(eqSlow.meta.avgEligible*10)/10,
+      maxRank:ranks.length?Math.max.apply(null,ranks):null,
+      cashViolations:eqSlow.meta.cashCheck.violations};
+    return runCore(cfgFor(),{universe:true});
+  }).then(function(eqFast){
+    checks.equalWeeklyFastCap=capOk(eqFast)&&
+      eqFast.meta.maxHoldings===30;
+    evidence.equalFast={maxHoldings:eqFast.meta.maxHoldings,
+      holdings:eqFast.holdings.length,
+      cashViolations:eqFast.meta.cashCheck.violations};
+    return runCore(cfgFor({weightMode:"fixed",unitMode:"lot"}),
+      {universe:true});
+  }).then(function(lot){
+    checks.fixedLotCap=capOk(lot);
+    evidence.fixedLot={maxHoldings:lot.meta.maxHoldings,
+      holdings:lot.holdings.length,
+      cashViolations:lot.meta.cashCheck.violations};
+    return runCore(cfgFor({weightMode:"fixed",unitMode:"odd",
+      oddShares:100}),{universe:true});
+  }).then(function(odd){
+    checks.fixedOddCap=capOk(odd);
+    evidence.fixedOdd={maxHoldings:odd.meta.maxHoldings,
+      holdings:odd.holdings.length,
+      cashViolations:odd.meta.cashCheck.violations};
+    return runCore(cfgFor({weightMode:"fixed",
+      rebalance:"daily"}),{universe:true});
+  }).then(function(daily){
+    checks.dailyCap=capOk(daily);
+    evidence.daily={maxHoldings:daily.meta.maxHoldings,
+      holdings:daily.holdings.length,
+      cashViolations:daily.meta.cashCheck.violations};
+    return runCore(cfgFor({yearlyMode:"both"}),
+      {universe:true,yearlyMillion:true});
+  }).then(function(ymRes){
+    var ym=ymRes.meta.yearlyMillion||{};
+    var rows=ym.rows||[];
+    checks.equalWeeklyCapWithYearly=capOk(ymRes);
+    checks.singleYearCap=rows.length>0&&rows.every(function(r){
+      return r.maxHoldings==null||r.maxHoldings<=30; })&&
+      ym.freshStats&&ym.freshStats.maxHoldings<=30;
+    checks.compoundCap=ym.compMaxHoldings!=null&&
+      ym.compMaxHoldings<=30&&rows.every(function(r){
+        return r.compMaxHoldings==null||
+          r.compMaxHoldings<=30; });
+    evidence.yearly={maxHoldings:ymRes.meta.maxHoldings,
+      freshMax:ym.freshStats?ym.freshStats.maxHoldings:null,
+      compMax:ym.compMaxHoldings,
+      rowMax:rows.map(function(r){ return r.maxHoldings; })};
+    return runOpt(cfgFor());
+  }).then(function(opt){
+    checks.optLiteFreshCap=capOk(opt);
+    evidence.optLiteFresh={maxHoldings:opt.meta.maxHoldings,
+      cashViolations:opt.meta.cashCheck.violations};
+    checks.ok=Object.keys(checks).every(function(k){
+      return checks[k]===true; });
+    return {ok:checks.ok,checks:checks,evidence:evidence};
+  });
+}
+window.__wproHoldingsCapTest=holdingsCapSyntheticTest;
+/* 合成測試（King 新增需求：交易明細全部展開 50 筆一頁、
+   點熱力圖月份金額自動篩選該月清單、可解除篩選回到全部、
+   明細不刪不切、單複口徑標明）：130 筆已平倉（2026-01
+   賣 60、02 賣 40、03 賣 30）實跑 tradesHTML 分頁
+   50/50/30、篩 2026-01 單利格 50/10 與口徑標籤、解除後
+   回全部 130；熱力圖與每月獲利格都是可點按鈕並標
+   data-kind（fresh/comp/ym-fresh/ym-comp）。 */
+function tradeDetailSyntheticTest(){
+  var saved={f:ui.monthFilter,k:ui.monthFilterKind,
+    p:ui.tradePage,s:ui.tradeSort,d:ui.tradeSortDir,
+    m:ui.tradeSortMode};
+  var trades=[], n=0;
+  [["2026-01",60],["2026-02",40],["2026-03",30]]
+    .forEach(function(spec){
+      for(var i=0;i<spec[1];i++){
+        n++;
+        var sym=String(3000+n);
+        trades.push({date:"2025-12-15",symbol:sym,name:sym,
+          side:"buy",qty:1000,price:50,pnl:null,entryQty:1000,
+          entryReason:"合成進場",cashBefore:10000000,
+          cashAfter:9950000});
+        trades.push({date:spec[0]+"-15",symbol:sym,name:sym,
+          side:"sell",qty:1000,price:55,pnl:5000,
+          buyDate:"2025-12-15",buyPrice:50,entryQty:1000,
+          reason:"合成出場"});
+      }
+    });
+  trades.sort(function(a,b){ return a.date<b.date?1:-1; });
+  var params=Object.assign(defaultParams(),
+    {capital:1000000,yearlyMode:"both"});
+  var equity=[{date:"2025-12-31",value:1000000,bench:100},
+    {date:"2026-01-31",value:1300000,bench:100},
+    {date:"2026-02-28",value:1500000,bench:100},
+    {date:"2026-03-31",value:1650000,bench:100}];
+  var ym={capital:1000000,mode:"both",rows:[{year:2026,
+    full:false,profit:650000,ret:0.65,compProfit:650000,
+    compRet:0.65,compStart:1000000,
+    months:{fresh:[300000,200000,150000,null,null,null,null,
+      null,null,null,null,null],
+      comp:[300000,200000,150000,null,null,null,null,null,
+      null,null,null,null]}}]};
+  var meta={capital:1000000,periodStart:"2025-12-01",
+    periodEnd:"2026-03-31",tradesTotal:trades.length,
+    fixedShares:true,entryShares:1000,finalCash:1650000,
+    yearlyMillion:ym};
+  var st={trades:trades,holdings:[],equity:equity,
+    params:params,backtestMeta:meta};
+  function rowCount(html){
+    return (html.match(/class="pair-row trade-row"/g)||[]).length;
+  }
+  ui.tradeSort="recent"; ui.tradeSortDir=1;
+  ui.tradeSortMode="amount";
+  ui.monthFilter=null; ui.monthFilterKind=null;
+  ui.tradePage=1;
+  var page1=tradesHTML(st);
+  ui.tradePage=2;
+  var page2=tradesHTML(st);
+  ui.tradePage=3;
+  var page3=tradesHTML(st);
+  ui.tradePage=99;
+  var pageClamp=tradesHTML(st);
+  /* 點熱力圖 2026-01 單利格：篩選該月、口徑標明 */
+  ui.monthFilter="2026-01"; ui.monthFilterKind="fresh";
+  ui.tradePage=1;
+  var filt1=tradesHTML(st);
+  ui.tradePage=2;
+  var filt2=tradesHTML(st);
+  /* 解除篩選回到全部（clearMonth 處理器同邏輯） */
+  ui.monthFilter=null; ui.monthFilterKind=null; ui.tradePage=1;
+  var cleared=tradesHTML(st);
+  var heatHtml=monthlyHTML(st,computeMetrics(equity));
+  var ymHtml=yearlyMonthGridHTML(ym,st);
+  ui.monthFilter=saved.f; ui.monthFilterKind=saved.k;
+  ui.tradePage=saved.p; ui.tradeSort=saved.s;
+  ui.tradeSortDir=saved.d; ui.tradeSortMode=saved.m;
+  var checks={};
+  checks.page50_50_30=rowCount(page1)===50&&
+    rowCount(page2)===50&&rowCount(page3)===30;
+  checks.pagerInfoTopBottom=
+    (page1.match(/trade-pager/g)||[]).length>=2&&
+    page1.indexOf("每頁 50 筆")>=0&&
+    page1.indexOf("第 1／3 頁")>=0&&
+    page1.indexOf("共 130 筆")>=0&&
+    page1.indexOf("明細全部保留、不刪不切")>=0;
+  checks.pageClamp=rowCount(pageClamp)===30;
+  checks.filterMonth60=rowCount(filt1)===50&&
+    rowCount(filt2)===10&&
+    filt1.indexOf("共 60 筆（全部 130 筆）")>=0;
+  checks.caliberLabeled=
+    filt1.indexOf("篩選來源：熱力圖單利格")>=0&&
+    filt1.indexOf("明細口徑：複利主回測已平倉")>=0&&
+    filt1.indexOf("不同口徑、不可混比")>=0;
+  checks.clearButton=
+    filt1.indexOf("解除篩選回到全部")>=0&&
+    filt1.indexOf('id="clearMonth"')>=0;
+  checks.clearedBackToAll=rowCount(cleared)===50&&
+    cleared.indexOf("共 130 筆")>=0&&
+    cleared.indexOf("解除篩選回到全部")<0;
+  checks.heatCellsClickableKind=
+    heatHtml.indexOf('data-month="2026-01" data-kind="fresh"')>=0&&
+    heatHtml.indexOf('data-month="2026-01" data-kind="comp"')>=0;
+  checks.ymCellsClickableKind=
+    ymHtml.indexOf('data-month="2026-01" data-kind="ym-fresh"')>=0&&
+    ymHtml.indexOf('data-month="2026-01" data-kind="ym-comp"')>=0;
+  var ok=Object.keys(checks).every(function(k){ return checks[k]; });
+  return {ok:ok,checks:checks,evidence:{
+    pageRows:[rowCount(page1),rowCount(page2),rowCount(page3)],
+    filterRows:[rowCount(filt1),rowCount(filt2)],
+    clearedRows:rowCount(cleared)}};
+}
+window.__wproTradeDetailTest=tradeDetailSyntheticTest;
+
 /* 合成測試（King 2026-12-23 定版：回測資料不可以刪）：
    18,000 筆原始買賣寫入策略後必須全部保留，最早一筆
    還在、tradesStored＝tradesTotal、每月總筆數與總金額
@@ -26897,8 +27252,8 @@ function parseOptInstruction(text){
     }
   }
   /* 持股檔數 */
-  var holdV=num(/(?:持股|抱|持有|最多買|買)\s*(\d{1,3})\s*檔/)
-    ;
+  var holdV=num(/(?:持股上限|持股最多|最多持股|最多持有|最多買|持股|抱|持有|買|上限|最多|不超過|不可超過|不能超過)\s*(\d{1,3})\s*檔/)
+    ; /* 「最多30檔／上限30檔」也要解析（版次 -15） */
   if(holdV==null) holdV=num(/(\d{1,3})\s*檔(?:持股|就好|以內|上限)/);
   if(holdV!=null&&holdV>=1&&holdV<=100){
     setFixed("holdingsCount",Math.round(holdV),
@@ -35362,7 +35717,7 @@ document.addEventListener("change",function(e){
     st.params.weightMode=e.target.value==="equal"?"equal":"fixed";
     st.code=generatedCode(st); st.updatedAt=Date.now(); save(); renderContent();
     toast(st.params.weightMode==="equal"
-      ?"權重已改為全部符合檔等權重，按先試跑看驗證期結果"
+      ?"權重已改為等權重取前 "+(st.params.holdingsCount||10)+" 檔，按先試跑看驗證期結果"
       :"權重已改為固定股數取前幾檔，按先試跑看驗證期結果");
   }
 });
@@ -35384,7 +35739,7 @@ function frameworkRowHTML(st){
     '<label class="fw-field">持股檔數<input type="number" id="flowHoldings" min="1" max="200" step="1" value="'+esc(p.holdingsCount||10)+'"></label>'+
     '<label class="fw-field">權重方式<select id="flowWeight">'+
     '<option value="fixed"'+(p.weightMode!=="equal"?" selected":"")+'>固定股數取前幾檔</option>'+
-    '<option value="equal"'+(p.weightMode==="equal"?" selected":"")+'>全部符合檔等權重</option>'+
+    '<option value="equal"'+(p.weightMode==="equal"?" selected":"")+'>等權重取前幾檔</option>'+
     '</select></label>'+
     '<span class="fw-field">排序方式<span class="freq-seg" role="group" aria-label="排序方式">'+
     sortBtn("rank","依漲幅")+sortBtn("sortRevYoy","依營收年增")+sortBtn("sortRevYoy3m","依平均營收年增")+
@@ -36026,7 +36381,7 @@ function generatedCode(st){
       fixedBlankSummaryText(r.conditions,p)+'",',
     '    "換股方式（獨立條件）": "'+freqSwap(p.rebalance)+
       (rebalanceLockedOf(p)?'（已鎖定，AI 優化不可改變）':'（未鎖定，AI 優化可比較其他方式）')+'",',
-    '    "持股檔數": '+(p.weightMode==="equal"?"全部符合檔（等權重，不設上限）":p.holdingsCount)+',',
+    '    "持股檔數": '+p.holdingsCount+',  # 上限：等權重也只取前這麼多檔',
     '    "開始投資日期": "'+(p.start||"資料第一天")+'",  # 指定日期空手開始，開始日先建倉',
     '    "資金規模": '+(p.capital||1000000)+',  # 起始本金現金池，賣出款回到現金池，現金不足跳過',
     '    "買賣單位": "'+(unitModeOf(p)==="odd"?"零股":"整張")+'", "每訊號買進股數": '+entrySharesOf(p)+',  # 用起始本金現金池買，總資產變大不放大股數，現金不足跳過',
@@ -36056,8 +36411,8 @@ function generatedCode(st){
     lines.push('    股票池 = 股票池[股票池.符合("'+condLabel(c,p)+'")]');
   });
   if(p.weightMode==="equal")
-    lines.push('    return 股票池  # 全部符合檔等權重，不取前幾檔','',
-      '# 執行：換股日收盤全部符合檔平均分配總資產（等權重、股數可為小數），續抱調回等權重、未入選全數賣出，先賣後買、買進含成本不可超過剩餘現金 → 成本依參數 → 輸出淨值 CSV','');
+    lines.push('    return 股票池.nlargest(參數["持股檔數"], "分數")  # 等權重也照持股檔數上限取前幾檔','',
+      '# 執行：換股日收盤取前持股檔數檔平均分配總資產（等權重、股數可為小數，持股不超過上限），續抱調回等權重、未入選全數賣出，先賣後買、買進含成本不可超過剩餘現金 → 成本依參數 → 輸出淨值 CSV','');
   else
     lines.push('    return 股票池.nlargest(參數["持股檔數"], "分數")','',
       '# 執行：訊號日收盤進場（每訊號買 '+entrySharesOf(p)+' 股，起始本金現金池，現金不足跳過）→ 停損／移動停利／時損出場（賣出 '+entrySharesOf(p)+' 股）→ 成本依參數（買＝手續費×折扣＋滑價，賣加證交稅，淨損益已扣）→ 輸出淨值 CSV','');
@@ -36820,7 +37175,7 @@ function bindResearch(st){
       msg:hasDb?"":"已全部填入條件格，尚未匯入股價資料庫所以尚未回測。"};
     pushChat(st,"bot",null,'<p>已一鍵套用「<b>'+name+'</b>」：'+
       esc(conds)+'，'+freqSwap(st.params.rebalance)+'（換股方式已鎖定，不跳掉）、'+
-      (st.params.weightMode==="equal"?"全部符合檔等權重"
+      (st.params.weightMode==="equal"?"等權重取前 "+(st.params.holdingsCount||30)+" 檔（持股上限 "+(st.params.holdingsCount||30)+" 檔）"
         :"持股上限 "+(st.params.holdingsCount||20)+" 檔")+
       '、'+unitPhraseOf(st.params)+'。條件與參數已填入上方條件欄。</p>'+
       (hasDb
@@ -43522,7 +43877,7 @@ function btDefinitions(cfg){
   if(cfg.minClose) defs.push("股票池：訊號日收盤價 > "+cfg.minClose+" 元");
   if(cfg.rebalance==="daily") defs.push("換股方式：不定期（逐日訊號）——每個交易日收盤檢查條件，符合且持股未滿 "+cfg.holdingsCount+" 檔（有空位）才依排序遞補進場，不等換股日；已持有者不因條件不符合自動賣出，也不加碼／減碼再平衡，出場只靠停損／停利／移動停利／時損"+(cfg.exitBelowQuarter?"／跌破均線":"")+"；當日出場的股票當天不買回，隔日訊號仍符合才再進場（時損／最長持有出場者須等訊號曾不符合才可再進場）");
   defs.push("交易成本（跟參數一致）："+costText(cfg.params)+"，買賣各計一次、不重複算滑價；持股明細與交易紀錄同一口徑");
-  if(cfg.equalWeight) defs.push("部位大小與股數（等權重）：換股日全部符合條件的股票平均分配當時總資產（現金＋持股市值），每檔目標金額相同、股數＝目標金額÷收盤價，可為小數（金額等分概念，與整張固定股數不同）；續抱檔在換股日加碼／減碼調回等權重，未入選檔全數賣出。先賣出未入選與超重部位、賣出款回到現金池，再買進新進與不足部位，每筆買進金額（含成本）不可超過當時剩餘現金、不借錢。起始本金 "+fmtNum(cfg.capital)+" 元，買賣成本照參數逐筆扣除");
+  if(cfg.equalWeight) defs.push("部位大小與股數（等權重）：換股日依排序取前 "+cfg.holdingsCount+" 檔（持股上限 "+cfg.holdingsCount+" 檔，符合超過上限只取前幾名）平均分配當時總資產（現金＋持股市值），每檔目標金額相同、股數＝目標金額÷收盤價，可為小數（金額等分概念，與整張固定股數不同）；續抱檔在換股日加碼／減碼調回等權重，未入選檔全數賣出。先賣出未入選與超重部位、賣出款回到現金池，再買進新進與不足部位，每筆買進金額（含成本）不可超過當時剩餘現金、不借錢。起始本金 "+fmtNum(cfg.capital)+" 元，買賣成本照參數逐筆扣除");
   else   defs.push("部位大小與股數：買賣單位是"+unitLabelOf(cfg.params)+"，每一次買進就是 "+fmtNum(cfg.entryShares)+" 股，買入金額＝"+fmtNum(cfg.entryShares)+" 股×買價，賣出淨損益＝（賣出價－買入價）×"+fmtNum(cfg.entryShares)+" 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢；用起始本金 "+fmtNum(cfg.capital)+" 元現金池買股，賣出款回到現金池，之後不加碼、不減碼，賣出也是 "+fmtNum(cfg.entryShares)+" 股。每次買進先檢查當時剩餘現金，買進金額（含成本）不可超過買進前剩餘現金；現金不足買滿 "+fmtNum(cfg.entryShares)+" 股的訊號跳過、不借錢，跳過次數會在回測假設列出。買進金額可以超過起始本金，前提是先前賣出獲利已回到現金池、當時剩餘現金真的夠；買賣最低單位 1 股，股數一律整股");
   if(cfg.stopLoss>0||cfg.stopLossNetCap>0) defs.push("單檔停損：持有期間盤中最低價跌到觸發價就出場（開盤跳空跌破觸發價時以開盤價出場，跌停鎖死賣不掉的跳空可能賠超過上限，這是市場限制、不是沒設停損）"+(cfg.stopLossNetCap>0?"；單筆淨賠上限 "+cfg.stopLossNetCap+"%：觸發價已把買進／賣出成本算進去，正常成交時每筆淨損益不低於 -"+cfg.stopLossNetCap+"%（開盤跳空跌破觸發價時以開盤價出場、淨賠可超過上限，交易紀錄逐筆標觸發價／開盤價／是否跳空）":"；停損 "+cfg.stopLoss+"% 指價格跌幅，淨損益還要再扣買賣成本")); 
   if(cfg.timeStopDays) defs.push("時損：持有達 "+cfg.timeStopDays+" 天（日曆天，買進當天算第 1 天）且報酬（現價÷加權進場價－1，未扣成本）低於 "+cfg.timeStopReturn+"% 即以收盤價出場；出場後該股須等曾不在選股名單（訊號重置）才可再進場，避免賣掉又立刻買回");
@@ -43536,7 +43891,9 @@ function btDefinitions(cfg){
   defs.push("賣出成交價（King 定版）：開盤就跌破賣出觸發價（停損／均線／關鍵K等）以開盤價賣出，不用觸發價假裝成交；盤中跌到停損觸發價以觸發價賣；收盤訊號（均線／指標／時損／換股）以收盤價賣，開盤已跌破觸發價時改以開盤價賣；停利目標開盤跳空漲破以開盤價賣。損益含成本以實際賣出價計算，交易紀錄逐筆標出場理由與開盤價／觸發價");
   defs.push("股價資料結束出場：持股最後一根K之後超過 30 天沒有新K、後面也沒有資料（下市／停牌未復牌／資料抓取中斷），以最後一根K收盤價、最後K日期出場並逐筆標明，不拿最後價格凍結抱到期末；停牌／缺K超過 30 天後復牌者，斷層期間賣不掉、出場等復牌，報告每月損益上方會列出斷層期間。抱超過一年的持股，報告會列長抱查核（期間最低／最高離進場價多遠），證明出場條件逐日檢查過、只是沒觸發");
   defs.push(cfg.equalWeight
-    ?"等權重取股：符合條件者全部持有、不取前幾檔、不排序截斷，換股日平均分配總資產"
+    ?"等權重取股：符合條件者依排序（"+rankDesc+"）取前 "+
+      cfg.holdingsCount+" 檔、持股不超過 "+cfg.holdingsCount+
+      " 檔，換股日平均分配總資產"
     :cfg.rebalance==="daily"
     ?"逐日遞補順序：當日符合條件者依排序（"+rankDesc+
       "），未持有、有空位且現金夠買 "+fmtNum(cfg.entryShares)+" 股才進場"
@@ -44565,7 +44922,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       pos.lastPrice);
   }
   var cash=cfg.capital, positions={}, trades=[], equity=[];
-  var posCount=0; /* 持股檔數直接維護，不每日 Object.keys 數 */
+  var posCount=0, maxPosCount=0; /* 持股檔數直接維護，不每日 Object.keys 數；maxPosCount 記錄最多同時持有幾檔，報告驗證上限 */
   var buyCost=cfg.costs.buy, sellCost=cfg.costs.sell;
   /* 時損／最長持有出場後暫停再進場，直到該股曾不在選股名單
      （訊號重置）才解除，避免定期換股下期又買回、時損形同虛設 */
@@ -44589,6 +44946,13 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
   function buyCostFor(price){ return entryShares*price*(1+buyCost); }
   function tryBuy(pick,price,dateInt,dateStr,reason,sharesOverride){
     if(!(price>0)) return false;
+    /* 持股上限硬檢查（King 2026-12-24 版次 -15）：所有買進
+       路徑（定期換股／逐日遞補／確認K／等權重／單利年初
+       建倉／複利／尋優）最後都走這裡，新買一檔前持股已達
+       holdingsCount 上限就擋下、不建持股、不寫交易紀錄；
+       已持有加碼不算新檔（等權重加碼走 addToPosition）。 */ 
+    if(!positions[pick.symbol]&&cfg.holdingsCount>0&&
+        posCount>=cfg.holdingsCount) return false;
     var buyShares=(sharesOverride!=null&&sharesOverride>0)
       ?sharesOverride:entryShares;
     var spend=buyShares*price*(1+buyCost);
@@ -44666,7 +45030,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         ?price-cfg.atrTrailMultiple*atrTV:null;
     }
     pos.entryDayNum=daysFromCivilInt(dateInt);
-    if(!positions[pick.symbol]) posCount++;
+    if(!positions[pick.symbol]){ posCount++;
+      if(posCount>maxPosCount) maxPosCount=posCount; }
     positions[pick.symbol]=pos;
     delete skippedCashSet[pick.symbol];
     cash-=spend;
@@ -45064,9 +45429,11 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       }
     });
     if(cfg.equalWeight){
-      /* 等權重（FinLab 同邏輯）：全部符合檔平均分配總資產。
-         先賣未入選（上方已賣）與續抱超重部位，賣出款回現金，
-         再買新進與不足部位；每筆買進含成本不可超過剩餘現金。 */
+      /* 等權重：picks 已照排序截斷到持股檔數上限（版次 -15，
+         以前全部符合檔全買、持股衝到 170 檔），取前幾檔平均
+         分配總資產。先賣未入選（上方已賣，含跌出前幾名者）
+         與續抱超重部位，賣出款回現金，再買新進與不足部位；
+         每筆買進含成本不可超過剩餘現金，tryBuy 另擋持股上限。 */
       if(!picks.length) return;
       var equityNow=cash;
       picks.forEach(function(p){
@@ -45673,7 +46040,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     longHolds:longHolds.slice(0,20),
     dataEndExits:dataEndExits.slice(0,50),
     longGapHolds:longGapHolds.slice(0,50),
-    avgHoldings:days?holdingsDays/days:0, avgCashRatio:days?cashRatioSum/days:0,
+    avgHoldings:days?holdingsDays/days:0, maxHoldings:maxPosCount,
+    avgCashRatio:days?cashRatioSum/days:0,
     avgHoldDays:holdDaysList.length?
       holdDaysList.reduce(function(a,b){return a+b;},0)/holdDaysList.length:null,
     finalCash:cash, entryShares:entryShares, fixedShares:true,
@@ -46102,7 +46470,7 @@ function optRankThresholds(kind,pct){
    平均，避免拿半年的數字跟整年比。 */
 function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
     seriesMap,cfg,bench,startIdx,endIdx,noTradeFast,lite,
-    mainEquity,mainTrades,sharedCache){
+    mainEquity,mainTrades,sharedCache,mainMaxHoldings){
   /* 每年起始本金可設定、單利／複利可切換（-44）：
      CAPITAL＝設定金額（預設 100 萬），MODE 只選一種就
      只跑那一種（單利不跑複利重跑、複利不跑逐年重跑） */
@@ -46114,7 +46482,7 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
      複利主回測也能照實顯示 */
   var freshAgg={buys:0,sells:0,holdDaysSum:0,holdDaysN:0,
     holdingsDaysSum:0,daysSum:0,skippedCashBuys:0,
-    cashViolations:0,firstBuyDate:null};
+    cashViolations:0,firstBuyDate:null,maxHoldings:0};
   function yearOf(di){ return Math.floor(di/10000); }
   function r2(v){ return v==null?null:Math.round(v*100)/100; }
   function closeOn(sym,dateInt){
@@ -46153,7 +46521,8 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
   /* King 定版（2026-12-23 版次 -44）：先跑單利（下方逐年
      重跑），再跑複利（迴圈後連續跑完整段）。複利欄位先
      留空，單利跑完才補。 */
-  var compEquity=null,compFinal=null,compTrades=null;
+  var compEquity=null,compFinal=null,compTrades=null,
+    compMaxHoldings=null;
   function compValueBefore(year){
     /* 該年年初資產＝上一年最後交易日淨值；首年＝起始本金 */
     if(!wantComp) return null;
@@ -46273,7 +46642,7 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
       benchRet:benchRet==null?null:
         Math.round(benchRet*10000)/10000,
       compStart:null,compEnd:null,compProfit:null,
-      compRet:null,
+      compRet:null,maxHoldings:null,compMaxHoldings:null,
       months:lite?null:{fresh:null,comp:null},
       monthsClosed:lite?null:{fresh:null,comp:null}};
     if(noTradeFast){
@@ -46379,6 +46748,9 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
       freshAgg.cashViolations+=simY.cashCheck.violations||0;
     }
     freshAgg.skippedCashBuys+=simY.skippedCashBuys||0;
+    if((simY.maxHoldings||0)>freshAgg.maxHoldings)
+      freshAgg.maxHoldings=simY.maxHoldings||0;
+    row.maxHoldings=simY.maxHoldings||0;
     if(simY.avgHoldDays!=null&&simY.cashCheck&&
        simY.cashCheck.sells>0){
       freshAgg.holdDaysSum+=simY.avgHoldDays*
@@ -46429,6 +46801,7 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
          不重跑；單月已平倉金額用主回測交易明細 */
       compEquity=mainEquity;
       compTrades=mainTrades||null;
+      compMaxHoldings=mainMaxHoldings!=null?mainMaxHoldings:null;
     }else{
       var cfgC=Object.assign({},cfg,{capital:CAPITAL});
       var calC={dates:calDates.slice(0,endIdx+1),
@@ -46437,6 +46810,7 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
         seriesMap,cfgC,null);
       compEquity=simC.equity||[];
       compTrades=simC.trades||[];
+      compMaxHoldings=simC.maxHoldings||0;
     }
     compFinal=compEquity.length?
       compEquity[compEquity.length-1].value:CAPITAL;
@@ -46450,6 +46824,7 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
       r.compProfit=r2(ce-cs);
       r.compRet=cs>0?
         Math.round((ce/cs-1)*10000)/10000:null;
+      r.compMaxHoldings=compMaxHoldings;
       if(r.months&&!noTradeFast)
         r.months.comp=monthlyOf(compEquity,r.year,cs);
       if(r.monthsClosed&&!noTradeFast)
@@ -46466,7 +46841,9 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
         ?freshAgg.holdingsDaysSum/freshAgg.daysSum:0,
       skippedCashBuys:freshAgg.skippedCashBuys,
       cashViolations:freshAgg.cashViolations,
+      maxHoldings:freshAgg.maxHoldings,
       firstBuyDate:freshAgg.firstBuyDate},
+    compMaxHoldings:wantComp?compMaxHoldings:null,
     compFinal:wantComp?r2(noTradeFast?CAPITAL:compFinal):null,
     compStartDate:compEquity&&compEquity.length?
       compEquity[0].date:null,
@@ -46688,10 +47065,15 @@ function runBacktestCore(opts){
       var eligibleN=eligibleOverride
         ?eligibleOverride[k]:list.length;
       eligibleCounts.push(eligibleN);
-      /* 逐日模式遞補時要跳過已持有者，名單留兩倍檔數備遞補 */
-      var picks=cfg.equalWeight?list.slice()
-        :list.slice(0,cfg.rebalance==="daily"
-          ?cfg.holdingsCount*2:cfg.holdingsCount);
+      /* 持股上限截斷（King 2026-12-24 版次 -15 根源修正）：
+         等權重以前 list.slice() 全部符合檔全買、不看
+         holdingsCount，條件最多 30 檔卻持股 170 檔。改與
+         固定股數同一口徑：依排序（分數高到低、同分代號
+         小到大）取前 holdingsCount 檔等權重分配；逐日模式
+         遞補時要跳過已持有者，名單留兩倍檔數備遞補，
+         實際持股由 slots 與 tryBuy 上限擋在 holdingsCount。 */
+      var picks=list.slice(0,cfg.rebalance==="daily"
+        ?cfg.holdingsCount*2:cfg.holdingsCount);
       /* 進場理由用：排序名次與當日符合檔數（King 2026-12-23）；
          只寫入選名單，未入選者不留名次（畫面用不到） */
       picks.forEach(function(p,pi){
@@ -46772,7 +47154,7 @@ function runBacktestCore(opts){
             value:Math.round(cfg.capital*100)/100,
             bench:bench?bench[di0]:null});
         simOverride={equity:eqFlat,trades:[],holdings:[],
-          avgHoldings:0,avgCashRatio:1,avgHoldDays:null,
+          avgHoldings:0,maxHoldings:0,avgCashRatio:1,avgHoldDays:null,
           finalCash:cfg.capital,entryShares:entryShares0,
           fixedShares:true,skippedCashBuys:skippedCnt,
           noTradeFast:true,
@@ -46896,7 +47278,8 @@ function runBacktestCore(opts){
             rebIdxList,picksByReb,seriesMap,cfg,bench,
             startIdx,endIdx,!!simOverride,
             opts.yearlyMillion==="lite"||freshOnly,
-            sim?sim.equity:null,sim?sim.trades:null,simCache);
+            sim?sim.equity:null,sim?sim.trades:null,simCache,
+            sim?sim.maxHoldings:null);
         }catch(e){
           yearlyMillion={v:1,capital:yearlyCapitalOf(cfg),
             mode:yearlyModeOf(cfg),rows:[],
@@ -46947,7 +47330,8 @@ function runBacktestCore(opts){
         sim={equity:freshEquity,trades:[],holdings:[],
           aborted:false,abortInfo:null,longHolds:[],
           dataEndExits:[],longGapHolds:[],
-          avgHoldings:fs.avgHoldings||0,avgCashRatio:0,
+          avgHoldings:fs.avgHoldings||0,
+          maxHoldings:fs.maxHoldings||0,avgCashRatio:0,
           avgHoldDays:fs.avgHoldDays!=null?fs.avgHoldDays:null,
           finalCash:ymRows.length&&
             ymRows[ymRows.length-1].finalCash!=null
@@ -46994,7 +47378,9 @@ function runBacktestCore(opts){
           unitMode:unitModeOf(cfg.params), oddShares:oddSharesOf(cfg.params),
           fixedShares:!!sim.fixedShares, skippedCashBuys:sim.skippedCashBuys||0,
           cashCheck:sim.cashCheck||null,
-          avgHoldings:sim.avgHoldings, avgCashRatio:sim.avgCashRatio,
+          avgHoldings:sim.avgHoldings,
+          maxHoldings:sim.maxHoldings!=null?sim.maxHoldings:null,
+          avgCashRatio:sim.avgCashRatio,
           avgHoldDays:sim.avgHoldDays, slippage:cfg.slippage, finalCash:sim.finalCash,
           avgEligible:avgEligible, everHeldCount:symbols.length,
           firstEligibleDate:firstEligibleK>=0?
@@ -47118,10 +47504,12 @@ function runBacktestCore(opts){
         var cands=rebIdxList.map(function(){ return []; });
         var gridKs=rebIdxList.map(function(di){ return gridPos[di]; });
         /* 交集加速（2026.12.24-04）：最罕見的條件先查、
-           大多數格子第一個條件就淘汰；非等權重只留入選
-           名單前幾名（分數高到低、同分代號小到大，與原
-           全排序取前幾名完全相同），符合檔數照樣全數計，
-           不再每組建幾十萬個候選物件再全排序 */
+           大多數格子第一個條件就淘汰；只留入選名單前幾名
+           （分數高到低、同分代號小到大，與原全排序取前
+           幾名完全相同），符合檔數照樣全數計，不再每組建
+           幾十萬個候選物件再全排序。等權重以前 keepN=
+           Infinity 全部保留（版次 -15 根源修正），改與
+           固定股數同一上限 holdingsCount。 */
         var checkMasks=masks.filter(function(m){
           return m&&m.passBits; }).sort(function(a,b){
             return (a.passCount||0)-(b.passCount||0); });
@@ -47129,9 +47517,8 @@ function runBacktestCore(opts){
         var validBits=cache.validBits, closeArr=cache.closeArr;
         var liqArr=cache.liqArr, peArr=cache.peArr,
           momArr=cache.momArr;
-        var keepN=cfg.equalWeight?Infinity
-          :(cfg.rebalance==="daily"
-            ?cfg.holdingsCount*2:cfg.holdingsCount);
+        var keepN=cfg.rebalance==="daily"
+          ?cfg.holdingsCount*2:cfg.holdingsCount;
         var eligibleCounts=rebIdxList.map(function(){ return 0; });
         for(var s=0;s<cache.stocks.length;s++){
           var stock=cache.stocks[s], base=s*gridLen;
@@ -47182,7 +47569,6 @@ function runBacktestCore(opts){
               liq:needLiq?(isFinite(liqVal)?liqVal:null):null,
               keyStop:keyStopV,
               keyDate:keyDateV};
-            if(keepN===Infinity){ list.push(cand); continue; }
             var ins=list.length;
             while(ins>0){
               var prev=list[ins-1];
@@ -47194,9 +47580,6 @@ function runBacktestCore(opts){
             if(list.length>keepN) list.length=keepN;
           }
         }
-        if(keepN===Infinity)
-          return finishWithCandidates(cands,
-            cache.stocks.length,null);
         return finishWithCandidates(cands,cache.stocks.length,
           null,null,eligibleCounts,true);
       });
@@ -48813,7 +49196,7 @@ function backtestMetaHTML(st){
     '<p class="oos-verdict">用全市場 <b>'+fmtNum(meta.universeCount)+' 檔</b>'+
     (meta.priceBasis==="raw"?'當時股價日K（未還原）'
       :'舊還原股價日K（這份是改版前跑的，買賣價不是當時股價；匯入當時股價後需重跑）')+'，'+
-    fmtShortDate(meta.periodStart)+' 至 '+fmtShortDate(meta.periodEnd)+'，'+freqCountPhrase(meta.rebalance,meta.rebalanceCount)+'，'+(meta.equalWeight?'全部符合檔等權重':'目標持有 '+meta.holdingsCount+' 檔（每訊號買 '+fmtNum(meta.entryShares||1000)+' 股）')+'，平均實際持有 '+meta.avgHoldings.toFixed(1)+
+    fmtShortDate(meta.periodStart)+' 至 '+fmtShortDate(meta.periodEnd)+'，'+freqCountPhrase(meta.rebalance,meta.rebalanceCount)+'，'+(meta.equalWeight?'等權重取前 '+meta.holdingsCount+' 檔（持股上限 '+meta.holdingsCount+' 檔）':'目標持有 '+meta.holdingsCount+' 檔（每訊號買 '+fmtNum(meta.entryShares||1000)+' 股）')+'，平均實際持有 '+meta.avgHoldings.toFixed(1)+(meta.maxHoldings!=null?' 檔、最多同時持有 '+meta.maxHoldings+' 檔（上限 '+meta.holdingsCount+' 檔）':'')+
     ' 檔、平均現金比重 '+fmtPct(meta.avgCashRatio,1).replace("+","")+'，共 '+
     fmtNum(meta.tradesTotal)+' 筆原始買賣紀錄（配對交易筆數見上方交易紀錄）'+
     (meta.tradesStored<meta.tradesTotal?"（這份是舊版紀錄，當時只保存最近 "+fmtNum(meta.tradesStored)+" 筆原始紀錄，勝率等統計以保存的紀錄配對計算；重跑回測後明細全部保留、不再切）":"（交易明細全部保留）")+'。</p>'+
@@ -48840,7 +49223,7 @@ function backtestMetaHTML(st){
       :'這次回測是舊版成本口徑（寫死買賣成本、滑價重複計算）；持股明細與交易紀錄「持有中」已改依目前參數（'+esc(costText(st.params))+'）計算，重跑回測後淨值與已平倉損益才會全部同口徑')+
     '；起始本金 '+
     fmtNum(meta.capital)+' 元現金池；'+(meta.equalWeight
-      ?'等權重：換股日全部符合檔平均分配總資產、股數可為小數，續抱調回等權重、未入選全數賣出，先賣後買、買進含成本不可超過剩餘現金。'
+      ?'等權重：換股日依排序取前 '+meta.holdingsCount+' 檔平均分配總資產（持股不超過 '+meta.holdingsCount+' 檔）、股數可為小數，續抱調回等權重、未入選全數賣出，先賣後買、買進含成本不可超過剩餘現金。'
       :isFixedSharesMeta(meta)
       ?'每訊號買 '+fmtNum(meta.entryShares||1000)+' 股（'+(meta.unitMode==="odd"?"零股":"整張 1 張")+'），賣出款回到現金池，總資產漲多大都不放大股數，之後不加碼、不減碼，賣出也是 '+fmtNum(meta.entryShares||1000)+' 股；現金不足買滿 '+fmtNum(meta.entryShares||1000)+' 股的訊號跳過'+(meta.skippedCashBuys?'，這次共跳過 '+fmtNum(meta.skippedCashBuys)+' 次':'，這次沒有跳過')+'。'
       :'舊紀錄已依每筆買進 1,000 股顯示（買入金額＝1,000×買價，淨損益＝（賣價－買價）×1,000－買進／賣出成本）；淨值曲線重跑回測後更新。')+'</li>'+
@@ -52414,10 +52797,10 @@ function bindContent(st){
       ui.openChecks[i]=!ui.openChecks[i]; renderContent();
     });
   });
-  /* 點月份往下跳到該月收益、再點收益跳到該月明細（King 2026-12-23）：
-     熱力圖月份格＝選該月＋捲到下方該月收益卡；
-     收益卡／每月損益列＝選該月＋捲到交易紀錄明細（已篩該月）。
-     點同月不再取消篩選，取消用交易紀錄標題旁的 ✕。 */
+  /* 點熱力圖月份金額直接篩選交易明細該月清單（King 新增
+     需求，取代 2026-12-23 兩段跳）：熱力圖單利／複利格、
+     每月獲利格、收益卡、每月損益列都選該月＋捲到明細；
+     解除篩選用明細標題旁「解除篩選回到全部」。 */
   function jumpToMonthTarget(id){
     requestAnimationFrame(function(){
       var el=document.getElementById(id);
@@ -52427,28 +52810,33 @@ function bindContent(st){
       el.scrollIntoView({behavior:reduce?"auto":"smooth",block:"start"});
     });
   }
-  function pickMonth(key,targetId){
+  function pickMonth(key,targetId,kind){
     ui.monthFilter=key;
+    ui.monthFilterKind=kind||null;
     ui.monthAmtYear=key.slice(0,4);
     ui.tradePage=1;
     renderContent();
     jumpToMonthTarget(targetId);
   }
-  document.querySelectorAll(".heat-cell[data-month]").forEach(function(b){
+  /* 點熱力圖月份金額：直接篩選交易明細該月清單並跳到明細
+     （King 新增需求）；單利／複利格來源記下來，明細上方
+     標明口徑。每月獲利格（ym-）同樣可點。 */
+  document.querySelectorAll(".heat-cell[data-month],.ym-heat-cell[data-month]").forEach(function(b){
     b.addEventListener("click",function(){
-      pickMonth(b.getAttribute("data-month"),"monthEarnDetail");
+      pickMonth(b.getAttribute("data-month"),"tradesBlock",
+        b.getAttribute("data-kind"));
     });
   });
   document.querySelectorAll(".month-amounts tr[data-month]").forEach(function(b){
     b.addEventListener("click",function(){
-      pickMonth(b.getAttribute("data-month"),"tradesBlock");
+      pickMonth(b.getAttribute("data-month"),"tradesBlock","main");
     });
   });
   var earnCard=document.getElementById("monthEarnDetail");
   if(earnCard){
     var goMonthTrades=function(){
       var key=earnCard.getAttribute("data-month-earn");
-      if(key) pickMonth(key,"tradesBlock");
+      if(key) pickMonth(key,"tradesBlock",ui.monthFilterKind);
       else jumpToMonthTarget("tradesBlock");
     };
     earnCard.addEventListener("click",goMonthTrades);
@@ -52463,7 +52851,7 @@ function bindContent(st){
     });
   });
   var cm=document.getElementById("clearMonth");
-  if(cm) cm.addEventListener("click",function(){ ui.monthFilter=null; ui.tradePage=1; renderContent(); });
+  if(cm) cm.addEventListener("click",function(){ ui.monthFilter=null; ui.monthFilterKind=null; ui.tradePage=1; renderContent(); });
   /* 買賣單位真切換：點整張／零股、改零股股數、套用並重跑。
      三處設定卡（交易紀錄上方／AI 優化進階參數／研究目標）
      共用同一組 data 屬性，改完重繪全部同步；設定存策略參數。 */
