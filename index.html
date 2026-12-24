@@ -1067,6 +1067,7 @@ textarea.new-code-area{min-height:220px}
 .best-cagr-card .bc-sub{font-size:13.5px;color:#454b45;line-height:1.7;margin-top:4px}
 .best-cagr-card .bc-apply{border-radius:999px;background:var(--ink);color:#fff;font-weight:800;padding:13px 24px;min-height:50px;white-space:nowrap}
 .best-cagr-card .bc-apply:hover{background:#333}
+.best-cagr-card .bc-apply:disabled{opacity:.55;cursor:not-allowed}
 .best-cagr-card .bc-continue-row{flex:1 1 100%;display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-top:1px solid #f3caca;padding-top:14px}
 .best-cagr-card .bc-continue{border-radius:999px;background:var(--red-dark);color:#fff;font-weight:800;font-size:15px;padding:13px 26px;min-height:50px;white-space:nowrap}
 .best-cagr-card .bc-continue:hover{background:#a82f34}
@@ -2769,7 +2770,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-02（單利按鈕只跑單利、圖只畫單利曲線，複利曲線先隱藏；確定參數後按複利按鈕才跑複利，單利進行中按複利會停下單利接著跑；單利加速）" aria-label="版次 2026.12.24-02">2026.12.24-02</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-03（尋優進行中按套用立刻有反應：排隊停下尋優後自動套用剛按的那一組並回測，全部套用路徑一次補齊）" aria-label="版次 2026.12.24-03">2026.12.24-03</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2801,7 +2802,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-02（單利按鈕只跑單利、圖只畫單利曲線，複利曲線先隱藏；確定參數後按複利按鈕才跑複利，單利進行中按複利會停下單利接著跑；單利加速）" aria-label="版次 2026.12.24-02">2026.12.24-02</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-03（尋優進行中按套用立刻有反應：排隊停下尋優後自動套用剛按的那一組並回測，全部套用路徑一次補齊）" aria-label="版次 2026.12.24-03">2026.12.24-03</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -8516,7 +8517,7 @@ function unitSettingHTML(id,showJump,st){
       ' 股顯示；按右邊按鈕重跑回測，淨值、持股、每月金額與交易紀錄才會全部依每筆 '+
       fmtNum(sel)+' 股更新。</span>'+
       '<button type="button" class="btn primary" data-unit-rerun'+
-      (ui.btRunning?" disabled":"")+'>套用並重跑回測（每訊號 '+
+      '>套用並重跑回測（每訊號 '+
       fmtNum(sel)+' 股）</button>';
   else if(hasRecord)
     status='<span>目前設定：<b>'+esc(unitLabelOf(p))+
@@ -14835,7 +14836,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.24-02";
+var APP_VERSION="2026.12.24-03";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -20097,19 +20098,22 @@ function aiOptRunHighCardHTML(st,res,cand,candIdx,running){
         "套用目前最高組合並回測","rh-apply")+
       '<button type="button" class="btn" data-ai-tobuilder="'+
       candIdx+'" data-ai-apply-key="'+
-      registerAiRowApply(st,res,candIdx)+'"'+
-      (busy?" disabled":"")+'>帶回條件格再調整（不套用）</button>';
+      registerAiRowApply(st,res,candIdx)+
+      '">帶回條件格再調整（不套用）</button>';
   }else{
     var a=applyStatusCurrent(st);
     var ph=(a&&a.kind==="ai-runhigh")?a.phase:null;
     var label=ph==="running"
       ?applySpinnerHTML()+"套用回測中…"
       :(ph==="done"?"✓ 已套用目前最高組合"
-        :(ph==="error"&&!busy?"⚠ 再試一次套用目前最高組合"
-          :"套用目前最高組合並回測"));
+        :(pendingApplyMatches("ai-runhigh")
+          ?"已收到套用，跑完就套用…"
+          :(busy?"套用目前最高組合並回測（停尋優後套用）"
+            :(ph==="error"?"⚠ 再試一次套用目前最高組合"
+              :"套用目前最高組合並回測"))));
     actions='<button type="button" class="rh-apply" '+
       'data-ai-runhigh-apply="1"'+
-      ((busy||ph==="running"||ph==="done")?" disabled":"")+'>'+
+      ((ph==="running"||ph==="done")?" disabled":"")+'>'+
       label+'</button>'+
       ((a&&a.kind==="ai-runhigh")?applyStatusHTML(st):"");
   }
@@ -20188,8 +20192,11 @@ function aiOptKeepCardHTML(st,compact){
   var applyLabel=applyPhase==="running"
     ?applySpinnerHTML()+"套用回測中…"
     :(applyPhase==="done"?"✓ 已套用KEEP這一組"
-      :(applyPhase==="error"&&!busy?"⚠ 再試一次套用KEEP這一組"
-        :"套用KEEP這一組並回測"));
+      :(pendingApplyMatches("ai-keep")
+        ?"已收到套用，跑完就套用…"
+        :(busy?"套用KEEP這一組並回測（停尋優後套用）"
+          :(applyPhase==="error"?"⚠ 再試一次套用KEEP這一組"
+            :"套用KEEP這一組並回測"))));
   var when=k.at?new Date(k.at):null;
   var whenText=when?("・"+when.getFullYear()+"年"+
     (when.getMonth()+1)+"月"+when.getDate()+"日 KEEP 住"):"";
@@ -20203,10 +20210,10 @@ function aiOptKeepCardHTML(st,compact){
     (stale?'・<b>'+esc(stale)+'</b>':"")+'</span>'+
     '<span class="ks-actions">'+
     '<button type="button" class="btn" data-ai-keep-restore="1"'+
-    ((busy||keepOld)?" disabled":"")+'>'+
+    (keepOld?" disabled":"")+'>'+
     (keepOld?"舊口徑不可回到，請以全部驗證期重跑":"回到KEEP住的這一組")+'</button>'+
     '<button type="button" class="btn" data-ai-keep-apply="1"'+
-    ((busy||keepOld||applyPhase==="running"||applyPhase==="done")?" disabled":"")+'>'+
+    ((keepOld||applyPhase==="running"||applyPhase==="done")?" disabled":"")+'>'+
     (keepOld?"舊口徑不可套用":applyLabel)+'</button>'+
     '<button type="button" class="keep-clear" data-ai-keep-clear="1"'+
     (busy?" disabled":"")+'>清除KEEP</button></span>'+
@@ -20247,11 +20254,11 @@ function aiOptKeepCardHTML(st,compact){
     '<button type="button" class="keep-restore" '+
     'data-ai-keep-restore="1" '+
     'aria-label="回到KEEP住的這一組條件（填回條件格，還不套用）"'+
-    ((busy||keepOld)?" disabled":"")+'>'+
+    (keepOld?" disabled":"")+'>'+
     (keepOld?"舊口徑不可回到，請以全部驗證期重跑":"回到KEEP住的這一組")+'</button>'+
     '<button type="button" class="keep-apply" '+
     'data-ai-keep-apply="1"'+
-    ((busy||keepOld||applyPhase==="running"||applyPhase==="done")
+    ((keepOld||applyPhase==="running"||applyPhase==="done")
       ?" disabled":"")+'>'+(keepOld?"舊口徑不可套用":applyLabel)+'</button>'+
     '<span class="keep-note">'+
     (function(){
@@ -20278,9 +20285,9 @@ function restoreAiOptKeep(st){
   if(keepOld){ toast(keepOld,6200); return; }
   var keepSnap=snapshotCondBlockText(k.conditions,k.params);
   if(keepSnap){ toast(keepSnap,6200); return; }
-  if(ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
-      ui.autoOptLoop.running||ui.fixedSignal.running){
-    toast("回測或 AI 優化進行中，先等它完成，或按終止尋優");
+  if(applyBusyKind()){
+    queueApplyAction(function(){ restoreAiOptKeep(st); },
+      "回到KEEP住的這一組（不套用）",{kind:"keep-restore"});
     return;
   }
   var r=researchOf(st);
@@ -25518,6 +25525,35 @@ function yearlyMillionSyntheticTest(){
     ui.aiOpt.compoundQueued===true&&
     ui.aiOpt.stopRequested===true&&
     ui.aiOpt.note.indexOf("已收到")>=0;
+  /* 2026.12.24-03：尋優進行中按套用要有反應——字卡套用鈕
+     不停用、寫明停尋優後套用；按下排隊並要求停尋優，
+     可取消排隊。 */
+  ui.aiOpt.compoundQueued=false;
+  ui.aiOpt.stopRequested=false;
+  var applyRes={rows:[freshRow("最佳",0.363)]};
+  var applyBtnBusy=aiApplyBtnHTML(
+    {id:"apply-test",params:defaultParams()},applyRes,0,
+    "套用目前最高組合並回測","bc-apply");
+  checks.applyBtnEnabledWhileRunning=
+    applyBtnBusy.indexOf("disabled")<0&&
+    applyBtnBusy.indexOf("套用目前最高組合並回測（停尋優後套用）")>=0;
+  applyVersionOneClick({strategyId:"apply-test-none",
+    conditions:[],params:{},label:"測試組",
+    applyMeta:{kind:"ai-row",idx:0,resultsRef:applyRes}});
+  checks.applyQueuedWhileRunning=
+    !!ui.pendingApply&&
+    ui.pendingApply.label==="測試組"&&
+    ui.aiOpt.stopRequested===true&&
+    ui.aiOpt.note.indexOf("已收到套用")>=0&&
+    pendingApplyHTML().indexOf("取消排隊套用")>=0;
+  var applyBtnQueued=aiApplyBtnHTML(
+    {id:"apply-test",params:defaultParams()},applyRes,0,
+    "套用目前最高組合並回測","bc-apply");
+  checks.applyBtnQueuedLabel=
+    applyBtnQueued.indexOf("disabled")<0&&
+    applyBtnQueued.indexOf("已收到套用，這一組跑完就套用")>=0;
+  cancelPendingApply();
+  checks.applyQueueCancelled=!ui.pendingApply;
   ui.aiOpt.running=savedAo.running;
   ui.aiOpt.autoGoal=savedAo.autoGoal;
   ui.aiOpt.compoundQueued=savedAo.compoundQueued;
@@ -28272,9 +28308,16 @@ function applyAutoOptBest(mode){
   var loop=ui.autoOptLoop, session=loop.session;
   if(!session||!session.best||
      !(session.keptCount||session.bestFromMemory||
-       session.constraintChanged)) return;
-  if(ui.btRunning||loop.running||session.applyingBacktest){
-    toast("回測或自動優化進行中，先等它完成"); return;
+       session.constraintChanged)){
+    toast("還沒有可套用的最佳版，先跑一次自動優化"); return;
+  }
+  if(session.applyingBacktest){
+    toast("最佳版套用回測中，等它跑完"); return;
+  }
+  if(applyBusyKind()){
+    queueApplyAction(function(){ applyAutoOptBest(mode); },
+      "最佳版",{kind:"auto-best"});
+    return;
   }
   var orig=null;
   state.strategies.forEach(function(s){
@@ -29598,17 +29641,20 @@ function autoOptApplyHTML(session){
         '選「另存新策略並回測」原策略不動，新策略代入最佳版並回測。'+
         '原版條件與績效保留在比較表與對話裡，不會未經確認自動覆蓋。'+
         '<div class="row"><button type="button" class="btn primary" '+
-        'id="confirmApplyAutoOpt"'+(busy?" disabled":"")+
-        '>覆蓋原策略並回測</button>'+
+        'id="confirmApplyAutoOpt">'+
+        (pendingApplyMatches("auto-best")
+          ?"已收到套用，跑完就套用…"
+          :(busy?"覆蓋原策略並回測（停尋優後套用）"
+            :"覆蓋原策略並回測"))+'</button>'+
         '<button type="button" class="btn" id="confirmApplyAutoOptNew"'+
-        (busy?" disabled":"")+'>另存新策略並回測</button>'+
+        '>另存新策略並回測</button>'+
         '<button type="button" class="btn" id="applyAutoOptOnly"'+
-        (busy?" disabled":"")+'>只套用不回測</button>'+
+        '>只套用不回測</button>'+
         '<button type="button" class="btn" id="cancelApplyAutoOpt">取消</button>'+
         '</div></div>';
     return '<div class="auto-opt-apply">'+
       '<button type="button" class="btn primary" id="applyAutoOptBest"'+
-      (busy?" disabled":"")+'>一鍵套用最佳版並回測</button>'+
+      '>一鍵套用最佳版並回測'+(busy?"（停尋優後套用）":"")+'</button>'+
       '<span class="small muted">按一下代入最佳條件與參數、自動跑回測跳報告；套用前會確認，也可另存新策略，不自動覆蓋原策略。</span></div>';
   }
   if(session.finished){
@@ -30342,9 +30388,15 @@ function gotoApplyConfirm(){
 function startOptDirApply(st,d){
   var state=optDirApplyState(st,d);
   if(state.kind!=="apply"){
-    toast(state.kind==="running"
-      ?"研究或回測進行中，先等它完成再套用"
-      :"這個方向目前沒有可套用的最佳版");
+    if(state.kind==="running"&&applyBusyKind()){
+      var dirName=d.name;
+      queueApplyAction(function(){
+        var d2=optDirStats().filter(function(x){
+          return x.name===dirName;})[0];
+        if(d2) startOptDirApply(st,d2);
+        else toast("找不到這個研究方向，請關閉詳情重開");
+      },"研究方向最佳版（先確認再套用）",{kind:"opt-dir"});
+    }else toast("這個方向目前沒有可套用的最佳版");
     return;
   }
   if(state.source&&!installApplySource(st,state.source,
@@ -30355,8 +30407,10 @@ function startOptDirApply(st,d){
 }
 function startGlobalBestApply(st){
   var g=ui.optGlobalBest;
-  if(ui.autoOptLoop.running||ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)){
-    toast("研究或回測進行中，先等它完成再套用"); return;
+  if(applyBusyKind()){
+    queueApplyAction(function(){ startGlobalBestApply(st); },
+      "先前最佳版（先確認再套用）",{kind:"global-best"});
+    return;
   }
   if(!g||!g.original||g.strategyId!==st.id){
     toast("先前最佳版不在目前策略，無法套用"); return;
@@ -30440,8 +30494,8 @@ function optDirDetailHTML(st){
       applyBtn='<button type="button" class="btn primary" id="optDirAppliedRetry">現在跑回測（最佳版已套用）</button>';
       applyNote='<p class="fin-sub" style="margin-top:10px">最佳版已套用但尚未完成回測，按「現在跑回測」跑完跳報告頁。</p>';
     }else if(applyState.kind==="running"){
-      applyBtn='<button type="button" class="btn" disabled>一鍵套用最佳版並回測（研究／回測中）</button>';
-      applyNote='<p class="fin-sub" style="margin-top:10px">研究或回測進行中，先等它完成才能套用最佳版。</p>';
+      applyBtn='<button type="button" class="btn primary" id="optDirApplyBest">一鍵套用最佳版並回測（停研究後套用）</button>';
+      applyNote='<p class="fin-sub" style="margin-top:10px">研究或回測進行中也可以按：按下立刻排隊，正在跑的這一回合跑完就停，接著跳套用確認，不用先自己按停止。</p>';
     }else if(applyState.kind==="other-strategy"){
       applyBtn='<button type="button" class="btn" disabled>一鍵套用最佳版並回測</button>';
       applyNote='<p class="fin-sub" style="margin-top:10px">這個最佳版是策略「'+esc(applyState.strategyName)+'」研究出來的，切回該策略才能套用，不會誤套到目前策略。</p>';
@@ -33125,6 +33179,109 @@ function baseOptInlinePlaced(st){
    結果上方狀態列轉圈＋進度條跟著回測進度走，跑完變
    「✓ 已套用」，沒跑成明說並可再試。狀態記在 ui.applyStatus，
    對準是哪一列／哪一版，不會整表一起轉。 */
+/* 套用排隊（King 2026.12.24-03：單利最佳字卡按套用沒反應）：
+   根源是尋優進行中套用按鈕被停用、又沒有停用外觀，看起來
+   能按卻按了沒反應。全部套用路徑統一改成：忙碌時按鈕照樣
+   能按，按下立刻明說已收到並排隊——單利／自動優化正在跑
+   的這一組跑完就停，接著自動套用剛按的那一組並回測，不用
+   先自己按終止、不用再按一次；回測／複利進行中就等它跑完
+   自動套用。排隊中可按「取消排隊套用」取消。 */
+function applyBusyKind(){
+  if(ui.aiOpt&&(ui.aiOpt.running||ui.aiOpt.autoGoal)) return "aiOpt";
+  if(ui.autoOptLoop&&ui.autoOptLoop.running) return "autoOpt";
+  if(ui.aiOpt&&ui.aiOpt.compoundRunning) return "compound";
+  if(ui.btRunning||(ui.fixedSignal&&ui.fixedSignal.running))
+    return "backtest";
+  return null;
+}
+function pendingApplyMatches(kind,idx,resultsRef,key){
+  var p=ui.pendingApply;
+  if(!p||p.kind!==kind) return false;
+  if(idx!=null&&p.idx!==idx) return false;
+  if(resultsRef&&p.resultsRef!==resultsRef) return false;
+  if(key!=null&&p.key!==key) return false;
+  return true;
+}
+var pendingApplyTimer=null;
+function queueApplyAction(action,label,meta){
+  meta=meta||{};
+  label=label||"這一組";
+  if(ui.pendingApply){
+    toast("已收到套用「"+ui.pendingApply.label+
+      "」，目前這一組跑完就自動套用，不用再按；"+
+      "要換一組，先按「取消排隊套用」再按新的套用",5200);
+    return;
+  }
+  ui.pendingApply={action:action,label:label,
+    kind:meta.kind||"",idx:(meta.idx==null?null:meta.idx),
+    resultsRef:meta.resultsRef||null,
+    key:(meta.key==null?null:meta.key),at:Date.now()};
+  var kind=applyBusyKind(),msg;
+  if(kind==="aiOpt"){
+    ui.aiOpt.stopRequested=true;
+    ui.aiOpt.compoundQueued=false;
+    msg="已收到套用：單利正在跑的這一組跑完就停，接著自動套用「"+
+      label+"」並回測，不用再按一次。";
+    ui.aiOpt.note=msg; ui.aiOpt.noteKind="";
+    ui.aiOpt.progress="已收到套用：這一組跑完就停，接著套用…";
+  }else if(kind==="autoOpt"){
+    ui.autoOptLoop.stopRequested=true;
+    msg="已收到套用：自動優化正在跑的這一回合跑完就停，接著自動套用「"+
+      label+"」並回測，不用再按一次。";
+    ui.autoOptLoop.note=msg;
+  }else if(kind==="compound"){
+    msg="已收到套用：複利跑完就自動套用「"+label+
+      "」並回測，不用再按一次。";
+    ui.aiOpt.note=msg; ui.aiOpt.noteKind="";
+  }else{
+    msg="已收到套用：目前回測跑完就自動套用「"+label+
+      "」並回測，不用再按一次。";
+  }
+  toast(msg,5200);
+  if(!pendingApplyTimer){
+    pendingApplyTimer=setInterval(function(){
+      if(applyBusyKind()) return;
+      clearInterval(pendingApplyTimer);
+      pendingApplyTimer=null;
+      var pend=ui.pendingApply;
+      ui.pendingApply=null;
+      if(pend&&pend.action) pend.action();
+    },400);
+  }
+  renderContent();
+}
+function cancelPendingApply(){
+  if(!ui.pendingApply){ toast("目前沒有排隊中的套用"); return; }
+  var label=ui.pendingApply.label;
+  ui.pendingApply=null;
+  if(pendingApplyTimer){
+    clearInterval(pendingApplyTimer);
+    pendingApplyTimer=null;
+  }
+  if(ui.aiOpt&&(ui.aiOpt.running||ui.aiOpt.autoGoal)){
+    ui.aiOpt.note="已取消排隊套用「"+label+
+      "」；尋優已收到終止，這一組跑完就停，"+
+      "停下後可再按套用或繼續優化。";
+    ui.aiOpt.noteKind="";
+  }
+  toast("已取消排隊套用「"+label+"」");
+  renderContent();
+}
+function pendingApplyHTML(){
+  if(!ui.pendingApply) return "";
+  return '<p class="small" role="status" style="margin:10px 0 0">'+
+    '<b>已收到套用「'+esc(ui.pendingApply.label)+
+    '」：目前這一組跑完就停，接著自動套用並回測，不用再按。</b> '+
+    '<button type="button" class="btn small" '+
+    'data-cancel-pending-apply="1">取消排隊套用</button></p>';
+}
+document.addEventListener("click",function(e){
+  if(!e.target.closest) return;
+  if(e.target.closest("[data-cancel-pending-apply]")){
+    e.stopPropagation();
+    cancelPendingApply();
+  }
+});
 function applySpinnerHTML(){
   return '<span class="apply-spinner" aria-hidden="true"></span> ';
 }
@@ -33211,12 +33368,18 @@ function aiApplyBtnHTML(st,res,idx,text,clsName,style){
   var a=applyStatusCurrent(st);
   var busy=ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.autoOptLoop.running||
     ui.fixedSignal.running;
-  var label=text, dis=busy, cls=clsName;
+  var label=text, dis=false, cls=clsName;
   if(phase==="running"){
     label=applySpinnerHTML()+"套用回測中…"; dis=true; cls+=" applying";
   }else if(phase==="done"){
     label="✓ 已套用這一組"; dis=true;
-  }else if(phase==="error"&&!busy){
+  }else if(pendingApplyMatches("ai-row",idx,res)){
+    label="已收到套用，這一組跑完就套用…";
+  }else if(busy){
+    /* 尋優／回測進行中照樣能按：按下排隊，停下後自動套用 */
+    label=text+((ui.aiOpt.running||ui.aiOpt.autoGoal)
+      ?"（停尋優後套用）":"（跑完後套用）");
+  }else if(phase==="error"){
     label="⚠ 再試一次套用並回測";
   }
   return '<button type="button" class="'+cls+'" data-ai-apply="'+idx+'"'+
@@ -33359,8 +33522,11 @@ function trialResultHTML(st){
       if(ph==="done")
         return '<button type="button" class="btn primary" disabled>✓ 已套用這一組</button>';
       return '<button type="button" class="btn primary" data-manual-apply="'+
-        t.trialId+'"'+(busy?" disabled":"")+'>'+
-        (ph==="error"?"⚠ 再試一次套用":"套用這一組")+'</button>';
+        t.trialId+'">'+
+        (pendingApplyMatches("manual",null,null,t.trialId)
+          ?"已收到套用，跑完就套用…"
+          :(busy?"套用這一組（停尋優後套用）"
+            :(ph==="error"?"⚠ 再試一次套用":"套用這一組")))+'</button>';
     })()+
     '<button type="button" class="btn" data-manual-base-opt="'+t.trialId+'"'+(busy?' aria-disabled="true"':"")+'>以這組為固定基礎，自動優化</button>'+
     '<button type="button" class="btn" data-goto-cond-grid="1">繼續加條件</button>'+
@@ -33462,8 +33628,8 @@ function aiOptResultsHTML(st,res,running){
               :"套用上次最佳版並回測","bc-apply")+
           '<button type="button" class="btn" data-ai-tobuilder="'+
           thr.idx+'" data-ai-apply-key="'+
-          registerAiRowApply(st,res,thr.idx)+'"'+
-          (topBusy?" disabled":"")+'>帶回條件格再調整（不套用）</button>';
+          registerAiRowApply(st,res,thr.idx)+
+          '">帶回條件格再調整（不套用）</button>';
       else if(thr.kind==="base"&&applied&&
           appliedCondsText(thr.row.conditions,
             thr.row.params||{})!==
@@ -33476,15 +33642,18 @@ function aiOptResultsHTML(st,res,running){
             "套用目前最高組合並回測","bc-apply")+
           '<button type="button" class="btn" data-ai-tobuilder="0"'+
           ' data-ai-apply-key="'+
-          registerAiRowApply(st,res,0)+'"'+
-          (topBusy?" disabled":"")+'>帶回條件格再調整（不套用）</button>';
+          registerAiRowApply(st,res,0)+
+          '">帶回條件格再調整（不套用）</button>';
       else if(thr.kind==="keep")
         thrActions='<button type="button" class="bc-apply" '+
-          'data-ai-keep-apply="1"'+(topBusy?" disabled":"")+
-          '>套用KEEP這一組並回測</button>'+
+          'data-ai-keep-apply="1">'+
+          (pendingApplyMatches("ai-keep")
+            ?"已收到套用，跑完就套用…"
+            :(topBusy?"套用KEEP這一組並回測（停尋優後套用）"
+              :"套用KEEP這一組並回測"))+'</button>'+
           '<button type="button" class="btn" data-ai-keep-restore="1" '+
           'aria-label="回到KEEP住的這一組條件（填回條件格，還不套用）"'+
-          (topBusy?" disabled":"")+'>回到KEEP住的這一組</button>';
+          '>回到KEEP住的這一組</button>';
       topCard='<div class="best-cagr-card" aria-label="'+(freshRes?"單利最佳・門檻（跑出來的單利平均要比紅框高才會替換）":"目前最高・門檻（跑出來的年化要比紅框高才會替換）")+'">'+
         '<div class="best-return-col"><div class="bc-label">'+(freshRes?"單利最佳・門檻（單利平均）":"目前最高・門檻")+
         "（驗證期）"+"・"+thrKindText+
@@ -33551,7 +33720,7 @@ function aiOptResultsHTML(st,res,running){
               ?'<button type="button" class="btn" '+
                'data-ai-keep-restore="1" '+
                'aria-label="回到KEEP住的這一組條件（填回條件格，還不套用）"'+
-               (busy?" disabled":"")+'>回到KEEP住的這一組</button>'
+               '>回到KEEP住的這一組</button>'
               :"")+
             '<span class="bc-continue-note">'+
             (exhausted
@@ -33603,8 +33772,8 @@ function aiOptResultsHTML(st,res,running){
           label:"編號 "+(i+1)+"・"+row.group+"・"+row.name,
           applyHTML:aiApplyBtnHTML(st,res,i,"套用這一版並回測","btn primary")+' '+
             '<button type="button" class="btn" data-ai-tobuilder="'+i+'"'+
-            ' data-ai-apply-key="'+registerAiRowApply(st,res,i)+'"'+
-            (ui.btRunning?" disabled":"")+'>帶回條件格再調整（不套用）</button>'};
+            ' data-ai-apply-key="'+registerAiRowApply(st,res,i)+
+            '">帶回條件格再調整（不套用）</button>'};
       }),"驗證期");
     }
     var applyBanner=(applyStatusCurrent(st)&&
@@ -33848,13 +34017,18 @@ function aiOptPanelHTML(st){
       var a=applyStatusCurrent(st);
       function presetBtn(id,key,label){
         var ph=(a&&a.kind==="preset"&&a.key===key)?a.phase:null;
-        var dis=ao.running||ui.btRunning||ui.autoOptLoop.running;
+        var busyPreset=ao.running||ao.autoGoal||ui.btRunning||
+          ui.autoOptLoop.running;
+        var dis=false;
         var txt=label+"（一鍵套用）", cls="btn";
         if(ph==="running"){ txt=applySpinnerHTML()+"套用回測中…"; dis=true; cls+=" applying"; }
         else if(ph==="done"){ txt="✓ 已套用"+label; dis=true; }
-        else if(ph==="notapplied"&&!dis){
+        else if(pendingApplyMatches("preset",null,null,key)){
+          txt="已收到套用，跑完就套用"+label; }
+        else if(busyPreset){ txt=label+"（一鍵套用，停尋優後套用）"; }
+        else if(ph==="notapplied"){
           txt="○ 未套用（未贏先前），再按一次套用"+label; }
-        else if(ph==="error"&&!dis){ txt="⚠ 再試一次套用"+label; }
+        else if(ph==="error"){ txt="⚠ 再試一次套用"+label; }
         return '<button type="button" class="'+cls+'" id="'+id+'"'+
           (dis?" disabled":"")+' aria-label="一鍵套用'+label+'並跑回測">'+txt+'</button>';
       }
@@ -33864,7 +34038,7 @@ function aiOptPanelHTML(st){
     })()+'</div>'+
     ((applyStatusCurrent(st)&&ui.applyStatus.kind==="preset")
       ?applyStatusHTML(st):"")+
-    aiOptCompoundCheckHTML(st)+
+    aiOptCompoundCheckHTML(st)+pendingApplyHTML()+
     '<div id="aiOptLive">'+
     ((running||ao.progress)&&!(ao.blockedShort&&ao.blockedShort.strategyId===st.id)
       ?'<p class="small" id="aiOptProgress" role="status" style="margin:10px 0 0"><b id="aiOptProgressText">'+esc(aiOptProgressText())+'</b></p>':"")+
@@ -35892,8 +36066,13 @@ function bindResearch(st){
      （手改口徑：比先前好直接套用跳窗，較差留一鍵套用按鈕）；
      沒匯入股價庫就捲回上方條件欄，讓填入的條件直接看得到。 */
   function applyPresetAndBacktest(presetKey){
-    if(ui.btRunning||ui.autoOptLoop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)){
-      toast("回測或 AI 自動優化進行中，等完成或停止後再一鍵套用");
+    if(applyBusyKind()){
+      var presetName=presetKey==="growth"?"成長股波段正式版"
+        :presetKey==="finlab"?"營收強勢低本益比選股（FinLab 同邏輯）"
+        :"未命名1最佳候選";
+      queueApplyAction(function(){
+        applyPresetAndBacktest(presetKey); },
+        presetName,{kind:"preset",key:presetKey});
       return;
     }
     if(presetKey==="growth") applyGrowthPreset(st);
@@ -36086,8 +36265,37 @@ function bindResearch(st){
   });
   document.querySelectorAll("[data-ai-tobuilder]").forEach(function(b){
     b.addEventListener("click",function(){
-      if(ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.autoOptLoop.running){
-        toast("回測或 AI 優化進行中，先等它完成"); return;
+      if(applyBusyKind()){
+        var toIdx=+b.getAttribute("data-ai-tobuilder");
+        var toKey=b.getAttribute("data-ai-apply-key");
+        queueApplyAction(function(){
+          var entry2=(ui.aiRowApply||{})[toKey];
+          var row2=entry2||((ui.aiOpt.results&&
+            ui.aiOpt.results.rows)||[])[toIdx];
+          if(!row2){
+            toast("這一組已不在目前工作階段，請重跑尋優後再帶回");
+            return;
+          }
+          var conds2=capEntryConditions(cloneJSON(row2.conditions));
+          conds2.forEach(function(c){ c.baseFixed=true; });
+          r.conditions=conds2;
+          Object.assign(st.params,cloneJSON(
+            row2.effectiveParams||row2.params||{}));
+          enforceFixedEffective(r.conditions,st.params);
+          st.code=generatedCode(st);
+          ui.researchSel=null; ui.lastTrial=null;
+          touch(); renderAll();
+          var builder2=document.querySelector(
+            ".research-hero .builder");
+          if(builder2){
+            builder2.style.scrollMarginTop="76px";
+            builder2.scrollIntoView(
+              {behavior:"smooth",block:"start"});
+          }
+          toast("已帶回條件格（不套用）："+
+            appliedCondsText(r.conditions,st.params));
+        },"帶回條件格（不套用）",{kind:"tobuilder",idx:toIdx});
+        return;
       }
       var idx=+b.getAttribute("data-ai-tobuilder");
       var entry=(ui.aiRowApply||{})[
@@ -46021,13 +46229,17 @@ function versionApplyBtnHTML(strategyId,version,label,source,text,clsName){
   if(phase==="done"&&a.condsText&&a.condsText!==
       appliedCondsText(version.conditions,version.params))
     phase=null;
-  var btnText=esc(text||"一鍵套用這版並回測"), dis=busy;
+  var btnText=esc(text||"一鍵套用這版並回測"), dis=false;
   var cls=clsName||"btn primary";
   if(phase==="running"){
     btnText=applySpinnerHTML()+"套用回測中…"; dis=true; cls+=" applying";
   }else if(phase==="done"){
     btnText="✓ 已套用這一版"; dis=true;
-  }else if(phase==="error"&&!busy){
+  }else if(pendingApplyMatches("version",null,null,key)){
+    btnText="已收到套用，跑完就套用…";
+  }else if(busy){
+    btnText=esc(text||"一鍵套用這版並回測")+"（停尋優後套用）";
+  }else if(phase==="error"){
     btnText="⚠ 再試一次套用並回測";
   }
   if(srcGuard&&phase!=="done"){
@@ -46154,10 +46366,16 @@ function applyReconText(st,entry){
     "兩個數字當同一口徑比。"};
 }
 function applyVersionOneClick(entry){
-  if(!entry) return;
-  if(ui.btRunning||ui.autoOptLoop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
-      ui.fixedSignal.running){
-    toast("回測或 AI 優化進行中，先等它完成再套用"); return;
+  if(!entry){ toast("找不到要套用的這一組，沒有套用"); return; }
+  if(applyBusyKind()){
+    var meta=entry.applyMeta||{};
+    queueApplyAction(function(){ applyVersionOneClick(entry); },
+      entry.label||"這一組",
+      {kind:meta.kind||"version",
+       idx:(meta.idx==null?null:meta.idx),
+       resultsRef:meta.resultsRef||null,
+       key:entry.applyKey||null});
+    return;
   }
   var st=null;
   state.strategies.forEach(function(s){
@@ -46488,9 +46706,10 @@ function showManualApplyModal(st,baseline,newM,newScore,splitInfo,diffHTML){
    不重跑）；重新整理後試跑結果不在記憶體，改用保留的條件與
    參數重跑回測再套用。兩條路都只按一下。 */
 function applyManualTrial(trialId){
-  if(ui.btRunning||ui.autoOptLoop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)||
-      ui.fixedSignal.running){
-    toast("回測或 AI 優化進行中，先等它完成再套用"); return;
+  if(applyBusyKind()){
+    queueApplyAction(function(){ applyManualTrial(trialId); },
+      "這次手改條件",{kind:"manual",key:trialId});
+    return;
   }
   var trial=(ui.manualTrials||{})[trialId]||null;
   var st=null, pendSaved=null;
@@ -50418,6 +50637,9 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+  ["按套用沒反應修復：尋優中按套用排隊自動套用（版次 2026.12.24-03）","2026年12月24日",[
+    "King 回報：單利最佳字卡「套用目前最高組合並回測」按了沒反應。查明根源：單利尋優進行中套用按鈕被停用、又沒有停用外觀，看起來能按卻按了沒反應（同卡「帶回條件格」「終止中」也是停用狀態）。",
+    "全部套用路徑一次補齊（先盤點再補）：單利最佳／目前最高字卡、目前最高比較卡、KEEP 卡、波段／趨勢各列、版本一鍵套用、手改試跑套用、預設版一鍵套用、AI 優化最佳版與確認套用、研究方向／先前最佳版套用、帶回條件格、回到 KEEP，忙碌時全部照樣能按。按下立刻明說已收到並排隊：單利／自動優化正在跑的這一組跑完就停，接著自動套用剛按的那一組並回測，不用先自己按終止、不用再按一次；回測／複利進行中就等它跑完自動套用。排隊中按鈕顯示「已收到套用，跑完就套用…」，也可按「取消排隊套用」取消。舊口徑不可套用、已套用、套用回測中維持停用並寫明原因。先給 King 看、未推 GitHub，其他地方不動。"]],
   ["單利只跑單利、圖只畫單利曲線，複利按了才跑（版次 2026.12.24-02）","2026年12月24日",[
     "King 指定：單利與複利不要一起跑。按「單利組合」只跑逐年單利（不再同時跑複利主回測），圖上只有單利曲線（淡藍最佳、淡紫回測中、淡橘原版、淡紅門檻），複利深色曲線與 0050 累計線先隱藏、不畫；確定參數後按「依單利組合跑複利看年化」，才依單利最佳那一組條件與參數跑複利。其他條件組合入口（繼續優化、往下延伸、切回原策略、以固定基礎優化）也都先跑單利，不會從別的按鈕又變回複利一起跑。",
     "單利加速：每一組不再多跑一整段複利主回測，逐年單利共用均線／指標快取、尋優逐年不建交易理由文字，背景回傳只帶逐年結果。複利按鈕要有反應：單利還在跑時按複利，畫面立刻明說已收到，正在跑的這一組跑完就停、接著自動依目前單利最佳跑複利，不用先自己按終止；複利已在跑或有其他工作時按下也會明說原因，不再像沒反應。先給 King 看、未推 GitHub，其他地方不動。"]],
@@ -51216,9 +51438,13 @@ function bindContent(st){
   document.querySelectorAll("[data-unit-rerun]").forEach(function(b){
     b.addEventListener("click",function(){
       var cur=active(), want=entrySharesOf(cur.params);
-      if(ui.btRunning||(ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.autoOptLoop.running||
-          ui.fixedSignal.running){
-        toast("回測或 AI 自動優化正在計算中，等它完成後再重跑"); return;
+      if(applyBusyKind()){
+        queueApplyAction(function(){
+          var btn=document.querySelector("[data-unit-rerun]");
+          if(btn) btn.click();
+          else toast("買賣單位紀錄已更新，不用再重跑");
+        },"套用並重跑回測（買賣單位）",{kind:"unit-rerun"});
+        return;
       }
       toast("正在依"+unitLabelOf(cur.params)+"重跑回測…");
       runBacktestFlow(cur).then(function(html){
