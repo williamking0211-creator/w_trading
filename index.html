@@ -1601,8 +1601,11 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 .sp-range{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}
 .sp-range button{border:1px solid var(--line);border-radius:999px;padding:5px 13px;font-size:13px;font-weight:600;color:var(--muted);min-height:32px;background:#fff}
 .sp-range button.on{background:var(--ink);border-color:var(--ink);color:#fff}
-.sp-chart-tabs{display:flex;gap:2px;background:#f1f2f1;border-radius:12px;padding:3px;margin-top:12px}
-.sp-chart-tabs button{flex:1;border:1px solid transparent;background:transparent;border-radius:9px;padding:7px 6px;font-size:13.5px;font-weight:700;color:var(--muted);min-height:36px}
+/* 頁籤固定在抽屜捲動區頂端（King 2026-12-24 版次 -08：
+   頁籤文字被切掉一半）：捲到 K 線時買賣標記／TradingView
+   整顆留在頂端，不被捲動切半；底色不透明蓋住下方內容。 */
+.sp-chart-tabs{display:flex;gap:2px;background:#f1f2f1;border-radius:12px;padding:3px;margin-top:12px;position:sticky;top:0;z-index:6;box-shadow:0 2px 8px rgba(20,30,20,.08)}
+.sp-chart-tabs button{flex:1;border:1px solid transparent;background:transparent;border-radius:9px;padding:7px 6px;font-size:13.5px;font-weight:700;color:var(--muted);min-height:38px;line-height:1.4;white-space:nowrap}
 .sp-chart-tabs button.on{background:#fff;color:var(--ink);border-color:#d8dcd8;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .sp-tv-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:10px}
 .sp-tv-tools .sp-exch{display:flex;gap:2px;background:#f1f2f1;border-radius:999px;padding:2px}
@@ -2765,7 +2768,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-07（每月熱力圖算法欄前面單利改「單」、複利改「複」一個字，每月交易損益與每月獲利格子兩張熱力圖一次補齊；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-07">2026.12.24-07</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-08（修 K 線圖兩張截圖異常：最新 K 補今天盤中即時與最近已知價、持有中標籤不與縱軸重疊、買進箭頭對齊買進點、虛線沿 K 線收盤走不連到圖外假位置、現價圓點對齊最後一根、成交量正常顯示、頁籤固定不被切；EMA 底部不改、其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-08">2026.12.24-08</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2797,7 +2800,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-07（每月熱力圖算法欄前面單利改「單」、複利改「複」一個字，每月交易損益與每月獲利格子兩張熱力圖一次補齊；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-07">2026.12.24-07</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-08（修 K 線圖兩張截圖異常：最新 K 補今天盤中即時與最近已知價、持有中標籤不與縱軸重疊、買進箭頭對齊買進點、虛線沿 K 線收盤走不連到圖外假位置、現價圓點對齊最後一根、成交量正常顯示、頁籤固定不被切；EMA 底部不改、其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-08">2026.12.24-08</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -11652,10 +11655,19 @@ function spMergeLivePrice(price,sym){
     ui.apiQuotes[sym].date)?ui.apiQuotes[sym]:null;
   var todayInt=ymdIntFromStr(dateStr(new Date()));
   var points=[]; /* {d:yyyymmdd,c:價,src:來源,rank:同日優先序} */
-  function addPoint(dateStr2,price2,src,rank){
+  function addPoint(dateStr2,price2,src,rank,ohlc){
     var di=(typeof dateStr2==="number")?dateStr2:ymdIntFromStr(dateStr2);
     if(!di||!(price2>0)||(todayInt&&di>todayInt)) return;
-    points.push({d:di,c:+price2,src:src,rank:rank});
+    var pt={d:di,c:+price2,src:src,rank:rank};
+    /* 已知開高低（富邦 REST 盤中報價／FinMind 日K列）才帶：
+       數值合理（高>=開/收>=低）才用，不合理就只用已知價
+       一個點，不編造開高低（King 2026-12-24 版次 -08）。 */
+    if(ohlc&&ohlc.o>0&&ohlc.h>0&&ohlc.l>0&&
+       ohlc.h>=Math.max(ohlc.o,pt.c)&&ohlc.l<=Math.min(ohlc.o,pt.c)){
+      pt.o=+ohlc.o; pt.h=+ohlc.h; pt.l=+ohlc.l;
+      if(ohlc.v>0) pt.v=+ohlc.v;
+    }
+    points.push(pt);
   }
   /* 買／賣價與持股現價先加，報價後加；同日缺 K 線時
      rank 高者勝（即時價＞持股現價＞買／賣價） */
@@ -11698,9 +11710,9 @@ function spMergeLivePrice(price,sym){
   if(aq){
     (aq.rows||[]).forEach(function(r){
       if(r&&r.d&&r.c>0)
-        addPoint(r.d,r.c,aq.realtime?"即時價":"最新收盤",3);
+        addPoint(r.d,r.c,aq.realtime?"即時價":"最新收盤",3,r);
     });
-    addPoint(aq.date,aq.close,aq.realtime?"即時價":"最新收盤",4);
+    addPoint(aq.date,aq.close,aq.realtime?"即時價":"最新收盤",4,aq);
   }
   if(!points.length) return price;
   var hasDb=!!(price&&price.dates&&price.dates.length);
@@ -11741,6 +11753,9 @@ function spMergeLivePrice(price,sym){
          高低範圍，查詢列仍顯示開高低收並註明盤中更新。 */
       if(aq&&aq.realtime&&pt.rank===4&&di===todayInt){
         c[idx]=pt.c;
+        if(pt.o>0) o[idx]=pt.o;
+        if(pt.h>0&&pt.h>h[idx]) h[idx]=pt.h;
+        if(pt.l>0&&pt.l<l[idx]) l[idx]=pt.l;
         if(pt.c>h[idx]) h[idx]=pt.c;
         if(pt.c<l[idx]) l[idx]=pt.c;
         liveUpdatedDates[di]=true;
@@ -11750,9 +11765,9 @@ function spMergeLivePrice(price,sym){
     }
     /* 缺當天 K 線：照日期插入已知價點（中間缺日也插對位置，
        例如資料庫到 12/18、買進 12/21、即時 12/22） */
-    dates.splice(idx,0,di); o.splice(idx,0,pt.c);
-    h.splice(idx,0,pt.c); l.splice(idx,0,pt.c);
-    c.splice(idx,0,pt.c); v.splice(idx,0,0);
+    dates.splice(idx,0,di); o.splice(idx,0,pt.o>0?pt.o:pt.c);
+    h.splice(idx,0,pt.h>0?pt.h:pt.c); l.splice(idx,0,pt.l>0?pt.l:pt.c);
+    c.splice(idx,0,pt.c); v.splice(idx,0,pt.v>0?pt.v:0);
     liveDates[di]=true; pointSources[di]=pt.src; changed=true;
     /* 過去日期插點＝股價資料庫真的缺那天正式K（不是程式
        沒讀到：有正式K上面就直接顯示開高低收了），標記
@@ -12699,20 +12714,49 @@ function spPriceSectionHTML(price){
   bars.forEach(function(b,idx){
     var up=b.live&&b.pc>0?b.c>=b.pc:b.c>=b.o,
       col=up?"#E5484D":"#0E9F6E", x=X(idx);
-    svg+='<line x1="'+x.toFixed(1)+'" y1="'+Y(b.h).toFixed(1)+'" x2="'+
-      x.toFixed(1)+'" y2="'+Y(b.l).toFixed(1)+'" stroke="'+col+
-      '" stroke-width="1"/>';
-    var y1=Y(Math.max(b.o,b.c)), y2=Y(Math.min(b.o,b.c));
-    svg+='<rect x="'+(x-bodyW/2).toFixed(1)+'" y="'+y1.toFixed(1)+
-      '" width="'+bodyW.toFixed(1)+'" height="'+Math.max(1,y2-y1).toFixed(1)+
-      '" fill="'+col+'"/>';
+    /* 已知價插點（缺正式K、只有即時／已知收盤價，開高低
+       等於該價）以前只畫 1px 橫線，手機上等於看不見，虛線
+       與現價圓點像浮在 K 線外的假位置（King 2026-12-24
+       安泰銀截圖）。改畫看得見的圓點＋橫 tick 標在該日
+       該價，現價圓點就落在最後一個點上；有已知開高低的
+       插點（盤中報價帶開高低）照正常 K 棒畫。 */
+    var pointOnly=b.live&&b.o===b.c&&b.h===b.c&&b.l===b.c;
+    if(pointOnly){
+      var tw=Math.max(6,Math.min(12,step*0.85));
+      svg+='<line x1="'+(x-tw/2).toFixed(1)+'" y1="'+Y(b.c).toFixed(1)+
+        '" x2="'+(x+tw/2).toFixed(1)+'" y2="'+Y(b.c).toFixed(1)+
+        '" stroke="'+col+'" stroke-width="2.2" stroke-linecap="round"/>'+
+        '<circle cx="'+x.toFixed(1)+'" cy="'+Y(b.c).toFixed(1)+
+        '" r="'+Math.max(2.4,Math.min(3.6,step*0.42)).toFixed(1)+
+        '" fill="'+col+'" stroke="#fff" stroke-width="1.2"/>';
+    }else{
+      svg+='<line x1="'+x.toFixed(1)+'" y1="'+Y(b.h).toFixed(1)+'" x2="'+
+        x.toFixed(1)+'" y2="'+Y(b.l).toFixed(1)+'" stroke="'+col+
+        '" stroke-width="1"/>';
+      var y1=Y(Math.max(b.o,b.c)), y2=Y(Math.min(b.o,b.c));
+      svg+='<rect x="'+(x-bodyW/2).toFixed(1)+'" y="'+y1.toFixed(1)+
+        '" width="'+bodyW.toFixed(1)+'" height="'+Math.max(1.4,y2-y1).toFixed(1)+
+        '" fill="'+col+'"/>';
+    }
+    /* 成交量（King 2026-12-24：量幾乎不見）：柱寬至少
+       1.8px、高度至少 2px（有量就看得到，不被最大量那根
+       壓到消失），不透明度提高；已知價插點量待匯入（v=0）
+       在量區底部畫空心小 tick 明說待匯入，不假裝有量。 */
+    var volW=Math.max(1.8,Math.min(7,step*0.8));
     if(maxV>0&&b.v>0){
-      var vh=(volB-volT)*b.v/maxV;
-      svg+='<rect x="'+(x-bodyW/2).toFixed(1)+'" y="'+(volB-vh).toFixed(1)+
-        '" width="'+bodyW.toFixed(1)+'" height="'+vh.toFixed(1)+
-        '" fill="'+col+'" opacity="0.45"/>';
+      var vh=Math.max(2,(volB-volT)*b.v/maxV);
+      svg+='<rect x="'+(x-volW/2).toFixed(1)+'" y="'+(volB-vh).toFixed(1)+
+        '" width="'+volW.toFixed(1)+'" height="'+vh.toFixed(1)+
+        '" fill="'+col+'" opacity="0.6"/>';
+    }else if(b.live){
+      svg+='<rect x="'+(x-volW/2).toFixed(1)+'" y="'+(volB-3)+
+        '" width="'+volW.toFixed(1)+'" height="3" fill="none" stroke="'+
+        col+'" stroke-width="1" stroke-dasharray="2 1.5" opacity="0.75"/>';
     }
   });
+  if(!(maxV>0))
+    svg+='<text x="'+(plotL+52)+'" y="'+(volT+12)+'" font-size="10.5" '+
+      'fill="#9aa09a">量待匯入（這段沒有成交量資料）</text>';
   /* VEGAS 通道底：144–169、576–676 兩線之間半透明填色 */
   [[144,169,"#22c55e"],[576,676,"#dc2626"]].forEach(function(pair){
     if(!stockPanelState.emaOn[pair[0]]||!stockPanelState.emaOn[pair[1]]) return;
@@ -12748,12 +12792,21 @@ function spPriceSectionHTML(price){
   function arrowLabel(x,y,text){
     var anchor=x<78?"start":(x>plotR-78?"end":"middle");
     var lx=anchor==="start"?plotL+2:(anchor==="end"?plotR-2:x);
+    /* 白色描邊墊底：標籤壓到 K 線／均線／陰影也讀得清，
+       不跟其他文字糊在一起（King 2026-12-24 版次 -08） */
     return '<text x="'+lx.toFixed(1)+'" y="'+y.toFixed(1)+
       '" font-size="11.5" font-weight="700" fill="#1a1d1a" '+
-      'text-anchor="'+anchor+'">'+esc(text)+'</text>';
+      'stroke="#fff" stroke-width="3" paint-order="stroke" '+
+      'stroke-linejoin="round" text-anchor="'+anchor+'">'+
+      esc(text)+'</text>';
   }
-  function buyArrow(x,bar,s){
-    var tipY=Math.min(plotB-20,Y(bar.l)+7*s);
+  /* 買進箭頭尖端對齊買進點圓圈（King 2026-12-24 零壹
+     截圖：箭頭在約 141、買進點在約 159 對不起來）：以前
+     箭頭指在買進日 K 線最低點下方，跟買進價圓點差一截。
+     改尖端就在買進價下方 4px 指著圓點，x 同一根。賣出
+     箭頭同理尖端對齊賣出／現價圓點上方。 */
+  function buyArrow(x,price,s){
+    var tipY=Math.min(plotB+2,Y(price)+4*s);
     var w=6.5*s,h=9*s,stem=7*s;
     return '<polygon points="'+x.toFixed(1)+","+tipY.toFixed(1)+" "+
       (x-w).toFixed(1)+","+(tipY+h).toFixed(1)+" "+
@@ -12762,8 +12815,8 @@ function spPriceSectionHTML(price){
       '" width="'+(4.4*s).toFixed(1)+'" height="'+stem.toFixed(1)+
       '" fill="#1a1d1a"/>';
   }
-  function sellArrow(x,bar,s){
-    var tipY=Math.max(plotT+12,Y(bar.h)-7*s);
+  function sellArrow(x,price,s){
+    var tipY=Math.max(plotT-8,Y(price)-4*s);
     var w=6.5*s,h=9*s,stem=7*s;
     return '<polygon points="'+x.toFixed(1)+","+tipY.toFixed(1)+" "+
       (x-w).toFixed(1)+","+(tipY-h).toFixed(1)+" "+
@@ -12783,14 +12836,28 @@ function spPriceSectionHTML(price){
       (m.ret!=null?"，報酬 "+fmtPct(m.ret,1):"")+
       (spPnlText(m.pair,lastC)?"，"+spPnlText(m.pair,lastC):"");
     /* 買進價→賣出價虛線（持有中連到現價）：紅賺綠賠，
-       本筆粗而實、其他筆細而淡；放大後端點在畫面外時虛線
-       裁切延伸到邊緣，小圓點只標畫面內的買賣價位置 */
+       本筆粗而實、其他筆細而淡。虛線沿持有期間每一根的
+       收盤價走（King 2026-12-24 安泰銀截圖）：以前買進價
+       直線斜拉到現價，中間 K 線只到約 17.5、虛線卻跑到
+       K 線外像假漲到 20.2。改逐根收盤連虛線，虛線貼著
+       K 線走、端點落在買進點與現價點（最後一根）上，
+       不連到 K 線外假位置。放大後端點在畫面外時只畫
+       畫面內那段並裁切到邊緣，小圓點只標畫面內的買賣價。 */
     if(isFinite(m.p1)&&m.p1>0&&isFinite(m.p2)&&m.p2>0){
-      svg+='<line x1="'+cx1.toFixed(1)+'" y1="'+Y(m.p1).toFixed(1)+
-        '" x2="'+cx2.toFixed(1)+'" y2="'+Y(m.p2).toFixed(1)+
-        '" stroke="'+m.color+'" stroke-width="'+(m.focus?"2.4":"1.5")+
-        '" stroke-dasharray="6 4" stroke-linecap="round" opacity="'+
-        (m.focus?"0.95":"0.55")+'"><title>'+esc(title)+'</title></line>';
+      var dPts=[cx1.toFixed(1)+","+Y(m.p1).toFixed(1)];
+      var dFrom=Math.max(0,Math.ceil(m.bx)), dTo=Math.min(bars.length-1,Math.floor(m.sx));
+      for(var di2=dFrom;di2<=dTo;di2++){
+        if(di2===Math.round(m.bx)&&m.buyIn) continue;
+        if(di2===Math.round(m.sx)&&m.sellIn) continue;
+        if(isFinite(bars[di2].c)&&bars[di2].c>0)
+          dPts.push(X(di2).toFixed(1)+","+Y(bars[di2].c).toFixed(1));
+      }
+      dPts.push(cx2.toFixed(1)+","+Y(m.p2).toFixed(1));
+      svg+='<polyline points="'+dPts.join(" ")+'" fill="none"'+
+        ' stroke="'+m.color+'" stroke-width="'+(m.focus?"2.4":"1.5")+
+        '" stroke-dasharray="6 4" stroke-linecap="round" '+
+        'stroke-linejoin="round" opacity="'+
+        (m.focus?"0.95":"0.55")+'"><title>'+esc(title)+'</title></polyline>';
       if(m.buyIn&&isFinite(m.bp)&&m.bp>0)
         svg+='<circle cx="'+x1.toFixed(1)+'" cy="'+Y(m.bp).toFixed(1)+
           '" r="'+(m.focus?"3.2":"2.2")+'" fill="'+m.color+
@@ -12803,12 +12870,13 @@ function spPriceSectionHTML(price){
           (m.focus?"1":"0.6")+'"/>';
     }
     svg+='<g opacity="'+(m.focus?1:0.4)+'"><title>'+esc(title)+'</title>';
-    if(m.buyIn) svg+=buyArrow(x1,bars[m.bi],m.focus?1:0.65);
-    if(m.pair.sellDate&&m.sellIn)
-      svg+=sellArrow(x2,bars[m.si],m.focus?1:0.65);
+    if(m.buyIn&&isFinite(m.bp)&&m.bp>0)
+      svg+=buyArrow(x1,m.bp,m.focus?1:0.65);
+    if(m.pair.sellDate&&m.sellIn&&isFinite(m.sp)&&m.sp>0)
+      svg+=sellArrow(x2,m.sp,m.focus?1:0.65);
     if(m.focus){
       if(m.buyIn){
-        var buyTipY=Math.min(plotB-20,Y(bars[m.bi].l)+7);
+        var buyTipY=Math.min(plotB+2,Y(m.bp)+4);
         svg+=arrowLabel(x1,Math.min(volT-3,buyTipY+30),
           fmtShortDate(m.pair.buyDate)+" 買進"+
           (m.buyAfterLast?"（待更新K線）":""));
@@ -12817,11 +12885,12 @@ function spPriceSectionHTML(price){
         svg+='<text x="'+(plotL+2)+'" y="'+
           Math.max(14,Math.min(plotB-6,Y(m.p1)-8)).toFixed(1)+
           '" font-size="11.5" font-weight="700" fill="#1a1d1a" '+
-          'text-anchor="start">← '+esc(fmtShortDate(m.pair.buyDate))+
+          'stroke="#fff" stroke-width="3" paint-order="stroke" '+
+          'stroke-linejoin="round" text-anchor="start">← '+esc(fmtShortDate(m.pair.buyDate))+
           ' 買進</text>';
       }
       if(m.pair.sellDate&&m.sellIn){
-        var sellTipY=Math.max(plotT+12,Y(bars[m.si].h)-7);
+        var sellTipY=Math.max(plotT-8,Y(m.sp)-4);
         svg+=arrowLabel(x2,Math.max(12,sellTipY-21),
           fmtShortDate(m.pair.sellDate)+" 賣出"+
           (m.sellAfterLast?"（待更新K線）":""));
@@ -12829,15 +12898,22 @@ function spPriceSectionHTML(price){
         svg+='<text x="'+(plotR-2)+'" y="'+
           Math.max(14,Math.min(plotB-6,Y(m.p2)-8)).toFixed(1)+
           '" font-size="11.5" font-weight="700" fill="#1a1d1a" '+
-          'text-anchor="end">'+esc(fmtShortDate(m.pair.sellDate))+
+          'stroke="#fff" stroke-width="3" paint-order="stroke" '+
+          'stroke-linejoin="round" text-anchor="end">'+esc(fmtShortDate(m.pair.sellDate))+
           ' 賣出 →</text>';
       }else if(m.sellIn){
-        svg+=arrowLabel(x2,14,"持有中");
+        /* 持有中標籤不放右上角（King 2026-12-24 兩張截圖：
+           與「縱軸：股價（元）」同一行重疊）：改放在現價
+           圓點上方、縱軸標題下一行，靠右對齊最後一根，
+           與縱軸文字分開兩行不重疊。 */
+        svg+=arrowLabel(x2,Math.max(plotT+13,
+          Math.min(plotB-6,Y(m.sp)-12)),"持有中");
       }else{
         svg+='<text x="'+(plotR-2)+'" y="'+
           Math.max(14,Math.min(plotB-6,Y(m.p2)-8)).toFixed(1)+
           '" font-size="11.5" font-weight="700" fill="#1a1d1a" '+
-          'text-anchor="end">持有中 →</text>';
+          'stroke="#fff" stroke-width="3" paint-order="stroke" '+
+          'stroke-linejoin="round" text-anchor="end">持有中 →</text>';
       }
     }
     svg+='</g>';
@@ -12856,7 +12932,8 @@ function spPriceSectionHTML(price){
      更新到最新（King 2026-12-22）。日期標籤那一行只留
      日期本身。 */
   svg+='<text x="'+(plotL+2)+'" y="'+(volT+12)+'" font-size="10.5" font-weight="700" '+
-    'fill="#555b55">成交量</text>'+
+    'fill="#555b55">成交量'+(maxV>0?"（最高 "+
+    fmtNum(Math.round(maxV/1000))+" 張）":"")+'</text>'+
     '<text x="'+(plotL+2)+'" y="13" font-size="10.5" font-weight="700" fill="#555b55">'+
     '橫軸：日期（左舊右新）</text>';
   /* 十字查詢圖層（移動／觸摸／方向鍵時由 spShowQuery 更新） */
@@ -14060,7 +14137,9 @@ throw new Error((json&&json.msg)||("連線失敗（狀態 "+res.status+"）"));
 var rows=(json.data||[]).filter(function(r){
 return r&&r.date&&+r.close>0;
 }).map(function(r){
-return {d:ymdIntFromStr(r.date),c:+r.close,date:String(r.date).slice(0,10)};
+return {d:ymdIntFromStr(r.date),c:+r.close,date:String(r.date).slice(0,10),
+o:+r.open>0?+r.open:null,h:+r.max>0?+r.max:null,
+l:+r.min>0?+r.min:null,v:+r.Trading_Volume>0?+r.Trading_Volume:null};
 }).filter(function(r){ return r.d!=null; })
 .sort(function(a,b){ return a.d-b.d; });
 if(!rows.length) throw new Error("這段期間沒有日K資料");
@@ -14094,7 +14173,8 @@ return finmindFetch(sym,"TaiwanStockPrice",startDate,endDate,token)
 }).then(function(r){
 var last=r.rows[r.rows.length-1];
 ui.apiQuotes[sym]={date:last.date,close:last.c,
-rows:r.rows.slice(-40).map(function(x){return {d:x.d,c:x.c};}),
+rows:r.rows.slice(-40).map(function(x){
+return {d:x.d,c:x.c,o:x.o,h:x.h,l:x.l,v:x.v};}),
 source:"FinMind 當時股價",
 unadjusted:!r.adj};
 if(!latest||last.date>latest) latest=last.date;
@@ -14218,6 +14298,11 @@ return [
 "    referencePrice: num(q.referencePrice),",
 "    previousClose: num(q.previousClose),",
 "    changePercent: isFinite(cp) && q.changePercent != null ? cp : null,",
+"    // 今天開高低（欄位名多種寫法都試；網頁端會驗合理性，",
+"    // 不合理就不用，不編造開高低）",
+"    open: num(q.openPrice) || num(q.open),",
+"    high: num(q.highPrice) || num(q.high),",
+"    low: num(q.lowPrice) || num(q.low),",
 "  };",
 "}",
 "function localToday() {",
@@ -14351,6 +14436,9 @@ return [
 "        if (eq.referencePrice) cur.referencePrice = eq.referencePrice;",
 "        if (eq.previousClose) cur.previousClose = eq.previousClose;",
 "        if (eq.changePercent != null) cur.changePercent = eq.changePercent;",
+"        if (eq.open) cur.open = eq.open;",
+"        if (eq.high) cur.high = eq.high;",
+"        if (eq.low) cur.low = eq.low;",
 "        quotes[symbol] = cur;",
 "      }",
 "    })",
@@ -14673,15 +14761,23 @@ if(prev&&prev.realtime&&prev.date===qDate&&prev.close===price
 &&(prev.referencePrice||null)===refP
 &&(prev.prevClose||null)===prevP) return;
 var rows=(prev&&prev.rows)?prev.rows.filter(function(r){ return r.d!==qInt; }):[];
-/* 電腦轉送的快照帶最近幾筆日價（手機沒有歷史時算當日漲跌用） */
+/* 電腦轉送的快照帶最近日價（手機缺正式K時補已知價點、
+   算當日漲跌用）；帶開高低量就一起保留，圖上畫得出
+   正常 K 棒與成交量（King 2026-12-24 版次 -08） */
 (q.rows||[]).forEach(function(r){
 if(r&&r.d&&r.c>0&&r.d!==qInt&&
 !rows.some(function(x){ return x.d===r.d; }))
-rows.push({d:r.d,c:+r.c});
+rows.push({d:r.d,c:+r.c,o:+r.o>0?+r.o:null,h:+r.h>0?+r.h:null,
+l:+r.l>0?+r.l:null,v:+r.v>0?+r.v:null});
 });
-rows.push({d:qInt,c:price});
+var qO=+q.open>0?+q.open:(prev&&prev.date===qDate&&+prev.o>0?+prev.o:null);
+var qH=+q.high>0?+q.high:(prev&&prev.date===qDate&&+prev.h>0?+prev.h:null);
+var qL=+q.low>0?+q.low:(prev&&prev.date===qDate&&+prev.l>0?+prev.l:null);
+if(qH!=null&&price>qH) qH=price;
+if(qL!=null&&price<qL) qL=price;
+rows.push({d:qInt,c:price,o:qO,h:qH,l:qL});
 rows.sort(function(a,b){ return a.d-b.d; });
-ui.apiQuotes[sym]={date:qDate,close:price,rows:rows.slice(-40),
+ui.apiQuotes[sym]={date:qDate,close:price,o:qO,h:qH,l:qL,rows:rows.slice(-40),
 source:opts.source||"富邦即時行情",realtime:true,
 referencePrice:refP||(prev&&prev.date===qDate?prev.referencePrice:null),
 prevClose:prevP||(prev&&prev.date===qDate?prev.prevClose:null),
@@ -14756,7 +14852,7 @@ function pollRtQuotes(){
    停在舊價（King 2026-12-22 查修）。 */
 ui.rtPollCount=(ui.rtPollCount||0)+1;
 var resendAll=(ui.rtPollCount%10===0);
-/* 每 30 秒讀一次手機要求清單，手機切策略需要的新代號
+/* 每 10 秒讀一次手機要求清單（版次 -08 加快抽屜這檔補訂閱），手機切策略需要的新代號
    補進訂閱（pollLiveRequest 內部節流） */
 if(typeof pollLiveRequest==="function") pollLiveRequest();
 var needSyms=[];
@@ -14994,7 +15090,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.24-07";
+var APP_VERSION="2026.12.24-08";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -15413,11 +15509,15 @@ Object.keys(ui.apiQuotes||{}).forEach(function(sym){
 var q=ui.apiQuotes[sym];
 if(!q||!q.realtime||!(q.close>0)||!q.date) return;
 quotes[sym]={date:q.date,close:q.close,
+o:q.o||null,h:q.h||null,l:q.l||null,
 referencePrice:q.referencePrice||null,
 prevClose:q.prevClose||null,
 changePercent:(q.changePercent!=null&&isFinite(q.changePercent))
 ?q.changePercent:null,
-rows:(q.rows||[]).slice(-3)};
+/* 最近 15 日已知價一起轉送（以前只帶 3 日）：手機股價庫
+   缺好幾天正式K時，中間日子沒有已知價點，K 線中間空白、
+   虛線斜拉到現價像假位置（King 2026-12-24 安泰銀截圖） */
+rows:(q.rows||[]).slice(-15)};
 if(!latest||q.date>latest) latest=q.date;
 });
 if(!Object.keys(quotes).length) return null;
@@ -15646,6 +15746,7 @@ var quotes={};
 Object.keys(payload.quotes).forEach(function(sym){
 var q=payload.quotes[sym]||{};
 quotes[sym]={price:q.close,date:q.date,
+open:q.o,high:q.h,low:q.l,
 referencePrice:q.referencePrice,
 previousClose:q.prevClose,
 changePercent:q.changePercent,rows:q.rows};
@@ -15777,7 +15878,7 @@ maybePublishLiveRequest(true);
    實際策略時，電腦不知道要訂閱哪些代號，快照就少了
    那幾檔、手機停在舊價。手機把自己需要的代號（目前
    策略＋全部實際策略持股＋0050＋抽屜這檔，只有代號、
-   沒有股數成本）寫到私人倉庫，電腦每 30 秒讀一次、
+   沒有股數成本）寫到私人倉庫，電腦每 10 秒讀一次、
    補進橋接訂閱，快照就含這些代號。清單沒變不重寫，
    最多每 30 分鐘補一次心跳。 */
 function maybePublishLiveRequest(force){
@@ -15830,7 +15931,7 @@ if(!ui.rtConnected||!syncConfigured()||
 ui.liveRequestPolling) return Promise.resolve(false);
 var now=Date.now();
 if(ui.liveRequestCheckedAt&&
-now-ui.liveRequestCheckedAt<30000)
+now-ui.liveRequestCheckedAt<10000)
 return Promise.resolve(false);
 ui.liveRequestCheckedAt=now;
 ui.liveRequestPolling=true;
