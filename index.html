@@ -439,6 +439,16 @@ code.inline{background:#f1f3f1;border-radius:6px;padding:1px 6px;font-size:13px}
 @media (max-width:680px){#monthEarnDetail,#tradesBlock{scroll-margin-top:188px}}
 /* 回測總計：接在月收益明細下方，底色加深與單月明細區分 */
 .month-detail.backtest-total{margin-top:10px;border:1.5px solid #c3d2c3;background:#f2f7f2}
+/* 已平倉總收益單利／複利分開（King 2026-12-24 版次 -10）：
+   左右兩格同等大小各自標明總收益、分母與來源，不再複利
+   佔大字、單利藏小字；手機改上下兩格不擠壓金額 */
+.month-detail .md-two-totals{display:grid;grid-template-columns:1fr 1fr;gap:10px;flex:1 1 100%}
+.month-detail .md-total-box{border:1px solid var(--line-soft);border-radius:10px;padding:10px 12px;background:rgba(255,255,255,.6);min-width:0}
+.month-detail .md-total-head{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:800;color:var(--muted)}
+.month-detail .md-total-head .month-algo{writing-mode:horizontal-tb;letter-spacing:1px;padding:3px 8px;font-size:12.5px}
+.month-detail .md-total-box .md-amt{font-size:24px;margin-top:2px;overflow-wrap:anywhere}
+.month-detail .md-total-box .sub{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.6}
+@media (max-width:680px){.month-detail .md-two-totals{grid-template-columns:1fr}.month-detail .md-total-box .md-amt{font-size:22px}}
 .month-amounts{margin-top:18px;border-top:1px solid var(--line-soft);padding-top:16px}
 .month-amounts .ma-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
 .month-amounts h3{margin:0;font-size:16px}
@@ -2768,7 +2778,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-09（K 線圖持有中、買進標籤改細字好閱讀：字重 700 改 500、白色描邊 3px 改 1px，全部標籤 4 處一次補齊含賣出同口徑；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-09">2026.12.24-09</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-10（已平倉總收益卡單利總收益、複利總收益左右兩格分別清楚顯示，各自標明金額、約萬、報酬率、分母與來源，損益率／年化／筆數標明歸複利主回測；數字與改版前同一組，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-10">2026.12.24-10</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2800,7 +2810,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-09（K 線圖持有中、買進標籤改細字好閱讀：字重 700 改 500、白色描邊 3px 改 1px，全部標籤 4 處一次補齊含賣出同口徑；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-09">2026.12.24-09</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-10（已平倉總收益卡單利總收益、複利總收益左右兩格分別清楚顯示，各自標明金額、約萬、報酬率、分母與來源，損益率／年化／筆數標明歸複利主回測；數字與改版前同一組，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-10">2026.12.24-10</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -7550,35 +7560,123 @@ function monthlyHTML(st,m){
     equityEndScaled=equityEndRaw*(amts.basis.scale||1);
   if(equityEndScaled!=null&&t.gain!=null)
     reconDiff=equityEndScaled-(amts.capital+t.gain);
-  var freshTotalAll=null;
+  /* 已平倉總收益單利／複利分開（King 2026-12-24 版次
+     -10）：以前複利佔大字、單利藏在小字，損益率／年化／
+     筆數／起始本金沒標是誰的，看不出兩種總收益。改左右
+     兩格同等大小：單利＝熱力圖單利列全年加總（每年重置
+     起始本金逐年加總，各年報酬加總＝總額÷每年本金），
+     複利＝主回測已平倉合計（起始本金連續滾存，總損益率
+     與年化都歸複利格），筆數標明複利主回測。數字與改版
+     前同一組，不重算、不換口徑；實際策略維持原一格。 */
+  var freshTotalAll=null, compHeatTotalAll=null;
   if(showTwoGroups){
-    var fSum=0,fAny=false;
+    var fSum=0,fAny=false,cSum=0,cAny=false;
     years.forEach(function(y){
       (specsByYear[y]||[]).forEach(function(spec){
         if(spec.kind==="fresh"&&spec.total!=null){
-          fSum+=spec.total; fAny=true; } });
+          fSum+=spec.total; fAny=true; }
+        if(spec.kind==="comp"&&spec.total!=null){
+          cSum+=spec.total; cAny=true; } });
     });
     if(fAny) freshTotalAll=fSum;
+    if(cAny) compHeatTotalAll=cSum;
   }
-  var total='<div class="month-detail backtest-total">'+
-    '<div class="md-main"><div class="md-label">已平倉總損益（'+
-      (showTwoGroups?'複利主回測・':'')+'每月加總・'+
-      firstMonth.replace("-"," 年 ")+' 月至 '+lastMonth.replace("-"," 年 ")+' 月）</div>'+
-      '<div class="md-amt num '+cls(t.gain)+'">'+
-      (t.gain==null?"無法計算":fmtSignedMoney(t.gain)+' 元 <small>約 '+fmtWan(t.gain)+'</small>')+'</div></div>'+
-    (freshTotalAll!=null
-      ?'<div class="md-item"><div class="k">單利各年已平倉加總</div><div class="v num '+cls(freshTotalAll)+'">'+
-        fmtSignedMoney(freshTotalAll)+' 元</div>'+
-        '<div class="sub">每年重置 '+yearlyWanLabel(capTwo)+' 逐年加總，與複利總損益不同口徑、不可混比</div></div>'
-      :"")+
-    '<div class="md-item"><div class="k">已平倉損益率</div><div class="v num '+cls(t.ret)+'">'+fmtPct(t.ret)+'</div></div>'+
-    '<div class="md-item"><div class="k">筆數</div><div class="v num">'+fmtNum(t.count)+' 筆</div>'+
-      '<div class="sub">已平倉 '+fmtNum(t.closed)+' 筆・持有中 '+fmtNum(amts.openCount)+' 檔未實現不計入</div></div>'+
-    '<div class="md-item"><div class="k">已平倉'+(m?metricsAnnLabel(m):"年化報酬")+'</div><div class="v num '+cls(tradeAnn)+'">'+
-      (tradeAnn==null?"無法計算":fmtPct(tradeAnn))+'</div>'+
-      '<div class="sub">不含持有中未實現，與上方總年化不同口徑'+(m&&!m.sameDay?'・'+(m.shortCum?(metricsPeriodText(m)+"累計，期間太短不換算年化"):metricsShort(m)?(metricsPeriodText(m)+"累計換算"):("約 "+m.years.toFixed(2)+" 年")):"")+'</div></div>'+
-    '<div class="md-item"><div class="k">起始本金</div><div class="v num">'+fmtNum(Math.round(amts.capital))+' 元</div></div>'+
-  '</div>';
+  var freshRetSum=(freshTotalAll!=null&&capTwo>0)
+    ?freshTotalAll/capTwo:null;
+  var freshSellsAll=null;
+  if(showTwoGroups&&!derivedFreshTwo&&ymTwo&&
+      Array.isArray(ymTwo.rows)){
+    var freshSellRows=years.map(function(y){
+      return ymRowByYear[y]; }).filter(function(r){ return r; });
+    if(freshSellRows.length===years.length&&
+        freshSellRows.every(function(r){ return r.sells!=null; }))
+      freshSellsAll=freshSellRows.reduce(function(a,r){
+        return a+(r.sells||0); },0);
+  }
+  var freshSrcNote=derivedFreshTwo
+    ?(hasClosedTwo
+      ?'照複利列比例換算，按「單利組合」跑完後改真跑'
+      :'舊紀錄照比例換算，重跑回測後改真跑')
+    :'逐年真跑';
+  var compHeatNote=(compHeatTotalAll!=null&&t.gain!=null&&
+      Math.abs(compHeatTotalAll-t.gain)>1)
+    ?'熱力圖複利列全年加總 '+fmtSignedMoney(compHeatTotalAll)+
+     ' 元（照每年起始本金 '+yearlyWanLabel(capTwo)+' 口徑），'+
+     '與主回測明細合計差 '+
+     fmtSignedMoney(compHeatTotalAll-t.gain)+' 元'
+    :"";
+  var totalPeriodTxt=firstMonth.replace("-"," 年 ")+' 月至 '+
+    lastMonth.replace("-"," 年 ")+' 月';
+  var total;
+  if(showTwoGroups){
+    total='<div class="month-detail backtest-total">'+
+      '<div class="md-main" style="flex:1 1 100%">'+
+        '<div class="md-label">已平倉總收益（每月加總・'+
+        totalPeriodTxt+'・持有中未實現不計入）</div></div>'+
+      '<div class="md-two-totals">'+
+      '<div class="md-total-box">'+
+        '<div class="md-total-head">'+
+        '<span class="month-algo fresh">單利</span>'+
+        '<span>單利總收益</span></div>'+
+        '<div class="md-amt num '+cls(freshTotalAll)+'">'+
+        (freshTotalAll==null?"無法計算":
+          fmtSignedMoney(freshTotalAll)+' 元 <small>約 '+
+          fmtWan(freshTotalAll)+'</small>')+'</div>'+
+        '<div class="sub">各年報酬加總 <b class="num '+
+        cls(freshRetSum)+'">'+fmtPct(freshRetSum)+'</b>・每年重置 '+
+        yearlyWanLabel(capTwo)+'，'+fmtNum(years.length)+
+        ' 年逐年加總，與複利不同口徑、不可混比</div>'+
+        '<div class="sub">來源：'+freshSrcNote+
+        (freshSellsAll!=null
+          ?'・已平倉 '+fmtNum(freshSellsAll)+' 筆'
+          :'・筆數無法計算（'+
+           (derivedFreshTwo?'換算值':'舊紀錄沒存筆數')+'）')+'</div>'+
+      '</div>'+
+      '<div class="md-total-box">'+
+        '<div class="md-total-head">'+
+        '<span class="month-algo comp">複利</span>'+
+        '<span>複利總收益</span></div>'+
+        '<div class="md-amt num '+cls(t.gain)+'">'+
+        (t.gain==null?"無法計算":
+          fmtSignedMoney(t.gain)+' 元 <small>約 '+
+          fmtWan(t.gain)+'</small>')+'</div>'+
+        '<div class="sub">總損益率 <b class="num '+cls(t.ret)+'">'+
+        fmtPct(t.ret)+'</b>・起始本金 '+
+        fmtNum(Math.round(amts.capital))+
+        ' 元連續滾存（主回測明細）</div>'+
+        '<div class="sub">複利已平倉'+
+        (m?metricsAnnLabel(m):"年化報酬")+' <b class="num '+
+        cls(tradeAnn)+'">'+
+        (tradeAnn==null?"無法計算":fmtPct(tradeAnn))+
+        '</b>・不含持有中未實現，與上方總年化不同口徑'+
+        (m&&!m.sameDay?'・'+(m.shortCum
+          ?(metricsPeriodText(m)+"累計，期間太短不換算年化")
+          :metricsShort(m)?(metricsPeriodText(m)+"累計換算")
+          :("約 "+m.years.toFixed(2)+" 年")):"")+
+        (compHeatNote?'・'+compHeatNote:"")+'</div>'+
+      '</div>'+
+      '</div>'+
+      '<div class="md-item"><div class="k">筆數（複利主回測）</div>'+
+        '<div class="v num">'+fmtNum(t.count)+' 筆</div>'+
+        '<div class="sub">已平倉 '+fmtNum(t.closed)+
+        ' 筆・持有中 '+fmtNum(amts.openCount)+
+        ' 檔未實現不計入</div></div>'+
+    '</div>';
+  }else{
+    total='<div class="month-detail backtest-total">'+
+      '<div class="md-main"><div class="md-label">已平倉總損益（每月加總・'+
+        totalPeriodTxt+'）</div>'+
+        '<div class="md-amt num '+cls(t.gain)+'">'+
+        (t.gain==null?"無法計算":fmtSignedMoney(t.gain)+' 元 <small>約 '+fmtWan(t.gain)+'</small>')+'</div></div>'+
+      '<div class="md-item"><div class="k">已平倉損益率</div><div class="v num '+cls(t.ret)+'">'+fmtPct(t.ret)+'</div></div>'+
+      '<div class="md-item"><div class="k">筆數</div><div class="v num">'+fmtNum(t.count)+' 筆</div>'+
+        '<div class="sub">已平倉 '+fmtNum(t.closed)+' 筆・持有中 '+fmtNum(amts.openCount)+' 檔未實現不計入</div></div>'+
+      '<div class="md-item"><div class="k">已平倉'+(m?metricsAnnLabel(m):"年化報酬")+'</div><div class="v num '+cls(tradeAnn)+'">'+
+        (tradeAnn==null?"無法計算":fmtPct(tradeAnn))+'</div>'+
+        '<div class="sub">不含持有中未實現，與上方總年化不同口徑'+(m&&!m.sameDay?'・'+(m.shortCum?(metricsPeriodText(m)+"累計，期間太短不換算年化"):metricsShort(m)?(metricsPeriodText(m)+"累計換算"):("約 "+m.years.toFixed(2)+" 年")):"")+'</div></div>'+
+      '<div class="md-item"><div class="k">起始本金</div><div class="v num">'+fmtNum(Math.round(amts.capital))+' 元</div></div>'+
+    '</div>';
+  }
   var rLines=[];
   if(reconDiff!=null){
     /* 淨值總損益（含持有中未實現）－已平倉合計的拆解
@@ -15094,7 +15192,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.24-09";
+var APP_VERSION="2026.12.24-10";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -25799,6 +25897,26 @@ function yearlyMillionSyntheticTest(){
     html06.indexOf(fmtSignedMoney(compJun06)+" 元")>=0&&
     html06.indexOf("單利損益金額")>=0&&
     html06.indexOf("複利損益金額")>=0;
+  /* -10：已平倉總收益卡單利／複利兩格分別顯示，金額＝
+     熱力圖單利列全年加總與主回測已平倉合計，舊的複利
+     大字＋單利小字寫法不再出現；實際策略維持原一格 */
+  var freshTotal06=ymFresh1.rows.reduce(function(a,r){
+    return a+((r.monthsClosed&&r.monthsClosed.fresh)||[])
+      .reduce(function(b,v){ return b+(v||0); },0); },0);
+  var htmlActual10=monthlyHTML(Object.assign({},st06,
+    {isActual:true}),computeMetrics(eqRows));
+  checks.closedTotalsSeparate=
+    html06.indexOf("單利總收益")>=0&&
+    html06.indexOf("複利總收益")>=0&&
+    html06.indexOf(fmtSignedMoney(freshTotal06)+" 元")>=0&&
+    html06.indexOf(fmtSignedMoney(amts06.total.gain)+" 元")>=0&&
+    html06.indexOf("各年報酬加總")>=0&&
+    html06.indexOf("總損益率")>=0&&
+    html06.indexOf("筆數（複利主回測）")>=0&&
+    html06.indexOf("單利各年已平倉加總")<0&&
+    html06.indexOf("已平倉總損益（複利主回測")<0&&
+    htmlActual10.indexOf("單利總收益")<0&&
+    htmlActual10.indexOf("已平倉總損益（每月加總")>=0;
   var grid06=yearlyMonthGridHTML(ymFresh1,st06);
   checks.freshOnlyProfitGridBothRows=
     (grid06.match(/month-algo fresh/g)||[]).length===
