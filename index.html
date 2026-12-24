@@ -2847,7 +2847,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-32（持股每檔顯示目前持有股數：持股明細列、地圖提示、分享文字、交易紀錄持有中、回測期末持股清單共 5 處顯示處一次補齊，股數與市值／收益同一口徑，缺股數明說未提供；模擬帳戶、總管、股票抽屜、換股紀錄原本已有股數不動。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-32">2026.12.24-32</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-33（持股即時價查修：訂閱清單改全部策略持股都訂閱，盤中沒開過的策略持股也收到並保存今天即時價，不再停前一交易日收盤；訂閱分批送不被橋接 50 檔截掉；FinMind 舊收盤與開頁保存報價不蓋即時價；狀態缺檔只看目前＋實際策略。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-33">2026.12.24-33</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2879,7 +2879,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-32（持股每檔顯示目前持有股數：持股明細列、地圖提示、分享文字、交易紀錄持有中、回測期末持股清單共 5 處顯示處一次補齊，股數與市值／收益同一口徑，缺股數明說未提供；模擬帳戶、總管、股票抽屜、換股紀錄原本已有股數不動。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-32">2026.12.24-32</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-33（持股即時價查修：訂閱清單改全部策略持股都訂閱，盤中沒開過的策略持股也收到並保存今天即時價，不再停前一交易日收盤；訂閱分批送不被橋接 50 檔截掉；FinMind 舊收盤與開頁保存報價不蓋即時價；狀態缺檔只看目前＋實際策略。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-33">2026.12.24-33</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -14598,12 +14598,29 @@ priceDbPutMeta({key:"apiQuotes",updatedAt:ui.apiQuotesAt,
 quotes:ui.apiQuotes}).catch(function(){});
 }catch(e){}
 }
+/* 報價合併唯一守門（版次 -33）：新報價日期比已有的舊，
+   或同日但已有即時價、新的不是即時價，一律不蓋掉。舊寫法
+   FinMind 抓到前一交易日收盤就整包覆蓋盤中即時價、開頁
+   載入保存報價也整包覆蓋剛收到的即時價，持股就退回
+   12/23 收盤。回傳是否採用。 */
+function mergeApiQuote(sym,quote){
+if(!sym||!quote||!(quote.close>0)||!quote.date) return false;
+var prev=ui.apiQuotes&&ui.apiQuotes[sym];
+if(prev&&prev.date&&prev.date>quote.date) return false;
+if(prev&&prev.date===quote.date&&prev.realtime&&!quote.realtime)
+return false;
+ui.apiQuotes[sym]=quote;
+return true;
+}
 function loadApiQuotes(){
 return priceDbStore("meta","readonly").then(function(store){
 return idbRequest(store.get("apiQuotes"));
 }).then(function(rec){
 if(rec&&rec.quotes&&Object.keys(rec.quotes).length){
-ui.apiQuotes=rec.quotes; ui.apiQuotesAt=rec.updatedAt||null;
+Object.keys(rec.quotes).forEach(function(sym){
+mergeApiQuote(sym,rec.quotes[sym]); });
+if(!ui.apiQuotesAt||(rec.updatedAt&&rec.updatedAt>ui.apiQuotesAt))
+ui.apiQuotesAt=rec.updatedAt||ui.apiQuotesAt;
 ui.holdHistKey="";
 }
 }).catch(function(){});
@@ -14626,8 +14643,8 @@ return '<div class="api-panel" id="apiPanel" aria-label="連 API 更新資料教
 '<li>按下面藍色大按鈕下載橋接程式 <b>v5</b>（v5 修復 v4 一直斷線重連、驗證成功洗版、訂閱不到即時價的問題，持股日期照富邦報價日更新、不會停在舊收盤日；舊版黑色視窗請先關閉，不要同時跑兩支），把檔案移到 <code>C:\\Wpro</code>。</li>'+
 '<li>在 <code>C:\\Wpro</code> 開啟 PowerShell，貼上 <code>node WPro_富邦即時橋接_v5.js</code> 按 Enter，照畫面輸入登入 ID、API 金鑰、憑證檔路徑、憑證密碼（輸入不會顯示）。</li>'+
 '<li>登入成功後，黑色視窗會顯示<b>8 碼配對碼</b>。回到這一頁，把配對碼填到下方欄位，按「連富邦即時行情」。<b>配對成功後，配對碼只記在這台電腦的瀏覽器本機，重新整理會自動重連、不用再輸入</b>；不會同步到私人倉庫、不進 GitHub，畫面也不顯示已存配對碼。橋接程式重跑會換新配對碼，舊碼失效時畫面會明說，再輸入黑色視窗現在顯示的新碼即可。</li>'+
-'<li>連上後電腦版目前持股 '+nHold+' 檔＋0050 的即時價每 3 秒更新一次，地圖色塊、總市值、未實現損益一起動，<b>實際策略的報告也更新到此刻</b>：總資產、累計報酬、區間與曲線末端都算到現在這一刻（盤中估值，不是收盤淨值），個股圖最後一根與 EMA 也含今天即時價。盤中不要關閉黑色視窗、也不要關電腦版頁面（重新整理沒關係，會用記住的配對碼自動重連）；收盤後在黑色視窗按 Ctrl+C 結束即可。</li>'+
-'<li><b>手機版看即時價</b>：電腦與手機先在下方「共用資料庫」設定同一組私人倉庫與權杖。電腦連上橋接後會把即時價快照（只有代號與公開報價）寫到私人倉庫，手機每 10 秒自動讀取，持股現價、總市值、未實現損益、實際策略報告與個股 K 線約每 10–30 秒跟著更新到今天盤中（經轉送、不是逐秒）。訂閱清單涵蓋目前策略＋全部實際策略持股＋0050；手機切到電腦沒有的那支實際策略時，手機會自動把需要的代號（只有代號）寫給電腦補訂閱，約 30–60 秒後快照就含那些代號，狀態列會明說還缺哪幾檔。電腦頁面或橋接關掉後，手機會明說停在最後報價時刻，不會把舊價當現在。</li>'+
+'<li>連上後電腦版全部策略持股（目前這支 '+nHold+' 檔、其他策略與實際策略持股都含）＋0050 的即時價每 3 秒更新一次，盤中沒開過的策略持股也一起訂閱保存，收盤後打開照樣是今天最後報價，地圖色塊、總市值、未實現損益一起動，<b>實際策略的報告也更新到此刻</b>：總資產、累計報酬、區間與曲線末端都算到現在這一刻（盤中估值，不是收盤淨值），個股圖最後一根與 EMA 也含今天即時價。盤中不要關閉黑色視窗、也不要關電腦版頁面（重新整理沒關係，會用記住的配對碼自動重連）；收盤後在黑色視窗按 Ctrl+C 結束即可。</li>'+
+'<li><b>手機版看即時價</b>：電腦與手機先在下方「共用資料庫」設定同一組私人倉庫與權杖。電腦連上橋接後會把即時價快照（只有代號與公開報價）寫到私人倉庫，手機每 10 秒自動讀取，持股現價、總市值、未實現損益、實際策略報告與個股 K 線約每 10–30 秒跟著更新到今天盤中（經轉送、不是逐秒）。訂閱清單涵蓋全部策略持股＋0050，盤中連一次每一支策略持股都收到即時價；手機切到電腦沒有的那支實際策略時，手機會自動把需要的代號（只有代號）寫給電腦補訂閱，約 30–60 秒後快照就含那些代號，狀態列會明說還缺哪幾檔。電腦頁面或橋接關掉後，手機會明說停在最後報價時刻，不會把舊價當現在。</li>'+
 '</ol>'+
 '<button type="button" class="btn-download-setup" data-download-rt-bridge>⬇ 下載富邦即時橋接程式</button>'+
 '<div class="api-row">'+
@@ -14729,11 +14746,11 @@ return finmindFetch(sym,"TaiwanStockPrice",startDate,endDate,token)
 .then(function(rows){ return {rows:rows,adj:false}; });
 }).then(function(r){
 var last=r.rows[r.rows.length-1];
-ui.apiQuotes[sym]={date:last.date,close:last.c,
+mergeApiQuote(sym,{date:last.date,close:last.c,
 rows:r.rows.slice(-40).map(function(x){
 return {d:x.d,c:x.c,o:x.o,h:x.h,l:x.l,v:x.v};}),
 source:"FinMind 當時股價",
-unadjusted:!r.adj};
+unadjusted:!r.adj});
 if(!latest||last.date>latest) latest=last.date;
 ok++;
 }).catch(function(e){
@@ -15118,7 +15135,7 @@ return [
 "      req.on(\"end\", () => {",
 "        let parsed = {};",
 "        try { parsed = JSON.parse(body || \"{}\"); } catch (e) { /* 壞格式當空清單 */ }",
-"        const list = Array.isArray(parsed.symbols) ? parsed.symbols.slice(0, 50) : [];",
+"        const list = Array.isArray(parsed.symbols) ? parsed.symbols.slice(0, 300) : [];",
 "        const added = addSymbols(list);",
 "        send(200, { ok: true, added, symbols: [...wanted], connected: wsConnected });",
 "      });",
@@ -15362,18 +15379,44 @@ function rtTyping(){
 var ae=document.activeElement;
 return !!(ae&&(ae.id==="rtCode"||ae.id==="finmindToken"));
 }
-/* 即時訂閱清單：目前策略持股＋全部實際策略持股＋0050。
-   電腦在看模擬策略時，實際策略持股也要訂閱，轉送給手機
-   的即時價才含手機實際持股，不會手機報告缺價停在舊價
-   （King 2026-12-22 報告頁同一份即時價）。 */
+/* 即時訂閱清單（King 2026-12-24 版次 -33 查修「盤中都有
+   連富邦 API，持股價格停 12/23 收盤沒接即時」）：舊清單只含
+   目前策略＋全部實際策略持股，盤中沒開過的那支策略（例：
+   12/23 進場精誠／創泓／中磊／合勤控那支）持股從沒訂閱、
+   沒收到 12/24 報價，晚上打開只能停在資料庫 12/23 收盤。
+   改全部策略持股都訂閱（目前策略優先、實際策略次之、其他
+   策略接著、0050 與抽屜這檔、手機要求清單），盤中連一次，
+   每一支策略持股都收到即時價並保存，收盤後打開照樣是今天
+   最後報價，不停在前一交易日收盤。上限 200 檔，超過照優先
+   順序取，狀態列缺檔只看目前＋實際策略（rtStatusSymbols），
+   不拿其他策略沒成交的檔洗版。 */
 function rtSubscribeSymbols(st){
-/* 即時訂閱／轉送清單唯一口徑（King 2026-12-22：不只單一
-   策略的 5 檔）：目前策略持股＋全部實際策略目前持股＋
-   0050＋個股抽屜開著的那檔＋手機經要求清單請電腦補訂閱
-   的代號（手機切到電腦沒有的那支實際策略時，電腦原本
-   不知道要訂閱哪些，快照就少了那幾檔，手機價格與 K 線
-   停在舊日）。切換策略後清單立刻跟著換（renderAll 偵測
-   + 每 3 秒輪詢補訂閱雙保險）。 */
+var out=[];
+function add(sym){
+sym=String(sym||"").trim().toUpperCase();
+if(sym&&out.indexOf(sym)<0&&out.length<200) out.push(sym);
+}
+function addHoldings(x){
+((x&&x.holdings)||[]).forEach(function(h){ add(h.symbol); });
+}
+addHoldings(st||active());
+(state.strategies||[]).forEach(function(x){
+if(x&&x.isActual) addHoldings(x);
+});
+(state.strategies||[]).forEach(function(x){
+if(x&&!x.isActual) addHoldings(x);
+});
+(ui.liveRequestedSymbols||[]).forEach(add);
+var spPanel=document.getElementById("stockPanel");
+if(typeof stockPanelState!=="undefined"&&stockPanelState.sym&&
+spPanel&&spPanel.classList.contains("on"))
+add(stockPanelState.sym);
+add("0050");
+return out;
+}
+/* 狀態列／轉送缺檔口徑：只看目前策略＋全部實際策略＋0050，
+   其他策略持股照樣訂閱保存，但沒收到今天報價不跳警告。 */
+function rtStatusSymbols(st){
 var out=[];
 function add(sym){
 sym=String(sym||"").trim().toUpperCase();
@@ -15384,11 +15427,6 @@ if(sym&&out.indexOf(sym)<0) out.push(sym);
 if(x&&x.isActual) (x.holdings||[]).forEach(function(h){
 add(h.symbol); });
 });
-(ui.liveRequestedSymbols||[]).forEach(add);
-var spPanel=document.getElementById("stockPanel");
-if(typeof stockPanelState!=="undefined"&&stockPanelState.sym&&
-spPanel&&spPanel.classList.contains("on"))
-add(stockPanelState.sym);
 add("0050");
 return out;
 }
@@ -15396,10 +15434,25 @@ return out;
    不讓「部分代號沒更新」藏起來） */
 function liveMissingTodaySymbols(){
 var today=dateStr(new Date());
-return rtSubscribeSymbols(active()).filter(function(sym){
+return rtStatusSymbols(active()).filter(function(sym){
 var q=ui.apiQuotes&&ui.apiQuotes[sym];
 return !(q&&q.realtime&&q.close>0&&q.date===today);
 });
+}
+/* 訂閱分批送（版次 -33）：全部策略持股可能超過橋接單次
+   50 檔上限，舊寫法一次全送、橋接 slice(0,50) 默默截掉
+   後面的檔，網頁還記成已訂閱，那幾檔永遠沒即時價。改每
+   50 檔一批逐批送，橋接上限同步放寬到 300。 */
+function rtSubscribePost(symbols){
+var chain=Promise.resolve(), last=null;
+for(var i=0;i<symbols.length;i+=50){
+(function(batch){
+chain=chain.then(function(){
+return rtFetch("/subscribe",{method:"POST",body:{symbols:batch}});
+}).then(function(json){ last=json; });
+})(symbols.slice(i,i+50));
+}
+return chain.then(function(){ return last; });
 }
 function pollRtQuotes(){
 /* 實際策略當天建倉後持股換了新股票：自動補訂閱，不用重連，
@@ -15428,7 +15481,7 @@ needSyms.indexOf(stockPanelState.sym)<0)
 needSyms.push(stockPanelState.sym);
 }catch(e){}
 var pre=needSyms.length
-?rtFetch("/subscribe",{method:"POST",body:{symbols:needSyms}})
+?rtSubscribePost(needSyms)
 .then(function(){
 if(!ui.rtSymbols) ui.rtSymbols={};
 needSyms.forEach(function(sym){ ui.rtSymbols[sym]=true; });
@@ -15528,7 +15581,7 @@ ui.rtMsg=opts.auto
 :"連線中：向本機橋接訂閱 "+symbols.length+" 檔即時價…";
 renderContent();
 var rtSaveFailed=false;
-return rtFetch("/subscribe",{method:"POST",body:{symbols:symbols}})
+return rtSubscribePost(symbols)
 .then(function(json){
 ui.rtBusy=false; ui.rtConnected=true;
 ui.rtWsConnected=!!(json&&json.connected);
@@ -15647,7 +15700,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.24-32";
+var APP_VERSION="2026.12.24-33";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -16081,8 +16134,8 @@ if(!Object.keys(quotes).length) return null;
 /* 快照帶上電腦訂閱清單與缺檔名單：手機比對自己需要的
    代號，快照少了哪幾檔就明說並要求電腦補訂閱，不再
    部分代號默默停在舊價（King 2026-12-22） */
-var wanted=(typeof rtSubscribeSymbols==="function")
-?rtSubscribeSymbols(active()):Object.keys(quotes);
+var wanted=(typeof rtStatusSymbols==="function")
+?rtStatusSymbols(active()):Object.keys(quotes);
 var today=dateStr(new Date());
 var missing=wanted.filter(function(sym){
 var q=quotes[sym];
@@ -28461,6 +28514,79 @@ function holdingsSharesSyntheticTest(){
     return d[1]+" "+fmtQty(d[3])+" 股"; })}};
 }
 window.__wproHoldingsSharesTest=holdingsSharesSyntheticTest;
+/* 合成測試（King 2026-12-24 版次 -33 即時價）：重現截圖——
+   盤中連富邦、看的是別支策略，12/23 進場精誠／合勤控那支
+   策略沒開過，持股停 12/23 收盤。修好後訂閱清單含全部
+   策略持股，今天報價進來持股列現價就是今天、不停 12/23；
+   FinMind 舊收盤與保存舊報價不蓋即時價；狀態缺檔只看
+   目前＋實際策略。 */
+function liveSubscribeAllSyntheticTest(){
+  var savedStrategies=state.strategies, savedActiveId=state.activeId,
+    savedQuotes=ui.apiQuotes, savedHist=ui.holdHist,
+    savedReq=ui.liveRequestedSymbols;
+  var checks={};
+  try{
+    var other={id:"t-other",name:"沒開過的策略",holdings:[
+      {symbol:"6214",name:"精誠"},{symbol:"3704",name:"合勤控"}]};
+    var actual={id:"t-actual",name:"實際策略",isActual:true,
+      holdings:[{symbol:"2330",name:"台積電"}]};
+    var cur={id:"t-cur",name:"目前策略",
+      holdings:[{symbol:"0050",name:"台灣50"}]};
+    state.strategies=[cur,actual,other];
+    state.activeId="t-cur";
+    ui.liveRequestedSymbols=[];
+    var subs=rtSubscribeSymbols(cur);
+    checks.allStrategiesSubscribed=
+      subs.indexOf("6214")>=0&&subs.indexOf("3704")>=0&&
+      subs.indexOf("2330")>=0&&subs.indexOf("0050")>=0;
+    checks.currentFirst=subs[0]==="0050";
+    var statusSyms=rtStatusSymbols(cur);
+    checks.statusScope=statusSyms.indexOf("6214")<0&&
+      statusSyms.indexOf("2330")>=0;
+    ui.apiQuotes={}; ui.holdHist={};
+    var today=dateStr(new Date());
+    applyRtQuotes({"6214":{price:240.5,date:today,
+      referencePrice:235,previousClose:235},
+      "3704":{price:57.2,date:today,referencePrice:55.9,
+      previousClose:55.9}},{});
+    var st={name:"即時價測試",
+      params:Object.assign(defaultParams(),{capital:1000000,
+        weightMode:"equal",rebalance:"weekly",
+        stopLoss:0,stopLossNetCap:0}),
+      trades:[],equity:[{date:"2026-12-23",value:1000000,bench:100}],
+      backtestMeta:{capital:1000000,equalWeight:true,
+        periodStart:"2026-12-23",periodEnd:"2026-12-23",
+        finalCash:0,tradesTotal:2,tradesStored:2},
+      holdings:[
+        {symbol:"6214",name:"精誠",qty:1000,entryQty:1000,
+          entryPrice:235,cost:235,price:235,
+          entryDate:"2026-12-23",entryReason:"測試"},
+        {symbol:"3704",name:"合勤控",qty:1000,entryQty:1000,
+          entryPrice:55.9,cost:55.9,price:55.9,
+          entryDate:"2026-12-23",entryReason:"測試"}]};
+    var rows=buildHoldRows(st).rows;
+    checks.priceToday=rows[0].price===240.5&&
+      rows[0].priceDate===today&&rows[1].price===57.2&&
+      rows[1].priceDate===today;
+    checks.labelToday=priceDateLabel(rows[0].priceDate)==="現價";
+    checks.finmindOldNotOverwrite=
+      mergeApiQuote("6214",{date:"2026-12-23",close:235,
+        source:"FinMind 當時股價"})===false&&
+      ui.apiQuotes["6214"].close===240.5;
+    checks.storedOldNotOverwrite=
+      mergeApiQuote("3704",{date:today,close:55.9})===false&&
+      ui.apiQuotes["3704"].close===57.2;
+    checks.bridgeCap=rtBridgeScript().indexOf("slice(0, 300)")>=0;
+  }finally{
+    state.strategies=savedStrategies;
+    state.activeId=savedActiveId;
+    ui.apiQuotes=savedQuotes; ui.holdHist=savedHist;
+    ui.liveRequestedSymbols=savedReq;
+  }
+  var ok=Object.keys(checks).every(function(k){ return checks[k]; });
+  return {ok:ok,checks:checks};
+}
+window.__wproLiveSubscribeAllTest=liveSubscribeAllSyntheticTest;
 
 function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var cfg=btConfig(st,{conditions:conditions,params:params});
@@ -54244,6 +54370,9 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+  ["持股即時價查修：全部策略持股都訂閱，不停 12/23 收盤（版次 2026.12.24-33）","2026年12月24日",[
+    "King 回報：盤中都有連富邦 API，持股價格卻停 12/23 收盤沒接即時。查明根源：即時訂閱清單只含目前策略＋全部實際策略持股，盤中沒開過的那支策略（12/23 進場精誠／創泓科技／中磊／合勤控那支）持股從沒訂閱、沒收到 12/24 報價，晚上打開只能停在資料庫 12/23 收盤，進場價與收盤價相同、收益只扣成本。先把全部要改的地方找出來算清、一次補齊：共 8 處。一、訂閱清單改全部策略持股都訂閱（目前策略優先、實際策略次之、其他策略接著、0050、抽屜這檔、手機要求清單，上限 200 檔），盤中連一次每一支策略持股都收到即時價並保存，收盤後打開照樣是今天最後報價。二、訂閱分批送（每 50 檔一批），橋接單次上限同步放寬到 300，不再被橋接默默截掉後面的檔、網頁還記成已訂閱。三、FinMind 抓到前一交易日收盤不再整包覆蓋盤中即時價。四、開頁載入保存報價改逐檔合併，不蓋剛收到的即時價。五、狀態列與手機轉送缺檔只看目前＋實際策略，不拿其他策略沒成交的檔洗版；快照照樣含全部策略即時價。六、連 API 教學文字同步寫明全部策略持股都訂閱。七、合成測試重現截圖情境驗證。八、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 -33。",
+    "其他地方不動，先給 King 看、未推 GitHub。King 本機盤中真連富邦待本機確認：連上後全部策略持股都應更新到今天，收盤後打開停在今天最後報價、不退回前一交易日。"]],
   ["持股每檔顯示目前持有股數（版次 2026.12.24-32）","2026年12月24日",[
     "King 指定：持股那裡要有目前持有股數多少。先找全部要改的地方算清、一次補齊：共 7 處。一、持股明細每一列第二行直接寫「目前持有 X 股」（原本只藏在滑鼠提示、還寫買進股數，提示同步改目前持有），股數照持股列同一份資料，與市值、收益金額同一口徑。二、持股地圖每一格的提示加目前持有股數。三、持股分享文字每一檔加目前持有股數。四、交易紀錄「持有中」每一列加目前持有股數，已平倉不加、買進股數照舊。五、回測期末持股清單每一檔加目前持有股數。缺股數一律明說「目前持有股數未提供」，不編數字。模擬帳戶持股表、總管持股、股票抽屜買進股數、換股紀錄每筆股數原本就已顯示，查過不動。六、合成測試用截圖四檔（精誠／創泓科技／中磊／合勤控）驗明細、地圖提示、分享文字、交易持有中四處股數一致，缺股數明說未提供。七、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 -32（APP_VERSION 上版漏同步停在 -30，這次一併對齊）。",
     "其他地方不動，先給 King 看、未推 GitHub。King 本機真資料待本機確認。"]],
