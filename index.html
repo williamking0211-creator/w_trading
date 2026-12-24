@@ -2847,7 +2847,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-29（條件組合優化加「直接複利組合」按鈕：不先跑單利，每一組直接真跑複利、以複利年化挑最佳，圖只畫複利曲線；單利還在跑時按下會排隊，這一組跑完就停、自動接跑直接複利。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-29">2026.12.24-29</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-30（淡紫平均高於淡藍卻沒換線查修：違反最差年／回撤門檻提前停或還沒跑完的組，平均是提前停前／已算年份平均，圖例寫明不換最佳原因、不再紅底；跑完整段沒違反門檻高於淡藍照舊立刻換。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-30">2026.12.24-30</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2879,7 +2879,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-29（條件組合優化加「直接複利組合」按鈕：不先跑單利，每一組直接真跑複利、以複利年化挑最佳，圖只畫複利曲線；單利還在跑時按下會排隊，這一組跑完就停、自動接跑直接複利。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-29">2026.12.24-29</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-30（淡紫平均高於淡藍卻沒換線查修：違反最差年／回撤門檻提前停或還沒跑完的組，平均是提前停前／已算年份平均，圖例寫明不換最佳原因、不再紅底；跑完整段沒違反門檻高於淡藍照舊立刻換。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-30">2026.12.24-30</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -15627,7 +15627,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.24-29";
+var APP_VERSION="2026.12.24-30";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -22967,7 +22967,7 @@ function runAiOptimizationOnce(st,direction,opts){
             var gateV=instructionGateViolation(row.metrics,
               dirRestrictions)||(freshMode
               ?freshGateViolation(row.metrics,goal):"");
-            if(gateV) row.gated=true;
+            if(gateV){ row.gated=true; row.gateNote=gateV; }
             /* 無效標記：無交易、提早結束、或年化低於或等於
                有效門檻，都是無效搜尋；可作搜尋踏腳石幫
                引擎往上爬，但不換 KEEP；藍線照這次最佳
@@ -28090,6 +28090,85 @@ function freshGateEarlyStopSyntheticTest(){
 }
 window.__wproFreshGateEarlyStopTest=
   freshGateEarlyStopSyntheticTest;
+/* 合成測試（版次 -30）：淡紫平均高於淡藍卻沒換線
+   （King 截圖 +37.7%／+52.3% 紅底、淡藍與目前高
+   -6.8%）——違反門檻提前停／未跑完的組平均不是
+   完整段平均，不換最佳、不算目前高，圖例須寫明
+   原因且不紅底；跑完整段沒違反門檻的同平均組
+   必須立刻換成淡藍最佳、目前高同步。 */
+function trialNotBestSyntheticTest(){
+  function ymOf(y0,y1,ret,lastRet){
+    var rows=[];
+    for(var y=y0;y<=y1;y++)
+      rows.push({year:y,full:true,endDate:y+"-12-30",
+        ret:(y===y1&&lastRet!=null)?lastRet:ret,
+        compRet:null});
+    return {capital:1000000,mode:"fresh",rows:rows};
+  }
+  function rowOf(name,avg,ym,extra){
+    return Object.assign({group:"排列組合",name:name,
+      status:"done",conditions:[],params:{},
+      avgHoldDays:30,equityLite:null,yearlyMillion:ym,
+      metrics:{cagr:avg,freshScore:true,sharpe:1,
+        maxDD:-0.1,benchCagr:0.05,worstYearRet:-0.22,
+        positiveYears:7,fullYears:8}},extra||{});
+  }
+  var st={params:defaultParams(),backtestMeta:null};
+  var baseYm=ymOf(2016,2026,-0.068);
+  /* 2016-2022 每年 +62.914% 、2023 -22%，完整年度
+     平均正好 +52.3%，2023 低於最差年下限 -20% 提前停 */
+  var gatedYm=ymOf(2016,2023,0.6291428571428571,-0.22);
+  var gatedRow=rowOf("違反門檻組",0.523,gatedYm,{
+    gated:true,gateNote:"最差一年 -22.0% 低於你輸入的"+
+      "最差年下限 -20.0%",
+    freshGateStop:{year:2023,ret:-0.22,maxDD:-0.4,
+      worstHit:true,ddHit:false,worstYearMin:-0.2,
+      maxDdCap:null}});
+  var gatedChart=aiOptLiveChartHTML(st,
+    {scoreMode:"fresh",rows:[
+      rowOf("原版",-0.068,baseYm),gatedRow]},true);
+  var okRow=rowOf("合格組",0.523,
+    ymOf(2016,2026,0.523));
+  var okChart=aiOptLiveChartHTML(st,
+    {scoreMode:"fresh",rows:[
+      rowOf("原版",-0.068,baseYm),okRow]},true);
+  var partialRow={group:"排列組合",name:"回測中",
+    status:"done",_running:true,conditions:[],
+    params:{},avgHoldDays:null,metrics:null,
+    _partialYearly:ymOf(2016,2019,0.377)};
+  var partialChart=aiOptLiveChartHTML(st,
+    {scoreMode:"fresh",rows:[
+      rowOf("原版",-0.068,baseYm),partialRow]},true);
+  var checks={};
+  checks.gatedLabelReason=
+    gatedChart.indexOf("違反門檻提前停・不換最佳")>=0&&
+    gatedChart.indexOf("每年平均（提前停前）")>=0&&
+    gatedChart.indexOf("+52.3%")>=0;
+  checks.gatedNoHotNoBeat=
+    gatedChart.indexOf("trial hot")<0&&
+    gatedChart.indexOf("beat-best")<0;
+  checks.gatedBestAndRunHighStay=
+    gatedChart.indexOf("淡藍線：目前最佳")>=0&&
+    gatedChart.indexOf("目前高 單利平均")>=0&&
+    gatedChart.indexOf("-6.8%")>=0&&
+    gatedChart.indexOf("卻沒有換成淡藍線，原因是")>=0&&
+    gatedChart.indexOf("2023 年完整年度報酬 -22.0%")>=0;
+  checks.qualifiedBecomesBest=
+    okChart.indexOf("淡藍線：目前最佳")>=0&&
+    (okChart.match(/\+52\.3%/g)||[]).length>=2&&
+    okChart.indexOf("違反門檻")<0;
+  checks.partialLabelReason=
+    partialChart.indexOf("未跑完")>=0&&
+    partialChart.indexOf("每年平均（已算）")>=0&&
+    partialChart.indexOf("+37.7%")>=0&&
+    partialChart.indexOf("trial hot")<0&&
+    partialChart.indexOf("beat-best")<0&&
+    partialChart.indexOf("卻沒有換成淡藍線，原因是")>=0;
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]===true; });
+  return {ok:ok,checks:checks};
+}
+window.__wproTrialNotBestTest=trialNotBestSyntheticTest;
 /* 合成測試（版次 -29）：直接複利組合——按鈕在、單利跑
    時按下排隊停單利後自動接跑、終止取消排隊、複利圖只
    畫複利深色線不畫單利淡線、繼續優化口徑保留。 */
@@ -29714,7 +29793,7 @@ function runAutoOptLoop(st,rounds,opts){
         {freshOnly:true,
          onYearlyPartial:function(ym){
            session.liveTrial={label:"原版基準回測中",
-             metrics:null,equityLite:null,
+             metrics:null,equityLite:null,incomplete:true,
              yearlyMillion:ym};
            if(!updateOptLiveDOM(st)) renderContent(); },
          onProgress:function(text){
@@ -30132,6 +30211,7 @@ function runAutoOptLoop(st,rounds,opts){
                      session.liveTrial={label:"第 "+roundNo+
                        " 回合・"+candidate.name,
                        metrics:null,equityLite:null,
+                       incomplete:true,
                        yearlyMillion:ym};
                      if(!updateOptLiveDOM(st)) renderContent();
                    }}).then(function(res){
@@ -30196,6 +30276,8 @@ function runAutoOptLoop(st,rounds,opts){
                     session.liveTrial={label:"第 "+roundNo+" 回合・"+
                       candidate.name,metrics:res.metrics,
                       equityLite:res.equityLite,
+                      gated:!!candGateV,gateNote:candGateV||"",
+                      freshGateStop:res.freshGateStop||null,
                       yearlyMillion:res.yearlyMillion||null};
                   }
                   /* 目前高即時更新（King 2026-12-23）：這一組
@@ -31035,6 +31117,8 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
         lines.push({pts:yIn,color:sp.color,dash:false,
           label:sp.label,kind:sp.kind||"",yearly:true,
           metricLabel:sp.metricLabel||"每年平均",
+          gated:!!sp.gated,incomplete:!!sp.incomplete,
+          trialNote:sp.trialNote||"",
           cagr:(sp.cagr!=null&&isFinite(sp.cagr))?
             sp.cagr:null,thrSame:false});
       return;
@@ -31078,6 +31162,8 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
     lines.push({pts:inPts,color:sp.color,dash:sp.dash,
       label:sp.label,kind:sp.kind||"",mult:mult,
       metricLabel:sp.metricLabel||"年化",
+      gated:!!sp.gated,incomplete:!!sp.incomplete,
+      trialNote:sp.trialNote||"",
       cagr:lineCagr,thrSame:!!sp.thrSame});
   });
   if(!lines.length) return "";
@@ -31253,9 +31339,16 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
           isFinite(runHigh.prevBestCagr))
         ?runHigh.prevBestCagr:bestCagr);
     var isTrial=l.kind==="trial"||l.kind==="trialYearly";
-    var hot=isTrial&&l.cagr!=null&&
+    /* 違反門檻提前停／還沒跑完的回測中組（版次 -30）：
+       平均是提前停前／已算年份的平均，不是完整段平均，
+       照門檻規則不換淡藍最佳、也不算目前高，所以不
+       可以紅底／藍底裝作已合格超過門檻；圖例名稱與
+       平均標籤已寫明原因，滑過再看完整說明。跑完整段
+       且沒違反門檻、高於淡藍的組照舊立刻換淡藍並紅底。 */
+    var trialBlocked=isTrial&&(l.gated||l.incomplete);
+    var hot=isTrial&&!trialBlocked&&l.cagr!=null&&
       thrCagr!=null&&l.cagr>thrCagr+1e-9;
-    var beatBest=isTrial&&l.cagr!=null&&
+    var beatBest=isTrial&&!trialBlocked&&l.cagr!=null&&
       prevBestCagr!=null&&l.cagr>prevBestCagr+1e-9&&!hot;
     /* 圖例線樣與曲線完全同色（King 2026-12-24 版次
        -23）：以前圖例用 CSS 邊框／漸層上色、曲線用
@@ -31305,10 +31398,12 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
       '<span><span class="live-legend-annual'+
       (isTrial?" trial":"")+(hot?" hot":"")+
       (beatBest?" beat-best":"")+'"'+
-      (hot?' title="回測中'+((freshOnly||isFreshTrial)?"單利平均":"年化")+'高於之前的'+(isFreshTrial?"單利":"")+'門檻"'
+      (trialBlocked?' title="'+esc(l.trialNote||
+          "這一組違反門檻或還沒跑完，不換淡藍最佳")+'"'
+        :(hot?' title="回測中'+((freshOnly||isFreshTrial)?"單利平均":"年化")+'高於之前的'+(isFreshTrial?"單利":"")+'門檻"'
         :(beatBest
           ?' title="回測中'+((freshOnly||isFreshTrial)?"單利平均":"年化")+'高於之前'+(isFreshTrial?"單利":"")+'最佳，但還沒高於之前的'+(isFreshTrial?"單利":"")+'門檻"'
-          :""))+
+          :"")))+
       '><span class="live-legend-metric-label">'+
       esc(l.metricLabel||"年化")+'</span>'+(l.cagr!=null
         ?'<span class="live-legend-metric-value '+cls(l.cagr)+'">'+
@@ -31511,12 +31606,12 @@ function autoOptLiveChartHTML(){
   }
   var merged=thrKind==="applied";
   var specs=[],ymMissing=false;
-  function pushYearly(ym,color,kind,label){
+  function pushYearly(ym,color,kind,label,extra){
     if(!ym) { ymMissing=true; return; }
     var cap=ym.capital||yearlyCapitalOf(st.params);
     var lbl=label.replace("每年 100 萬",
       yearlyFreshShort(cap)+"單利");
-    var sp=yearlyLineSpec(ym,color,kind,lbl);
+    var sp=yearlyLineSpec(ym,color,kind,lbl,extra);
     if(sp) specs.push(sp); else ymMissing=true;
   }
   /* specs 順序決定圖例反序：紅、橘、紫、藍
@@ -31547,12 +31642,42 @@ function autoOptLiveChartHTML(){
   var trialIsBest=!!(trial&&best&&
     trial.yearlyMillion&&best.yearlyMillion&&
     trial.yearlyMillion===best.yearlyMillion);
+  /* 淡紫沒換淡藍原因寫在圖上（版次 -30，同條件組合
+     圖）：違反門檻提前停／未跑完的平均不是完整段
+     平均，不換最佳、不算目前高，圖例不紅底並寫明；
+     跑完整段沒違反且高於淡藍照舊立刻換。 */
+  var trialBlockedInfo=null;
   if(trial&&trial.yearlyMillion&&!trialIsBest){
     var partialN=(trial.yearlyMillion.rows||[]).filter(
       function(r){ return r.ret!=null&&r.endDate; }).length;
+    var trRunning=!trial.metrics;
+    var trGated=!trRunning&&!!(trial.gated||
+      trial.freshGateStop);
+    var trNote=trRunning
+      ?"這一組還沒跑完整段，已算年份平均再高也不先換"+
+       "淡藍最佳；跑完整段、沒違反門檻、完整年度平均"+
+       "高於淡藍才立刻換。"
+      :(trial.freshGateStop
+        ?freshGateStopNote(trial.freshGateStop)+
+         "，照你輸入的門檻這一組不換淡藍最佳、"+
+         "不算目前高。"
+        :(trial.gateNote?("違反門檻："+trial.gateNote+
+           "，這一組不換淡藍最佳、不算目前高。")
+          :"違反門檻，這一組不換淡藍最佳、不算目前高。"));
+    if(trRunning||trGated)
+      trialBlockedInfo={running:trRunning,gated:trGated,
+        note:trNote};
     pushYearly(trial.yearlyMillion,YM_COLORS.trial.light,
       "trialYearly","淡紫線：回測中・每年 100 萬"+
-      (trial.metrics?"":"（已算 "+partialN+" 年）"));
+      (trRunning?("（已算 "+partialN+" 年・未跑完）")
+        :(trGated?(trial.freshGateStop
+            ?"（違反門檻提前停・不換最佳）"
+            :"（違反門檻・不換最佳）"):"")),
+      (trRunning||trGated)?{gated:trGated,
+        incomplete:trRunning,
+        metricLabel:trRunning?"每年平均（已算）"
+          :"每年平均（提前停前）",
+        trialNote:trNote}:null);
   }
   if(best&&best.yearlyMillion)
     pushYearly(best.yearlyMillion,YM_COLORS.best.light,
@@ -31620,6 +31745,16 @@ function autoOptLiveChartHTML(){
     '複利曲線先隱藏、不跑也不畫；淡紫線高於淡藍線就換'+
     '目前最佳，超過紅框單利門檻才換單利最佳。'+
     '確定參數後按「依單利最佳跑複利」才跑複利。</p>'+
+    ((trialBlockedInfo&&trialAvg!=null&&best&&best.metrics&&
+       best.metrics.cagr!=null&&
+       trialAvg>best.metrics.cagr+1e-9)
+      ?'<p class="small" style="margin:8px 0 0" '+
+       'role="status"><b>淡紫這一組單利平均 '+
+       esc(fmtPct(trialAvg))+" 比淡藍最佳 "+
+       esc(fmtPct(best.metrics.cagr))+
+       " 高，卻沒有換成淡藍線，原因是：</b>"+
+       esc(trialBlockedInfo.note)+"</p>"
+      :"")+
     (ymMissing&&orig
       ?'<p class="small" style="margin:8px 0 0" role="status">'+
        '有一組還沒有逐年單利線（舊紀錄沒存），圖例先標單利平均，不拿複利線冒充；重跑單利優化會補齊。</p>'
@@ -31799,8 +31934,8 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
       rows.forEach(function(row){
         if(row._running&&partialRowsOf(row).length)
           runRow=row; });
-      function earlyPush(ym,color,kind,label){
-        var sp=yearlyLineSpec(ym,color,kind,label);
+      function earlyPush(ym,color,kind,label,extra){
+        var sp=yearlyLineSpec(ym,color,kind,label,extra);
         if(sp){ earlySpecs.push(sp);
           var dates=sp.yearlyRows.filter(function(r){
             return r.endDate; }).map(function(r){
@@ -31819,7 +31954,11 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
         "淡紫線：回測中・每年"+
         yearlyWanLabel(runRow._partialYearly.capital)
           .replace(" ","")+"單利（已算 "+
-        partialRowsOf(runRow).length+" 年）");
+        partialRowsOf(runRow).length+" 年・未跑完）",
+        {incomplete:true,metricLabel:"每年平均（已算）",
+         trialNote:"這一組還沒跑完整段，已算年份平均再高"+
+           "也不先換淡藍最佳；跑完整段、沒違反門檻、"+
+           "完整年度平均高於淡藍才立刻換。"});
       if(earlySpecs.length&&earlyBase&&earlyBase.length>=1){
         if(earlyBase.length<2)
           earlyBase=[{date:(res.baseParams&&
@@ -31921,7 +32060,7 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
      年化、淡色單利逐年報酬（尋優為估算）；門檻最高紅、正在跑
      紫、目前最佳藍、報告套用橘 */
   var ymMissing=false;
-  function pushYearly(ym,equityRows,color,kind,label){
+  function pushYearly(ym,equityRows,color,kind,label,extra){
     /* 直接複利組合（版次 -29）：圖只畫複利深色曲線，
        單利淡色線（含估算）不畫，兩種不一起顯示。 */
     if(!freshRes) return;
@@ -31931,9 +32070,14 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
       ym.rows.some(function(r){ return r.ret!=null; }));
     var lbl=label.replace("每年 100 萬",
       yearlyFreshShort(cap)+(hasTrue?"單利":"單利估算"));
-    var sp=yearlyLineSpec(ym,color,kind,lbl)||
+    var sp=yearlyLineSpec(ym,color,kind,lbl,extra)||
       (freshRes?null
         :yearlyEstimateSpec(equityRows,color,kind,lbl));
+    if(sp&&extra&&sp.metricLabel==="每年平均（估算）"&&
+       extra.metricLabel) sp.metricLabel=extra.metricLabel;
+    if(sp&&extra){ sp.gated=!!extra.gated;
+      sp.incomplete=!!extra.incomplete;
+      sp.trialNote=extra.trialNote||""; }
     if(sp) specs.push(sp); else ymMissing=true;
   }
   if(thr&&!merged&&thr.row&&
@@ -31986,19 +32130,62 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
       cagr:base.metrics?(base.metrics.compoundCagr!=null?base.metrics.compoundCagr:base.metrics.cagr):null});
   }
   /* 最近一組就是新藍線時紫線與藍線重合，不另外畫紫線，
-     圖例「回測中」列由共用函式補上、目前高不消失。 */
+     圖例「回測中」列由共用函式補上、目前高不消失。
+     淡紫沒換淡藍的原因要寫在圖上（King 2026-12-24
+     截圖查修，版次 -30）：淡紫平均 +37.7%／+52.3%
+     紅底、淡藍與目前高卻停在 -6.8%，看起來像該換
+     沒換。查明那一組線只到中途年份——違反最差年／
+     回撤門檻提前停（或還在回測中未跑完），平均是
+     提前停前／已算年份的平均，不是完整段平均；照
+     King 門檻規則不換最佳、不算目前高是對的，錯在
+     圖例沒寫原因還紅底。現在名稱、平均標籤、圖下
+     說明都寫明，紅底／藍底只給跑完整段且沒違反
+     門檻、真的高於門檻／最佳的組。 */
+  var trialInfo=null;
   if(trialIdx>=0&&trialIdx!==bestIdx){
     var tr=rows[trialIdx];
-    if(tr._running&&partialRowsOf(tr).length)
+    var trRunning=!!(tr._running&&partialRowsOf(tr).length);
+    var trGated=!trRunning&&!!(tr.gated||tr.freshGateStop);
+    var trNote=trRunning
+      ?"這一組還沒跑完整段，已算年份平均再高也不先換"+
+       "淡藍最佳；跑完整段、沒違反門檻、完整年度平均"+
+       "高於淡藍才立刻換。"
+      :(tr.freshGateStop
+        ?freshGateStopNote(tr.freshGateStop)+
+         "，照你輸入的門檻這一組不換淡藍最佳、"+
+         "不算目前高。"
+        :(tr.gateNote?("違反門檻："+tr.gateNote+
+           "，這一組不換淡藍最佳、不算目前高。")
+          :"違反門檻，這一組不換淡藍最佳、不算目前高。"));
+    var trAvg=trRunning?partialAvgOf(tr)
+      :(freshRes?freshScoreOfYearly(tr.yearlyMillion)
+        :(tr.metrics?(tr.metrics.compoundCagr!=null
+          ?tr.metrics.compoundCagr:tr.metrics.cagr):null));
+    if(trAvg==null&&tr.metrics) trAvg=tr.metrics.cagr;
+    trialInfo={running:trRunning,gated:trGated,
+      note:trNote,avg:trAvg};
+    var trExtra=(trRunning||trGated)?{
+      gated:trGated,incomplete:trRunning,
+      metricLabel:trRunning?"每年平均（已算）"
+        :"每年平均（提前停前）",
+      trialNote:trNote}:null;
+    var trSuffix=trRunning
+      ?"（已算 "+partialRowsOf(tr).length+" 年・未跑完）"
+      :(trGated?(tr.freshGateStop
+          ?"（違反門檻提前停・不換最佳）"
+          :"（違反門檻・不換最佳）"):"");
+    if(trRunning)
       pushYearly(tr._partialYearly,null,YM_COLORS.trial.light,
-        "trialYearly","淡紫線：回測中・每年 100 萬（已算 "+
-        partialRowsOf(tr).length+" 年）");
+        "trialYearly","淡紫線：回測中・每年 100 萬"+trSuffix,
+        trExtra);
     else
       pushYearly(tr.yearlyMillion,tr.equityLite,YM_COLORS.trial.light,
-        "trialYearly","淡紫線：回測中・每年 100 萬");
+        "trialYearly","淡紫線：回測中・每年 100 萬"+trSuffix,
+        trExtra);
     if(!freshRes) specs.push({rows:tr.equityLite,
       color:YM_COLORS.trial.deep,dash:true,
-      kind:"trial",label:"深紫線：回測中複利",
+      kind:"trial",label:"深紫線：回測中複利"+trSuffix,
+      gated:trGated,incomplete:trRunning,trialNote:trNote,
       cagr:tr.metrics?(tr.metrics.compoundCagr!=null?tr.metrics.compoundCagr:tr.metrics.cagr):null});
   }
   pushYearly(best.yearlyMillion,best.equityLite,YM_COLORS.best.light,
@@ -32040,6 +32227,17 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
          ?'有一組還沒有逐年單利線（舊紀錄沒存），圖例先標單利平均，不拿複利線冒充；重跑單利組合會補齊。'
          :'')+'</p>'
       :"");
+  if(trialInfo&&(trialInfo.gated||trialInfo.running)&&
+     trialInfo.avg!=null&&best.metrics&&
+     best.metrics.cagr!=null&&
+     trialInfo.avg>best.metrics.cagr+1e-9)
+    summary+='<p class="small" style="margin:8px 0 0" '+
+      'role="status"><b>淡紫這一組'+
+      (freshRes?"單利平均":"平均")+" "+
+      esc(fmtPct(trialInfo.avg))+" 比淡藍最佳 "+
+      esc(fmtPct(best.metrics.cagr))+
+      " 高，卻沒有換成淡藍線，原因是：</b>"+
+      esc(trialInfo.note)+"</p>";
   var thrCagr=thr?thr.metrics.cagr
     :((res.validThresholdCagr!=null)
       ?res.validThresholdCagr
@@ -48631,15 +48829,20 @@ function slimYearlyMillion(ym){
 }
 /* 尋優圖淡色線規格（King 2026-12-23 顏色定版）：每年
    100 萬逐年報酬率逐年一點，圖例數字＝完整年度平均 */
-function yearlyLineSpec(ym,color,kind,label){
+function yearlyLineSpec(ym,color,kind,label,extra){
   var slim=slimYearlyMillion(ym);
   if(!slim) return null;
   if(!slim.rows.some(function(r){ return r.ret!=null; }))
     return null;
   var s=yearlyMillionSummary(slim);
-  return {yearlyRows:slim.rows,color:color,dash:false,
-    kind:kind,label:label,metricLabel:"每年平均",
-    cagr:(s&&s.fresh)?s.fresh.avg:null};
+  /* extra（版次 -30）：回測中這一組違反門檻提前停／
+     還沒跑完時，圖例要標明不換最佳的原因，平均也標
+     明是提前停前／已算年份的平均，不可跟完整段平均
+     同名同紅底，讓人以為高於淡藍卻沒換線。 */
+  return Object.assign({yearlyRows:slim.rows,color:color,
+    dash:false,kind:kind,label:label,
+    metricLabel:"每年平均",
+    cagr:(s&&s.fresh)?s.fresh.avg:null},extra||{});
 }
 /* 尋優單利估算（King 2026-12-23 版次 -44）：尋優不跑
    單利真跑（不拖慢一倍），淡線用該組複利淨值逐年報酬
@@ -53864,6 +54067,9 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+  ["淡紫高於淡藍沒換線：寫明提前停／未跑完原因、不再紅底（版次 2026.12.24-30）","2026年12月24日",[
+    "King 截圖回報：淡紫回測中每年平均 +37.7%、後來 +52.3% 紅底，淡藍目前最佳與目前高單利平均卻停在 -6.8%，怎麼沒有替換成淡藍線。查明根源：淡紫那一組線只到中途年份，是違反你輸入的最差年下限／最大回撤上限提前停（或還在回測中未跑完）的組，圖例平均是提前停前／已算年份的平均，不是完整段完整年度平均；照你定的門檻規則（整段每一年不能低於低限、後面拉高也不合格）不換最佳、不算目前高是對的，錯在圖例沒寫原因、還用紅底裝作已合格超過門檻，看起來像該換沒換。",
+    "先把全部要改的地方找出來算清、一次補齊：共 6 處。一、條件組合優化圖：淡紫違反門檻提前停標「違反門檻提前停・不換最佳」、平均改標「每年平均（提前停前）」；還在跑標「已算 X 年・未跑完」、「每年平均（已算）」；圖下加一行寫明比淡藍高卻沒換的原因（含哪一年報酬／回撤違反你輸入的門檻）。二、AI 優化單利圖同一口徑補齊，候選完成時把違反門檻原因帶進圖例。三、共用圖例顏色：違反門檻／未跑完的回測中組不再紅底／藍底，滑過看完整原因；跑完整段、沒違反門檻、平均高於淡藍的組照舊立刻換淡藍最佳、目前高同步、高於門檻照舊紅底。四、條件組合候選把違反門檻原因存下來給圖用，不再只有標記沒有原因。五、合成測試用截圖同數字驗證：淡藍 -6.8%、淡紫提前停前平均 +52.3%（2023 年 -22.0% 低於下限 -20.0%）不換線、寫明原因、不紅底、目前高停 -6.8%；同平均 +52.3% 合格跑完整段立刻換淡藍；未跑完已算平均 +37.7% 同樣寫明不先換、不紅底。六、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 -30。挑組、門檻、提前停與其他功能不動，先給 King 看、未推 GitHub。"]],
   ["條件組合優化加直接複利組合：不先跑單利（版次 2026.12.24-29）","2026年12月24日",[
     "King 指定：條件組合優化這裡也設一個直接用複利回測的功能。先找全部要改的地方算清、一次補齊：共 7 處。一、按鈕列加「直接複利組合（不用一直按）」，與單利組合並排；標題狀態、方向說明與尋優規則同步寫明兩種分開跑。二、點擊處理與排隊：沒在跑就直接開始複利尋優；單利還在跑時按下排隊，正在跑的這一組跑完就停、自動接跑直接複利，不用先自己按終止；複利跑時按單利同理反向排隊；與依單利組合跑複利、套用排隊互相取消、最後按的為準，按終止尋優全部取消排隊。三、引擎口徑：直接複利每一組真跑複利主回測、以複利年化挑最佳，參數強制複利，候選／KEEP／套用都是複利口徑；單利記憶與複利記憶分開不混比；順手修上次複利最佳補跑把指標誤標單利的問題。四、繼續優化與切回原模擬策略照這一趟口徑接續，直接複利的結果按繼續優化還是直接複利，不偷換回單利。五、圖表：直接複利圖只畫複利深色曲線（深藍最佳、深紫回測中、深橘原版／套用、深紅門檻、灰虛線 0050），單利淡色估算線不畫，圖下說明與結果區文字同步。六、合成測試加直接複利驗證。七、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 -29。",
     "實跑驗證：合成測試驗按鈕在、單利進行中按下排隊、終止取消排隊、複利進行中按鈕文字正確、複利圖只畫複利線；真引擎合成行情另跑直接複利一輪確認每一組複利年化挑最佳。King 本機全市場真跑待本機確認。其他地方不動，先給 King 看、未推 GitHub。"]],
