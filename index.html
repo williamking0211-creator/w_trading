@@ -427,6 +427,12 @@ code.inline{background:#f1f3f1;border-radius:6px;padding:1px 6px;font-size:13px}
 #monthEarnDetail{scroll-margin-top:76px;cursor:pointer}
 #monthEarnDetail:hover{border-color:var(--line)}
 #monthEarnDetail:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.month-detail .md-two-lines{display:flex;flex-direction:column;gap:4px;margin-top:2px}
+.month-detail .md-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.month-detail .md-line .month-algo{writing-mode:horizontal-tb;letter-spacing:1px;padding:3px 8px;font-size:12.5px}
+.month-detail .md-line .md-amt{font-size:22px}
+.month-detail .md-line-pct{font-size:14px;font-weight:700}
+@media (max-width:680px){.month-amounts td{padding:9px 6px;font-size:12.5px}.month-amounts th{padding:9px 6px}}
 #monthEarnDetail .md-go{margin-left:auto;font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap}
 #tradesBlock{scroll-margin-top:76px}
 @media (max-width:1180px){#monthEarnDetail,#tradesBlock{scroll-margin-top:132px}}
@@ -2759,7 +2765,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-05（每月報酬率與收益合成一張表：每年單利一行、複利一行，每格只金額萬元，%只在最右全年萬與報酬，紅漲綠跌深淺看大小、年份連續，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-05">2026.12.24-05</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-06（每月交易損益與每月獲利格子都單利一行、複利一行合在同一張熱力圖，不可只有單利；該月損益卡單利／複利金額與熱力圖該月格同一數字對帳，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-06">2026.12.24-06</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2791,7 +2797,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-05（每月報酬率與收益合成一張表：每年單利一行、複利一行，每格只金額萬元，%只在最右全年萬與報酬，紅漲綠跌深淺看大小、年份連續，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-05">2026.12.24-05</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-06（每月交易損益與每月獲利格子都單利一行、複利一行合在同一張熱力圖，不可只有單利；該月損益卡單利／複利金額與熱力圖該月格同一數字對帳，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-06">2026.12.24-06</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -7226,50 +7232,24 @@ function monthlyHTML(st,m){
     :yearlyCapitalOf(st.params);
   var modeTwo=ymTwo?(ymTwo.mode||"both")
     :yearlyModeOf(st.params);
-  var wantFreshTwo=modeTwo!=="comp",
-      wantCompTwo=modeTwo!=="fresh";
+  /* 版次 -06（King 2026-12-24：報告都是單利）：熱力圖
+     不再照跑的模式只畫一列，單利／複利永遠兩列合在
+     同一張；沒真跑的那列照下方規則用主回測數字補，
+     畫面明說來源，不假裝真跑。 */
+  var wantFreshTwo=showTwoGroups,
+      wantCompTwo=showTwoGroups;
   var freshLblTwo=yearlyFreshLabel(capTwo),
       compLblTwo=yearlyCompLabel(capTwo);
-  var ymRowByYear={}, closedTwoByYear={};
-  var hasClosedTwo=false, priorCompClosed=0,
-    priorCompIncomplete=false, maxAbsTwo=0.03;
+  var ymRowByYear={};
+  var hasClosedTwo=false;
   if(ymTwo&&Array.isArray(ymTwo.rows)){
     ymTwo.rows.forEach(function(r){
       ymRowByYear[r.year]=r;
       var mc=r.monthsClosed;
-      if(mc&&(Array.isArray(mc.fresh)||Array.isArray(mc.comp))){
+      if(mc&&(Array.isArray(mc.fresh)||Array.isArray(mc.comp)))
         hasClosedTwo=true;
-        function sumMonths(arr){
-          return arr.reduce(function(a,v){
-            return a+(v==null?0:v); },0); }
-        var freshTotal=Array.isArray(mc.fresh)
-          ?sumMonths(mc.fresh):null,
-          compTotal=Array.isArray(mc.comp)
-          ?sumMonths(mc.comp):null;
-        var compStart=capTwo+priorCompClosed;
-        closedTwoByYear[r.year]={
-          freshTotal:freshTotal,compTotal:compTotal,
-          freshAnn:freshTotal!=null?freshTotal/capTwo:null,
-          compStart:compStart,
-          compAnn:(compTotal!=null&&!priorCompIncomplete&&
-            compStart>0)?compTotal/compStart:null};
-        (mc.fresh||[]).forEach(function(v){
-          if(v!=null) maxAbsTwo=Math.max(maxAbsTwo,
-            Math.abs(v/capTwo)); });
-        (mc.comp||[]).forEach(function(v){
-          if(v!=null&&compStart>0) maxAbsTwo=Math.max(
-            maxAbsTwo,Math.abs(v/compStart)); });
-        if(compTotal!=null) priorCompClosed+=compTotal;
-        else priorCompIncomplete=true;
-      }else priorCompIncomplete=true;
     });
   }
-  /* 合成一張表（-05）：每年單利一行、複利一行，
-     1 至 12 月一格一格只顯示金額（萬元），% 只在最右
-     全年萬與報酬欄。舊紀錄還沒有逐年真跑單月金額時，
-     單月格子維持主回測一列（不把同一金額假裝分到單利／
-     複利兩列），最右欄照舊用同一加總換兩種分母，重跑
-     回測後改單利／複利兩列真跑金額。實際策略維持一列。 */
   function annualInnerTwo(total,ann){
     return '<span class="amt '+cls(ann)+'">'+
       (total==null?"無法計算":fmtHeatAmount(total)+'萬')+
@@ -7280,25 +7260,25 @@ function monthlyHTML(st,m){
     return '<div class="month-algo '+kind+'" title="'+
       esc(label)+'">'+esc(label)+'</div>';
   }
-  var maxAbsDerived=0.03;
-  years.forEach(function(y){
-    var yaD=amts.byYear[y];
-    if(!yaD||!(yaD.compAnnStart>0)) return;
-    for(var dm=1;dm<=12;dm++){
-      var da=amts.byKey[y+"-"+String(dm).padStart(2,"0")];
-      if(da&&da.gain!=null)
-        maxAbsDerived=Math.max(maxAbsDerived,
-          Math.abs(da.gain/yaD.compAnnStart));
-    }
-  });
   function initWanLabelTwo(v){
     if(v==null||!isFinite(v)) return "";
     return "初"+(v/10000).toFixed(1).replace(/\.0$/,"");
   }
-  var grid='<div class="heat-grid"><div class="heat-row head"><div class="yh"></div>'+
-    '<div class="mh">算法</div>'+
-    [1,2,3,4,5,6,7,8,9,10,11,12].map(function(mo){return '<div class="mh">'+mo+'月</div>';}).join("")+
-    '<div class="mh mh-total">全年萬・報酬</div></div>';
+  /* 複利列來源（-06）：主回測就是起始本金連續滾存的
+     複利版（引擎複利欄位在主回測本金＝每年起始本金時
+     直接用主淨值／主交易，不重跑），所以只跑單利時
+     複利列照主回測每月已平倉金額，與下方該月損益卡
+     複利金額同一數字、對得起來。只跑複利時單利列照
+     每年起始本金／該年年初資產比例換算並明說。 */
+  var mainScaleTwo=amts.capital>0?capTwo/amts.capital:1;
+  var compStartByYear={}, priorMainTwo=0;
+  amts.yearsList.forEach(function(y){
+    compStartByYear[y]=capTwo+priorMainTwo;
+    var ya0=amts.byYear[y];
+    priorMainTwo+=((ya0&&ya0.gain)||0)*mainScaleTwo;
+  });
+  var cellTwo={}, specsByYear={}, maxAbsTwo=0.03;
+  var derivedFreshTwo=false, derivedCompTwo=false;
   years.forEach(function(y){
     var ya=amts.byYear[y];
     var ymRow=ymRowByYear[y]||null;
@@ -7306,56 +7286,86 @@ function monthlyHTML(st,m){
       (Array.isArray(ymRow.monthsClosed.fresh)||
        Array.isArray(ymRow.monthsClosed.comp)))
       ?ymRow.monthsClosed:null;
-    var two=closedTwoByYear[y]||null;
-    var monthCount=0;
-    for(var cm=1;cm<=12;cm++){
-      if(amts.byKey[y+"-"+String(cm).padStart(2,"0")]||mcTwo)
-        monthCount++;
+    var mainVals=[];
+    for(var mm0=1;mm0<=12;mm0++){
+      var a0=amts.byKey[y+"-"+String(mm0).padStart(2,"0")];
+      mainVals.push(a0&&a0.gain!=null
+        ?a0.gain*mainScaleTwo:null);
     }
-    var rowSpecs=[];
-    if(mcTwo){
-      if(wantFreshTwo) rowSpecs.push({
-        kind:"fresh",label:"單利",values:mcTwo.fresh,
-        base:capTwo,total:two?two.freshTotal:null,
-        ann:two?two.freshAnn:null,
+    var freshVals=(mcTwo&&Array.isArray(mcTwo.fresh))
+      ?mcTwo.fresh.slice():null;
+    var compVals=(mcTwo&&Array.isArray(mcTwo.comp))
+      ?mcTwo.comp.slice():null;
+    var compStart=compStartByYear[y]!=null
+      ?compStartByYear[y]:capTwo;
+    if(compVals&&ymRow&&ymRow.compStart>0)
+      compStart=ymRow.compStart;
+    var freshDerived=false, compDerived=false;
+    if(showTwoGroups&&!compVals){
+      compVals=mainVals.slice();
+      compDerived=true; derivedCompTwo=true;
+    }
+    if(showTwoGroups&&!freshVals){
+      var scTwo=compStart>0?capTwo/compStart:1;
+      freshVals=(compVals||mainVals).map(function(v){
+        return v==null?null:v*scTwo; });
+      freshDerived=true; derivedFreshTwo=true;
+    }
+    function totalOfTwo(vals){
+      if(!vals) return null;
+      var any=false,sum=0;
+      vals.forEach(function(v){
+        if(v!=null){ any=true; sum+=v; } });
+      return any?sum:null;
+    }
+    var specs=[];
+    if(showTwoGroups){
+      var fTot=totalOfTwo(freshVals), cTot=totalOfTwo(compVals);
+      specs.push({kind:"fresh",label:"單利",values:freshVals,
+        derived:freshDerived,base:capTwo,total:fTot,
+        ann:(fTot!=null&&capTwo>0)?fTot/capTwo:null,
         yearHtml:String(y),yearTitle:y+" 年"});
-      if(wantCompTwo) rowSpecs.push({
-        kind:"comp",label:"複利",values:mcTwo.comp,
-        base:two?two.compStart:capTwo,
-        total:two?two.compTotal:null,
-        ann:two?two.compAnn:null,
-        yearHtml:(wantFreshTwo
-          ?'<span class="yh-init">'+
-            initWanLabelTwo(two?two.compStart:capTwo)+'</span>'
-          :String(y)),
-        yearTitle:y+" 年複利年初資產 "+
-          fmtNum(Math.round(two?two.compStart:capTwo))+" 元"});
-    }else if(showTwoGroups&&ya&&ya.compAnnStart>0){
-      /* 舊紀錄尚未逐年真跑：照截圖雙列呈現，複利列照
-         主回測每月金額，單利列照每年起始本金／該年
-         年初資產比例換算（報酬 % 與複利列相同），畫面
-         明說是換算、重跑後改真跑，不假裝真跑數字。 */
-      var derivedScale=capTwo/ya.compAnnStart;
-      rowSpecs.push({
-        kind:"fresh",label:"單利",values:null,derived:true,
-        derivedScale:derivedScale,base:capTwo,
-        total:ya.gain==null?null:ya.gain*derivedScale,
-        ann:ya.compAnnRet,
-        yearHtml:String(y),yearTitle:y+" 年"});
-      rowSpecs.push({
-        kind:"comp",label:"複利",values:null,derived:true,
-        derivedScale:1,base:ya.compAnnStart,
-        total:ya.gain,ann:ya.compAnnRet,
+      specs.push({kind:"comp",label:"複利",values:compVals,
+        derived:compDerived,base:compStart,total:cTot,
+        ann:(cTot!=null&&compStart>0)?cTot/compStart:null,
         yearHtml:'<span class="yh-init">'+
-          initWanLabelTwo(ya.compAnnStart)+'</span>',
+          initWanLabelTwo(compStart)+'</span>',
         yearTitle:y+" 年複利年初資產 "+
-          fmtNum(Math.round(ya.compAnnStart))+" 元"});
+          fmtNum(Math.round(compStart))+" 元"});
     }else{
-      rowSpecs.push({
-        kind:"main",label:showTwoGroups?"主回測":"實際",
-        values:null,base:amts.capital,
+      specs.push({kind:"main",label:"實際",values:mainVals,
+        derived:false,base:amts.capital,
         total:ya?ya.gain:null,ann:ya?ya.annRet:null,
         yearHtml:String(y),yearTitle:y+" 年"});
+    }
+    specsByYear[y]=specs;
+    specs.forEach(function(spec){
+      (spec.values||[]).forEach(function(v,idx){
+        if(v!=null&&spec.base>0)
+          maxAbsTwo=Math.max(maxAbsTwo,
+            Math.abs(v/spec.base));
+        if(spec.kind!=="main"){
+          var key=y+"-"+String(idx+1).padStart(2,"0");
+          if(!cellTwo[key]) cellTwo[key]={};
+          cellTwo[key][spec.kind]=v;
+          cellTwo[key].compStart=compStart;
+          cellTwo[key].freshDerived=freshDerived;
+          cellTwo[key].compDerived=compDerived;
+        }
+      });
+    });
+  });
+  var grid='<div class="heat-grid"><div class="heat-row head"><div class="yh"></div>'+
+    '<div class="mh">算法</div>'+
+    [1,2,3,4,5,6,7,8,9,10,11,12].map(function(mo){return '<div class="mh">'+mo+'月</div>';}).join("")+
+    '<div class="mh mh-total">全年萬・報酬</div></div>';
+  years.forEach(function(y){
+    var ya=amts.byYear[y];
+    var rowSpecs=specsByYear[y]||[];
+    var monthCount=0;
+    for(var cm=1;cm<=12;cm++){
+      if(amts.byKey[y+"-"+String(cm).padStart(2,"0")])
+        monthCount++;
     }
     rowSpecs.forEach(function(spec,rowIdx){
       var rowCls="heat-row"+
@@ -7370,131 +7380,64 @@ function monthlyHTML(st,m){
         var key=y+"-"+String(mo).padStart(2,"0");
         var a=amts.byKey[key];
         var sel=(ui.monthFilter===key)?" sel":"";
-        if(mcTwo||spec.derived){
-          var v=mcTwo
-            ?(Array.isArray(spec.values)
-              ?spec.values[mo-1]:null)
-            :(a&&a.gain!=null
-              ?a.gain*spec.derivedScale:null);
-          v=(v==null?null:v);
-          if(!a&&v==null){
-            grid+='<div class="heat-cell blank" data-mo="'+
-              mo+'月"></div>';
-          }else{
-            var retTwo=(v!=null&&spec.base>0)
-              ?v/spec.base:0;
-            var maxTwo=mcTwo?maxAbsTwo:maxAbsDerived;
-            var tTwo=Math.min(1,
-              Math.abs(retTwo)/maxTwo);
-            var cellTitleTwo=y+' 年 '+mo+' 月 '+spec.label+
-              (spec.derived&&spec.kind==="fresh"
-                ?'單月已平倉金額（舊紀錄換算） '
-                :'單月已平倉金額 ')+
-              (v==null?"無資料":fmtSignedMoney(v)+' 元')+
-              (a?'・主回測已平倉 '+
-                (a.gain==null?"無法計算":
-                  fmtSignedMoney(a.gain)+' 元')+
-                '・'+fmtNum(a.count)+' 筆':'')+
-              '（持有中未實現不算進每月，點看主回測該月明細）';
-            grid+='<button type="button" class="heat-cell'+sel+
-              '" data-month="'+key+'" data-mo="'+mo+'月" '+
-              'data-sort-value="'+(v==null?"":v)+
-              '" aria-label="'+esc(cellTitleTwo)+'" title="'+
-              esc(cellTitleTwo)+'" style="background:'+
-              (v==null?"transparent":heatColor(retTwo,maxTwo))+
-              (v!=null&&tTwo>0.55?';color:#fff':'')+'">'+
-              fmtHeatAmount(v)+'</button>';
-          }
-        }else if(!a){
+        var v=(spec.values&&spec.values[mo-1]!=null)
+          ?spec.values[mo-1]:null;
+        if(!a&&v==null){
           grid+='<div class="heat-cell blank" data-mo="'+
             mo+'月"></div>';
         }else{
-          var retMain=a.ret||0;
-          var tMain=Math.min(1,Math.abs(retMain)/maxAbs);
-          var cellTitle=y+' 年 '+mo+' 月：'+
-            (a.gain==null?"無法計算":
-              fmtSignedMoney(a.gain)+' 元')+
-            '・'+fmtPct(a.ret)+'・已平倉 '+
-            fmtNum(a.count)+' 筆'+
-            '（持有中未實現不算進每月）';
+          var retTwo=(v!=null&&spec.base>0)
+            ?v/spec.base:0;
+          var tTwo=Math.min(1,Math.abs(retTwo)/maxAbsTwo);
+          var srcNote=spec.derived
+            ?(spec.kind==="comp"
+              ?'（主回測複利）'
+              :(hasClosedTwo?'（照複利列比例換算）'
+                :'（舊紀錄換算）'))
+            :"";
+          var cellTitleTwo=y+' 年 '+mo+' 月 '+spec.label+
+            '單月已平倉金額'+srcNote+' '+
+            (v==null?"無資料":fmtSignedMoney(v)+' 元')+
+            (a?'・主回測已平倉 '+
+              (a.gain==null?"無法計算":
+                fmtSignedMoney(a.gain)+' 元')+
+              '・'+fmtNum(a.count)+' 筆':'')+
+            '（持有中未實現不算進每月，點看主回測該月明細）';
           grid+='<button type="button" class="heat-cell'+sel+
             '" data-month="'+key+'" data-mo="'+mo+'月" '+
-            'data-sort-value="'+(a.gain==null?"":a.gain)+
-            '" aria-label="'+esc(cellTitle)+'" title="'+
-            esc(cellTitle)+'" style="background:'+
-            heatColor(retMain,maxAbs)+
-            (tMain>0.55?';color:#fff':'')+'">'+
-            '<span class="hc-amt">'+fmtHeatAmount(a.gain)+
-            '</span></button>';
+            'data-sort-value="'+(v==null?"":v)+
+            '" aria-label="'+esc(cellTitleTwo)+'" title="'+
+            esc(cellTitleTwo)+'" style="background:'+
+            (v==null?"transparent":heatColor(retTwo,maxAbsTwo))+
+            (v!=null&&tTwo>0.55?';color:#fff':'')+'">'+
+            fmtHeatAmount(v)+'</button>';
         }
       }
       if(!ya||monthCount===0){
         grid+='<div class="heat-year none num" title="'+y+
           ' 年：無法計算"><span class="yt-label">全年萬・報酬</span>'+
           '<span class="yt-val"><span>—</span></span></div>';
-      }else if(mcTwo||spec.derived){
+      }else{
         var annualTitleTwo=y+' 年 '+spec.label+'全年 '+
           (spec.total==null?"無法計算":
             fmtSignedMoney(spec.total)+' 元')+
           '（12 個月單月金額加總）・報酬 '+fmtPct(spec.ann)+
           (spec.kind==="fresh"
             ?'（分母每年重置 '+yearlyWanLabel(capTwo)+'）'
-            :'（分母年初資產 '+
+            :spec.kind==="comp"
+            ?'（分母年初資產 '+
+              fmtNum(Math.round(spec.base))+' 元）'
+            :'（分母起始本金 '+
               fmtNum(Math.round(spec.base))+' 元）')+
           (spec.derived
-            ?'；舊紀錄尚未逐年真跑，單利列照每年起始本金／'+
-             '該年年初資產比例換算、複利列照主回測金額，'+
-             '重跑回測後改真跑兩列，數字可能不同'
+            ?(spec.kind==="comp"
+              ?'；複利列照主回測每月已平倉金額加總'
+              :'；單利列照比例換算，按「單利組合」跑完後改真跑')
             :'');
         grid+='<div class="heat-year num" data-sort-value="'+
           (spec.ann==null?"":spec.ann)+'" title="'+
           esc(annualTitleTwo)+'">'+
           annualInnerTwo(spec.total,spec.ann)+'</div>';
-      }else if(showTwoGroups){
-        var freshTotalTwo=ya.gain, compTotalTwo=ya.gain;
-        var freshAnnTwo=ya.freshAnnRet, compAnnTwo=ya.compAnnRet;
-        var compStartLbl=ya.compAnnStart;
-        var twoTitle=y+' 年：'+
-          (wantFreshTwo?freshLblTwo+'全年 '+
-            (freshTotalTwo==null?"無法計算":
-              fmtSignedMoney(freshTotalTwo)+' 元')+
-            '・報酬 '+fmtPct(freshAnnTwo)+
-            '（分母每年重置 '+yearlyWanLabel(capTwo)+'）':"")+
-          (wantFreshTwo&&wantCompTwo?'；':"")+
-          (wantCompTwo?compLblTwo+'全年 '+
-            (compTotalTwo==null?"無法計算":
-              fmtSignedMoney(compTotalTwo)+' 元')+
-            '・報酬 '+fmtPct(compAnnTwo)+
-            '（分母 '+yearlyWanLabel(capTwo)+
-            '＋以前年度累計已平倉損益＝'+
-            fmtNum(Math.round(compStartLbl||capTwo))+' 元）':"")+
-          '；這份舊紀錄還沒有逐年真跑單月金額，'+
-          '先用同一份已平倉加總換分母，重跑回測後'+
-          '改單利／複利兩列真跑金額';
-        if(wantFreshTwo&&wantCompTwo){
-          grid+='<div class="heat-year old-two num" '+
-            'data-sort-value="'+
-            (compAnnTwo==null?"":compAnnTwo)+'" title="'+
-            esc(twoTitle)+'">'+
-            '<span class="old-annual-line"><span class="old-k">單利</span>'+
-            annualInnerTwo(freshTotalTwo,freshAnnTwo)+'</span>'+
-            '<span class="old-annual-line"><span class="old-k">複利</span>'+
-            annualInnerTwo(compTotalTwo,compAnnTwo)+'</span></div>';
-        }else{
-          var oldAnn=wantCompTwo?compAnnTwo:freshAnnTwo;
-          grid+='<div class="heat-year num" data-sort-value="'+
-            (oldAnn==null?"":oldAnn)+'" title="'+
-            esc(twoTitle)+'">'+
-            annualInnerTwo(ya.gain,oldAnn)+'</div>';
-        }
-      }else{
-        grid+='<div class="heat-year '+cls(ya.annRet)+
-          ' num" data-sort-value="'+
-          (ya.annRet==null?"":ya.annRet)+'" title="'+
-          esc(yearAnnualTitle(y,ya,amts.capital))+
-          '"><span class="yt-label">全年萬・報酬</span>'+
-          '<span class="yt-val">'+
-          annualInnerTwo(ya.gain,ya.annRet)+'</span></div>';
       }
       grid+='</div>';
     });
@@ -7502,35 +7445,78 @@ function monthlyHTML(st,m){
   grid+="</div>";
   var monthlyGridHint=!showTwoGroups
     ?'每月一格只顯示已平倉損益金額（萬元，照賣出月份歸月，持有中未實現不算進每月，賣出時才算），% 不顯示在每月，只在最右欄顯示全年萬與報酬 %。0.0＝該月沒有已平倉、損益 0，不是漏算。紅漲綠跌，顏色越深金額越大。點月份往下跳到該月收益，再點收益跳到該月交易明細。'
-    :hasClosedTwo
-    ?(modeTwo==="both"
-        ?'每年單利一行、複利一行合成同一張表：'
-        :(wantFreshTwo?freshLblTwo:compLblTwo)+'一行：')+
-      '1 至 12 月一格一格只顯示單月已平倉金額（萬元，照賣出月份歸月，持有中未實現不算進每月，賣出時才算），% 不顯示在每月，只在最右欄顯示全年萬（12 個月加總）與報酬 %。紅漲綠跌，顏色越深金額越大；複利列左邊「初」是該年年初資產（萬元）。點月份往下跳到主回測該月收益，再點收益跳到該月交易明細。'+(wantFreshTwo?'單利分母每年重置 '+yearlyWanLabel(capTwo):"")+(wantFreshTwo&&wantCompTwo?'、':"")+(wantCompTwo?'複利分母為該年年初資產':"")+(modeTwo==="fresh"?'；複利在「條件組合優化」按「依單利組合跑複利」看年化':modeTwo==="comp"?'；單利在「條件組合優化」按「單利組合」挑最佳':"")+'。年份連續顯示。下方「每月獲利格子」含持有中未實現，口徑不同，兩邊數字不會一樣。'
-    :'每年單利一行、複利一行合成同一張表：1 至 12 月一格一格只顯示單月已平倉金額（萬元，照賣出月份歸月，持有中未實現不算進每月，賣出時才算），% 不顯示在每月，只在最右欄顯示全年萬與報酬 %。紅漲綠跌，顏色越深金額越大；複利列左邊「初」是該年年初資產（萬元）。這份舊紀錄還沒有逐年真跑單月金額，複利列照主回測每月金額、單利列照每年起始本金／該年年初資產比例換算（報酬 % 與複利列相同），重跑回測後改單利／複利兩列真跑金額，數字可能不同。點月份往下跳到該月收益，再點收益跳到該月交易明細。年份連續顯示。';
+    :'每年單利一行、複利一行合在同一張熱力圖：1 至 12 月一格一格只顯示單月已平倉金額（萬元，照賣出月份歸月，持有中未實現不算進每月，賣出時才算），% 不顯示在每月，只在最右欄顯示全年萬（12 個月加總）與報酬 %。紅漲綠跌，顏色越深金額越大；複利列左邊「初」是該年年初資產（萬元）。'+
+      (derivedCompTwo&&!derivedFreshTwo
+        ?'單利列是逐年真跑（每年重置 '+yearlyWanLabel(capTwo)+'）；複利列照主回測每月已平倉金額（主回測就是起始本金連續滾存的複利版），所以複利格與下方該月損益卡的複利金額是同一數字。'
+        :derivedFreshTwo&&!derivedCompTwo
+        ?'複利列是真跑；單利列照每年起始本金／該年年初資產比例換算（報酬 % 與複利列相同），在「條件組合優化」按「單利組合」跑完後改真跑單利列。'
+        :derivedFreshTwo&&derivedCompTwo
+        ?'這份舊紀錄還沒有逐年真跑單月金額，複利列照主回測每月金額、單利列照比例換算，重跑回測後改真跑兩列，數字可能不同。'
+        :'單利、複利兩列都是真跑金額。')+
+      '點月份往下跳到該月收益，再點收益跳到該月交易明細。年份連續顯示。下方「每月獲利格子」含持有中未實現，口徑不同，兩邊數字不會一樣。';
   /* 點選月份明細：未點選時先顯示最新月份 */
   var selKey=(ui.monthFilter&&amts.byKey[ui.monthFilter])?ui.monthFilter:amts.monthsList[amts.monthsList.length-1];
   var sa=amts.byKey[selKey], sp=selKey.split("-");
   /* 該月收益卡：點月份格捲到這裡，再點這張卡跳到該月交易明細 */
-  var detail='<div class="month-detail" id="monthEarnDetail" data-month-earn="'+selKey+'" '+
-    'role="button" tabindex="0" aria-live="polite" '+
-    'title="點看 '+sp[0]+' 年 '+Number(sp[1])+' 月交易明細" '+
-    'aria-label="'+sp[0]+' 年 '+Number(sp[1])+' 月收益，點看該月交易明細">'+
-    '<div class="md-main"><div class="md-label">'+sp[0]+' 年 '+Number(sp[1])+' 月損益'+'</div>'+
-      '<div class="md-amt num '+cls(sa.gain)+'">'+
-      (sa.gain==null?"無法計算":fmtSignedMoney(sa.gain)+' 元 <small>約 '+fmtWan(sa.gain)+'</small>')+'</div></div>'+
-    '<div class="md-item"><div class="k">損益率</div><div class="v num '+cls(sa.ret)+'">'+fmtPct(sa.ret)+'</div></div>'+
-    '<div class="md-item"><div class="k">筆數</div><div class="v num">'+fmtNum(sa.count)+' 筆</div>'+
-      '<div class="sub">已平倉 '+fmtNum(sa.closed)+' 筆・持有中未實現不計入</div></div>'+
-    '<div class="md-item"><div class="k">起始本金</div><div class="v num">'+fmtNum(Math.round(amts.capital))+' 元</div></div>'+
-    '<div class="md-go">點看明細 ›</div>'+
-  '</div>';
+  var selTwo=cellTwo[selKey]||null;
+  var detail;
+  if(showTwoGroups&&selTwo){
+    /* 該月損益卡（-06 對帳）：單利／複利金額直接用
+       熱力圖該月兩格的同一數字，不再只顯示主回測
+       一個金額讓人拿去跟單利格比、對不起來 */
+    var fVal=selTwo.fresh, cVal=selTwo.comp;
+    var fRet=(fVal!=null&&capTwo>0)?fVal/capTwo:null;
+    var cRet=(cVal!=null&&selTwo.compStart>0)
+      ?cVal/selTwo.compStart:null;
+    var mainDiff=(sa.gain!=null&&cVal!=null&&
+      Math.abs(sa.gain*mainScaleTwo-cVal)>1)
+      ?'主回測明細該月 '+fmtSignedMoney(sa.gain)+' 元，'+
+       '與複利真跑格差 '+
+       fmtSignedMoney(sa.gain*mainScaleTwo-cVal)+' 元'
+      :"";
+    detail='<div class="month-detail" id="monthEarnDetail" data-month-earn="'+selKey+'" '+
+      'role="button" tabindex="0" aria-live="polite" '+
+      'title="點看 '+sp[0]+' 年 '+Number(sp[1])+' 月交易明細" '+
+      'aria-label="'+sp[0]+' 年 '+Number(sp[1])+' 月損益，點看該月交易明細">'+
+      '<div class="md-main"><div class="md-label">'+sp[0]+' 年 '+Number(sp[1])+' 月損益（與熱力圖 '+Number(sp[1])+' 月格同一數字）</div>'+
+        '<div class="md-two-lines">'+
+        '<div class="md-line"><span class="month-algo fresh">單利</span>'+
+          '<span class="md-amt num '+cls(fVal)+'">'+
+          (fVal==null?"無法計算":fmtSignedMoney(fVal)+' 元 <small>約 '+fmtWan(fVal)+'</small>')+
+          '</span><span class="md-line-pct num '+cls(fRet)+'">'+fmtPct(fRet)+'</span></div>'+
+        '<div class="md-line"><span class="month-algo comp">複利</span>'+
+          '<span class="md-amt num '+cls(cVal)+'">'+
+          (cVal==null?"無法計算":fmtSignedMoney(cVal)+' 元 <small>約 '+fmtWan(cVal)+'</small>')+
+          '</span><span class="md-line-pct num '+cls(cRet)+'">'+fmtPct(cRet)+'</span></div>'+
+        '</div></div>'+
+      '<div class="md-item"><div class="k">筆數（主回測）</div><div class="v num">'+fmtNum(sa.count)+' 筆</div>'+
+        '<div class="sub">已平倉 '+fmtNum(sa.closed)+' 筆・持有中未實現不計入'+
+        (mainDiff?'・'+mainDiff:"")+'</div></div>'+
+      '<div class="md-item"><div class="k">分母</div><div class="v num">單利 '+fmtNum(Math.round(capTwo))+' 元</div>'+
+        '<div class="sub">複利年初資產 '+fmtNum(Math.round(selTwo.compStart||capTwo))+' 元</div></div>'+
+      '<div class="md-go">點看明細 ›</div>'+
+    '</div>';
+  }else{
+    detail='<div class="month-detail" id="monthEarnDetail" data-month-earn="'+selKey+'" '+
+      'role="button" tabindex="0" aria-live="polite" '+
+      'title="點看 '+sp[0]+' 年 '+Number(sp[1])+' 月交易明細" '+
+      'aria-label="'+sp[0]+' 年 '+Number(sp[1])+' 月收益，點看該月交易明細">'+
+      '<div class="md-main"><div class="md-label">'+sp[0]+' 年 '+Number(sp[1])+' 月損益'+'</div>'+
+        '<div class="md-amt num '+cls(sa.gain)+'">'+
+        (sa.gain==null?"無法計算":fmtSignedMoney(sa.gain)+' 元 <small>約 '+fmtWan(sa.gain)+'</small>')+'</div></div>'+
+      '<div class="md-item"><div class="k">損益率</div><div class="v num '+cls(sa.ret)+'">'+fmtPct(sa.ret)+'</div></div>'+
+      '<div class="md-item"><div class="k">筆數</div><div class="v num">'+fmtNum(sa.count)+' 筆</div>'+
+        '<div class="sub">已平倉 '+fmtNum(sa.closed)+' 筆・持有中未實現不計入</div></div>'+
+      '<div class="md-item"><div class="k">起始本金</div><div class="v num">'+fmtNum(Math.round(amts.capital))+' 元</div></div>'+
+      '<div class="md-go">點看明細 ›</div>'+
+    '</div>';
+  }
   var topTrade=null;
   amts.pairs.forEach(function(x){
     if(x.amountMonth===selKey&&x.pnl!=null&&isFinite(x.pnl)&&
        (!topTrade||Math.abs(x.pnl)>Math.abs(topTrade.pnl))) topTrade=x; });
   var monthRecon='<div class="month-recon">已扣手續費、證交稅、滑價。'+
-    (topTrade?'最大一筆：'+esc(topTrade.name||topTrade.symbol)+' '+
+    (topTrade?'最大一筆'+(showTwoGroups?'（複利主回測）':'')+'：'+esc(topTrade.name||topTrade.symbol)+' '+
       fmtSignedMoney(topTrade.pnl)+' 元（買 '+fmtPrice(topTrade.buyPrice)+
       ' → 賣 '+fmtPrice(topTrade.sellPrice)+'）。':"")+
     (sa.missing>0?'另有 '+fmtNum(sa.missing)+' 筆缺金額，未計入。':"")+'</div>';
@@ -7559,11 +7545,27 @@ function monthlyHTML(st,m){
     equityEndScaled=equityEndRaw*(amts.basis.scale||1);
   if(equityEndScaled!=null&&t.gain!=null)
     reconDiff=equityEndScaled-(amts.capital+t.gain);
+  var freshTotalAll=null;
+  if(showTwoGroups){
+    var fSum=0,fAny=false;
+    years.forEach(function(y){
+      (specsByYear[y]||[]).forEach(function(spec){
+        if(spec.kind==="fresh"&&spec.total!=null){
+          fSum+=spec.total; fAny=true; } });
+    });
+    if(fAny) freshTotalAll=fSum;
+  }
   var total='<div class="month-detail backtest-total">'+
-    '<div class="md-main"><div class="md-label">已平倉總損益（每月加總・'+
+    '<div class="md-main"><div class="md-label">已平倉總損益（'+
+      (showTwoGroups?'複利主回測・':'')+'每月加總・'+
       firstMonth.replace("-"," 年 ")+' 月至 '+lastMonth.replace("-"," 年 ")+' 月）</div>'+
       '<div class="md-amt num '+cls(t.gain)+'">'+
       (t.gain==null?"無法計算":fmtSignedMoney(t.gain)+' 元 <small>約 '+fmtWan(t.gain)+'</small>')+'</div></div>'+
+    (freshTotalAll!=null
+      ?'<div class="md-item"><div class="k">單利各年已平倉加總</div><div class="v num '+cls(freshTotalAll)+'">'+
+        fmtSignedMoney(freshTotalAll)+' 元</div>'+
+        '<div class="sub">每年重置 '+yearlyWanLabel(capTwo)+' 逐年加總，與複利總損益不同口徑、不可混比</div></div>'
+      :"")+
     '<div class="md-item"><div class="k">已平倉損益率</div><div class="v num '+cls(t.ret)+'">'+fmtPct(t.ret)+'</div></div>'+
     '<div class="md-item"><div class="k">筆數</div><div class="v num">'+fmtNum(t.count)+' 筆</div>'+
       '<div class="sub">已平倉 '+fmtNum(t.closed)+' 筆・持有中 '+fmtNum(amts.openCount)+' 檔未實現不計入</div></div>'+
@@ -7687,41 +7689,56 @@ function monthlyHTML(st,m){
     return '<button type="button" data-month-amt-year="'+y+'"'+(y===amtYear?' class="on" aria-pressed="true"':' aria-pressed="false"')+'>'+y+' 年</button>';
   }).join("");
   var rows="";
+  function listAmtCell(v,extra){
+    return '<td data-label="損益金額" class="num '+cls(v)+'">'+
+      (v==null?"無法計算":fmtSignedMoney(v)+' 元'+
+        '<span class="wan">約 '+fmtWan(v)+(extra||"")+'</span>')+'</td>';
+  }
   for(var mo2=1;mo2<=12;mo2++){
     var k2=amtYear+"-"+String(mo2).padStart(2,"0"), a2=amts.byKey[k2];
     if(!a2) continue;
+    var two2=cellTwo[k2]||null;
     rows+='<tr data-month="'+k2+'"'+(ui.monthFilter===k2?' class="sel"':"")+
       ' title="點選看 '+amtYear+' 年 '+mo2+' 月計入的交易紀錄">'+
       '<td data-label="年月">'+amtYear+' 年 '+mo2+' 月</td>'+
-      '<td data-label="損益金額" class="num '+cls(a2.gain)+'">'+
-        (a2.gain==null?"無法計算":fmtSignedMoney(a2.gain)+' 元'+
-          '<span class="wan">約 '+fmtWan(a2.gain)+'</span>')+
-        (a2.gain!=null&&a2.missing>0?'<span class="wan">另有 '+fmtNum(a2.missing)+' 筆缺金額</span>':"")+'</td>'+
+      (showTwoGroups&&two2
+        ?listAmtCell(two2.fresh)+listAmtCell(two2.comp)
+        :listAmtCell(a2.gain,
+          a2.missing>0?'・另有 '+fmtNum(a2.missing)+' 筆缺金額':""))+
       '<td data-label="筆數" class="num">'+fmtNum(a2.count)+' 筆'+
         '<span class="wan">已平倉 '+fmtNum(a2.closed)+' 筆</span></td></tr>';
   }
   var ya2=amts.byYear[amtYear];
+  var specYear=specsByYear[amtYear]||[];
+  var freshYearSpec=specYear.filter(function(x){
+    return x.kind==="fresh"; })[0]||null;
+  var compYearSpec=specYear.filter(function(x){
+    return x.kind==="comp"; })[0]||null;
   rows+='<tr class="year-total"><td data-label="年月">'+amtYear+' 年全年</td>'+
-    '<td data-label="損益金額" class="num '+cls(ya2.gain)+'">'+
-      (ya2.gain==null?"無法計算":fmtSignedMoney(ya2.gain)+' 元'+
-        '<span class="wan">約 '+fmtWan(ya2.gain)+
-        '・全年報酬 '+fmtPct(ya2.ret)+'</span>')+
-      (ya2.gain!=null&&ya2.missing>0?'<span class="wan">另有 '+fmtNum(ya2.missing)+' 筆缺金額</span>':"")+'</td>'+
+    (showTwoGroups&&freshYearSpec&&compYearSpec
+      ?listAmtCell(freshYearSpec.total,
+          '・全年報酬 '+fmtPct(freshYearSpec.ann))+
+       listAmtCell(compYearSpec.total,
+          '・全年報酬 '+fmtPct(compYearSpec.ann))
+      :listAmtCell(ya2.gain,
+          '・全年報酬 '+fmtPct(ya2.ret)))+
     '<td data-label="筆數" class="num">'+fmtNum(ya2.count)+' 筆'+
       '<span class="wan">已平倉 '+fmtNum(ya2.closed)+' 筆</span></td></tr>';
   if(amts.unassigned.count>0){
     var ua=amts.unassigned;
     rows+='<tr class="year-total"><td data-label="年月">未歸入月份</td>'+
-      '<td data-label="損益金額" class="num '+cls(ua.gain)+'">'+
-        (ua.gain==null?"無法計算":fmtSignedMoney(ua.gain)+' 元'+
-          '<span class="wan">約 '+fmtWan(ua.gain)+
-          '・報酬 '+fmtPct(ua.ret)+'</span>')+'</td>'+
+      (showTwoGroups?'<td data-label="損益金額" class="num">—</td>':"")+
+      listAmtCell(ua.gain,'・報酬 '+fmtPct(ua.ret))+
       '<td data-label="筆數" class="num">'+fmtNum(ua.count)+' 筆'+
         '<span class="wan">已平倉 '+fmtNum(ua.closed)+' 筆</span></td></tr>';
   }
   var list='<div class="month-amounts"><div class="ma-head"><h3>每月損益</h3>'+
     '<div class="year-chips" role="group" aria-label="切換年份">'+chips+'</div></div>'+
-    '<table><thead><tr><th>年月</th><th>損益金額</th><th>筆數</th></tr></thead>'+
+    '<table><thead><tr><th>年月</th>'+
+    (showTwoGroups
+      ?'<th>單利損益金額</th><th>複利損益金額</th>'
+      :'<th>損益金額</th>')+
+    '<th>筆數</th></tr></thead>'+
     '<tbody>'+rows+'</tbody></table></div>';
   return head+'<div class="card heat"><div class="hint">'+
     monthlyGridHint+
@@ -7856,49 +7873,128 @@ function yearlyMillionChartHTML(ym,s){
    深淺照金額相對大小，年份連續。每月獲利＝月末資產
    －上月末資產（含未實現），與「每月交易損益」只算
    已平倉不同。舊紀錄沒存每月資料明說重跑，不編數字。 */
-function yearlyMonthGridHTML(ym){
-  var cap=ym.capital||1000000, ymode=ym.mode||"both";
-  var wantFresh=ymode!=="comp", wantComp=ymode!=="fresh";
+function yearlyMonthGridHTML(ym,st){
+  var cap=ym.capital||1000000;
+  /* 版次 -06（King 2026-12-24：報告都是單利）：每月
+     獲利格子永遠單利一行、複利一行合在同一張熱力圖，
+     不照跑的模式只畫一列。只跑單利時複利列照主回測
+     淨值逐月資產增減（主回測就是複利版，與引擎複利
+     欄位同一條淨值）；只跑複利時單利列照比例換算。
+     來源在下方說明明說，不假裝真跑。 */
   var has=ym.rows.some(function(r){
     return r.months&&(r.months.fresh||r.months.comp); });
   var head='<div class="ym-grid-head"><b>每月獲利格子</b>'+
     '<span class="small muted">單位：萬元・紅漲綠跌・'+
-    (ymode!=="both"
-      ?(wantFresh?yearlyFreshLabel(cap):yearlyCompLabel(cap))+'一行'
-      :'每年單利一行、複利一行')+
+    '每年單利一行、複利一行合在同一張熱力圖'+
     '・每格只顯示金額・最右欄全年萬＋報酬 %</span></div>';
-  if(!has)
+  /* 主回測淨值逐月資產增減＝複利每月獲利 */
+  var mainCompByYear={};
+  if(st&&(st.equity||[]).length){
+    var basisG=amountBasis(st);
+    var scaleG=(basisG.scale||1)*
+      (basisG.capital>0?cap/basisG.capital:1);
+    var monthEndG={};
+    (st.equity||[]).forEach(function(r){
+      if(!r||!r.date||r.value==null) return;
+      monthEndG[String(r.date).slice(0,7)]=r.value*scaleG;
+    });
+    var prevEndG=null;
+    Object.keys(monthEndG).sort().forEach(function(k){
+      var y=+k.slice(0,4), mo=+k.slice(5,7);
+      if(!mainCompByYear[y])
+        mainCompByYear[y]={start:prevEndG==null?cap:prevEndG,
+          months:[null,null,null,null,null,null,
+            null,null,null,null,null,null]};
+      var prevG=prevEndG==null?cap:prevEndG;
+      mainCompByYear[y].months[mo-1]=
+        Math.round((monthEndG[k]-prevG)*100)/100;
+      prevEndG=monthEndG[k];
+    });
+    Object.keys(mainCompByYear).forEach(function(y){
+      var b=mainCompByYear[y], sum=0, any=false;
+      b.months.forEach(function(v){
+        if(v!=null){ sum+=v; any=true; } });
+      b.profit=any?sum:null;
+      b.ret=(b.profit!=null&&b.start>0)
+        ?b.profit/b.start:null;
+    });
+  }
+  var hasMainComp=Object.keys(mainCompByYear).length>0;
+  if(!has&&!hasMainComp)
     return head+'<p class="ym-note">這份舊回測紀錄'+
       '還沒有每月格子資料，重跑一次回測就會顯示每月格子'+
-      '（每年單利一行、複利一行合成同一張表）。</p>';
-  function retOf(r,key,v){
-    if(v==null) return null;
-    var base=key==="fresh"?cap:(r.compStart>0?r.compStart:cap);
-    return v/base;
+      '（每年單利一行、複利一行合在同一張熱力圖）。</p>';
+  var derivedFreshG=false, derivedCompG=false;
+  var rowData={};
+  ym.rows.forEach(function(r){
+    var freshVals=(r.months&&Array.isArray(r.months.fresh))
+      ?r.months.fresh.slice():null;
+    var compVals=(r.months&&Array.isArray(r.months.comp))
+      ?r.months.comp.slice():null;
+    var compStart=(r.compStart>0)?r.compStart:null;
+    var compProfit=r.compProfit, compRet=r.compRet;
+    var freshProfit=r.profit, freshRet=r.ret;
+    var freshDerived=false, compDerived=false;
+    if(!compVals&&mainCompByYear[r.year]){
+      var mb=mainCompByYear[r.year];
+      compVals=mb.months.slice();
+      compStart=mb.start; compProfit=mb.profit;
+      compRet=mb.ret; compDerived=true;
+      derivedCompG=true;
+    }
+    if(compStart==null) compStart=cap;
+    if(!freshVals){
+      var scG=compStart>0?cap/compStart:1;
+      freshVals=(compVals||[]).map(function(v){
+        return v==null?null:v*scG; });
+      while(freshVals.length<12) freshVals.push(null);
+      freshProfit=(compProfit!=null)?compProfit*scG:null;
+      freshRet=compRet;
+      freshDerived=true; derivedFreshG=true;
+    }
+    rowData[r.year]={freshVals:freshVals,compVals:compVals,
+      compStart:compStart,freshDerived:freshDerived,
+      compDerived:compDerived,
+      freshProfit:freshProfit,freshRet:freshRet,
+      compProfit:compProfit,compRet:compRet};
+  });
+  function baseOf(r,key){
+    return key==="fresh"?cap:rowData[r.year].compStart;
+  }
+  function valsOf(r,key){
+    return key==="fresh"?rowData[r.year].freshVals
+      :rowData[r.year].compVals;
   }
   var mx=0.03;
   ym.rows.forEach(function(r){
     ["fresh","comp"].forEach(function(key){
-      ((r.months&&r.months[key])||[]).forEach(function(v){
-        var ret=retOf(r,key,v);
-        if(ret!=null&&Math.abs(ret)>mx) mx=Math.abs(ret); });
+      (valsOf(r,key)||[]).forEach(function(v){
+        if(v==null) return;
+        var ret=v/baseOf(r,key);
+        if(Math.abs(ret)>mx) mx=Math.abs(ret); });
     });
   });
   function cellStyle(r,key,v){
-    var ret=retOf(r,key,v), t=Math.min(1,Math.abs(ret)/mx);
+    var ret=v/baseOf(r,key), t=Math.min(1,Math.abs(ret)/mx);
     return 'background:'+heatColor(ret,mx)+
       (t>0.55?';color:#fff':"");
   }
   function titleOf(r,m,v,key){
     if(v==null) return r.year+" 年 "+(m+1)+" 月：無資料";
+    var d=rowData[r.year];
+    var src=(key==="fresh"&&d.freshDerived)
+      ?"（照複利列比例換算）"
+      :(key==="comp"&&d.compDerived)
+      ?"（主回測淨值逐月資產增減）":"";
     return r.year+" 年 "+(m+1)+" 月 "+
       (key==="fresh"?yearlyFreshLabel(cap):yearlyCompLabel(cap))+
-      "獲利 "+fmtSignedMoney(v)+" 元";
+      "獲利"+src+" "+fmtSignedMoney(v)+" 元";
   }
   function annualOf(r,key){
+    var d=rowData[r.year];
     return key==="fresh"
-      ?{profit:r.profit,ret:r.ret}
-      :{profit:r.compProfit,ret:r.compRet};
+      ?{profit:d.freshProfit,ret:d.freshRet}
+      :{profit:d.compProfit,ret:d.compRet};
   }
   function annualTitle(r,key){
     var a=annualOf(r,key);
@@ -7918,15 +8014,15 @@ function yearlyMonthGridHTML(ym){
       return '<div class="mh">'+mo+'月</div>'; }).join("")+
     '<div class="mh mh-total">全年萬・報酬</div></div>';
   ym.rows.slice().reverse().forEach(function(r){
-    var specs=[];
-    if(wantFresh) specs.push({key:"fresh",label:"單利",
-      yearHtml:String(r.year),yearTitle:r.year+" 年"});
-    if(wantComp) specs.push({key:"comp",label:"複利",
-      yearHtml:(wantFresh
-        ?'<span class="yh-init">'+initWanLabel(r.compStart)+'</span>'
-        :String(r.year)),
-      yearTitle:r.year+" 年複利年初資產 "+
-        fmtNum(Math.round(r.compStart||cap))+" 元"});
+    var d=rowData[r.year];
+    var specs=[
+      {key:"fresh",label:"單利",
+        yearHtml:String(r.year),yearTitle:r.year+" 年"},
+      {key:"comp",label:"複利",
+        yearHtml:'<span class="yh-init">'+
+          initWanLabel(d.compStart)+'</span>',
+        yearTitle:r.year+" 年複利年初資產 "+
+          fmtNum(Math.round(d.compStart))+" 元"}];
     specs.forEach(function(spec,rowIdx){
       g+='<div class="ym-heat-row'+
         (rowIdx===specs.length-1?" year-end":"")+
@@ -7937,7 +8033,7 @@ function yearlyMonthGridHTML(ym){
         '<div class="month-algo '+spec.key+'" title="'+
         esc(spec.label)+'">'+spec.label+'</div>';
       for(var m=0;m<12;m++){
-        var v=((r.months&&r.months[spec.key])||[])[m];
+        var v=(valsOf(r,spec.key)||[])[m];
         v=(v==null?null:v);
         g+=v==null
           ?'<div class="ym-heat-cell blank" title="'+
@@ -7960,12 +8056,25 @@ function yearlyMonthGridHTML(ym){
   return head+g+
     '<p class="ym-note">每月獲利＝該月最後交易日資產－'+
     '上月最後交易日資產，含持有中未實現，12 個月加總＝'+
-    '上表該年獲利；和「每月交易損益」只算已平倉、照賣出'+
+    '該年獲利；和「每月交易損益」只算已平倉、照賣出'+
     '月份歸月不同，兩邊數字不會一樣。每格只顯示金額'+
     '（萬元），格子紅底賺、綠底賠，顏色越深該月獲利'+
     '絕對值越大；% 只在最右欄全年萬與報酬顯示，複利列'+
-    '左邊「初」是該年年初資產（萬元），滑鼠停留看精確金額。</p>';
+    '左邊「初」是該年年初資產（萬元），滑鼠停留看精確金額。'+
+    (derivedCompG&&!derivedFreshG
+      ?'單利列是逐年真跑；複利列照主回測淨值逐月資產增減'+
+       '（主回測就是起始本金連續滾存的複利版），不是另外重跑。'
+      :derivedFreshG&&!derivedCompG
+      ?'複利列是真跑；單利列照每年起始本金／該年年初資產'+
+       '比例換算（報酬 % 與複利列相同），按「單利組合」跑完後改真跑單利列。'
+      :derivedFreshG&&derivedCompG
+      ?'這份舊紀錄還沒有逐年真跑每月格子，複利列照主回測淨值'+
+       '逐月資產增減、單利列照比例換算，重跑回測後改真跑兩列。'
+      :'單利、複利兩列都是真跑金額。')+
+    '</p>';
 }
+
+
 function yearlyMillionHTML(st,m){
   if(isActualStrategy(st)) return "";
   var meta=(st&&st.backtestMeta)||null;
@@ -8094,7 +8203,7 @@ function yearlyMillionHTML(st,m){
     (wantComp?'<th class="ym-th-comp">'+
       yearlyCompLabel(cap)+'（深藍）</th>':"")+
     '<th>同期 0050</th></tr></thead><tbody>'+rowsHtml+
-    '</tbody></table>'+yearlyMonthGridHTML(ym)+note+
+    '</tbody></table>'+yearlyMonthGridHTML(ym,st)+note+
     '</div></section>';
 }
 
@@ -14883,7 +14992,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.24-05";
+var APP_VERSION="2026.12.24-06";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -25287,9 +25396,9 @@ function monthlyClosedOnlySyntheticTest(){
   checks.gridTwoGroupsFallback=
     gridHtml.indexOf("全年萬・報酬")>=0&&
     gridHtml.indexOf("hc-pct")<0&&
-    (gridHtml.match(/month-algo fresh/g)||[]).length===
+    (gridHtml.match(/data-heat-kind="fresh"/g)||[]).length===
       amts.yearsList.length&&
-    (gridHtml.match(/month-algo comp/g)||[]).length===
+    (gridHtml.match(/data-heat-kind="comp"/g)||[]).length===
       amts.yearsList.length&&
     gridHtml.indexOf("舊紀錄換算")>=0&&
     gridHtml.indexOf("<th>損益率</th>")<0&&
@@ -25476,9 +25585,9 @@ function yearlyMillionSyntheticTest(){
     monthlyTwoHtml.indexOf("單利單月已平倉金額")>=0&&
     monthlyTwoHtml.indexOf("複利單月已平倉金額")>=0&&
     monthlyTwoHtml.indexOf("全年萬・報酬")>=0&&
-    (monthlyTwoHtml.match(/month-algo fresh/g)||[]).length===
+    (monthlyTwoHtml.match(/data-heat-kind="fresh"/g)||[]).length===
       ym.rows.length&&
-    (monthlyTwoHtml.match(/month-algo comp/g)||[]).length===
+    (monthlyTwoHtml.match(/data-heat-kind="comp"/g)||[]).length===
       ym.rows.length&&
     (monthlyTwoHtml.match(/data-heat-kind=/g)||[]).length===
       ym.rows.length*2&&
@@ -25549,6 +25658,54 @@ function yearlyMillionSyntheticTest(){
     Math.abs(freshScoreOfYearly(ymFresh)-
       yearlyMillionSummary(ymFresh).fresh.avg)<1e-12&&
     freshScoreOfYearly({rows:[{full:false,ret:0.5}]})===null;
+  /* -06：只跑單利的報告，兩張熱力圖照樣單利／複利
+     兩列合在同一張；該月損益卡單利／複利金額與
+     熱力圖該月格同一數字（複利格＝主回測該月金額） */
+  var ymFresh1=cohortsWith({yearlyMode:"fresh"});
+  var r22f=ymFresh1.rows.filter(function(r){
+    return r.year===2022; })[0];
+  var mainTrades06=[
+    {date:"2022-01-03",symbol:"2330",name:"合成股",
+      side:"buy",qty:1000,price:50,pnl:null,entryQty:1000},
+    {date:"2022-06-15",symbol:"2330",name:"合成股",
+      side:"sell",qty:1000,price:46,pnl:null,
+      buyDate:"2022-01-03",buyPrice:50,entryQty:1000}];
+  var st06={trades:mainTrades06,holdings:[],equity:eqRows,
+    params:Object.assign(defaultParams(),
+      {capital:1000000,yearlyMode:"fresh"}),
+    backtestMeta:{capital:1000000,yearlyMillion:ymFresh1}};
+  var amts06=monthlyTradeAmounts(st06,computeMetrics(eqRows));
+  var html06=monthlyHTML(st06,computeMetrics(eqRows));
+  var freshJun06=r22f.monthsClosed.fresh[5];
+  var compJun06=amts06.byKey["2022-06"].gain;
+  checks.freshOnlyReportBothRows=
+    ymFresh1.mode==="fresh"&&
+    (html06.match(/month-algo fresh/g)||[]).length>=
+      ymFresh1.rows.length&&
+    (html06.match(/month-algo comp/g)||[]).length>=
+      ymFresh1.rows.length&&
+    html06.indexOf("單利一行、複利一行合在同一張熱力圖")>=0&&
+    html06.indexOf("複利列照主回測每月已平倉金額")>=0;
+  checks.monthCardReconcilesHeatmap=
+    html06.indexOf("與熱力圖 6 月格同一數字")>=0&&
+    html06.indexOf(fmtSignedMoney(freshJun06)+" 元")>=0&&
+    html06.indexOf(fmtSignedMoney(compJun06)+" 元")>=0&&
+    html06.indexOf("單利損益金額")>=0&&
+    html06.indexOf("複利損益金額")>=0;
+  var grid06=yearlyMonthGridHTML(ymFresh1,st06);
+  checks.freshOnlyProfitGridBothRows=
+    (grid06.match(/month-algo fresh/g)||[]).length===
+      ymFresh1.rows.length&&
+    (grid06.match(/month-algo comp/g)||[]).length===
+      ymFresh1.rows.length&&
+    grid06.indexOf("複利列照主回測淨值逐月資產增減")>=0;
+  var gridCompOnly06=yearlyMonthGridHTML(ymComp);
+  checks.compOnlyProfitGridBothRows=
+    (gridCompOnly06.match(/month-algo fresh/g)||[]).length===
+      ymComp.rows.length&&
+    (gridCompOnly06.match(/month-algo comp/g)||[]).length===
+      ymComp.rows.length&&
+    gridCompOnly06.indexOf("比例換算")>=0;
   var est=yearlyEstimateSpec(eqRows,YM_COLORS.best.light,
     "bestYearly","淡藍線：目前最佳・每年200萬單利估算");
   checks.estimateSpec=!!est&&est.yearlyRows.length>=2&&
