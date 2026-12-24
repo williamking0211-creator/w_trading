@@ -2806,7 +2806,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-20（AI優化先單利優化參數挑最佳、再依單利最佳參數跑複利：第一顆單利優化只跑逐年單利不跑複利、圖只畫單利曲線複利先隱藏，第二顆依單利最佳跑複利只顯示年化不套用；淡紫顏色改跟單利最佳／單利門檻比修口徑混用，%對齊、查詢框停留、一鍵套用保留同一批驗證；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-20">2026.12.24-20</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-21（公司標誌 Logo 跑掉修復：預設直接依代號載入、舊版存下的關閉狀態不沿用，載入失敗自動重試不永久消失、CORS 被擋退回直接顯示，標誌一渲染先載不被其他綁定出錯擋下；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-21">2026.12.24-21</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2838,7 +2838,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-20（AI優化先單利優化參數挑最佳、再依單利最佳參數跑複利：第一顆單利優化只跑逐年單利不跑複利、圖只畫單利曲線複利先隱藏，第二顆依單利最佳跑複利只顯示年化不套用；淡紫顏色改跟單利最佳／單利門檻比修口徑混用，%對齊、查詢框停留、一鍵套用保留同一批驗證；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-20">2026.12.24-20</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-21（公司標誌 Logo 跑掉修復：預設直接依代號載入、舊版存下的關閉狀態不沿用，載入失敗自動重試不永久消失、CORS 被擋退回直接顯示，標誌一渲染先載不被其他綁定出錯擋下；其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-21">2026.12.24-21</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -11474,7 +11474,12 @@ function holdAvatarHTML(name,symbol){
     ' style="background:'+pal[0]+';color:'+pal[1]+'">'+esc(initial)+'</div>';
 }
 var stockLogoCache={};
-var LOGO_OPTIN_KEY="wpro_logo_optin_v1";
+/* 版次 2026.12.24-21：換新鍵 v2。舊鍵 v1 若存著舊版
+   預設關閉時期或誤按留下的 "0"，會讓公司標誌永久
+   「跑掉」只剩首字，違反 King 定版「預設直接依代號
+   載入、不可默默改掉」。新鍵沒存過就直接載入；之後
+   King 明確按「關閉公司標誌」才存 "0" 關閉。 */
+var LOGO_OPTIN_KEY="wpro_logo_optin_v2";
 /* 預設直接載入（King 2026-12-21 指定改回）：公司標誌由
    外部圖庫依顯示中的股票代號載入，沒按過任何按鈕就直接
    載入；只有 King 明確按「關閉公司標誌」（存 "0"）後才
@@ -11603,17 +11608,49 @@ function applyStockLogo(el,result){
     el.style.background="#eef4fc";
   }
   if(result.blend) el.classList.add("logo-blend");
+  var prevInitial=el.textContent,prevBg=el.style.background,
+      prevColor=el.style.color;
   el.style.color="transparent";
   el.innerHTML='<img alt="" src="'+result.src+'">';
+  var appliedImg=el.querySelector("img");
+  if(appliedImg) appliedImg.onerror=function(){
+    /* 圖片顯示失敗還原首字徽章，不留淡藍空圈（-21）；
+       清掉快取讓下一次重繪重抓 */
+    el.classList.remove("has-logo","logo-fill","logo-blend");
+    el.style.background=prevBg; el.style.color=prevColor;
+    el.textContent=prevInitial;
+    var code=el.getAttribute("data-logo-sym");
+    if(code) delete stockLogoCache[code];
+  };
 }
 function loadStockLogo(code,done){
-  var suffixes=[".TW",".TWO"],idx=0;
+  /* 版次 2026.12.24-21：每一後綴先用 CORS 載入（可讀像素
+     判底色）；CORS 被擋或讀不到時，退回不用 CORS 直接
+     顯示原圖（淡藍底＋multiply，processStockLogo 讀不到
+     像素的退路），不可因 CORS 失敗整張標誌消失。每一
+     嘗試加 8 秒逾時，網路卡住不讓標誌永遠停在載入中。 */
+  var suffixes=[".TW",".TWO"],idx=0,plain=false,finished=false;
+  function finish(result){
+    if(finished) return; finished=true; done(result);
+  }
   function attempt(){
-    if(idx>=suffixes.length){done(null);return;}
-    var img=new Image();
-    img.crossOrigin="anonymous";
-    img.onload=function(){done(processStockLogo(img));};
-    img.onerror=function(){idx++;attempt();};
+    if(idx>=suffixes.length){finish(null);return;}
+    var img=new Image(),settled=false;
+    var timer=setTimeout(function(){
+      if(settled) return; settled=true; next();
+    },8000);
+    function next(){
+      if(plain){idx++;plain=false;}else plain=true;
+      attempt();
+    }
+    if(!plain) img.crossOrigin="anonymous";
+    img.onload=function(){
+      if(settled) return; settled=true; clearTimeout(timer);
+      finish(processStockLogo(img));
+    };
+    img.onerror=function(){
+      if(settled) return; settled=true; clearTimeout(timer); next();
+    };
     img.src="https://financialmodelingprep.com/image-stock/"+
       encodeURIComponent(code+suffixes[idx])+".png";
   }
@@ -11624,18 +11661,29 @@ function hydrateStockLogos(root){
   if(!root||!root.querySelectorAll) return;
   root.querySelectorAll(".pair-avatar[data-logo-sym]:not([data-logo-done])")
     .forEach(function(el){
+      /* 逐檔防錯：一檔出錯不擋其他檔的標誌（-21） */
+      try{
       el.setAttribute("data-logo-done","1");
       var code=el.getAttribute("data-logo-sym");
       var cached=stockLogoCache[code];
       if(cached&&cached.status==="done"){applyStockLogo(el,cached.result);return;}
       if(cached&&cached.status==="loading"){cached.waiters.push(el);return;}
+      /* 失敗不永久快取（-21）：網路一時失敗或圖庫一時
+         沒回應，不可讓標誌整個工作階段消失；60 秒後
+         下一次重繪自動重抓（節流避免缺圖代號一直打圖庫） */
+      if(cached&&cached.status==="failed"&&
+         Date.now()-(cached.failedAt||0)<60000) return;
       var entry={status:"loading",waiters:[el],result:null};
       stockLogoCache[code]=entry;
       loadStockLogo(code,function(result){
-        entry.status="done";entry.result=result;
-        entry.waiters.forEach(function(w){applyStockLogo(w,result);});
+        if(result){entry.status="done";entry.result=result;}
+        else{entry.status="failed";entry.failedAt=Date.now();}
+        entry.waiters.forEach(function(w){
+          try{applyStockLogo(w,result);}catch(e){}
+        });
         entry.waiters=[];
       });
+      }catch(e){}
     });
 }
 /* ---------- 股票資訊側欄（點持股／交易股票開啟） ----------
@@ -15404,7 +15452,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.24-13";
+var APP_VERSION="2026.12.24-21";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -52970,6 +53018,9 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+  ["公司標誌 Logo 跑掉修復：預設直接依代號載入（版次 2026.12.24-21）","2026年12月24日",[
+    "King 回報：Logo 又跑掉了。定版不變：公司標誌預設直接依股票代號向外部圖庫載入（上市 .TW 先試、再試上櫃 .TWO，非白底沿用底色、白底／透明底淡藍、抓不到退回股名首字徽章），不可默默改成預設關閉。先把全部要改的地方找出來算清、一次補齊：共 6 處。一、舊版存下的關閉狀態換新鍵不沿用，沒按過關閉就直接載入，之後 King 明確按「關閉公司標誌」才關。二、載入失敗不永久快取，網路或圖庫一時失敗 60 秒後重繪自動重抓；CORS 被擋退回不用 CORS 直接顯示原圖（淡藍底），每一嘗試 8 秒逾時不卡在載入中。三、逐檔防錯，一檔出錯不擋其他檔；圖片顯示失敗還原首字徽章，不留淡藍空圈。四、畫面一渲染先載標誌，不排在其他綁定後面，避免任一綁定出錯連帶標誌整批不載入。五、版次徽章桌機與手機同步 -21。六、APP_VERSION 原停在 -13 一併同步 -21，更新紀錄加本條。",
+    "持股明細、交易紀錄、換股紀錄、股票資訊抽屜四處標誌同一條載入路徑。驗證：外部圖庫逐檔實測（2451／3708／3054／8926／3703／2330 等上市代號回應 200 且允許跨站讀取，0050 圖庫無圖照定版退回首字徽章），頁面實跑確認預設就依代號向圖庫載入、版次 -21、持股頁正常；King 裝置上標誌是否恢復顯示待本機確認。其他地方不動，先給 King 看、未推 GitHub。"]],
   ["AI優化先單利優化參數、再依單利最佳跑複利（版次 2026.12.24-20）","2026年12月24日",[
     "King 指定：以單利優化參數後再跑複利。AI 優化頁與 AI 研究自動優化卡第一顆改「單利優化」：條件整組固定、只調參數，每一組只跑逐年單利（每年起始本金重來）、以完整年度單利平均挑最佳，不跑複利、圖上只有單利曲線（淡藍最佳、淡紫回測中逐年出現、淡橘原版／套用、淡紅門檻），複利深色曲線與 0050 累計線先隱藏。確定參數後按第二顆「依單利最佳跑複利」，才照單利最佳那一組條件與參數真跑複利、只顯示年化，不套用、不改報告與 KEEP；單利還在跑時按複利會排隊，正在跑的這一組跑完就停、自動接跑。單利記憶、門檻、最佳與複利分開不混比，不寫複利 KEEP；一鍵套用保留，照字卡登記的全部條件與完整參數套用並自動回測，忙碌排隊。",
     "前面 bug 同一批修：淡紫顏色改跟單利判定一致——淡紫顯示單利平均就跟淡藍最佳單利、淡紅門檻單利比（例：淡紫 +29.3% 低於淡紅門檻 +30.7% 應藍底、超過才紅底），深紫仍跟複利比，目前高也分單利／複利。% 對齊（-19 圖例右欄固定寬、% 同一位置）、查詢框點按停留（-17 點按固定、再點切換、點空白或 × 消失、重畫還原）、一鍵套用（-18 目前最高／KEEP 字卡套用）保留並同一批驗證。先給 King 看、未推 GitHub，其他地方不動。"]],
@@ -53521,10 +53572,13 @@ function renderContent(){
   else if(ui.tab==="manager") el.innerHTML=managerHTML();
   else if(ui.tab==="service") el.innerHTML=serviceHTML();
   else el.innerHTML=reportHTML(st);
+  /* 公司標誌預設直接載入（King 定版，-21）：一渲染就先
+     載標誌，不排在其他綁定後面，避免任一綁定出錯連帶
+     標誌整批不載入、看起來像 Logo 跑掉。 */
+  hydrateStockLogos(el);
   bindContent(st);
   startSkyRotation();
   enhanceSortable(el);
-  hydrateStockLogos(el);
   /* 重繪後回到原捲動位置，點佇列／狀態更新時畫面不亂跳；
      需要回頂的按鈕都在 renderContent 之後自己 scrollTo(0,0)。 */
   if(keepY&&Math.abs((window.scrollY||0)-keepY)>1)window.scrollTo(0,keepY);
