@@ -2861,7 +2861,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-05（全部只已實現損益、不含持有中未實現：上面已實現損益、下面換算年化，策略卡、報告大卡、每月、逐年、尋優門檻、交易合計、持股摘要、模擬帳戶同口徑。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-05">2026.12.25-05</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-06（修單利尋優全跳過沒有完整年度：輕量版賣出也累計已實現損益與月份，突破20日高點每週換股這類有交易的組照常跑出單利平均；已試記憶換格重跑。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-06">2026.12.25-06</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2893,7 +2893,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-05（全部只已實現損益、不含持有中未實現：上面已實現損益、下面換算年化，策略卡、報告大卡、每月、逐年、尋優門檻、交易合計、持股摘要、模擬帳戶同口徑。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-05">2026.12.25-05</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-06（修單利尋優全跳過沒有完整年度：輕量版賣出也累計已實現損益與月份，突破20日高點每週換股這類有交易的組照常跑出單利平均；已試記憶換格重跑。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-06">2026.12.25-06</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -16002,7 +16002,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.25-05";
+var APP_VERSION="2026.12.25-06";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -22602,7 +22602,7 @@ function runAiOptimizationOnce(st,direction,opts){
      版：每次按都配對沒試過的新組合，年化高於上次最佳才算新
      最佳並存為下次基礎；沒高於就明說，再按接著試下一批。 */
   var memKey=optMemoryContextKey(baseConds,baseParams,goal,split)+
-    (freshMode?"|freshScore|gate:"+
+    (freshMode?"|freshScore2|gate:"+
       (goal.worstYearMin==null?"":goal.worstYearMin)+"/"+
       (goal.maxDdCap==null?"":goal.maxDdCap):"");
   if(dirRestrictions&&(dirRestrictions.fixedParams||
@@ -22753,7 +22753,7 @@ function runAiOptimizationOnce(st,direction,opts){
     var key=row._sig+"|"+(optUni
       ?(optUni._auxFp!=null?optUni._auxFp
         :(optUni._auxFp=optAuxFingerprint(optUni.stocks))):"")+
-      (freshMode?"|freshOnly2":"");
+      (freshMode?"|freshOnly3":"");
     if(cache[key]){
       var hit=cache[key];
       row.metrics=hit.metrics; row.equityLite=hit.equityLite||null;
@@ -29155,6 +29155,84 @@ function heatActualSyntheticTest(){
     cellVals:cellVals,cellSum:cellSum,
     yearTotal:fmtHeatAmount(cellSum)+"萬"}};
 }
+/* 合成測試（King 2026-12-25 版次 2026.12.25-06
+   單利尋優全跳過）：重現截圖根源——輕量版逐年單利
+   有交易卻因不建交易紀錄、沒存單月已平倉，被判
+   「沒有完整年度」全跳過。修後輕量版完整年度報酬
+   與一般版一致、單利平均算得出來、單月已平倉
+   加總＝該年已實現損益。 */
+function liteFreshRealizedSyntheticTest(){
+  var calDates=[],prices=[],bench=[];
+  var yearPrice={2019:100,2020:120,2021:90,2022:110};
+  for(var y=2019;y<=2022;y++){
+    var mEnd=(y===2022)?6:12;
+    for(var m=1;m<=mEnd;m++){
+      [2,15,28].forEach(function(d){
+        if(y===2019&&m<12) return;
+        calDates.push(y*10000+m*100+(m===12&&d===28?30:d));
+        var base=yearPrice[y-1]||100;
+        prices.push(Math.round(
+          (base+(yearPrice[y]-base)*(m/12))*100)/100);
+        bench.push(100+(y-2019)*5+m*0.1);
+      });
+    }
+  }
+  var seriesMap={"2330":{dates:calDates.slice(),
+    c:prices.slice(),o:prices.slice(),h:prices.slice(),
+    l:prices.slice(),name:"合成股"}};
+  var rebIdxList=[],picksByReb={};
+  calDates.forEach(function(di,i){
+    var mm=Math.floor(di/100)%100;
+    if(((mm===1||mm===4||mm===7||mm===10)&&di%100===2)||
+        i===0){
+      rebIdxList.push(i);
+      picksByReb[i]=[{symbol:"2330",name:"合成股",
+        close:prices[i]}];
+    }
+  });
+  var st={params:Object.assign(defaultParams(),
+    {capital:1000000,start:"2019-12-02",yearlyMode:"fresh",
+     rebalance:"weekly",holdingsCount:5,stopLoss:8}),
+    research:{conditions:[],chat:[]}};
+  var cfg=btConfig(st,{conditions:[],params:st.params});
+  var ymLite=yearlyMillionCohorts(calDates,rebIdxList,
+    picksByReb,seriesMap,cfg,bench,0,
+    calDates.length-1,false,true,null);
+  var ymFull=yearlyMillionCohorts(calDates,rebIdxList,
+    picksByReb,seriesMap,cfg,bench,0,
+    calDates.length-1,false,false,null);
+  var liteScore=freshScoreOfYearly(ymLite);
+  var fullScore=freshScoreOfYearly(ymFull);
+  var fullRows=ymLite.rows.filter(function(r){return r.full;});
+  var checks={};
+  checks.hasTrades=ymLite.freshStats.trades>0&&
+    ymLite.freshStats.sells>0;
+  checks.fullYearsExist=fullRows.length>=2;
+  checks.liteScoreNotNull=liteScore!=null&&isFinite(liteScore);
+  checks.liteEqualsFull=liteScore!=null&&fullScore!=null&&
+    Math.abs(liteScore-fullScore)<0.001;
+  checks.fullRetReal=fullRows.every(function(r){
+    return r.ret!=null&&isFinite(r.ret); })&&
+    fullRows.some(function(r){ return r.ret!==0; });
+  checks.monthsClosedSums=ymLite.rows.every(function(r){
+    if(!r.monthsClosed||!Array.isArray(r.monthsClosed.fresh))
+      return false;
+    var sum=r.monthsClosed.fresh.reduce(function(a,v){
+      return a+(v||0); },0);
+    return Math.abs(sum-(r.profit||0))<2; });
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]; });
+  return {ok:ok,checks:checks,evidence:{
+    trades:ymLite.freshStats.trades,
+    sells:ymLite.freshStats.sells,
+    fullYears:fullRows.length,
+    liteScore:liteScore==null?null:fmtPct(liteScore),
+    fullScore:fullScore==null?null:fmtPct(fullScore),
+    fullRets:fullRows.map(function(r){
+      return r.year+":"+fmtPct(r.ret); })}};
+}
+window.__wproLiteFreshRealizedTest=
+  liteFreshRealizedSyntheticTest;
 window.__wproHeatActualTest=heatActualSyntheticTest;
 /* 合成測試（King 2026-12-25 版次 2026.12.25-03 實際
    只複利）：實際本金 500,000，2025 年平倉 +100,000、
@@ -29304,7 +29382,7 @@ function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
      反過來也一樣。 */
   var key=cfgSignature(cfg)+"|"+
     (uni&&uni.stocks?optAuxFingerprint(uni.stocks):"")+
-    (freshOnly?"|freshOnly":"|compound");
+    (freshOnly?"|freshOnly3":"|compound");
   if(cache&&cache[key]) return Promise.resolve(cache[key]);
   return runBacktestCoreOpt({
     cfg:cfg,calendarStock:uni.calendarStock,benchStock:uni.bySymbol["0050"]||null,
@@ -30546,7 +30624,7 @@ function runAutoOptLoop(st,rounds,opts){
      不沿用舊複利年化挑參數或當門檻。 */
   var memKey=optMemoryContextKey(origConds,origParams,goal,splitCfg,
     (paramMode?"parameter-combination":"direction")+
-    "-fresh-score|gate:"+
+    "-fresh-score2|gate:"+
     (goal.worstYearMin==null?"":goal.worstYearMin)+"/"+
     (goal.maxDdCap==null?"":goal.maxDdCap));
   if(restrictions.fixedParams||restrictions.maxDDCap!=null||
@@ -47889,6 +47967,12 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
      不超過買進前剩餘現金；買進可超過起始本金（賣出獲利回到
      現金池累積），但不可超過當時手上剩餘現金、不借錢。 */
   var cashBuys=0, cashSells=0, cashViolations=0;
+  /* 已實現損益累計（版次 2026.12.25-06）：lite 不建
+     交易紀錄也要累計賣出淨損益與賣出月份，逐年單利
+     只已實現才算得出來；以前 lite 賣出不留紀錄，
+     -05 改只已實現後逐年全變 0 又被清空，尋優 49 組
+     全跳過「沒有完整年度」。 */
+  var realizedPnl=0, realizedMonths={};
   var minCashAfterBuy=null, maxBuyAmount=0, maxBuyCashBefore=null;
   var maxBuyDate=null, maxBuySymbol=null;
   function buyCostFor(price){ return entryShares*price*(1+buyCost); }
@@ -48246,6 +48330,12 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     var sellCashBefore=cash;
     cash+=proceeds;
     cashSells++;
+    realizedPnl+=proceeds-costPart;
+    var rmk=(dateInt!=null?Math.floor(dateInt/100)
+      :(dateStr?+String(dateStr).slice(0,4)*100+
+        +String(dateStr).slice(5,7):0));
+    if(rmk>0) realizedMonths[rmk]=
+      (realizedMonths[rmk]||0)+(proceeds-costPart);
     /* 賣出紀錄帶買入日與買價；損益是淨損益＝賣出淨額
        （已扣手續費折扣後＋證交稅＋滑價）－買進總成本
        （含買進手續費折扣後＋滑價），與現金／淨值同口徑 */
@@ -49007,6 +49097,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     avgHoldDays:holdDaysList.length?
       holdDaysList.reduce(function(a,b){return a+b;},0)/holdDaysList.length:null,
     finalCash:cash, entryShares:entryShares, fixedShares:true,
+    realizedPnl:Math.round(realizedPnl*100)/100,
+    realizedMonths:realizedMonths,
     skippedCashBuys:skippedCashBuys,
     cashCheck:{capital:cfg.capital,buys:cashBuys,sells:cashSells,
       violations:cashViolations,
@@ -49644,7 +49736,10 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
       compStart:null,compEnd:null,compProfit:null,
       compRet:null,maxHoldings:null,compMaxHoldings:null,
       months:lite?null:{fresh:null,comp:null},
-      monthsClosed:lite?null:{fresh:null,comp:null}};
+      /* monthsClosed 輕量版也留（-06）：單月已平倉是
+         逐年只已實現的依據，lite 以前留 null 讓
+         realizedYearlyMillion 把整年清空。 */
+      monthsClosed:{fresh:null,comp:null}};
     if(noTradeFast){
       row.endValue=wantFresh?CAPITAL:null;
       row.profit=wantFresh?0:null; row.ret=wantFresh?0:null;
@@ -49768,9 +49863,11 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
       return t.side==="buy"; });
     /* 逐年只已實現（版次 -05）：該年賣出損益合計，
        年末持有中未實現不算進 profit／ret／單利分數。 */
-    var freshClosed=(simY.trades||[]).reduce(function(a,t){
-      return a+((t&&t.side==="sell"&&t.pnl!=null&&
-        isFinite(t.pnl))?t.pnl:0); },0);
+    var freshClosed=(simY.realizedPnl!=null)
+      ?simY.realizedPnl
+      :(simY.trades||[]).reduce(function(a,t){
+        return a+((t&&t.side==="sell"&&t.pnl!=null&&
+          isFinite(t.pnl))?t.pnl:0); },0);
     row.endValue=r2(CAPITAL+freshClosed);
     row.profit=r2(freshClosed);
     row.ret=Math.round((freshClosed/CAPITAL)*10000)/10000;
@@ -49794,8 +49891,13 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
     if(row.months)
       row.months.fresh=closedMonthlyOf(simY.trades||[],eqY,y,CAPITAL);
     if(row.monthsClosed)
-      row.monthsClosed.fresh=
-        closedMonthlyOf(simY.trades||[],eqY,y,CAPITAL);
+      row.monthsClosed.fresh=lite
+        ?zeroMonths(y,calDates[cohortStartIdx],endDi)
+          .map(function(v,mi){
+            if(v==null) return null;
+            var mv=(simY.realizedMonths||{})[y*100+mi+1];
+            return mv==null?0:r2(mv); })
+        :closedMonthlyOf(simY.trades||[],eqY,y,CAPITAL);
     rows.push(row); emitYear();
   }
   /* 單利跑完，再跑複利（King 定版）：起始本金連續跑
@@ -55134,6 +55236,9 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+  ["修單利尋優全跳過沒有完整年度（版次 2026.12.25-06）","2026年12月25日",[
+    "King 截圖：未命名策略 2 突破高點（20日）、每週換股、持股 5 檔、固定股數，尋優 49 組全跳過「沒有完整年度」、無交易 0 組。查明不是沒交易、也不是條件太嚴：單利尋優跑輕量版不建交易紀錄，-05 改逐年只已實現後改從交易紀錄加總賣出損益，輕量版每一年都加總到 0，又因沒存單月已平倉被當舊紀錄清空，完整年度還在、報酬卻全變無法計算，所以每一組都跳過。先找全部要改的地方算清、一次補齊：共 6 處。一、回測引擎賣出當下就累計已實現淨損益與賣出月份，輕量版不建明細也累計，含買賣成本、年末持有中未實現不算。二、逐年單利改用引擎累計已實現，輕量版也存單月已平倉，完整年度單利平均算得出來，紫線逐年照真值長、提前停門檻照真值判定。三、條件組合單利評估快取換鍵，舊跳過結果不沿用。四、AI 優化單利評估快取換鍵，同一根源一起修。五、條件組合單利已試／學習記憶換格，49 組被誤記跳過的組合重跑、不被避開。六、AI 優化單利記憶換格，同一根源一起修；版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.25-06，合成測試重現輕量版有交易逐年實跑驗證。",
+    "複利尋優、報告逐年表與每月格子口徑不動；重新整理後再按單利組合，基準版先跑出單利平均、曲線出現。其他地方不動，先給 King 看、未推 GitHub；King 本機真資料待本機確認。"]],
   ["全部只已實現損益、上面已實現下面換算年化（版次 2026.12.25-05）","2026年12月25日",[
     "King 指定：這裡要統一，全部都只要已實現的損益，不含手上未實現的；只要已實現損益和換算年化報酬率，上面已實現損益、下面換算年化。先找全部要改的地方算清、一次補齊：共 13 處。一、共用已實現定義：已實現損益＝已平倉合計金額與累計 %（分母起始本金＋期前已平倉），換算年化＝（1＋已實現累計）^(1／年數)−1，上下顯示；當天／未滿 7 天只列已實現累計不換算，0050 明說價格基準同期累計。二、桌機左欄策略卡：上已實現損益金額與 %、下換算年化，提示同口徑，排序照已實現換算年化。三、手機策略卡同口徑上下顯示。四、複製策略、AI 範例與策略庫我的／範例卡同口徑，策略庫排序照換算年化（已實現）。五、報告大卡頂列、左欄、AI 研究段、AI 沒看過段、比 0050 差、提示與怎麼算的、紅線曲線與年度色條全部只已實現，曲線末端＝已實現累計。六、策略體檢賺多少與總評只已實現，常贏嗎不再列持有中未實現金額。七、每月交易損益總計、集中說明與對帳只已實現，不再列淨值含未實現差額拆解，每月加總＝已平倉合計。八、每月獲利格子與逐年表（單利／複利、逐年圖、單利平均分數）改用單月已平倉加總，舊紀錄沒有單月已平倉資料就無法計算、不拿含未實現舊數字冒充，淨值估算淡線拿掉。九、回測引擎逐年單利／複利損益、候選與尋優年化、報告套用門檻全部改已實現換算年化，期末持有中不算。十、交易紀錄合計只已實現，持有中列照列看持股但金額不進合計。十一、持股摘要與分享文字改已實現損益上、換算年化下，不再列未實現總額；每檔現價與持股明細照舊。十二、模擬帳戶與總管損益只已實現，不列未實現總額。十三、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.25-05，合成測試重現截圖實跑驗證。",
     "截圖口徑驗證：23 天已平倉 +2,249 元＝+0.4%、換算年化 +7.4% 上下顯示，含未實現的 +2.3% 與 +44.1% 不再出現，卡片、報告大卡、策略庫、每月總計同一數字。回撤／夏普／波動是淨值風險統計、照舊不算進損益；每檔持股現價、比重與持有中列照舊供看持股，金額不進任何損益合計。其他地方不動，先給 King 看、未推 GitHub；King 本機真資料待本機確認。"]],
