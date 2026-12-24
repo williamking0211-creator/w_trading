@@ -2847,7 +2847,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-24（AI 研究波段型／趨勢型要有明顯選項可選：條件組合優化方向欄上方加波段型、趨勢型兩顆大選項，不預選，按了填方向、再按一次取消；跑完結果兩張卡的選項按鈕移到卡片上方並寫明選波段型／選趨勢型這一版，沒跑出那一型時卡片直接給「先跑一輪」按鈕照那個方向跑，跑完再由 King 選；手機電腦一致，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-24">2026.12.24-24</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-25（刪除小型股（≤100億）快照無歷史條件：條件庫、參數、AI 尋優與建議、聊天解析、回測引擎與說明文字全部移除，舊策略存檔若還選著會自動清掉該條件；大型股與董監快照擋下不變，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-25">2026.12.24-25</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2879,7 +2879,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-24（AI 研究波段型／趨勢型要有明顯選項可選：條件組合優化方向欄上方加波段型、趨勢型兩顆大選項，不預選，按了填方向、再按一次取消；跑完結果兩張卡的選項按鈕移到卡片上方並寫明選波段型／選趨勢型這一版，沒跑出那一型時卡片直接給「先跑一輪」按鈕照那個方向跑，跑完再由 King 選；手機電腦一致，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-24">2026.12.24-24</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-25（刪除小型股（≤100億）快照無歷史條件：條件庫、參數、AI 尋優與建議、聊天解析、回測引擎與說明文字全部移除，舊策略存檔若還選著會自動清掉該條件；大型股與董監快照擋下不變，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-25">2026.12.24-25</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -5818,7 +5818,7 @@ function detectCodeRules(code){
   if(has(/負債比/)) add("負債比");
   if(has(/外資買超|法人買超|投信買超/)) add("法人買超");
   if(has(/低波動|波動率/)) add("低波動");
-  if(has(/大型股|小型股|市值/)) add("市值大小");
+  if(has(/大型股|市值/)) add("市值大小");
   var m=t.match(/持股[^\d]{0,6}(\d+)\s*檔|holdings?\s*[:=]\s*(\d+)/i);
   if(m) add("持股 "+(m[1]||m[2])+" 檔");
   if(has(/每週換股|weekly/i)) add("每週換股");
@@ -15499,7 +15499,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.24-24";
+var APP_VERSION="2026.12.24-25";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -17045,9 +17045,20 @@ function condCountText(conds){
   return "進場條件 "+entryCondCount(conds)+"/"+MAX_CONDITIONS+" 個"+
     (x?"、停損停利 "+x+" 個（獨立選、不占名額）":"");
 }
+/* 小型股（≤100億）快照無歷史條件已刪除（King 2026-12-24
+   版次 -25）：舊策略／KEEP／套用紀錄若還存著 smallCap，
+   讀入、複製與套用截斷時清掉，不顯示英文代號、也不進
+   回測；其他條件不動。 */
+function stripDeletedConds(conds){
+  var list=conds||[];
+  if(!list.some(function(c){ return c&&c.id==="smallCap"; }))
+    return list;
+  return list.filter(function(c){
+    return !c||c.id!=="smallCap"; });
+}
 function capEntryConditions(conds){
   var kept=0;
-  return (conds||[]).filter(function(c){
+  return stripDeletedConds(conds).filter(function(c){
     if(isExitCondId(c.id)) return true;
     kept++; return kept<=MAX_CONDITIONS;
   });
@@ -17116,7 +17127,6 @@ var CONDITIONS=[
  {id:"lowPB", name:"低股價淨值比", cats:["價值"], desc:"股價相對每股淨值便宜，市場給的評價低；要確認不是資產價值正在縮水。", icon:"M4 14a8 8 0 1116 0M12 14l-3-3"},
  {id:"dividendUp", name:"現金股利調高", cats:["獲利","價值"], desc:"今年已公布的現金股利合計比去年高，代表公司對現金流有信心；實測當必要條件會扣分。需匯入現金股利資料庫（wpro_現金股利.json），依公告日判斷、不偷看未來。", icon:"M12 20V8M6 13l6-6 6 6"},
  {id:"cbExpand", name:"CB擴廠", cats:["成長","熱門"], desc:"公司發行可轉換公司債（CB），公開說明書資金用途分類為擴廠／擴充產能／購置機器設備，才給買進訊號；償還借款、充實營運資金等其他用途不通過。訊號日在公告／發行可用日之後、參數天數內（預設 365 天）才算，不偷看未來。需匯入 CB 資料庫（wpro_CB資料庫.json），未匯入會明說未納入，不假裝有資料。", icon:"M4 21V10l6 4V10l6 4V5h4v16H4z"},
- {id:"smallCap", name:"小型股", cats:["價值","風險"], desc:"市值近似在門檻以下（預設新台幣 100 億元，門檻是參數可調）的公司，漲起來彈性大、波動也大，流動性通常較差。市值近似＝實收資本額÷10×股價，是目前股本快照回推歷史、增資期間有誤差；目前只有股本快照、無歷史日期，歷史回測會擋下。", icon:"M7 12a3 3 0 106 0 3 3 0 00-6 0M16 17a2 2 0 104 0 2 2 0 00-4 0"},
  {id:"roe", name:"ROE 高", cats:["熱門","獲利"], desc:"股東權益報酬率高，代表公司用股東的錢賺錢的效率好，是獲利品質的指標。", icon:"M4 14a8 8 0 1116 0M12 14l5-5"},
  {id:"grossMargin", name:"毛利率高", cats:["獲利"], desc:"最近一季毛利占營收達門檻以上（預設 30%，門檻是參數可調），產品賣價扣除直接成本後剩得多，代表有定價能力或技術門檻。需匯入補充資料庫才能回測；財報依公布期限估可用日，訊號日到了才用該季。", icon:"M4 7h16M4 12h10M4 17h6"},
  {id:"opMargin", name:"營業利益率高", cats:["獲利"], desc:"最近一季營業利益占營收達門檻以上（預設 15%，門檻是參數可調），本業賺錢效率高，不是靠業外灌水。需匯入補充資料庫才能回測；財報依公布期限估可用日，訊號日到了才用該季。", icon:"M4 14a8 8 0 1116 0M12 14l5-5"},
@@ -17287,7 +17297,7 @@ function oldSourceText(st,sourceDate){
     "驗證期，不可直接套用或當門檻；紀錄保留，請以全部"+
     "驗證期重跑。";
 }
-var SNAPSHOT_COND_IDS=["smallCap","largeCap","insider"];
+var SNAPSHOT_COND_IDS=["largeCap","insider"];
 function snapshotCondsIn(conds){
   return (conds||[]).filter(function(c){
     return SNAPSHOT_COND_IDS.indexOf(c.id)>=0; });
@@ -17475,8 +17485,7 @@ function fixedParamReportHTML(st){
   if(!m) return "";
   var used=(st.backtestMeta&&st.backtestMeta.used)||[];
   var snap=used.filter(function(u){
-    return u.indexOf("董監")>=0||u.indexOf("大型股")>=0||
-      u.indexOf("小型股")>=0; });
+    return u.indexOf("董監")>=0||u.indexOf("大型股")>=0; });
   return '<section class="block"><div class="block-head">'+
     '<h2>固定參數回測</h2><span class="note">全部驗證期・參數先定・'+
     esc(fmtFullDate(m.startDate))+' 至 '+esc(fmtFullDate(m.endDate))+
@@ -17793,7 +17802,7 @@ function runFixedSignalBacktest(st,reveal){
   });
   var snapshotWarnings=[];
   conds.forEach(function(c){
-    if(c.id==="smallCap"||c.id==="largeCap")
+    if(c.id==="largeCap")
       snapshotWarnings.push("股本快照（市值近似）");
     if(c.id==="insider") snapshotWarnings.push("董監持股快照");
   });
@@ -17878,6 +17887,7 @@ function runFixedSignalBacktest(st,reveal){
 function researchOf(st){
   if(!st.research || typeof st.research!=="object") st.research={conditions:[],chat:[]};
   if(!Array.isArray(st.research.conditions)) st.research.conditions=[];
+  st.research.conditions=stripDeletedConds(st.research.conditions);
   if(entryCondCount(st.research.conditions)>MAX_CONDITIONS)
     st.research.conditions=capEntryConditions(st.research.conditions);
   if(!Array.isArray(st.research.chat)) st.research.chat=[];
@@ -17943,7 +17953,6 @@ var COND_PARAMS={
   opMargin:[{key:"opMarginMin",label:"營業利益率門檻（%）",def:15,min:0,max:80,step:1,store:"value"}],
   lowDebt:[{key:"lowDebtMax",label:"負債比上限（%）",def:50,min:5,max:95,step:1,store:"value"}],
   insider:[{key:"insiderMin",label:"董監持股門檻（%）",def:10,min:0,max:80,step:1,store:"value"}],
-  smallCap:[{key:"smallCapMaxYi",label:"市值上限（億元）",def:100,min:5,max:5000,step:5,store:"value"}],
   largeCap:[{key:"largeCapMinYi",label:"市值下限（億元）",def:500,min:10,max:20000,step:10,store:"value"}],
   revYoy:[{key:"revenueYoyMin",label:"營收年增門檻（%）",def:20,min:-50,max:500,step:1,store:"both"}],
   revMom:[{key:"revenueMomMin",label:"營收月增門檻（%）",def:0,min:-50,max:500,step:1,store:"both"}],
@@ -18052,7 +18061,6 @@ function condParamSummary(c,params){
     case "opMargin": return "≥"+vals.opMarginMin+"%";
     case "lowDebt": return "<"+vals.lowDebtMax+"%";
     case "insider": return "≥"+vals.insiderMin+"%";
-    case "smallCap": return "≤"+vals.smallCapMaxYi+"億";
     case "largeCap": return "≥"+vals.largeCapMinYi+"億";
     case "exFixed": return "停損"+vals.exFixedStop+"%・停利"+vals.exFixedTake+"%";
     case "exBreakeven": return "初始停損"+vals.exBeStop+"%・漲"+vals.breakevenArmPct+"%保本";
@@ -18353,7 +18361,7 @@ var PARAM_OPT_CATEGORY={
   opGrowthMin:"成長門檻",netGrowthMin:"成長門檻",
   roeMin:"價值門檻",grossMarginMin:"價值門檻",opMarginMin:"價值門檻",
   lowDebtMax:"價值門檻",insiderMin:"價值門檻",
-  smallCapMaxYi:"價值門檻",largeCapMinYi:"價值門檻",
+  largeCapMinYi:"價值門檻",
   peMax:"價值門檻",yieldMin:"價值門檻",pbMax:"價值門檻"
 };
 /* 空白參數對應的研究方向排前面：先找空白參數的最適值，
@@ -18792,7 +18800,7 @@ function aiOptFieldCheck(conds){
   if(kinds.chip) items.push({name:"籌碼庫（法人買超）",
     ok:!!(ui.chip&&ui.chip.count), text:chipStatusText(),
     next:"在你電腦跑 fetch_finmind_chip_v1.js（FinMind）後匯入 wpro_籌碼資料庫_XX.json"});
-  if(kinds.capital) items.push({name:"股本資料庫（大型／小型股，市值近似）",
+  if(kinds.capital) items.push({name:"股本資料庫（大型股，市值近似）",
     ok:!!(ui.capital&&ui.capital.count), text:capitalStatusText(),
     next:"直接匯入 wpro_股本資料庫.json，不用跑程式"});
   if(kinds.director) items.push({name:"董監持股（解析得到股數＋股本換算比例才算）",
@@ -19302,10 +19310,6 @@ function optConditionPool(originalConds){
        def.id==="sortRevYoy3m")) return false;
     if(liqPresent&&(def.id==="liquidityTop50"||
        def.id==="liquidityTop70")) return false;
-    if(def.id==="smallCap"&&origIds.indexOf("largeCap")>=0)
-      return false;
-    if(def.id==="largeCap"&&origIds.indexOf("smallCap")>=0)
-      return false;
     return true;
   }).map(function(def){ return def.id; });
 }
@@ -19365,7 +19369,6 @@ function aiOptDirectionBias(direction){
     ["排序",["sortRevYoy","sortRevYoy3m"]],
     ["低波動",["lowVol"]],
     ["大型股",["largeCap"]],
-    ["小型股",["smallCap"]],
     ["停損停利",["exFixed","exBreakeven","exTrailing","exMaExit",
       "exTimeStop","exPartial","exNetCap","exConfirmK",
       "exRiskReward","exSwing","exAtr","exAtrTrail","exChandelier",
@@ -19377,7 +19380,7 @@ function aiOptDirectionBias(direction){
       "exBollinger","exRsiExit","exMacd","exTurtle","exSar",
       "exSr","exAdam","keyCandle"]],
     ["風險",["lowVol","largeCap","volEnough","dualMA",
-      "liquidityTop50","liquidityTop70","lowDebt","smallCap",
+      "liquidityTop50","liquidityTop70","lowDebt",
       "exFixed","exBreakeven","exTrailing","exMaExit",
       "exTimeStop","exPartial","exNetCap","exConfirmK",
       "exRiskReward","exSwing","exAtr","exAtrTrail","exChandelier",
@@ -19470,7 +19473,7 @@ function optPairCandidates(opts){
     if(id==="sortRevYoy"||id==="sortRevYoy3m") return "sort";
     if(id==="liquidityTop50"||id==="liquidityTop70")
       return "liquidity";
-    if(id==="smallCap"||id==="largeCap") return "cap";
+    if(id==="largeCap") return "cap";
     return null;
   }
   function genesOfIds(ids){
@@ -19866,7 +19869,7 @@ var OPT_PARAM_VALUE_POOLS={
   opGrowthMin:[0,10,20,30],netGrowthMin:[0,10,20,30],
   roeMin:[5,10,15,20],grossMarginMin:[10,20,30,40],
   opMarginMin:[0,5,10,15,20],lowDebtMax:[30,50,70],
-  insiderMin:[0,5,10,20],smallCapMaxYi:[50,100,300,1000],
+  insiderMin:[0,5,10,20],
   largeCapMinYi:[100,300,500,1000],peMax:[10,15,20,30],
   yieldMin:[2,3,4,5,6],pbMax:[1,1.5,2,3]
 };
@@ -23050,7 +23053,7 @@ function cfgSignature(cfg){
     th:[cfg.peMax,cfg.yieldMin,cfg.roeMin,cfg.pbMax,
         cfg.opGrowthMin,cfg.netGrowthMin,cfg.grossMarginMin,cfg.growthRateMin,
         cfg.opMarginMin,cfg.lowDebtMax,cfg.insiderMin,
-        cfg.smallCapMaxYi,cfg.largeCapMinYi],
+        cfg.largeCapMinYi],
     /* 關鍵K參數與暖身天數也要進快取鍵：少了這幾項，
        不同關鍵K參數的組合會沿用同一份舊結果，
        字卡年化就不是這一組真正跑出的數字。 */
@@ -23139,7 +23142,7 @@ function aiOptScoreText(goal){
   return "綜合評分＝夏普−|最大回撤|＋平均持有小幅加分（年化達目標再小幅加分、回撤超過可接受上限加倍扣分）";
 }
 function cloneCondList(list){
-  return (list||[]).map(cloneOneCond);
+  return stripDeletedConds(list).map(cloneOneCond);
 }
 function exitModeLabel(params,conds){
   var p=params||{}, base;
@@ -23446,7 +23449,7 @@ function autoOptCandidates(category,best,goal,attempt){
       {id:"momentum"},{id:"lowVol"},{id:"revMom",value:0},
       {id:"lowPE",value:15},{id:"grossMargin",value:20},
       {id:"rsiStrong"},{id:"near52"},{id:"volRatio"},
-      {id:"smallCap",value:100},{id:"roe",value:15}];
+      {id:"roe",value:15}];
     function addCandidates(){
       var list=[];
       pool.forEach(function(cond){
@@ -23735,7 +23738,6 @@ function autoOptCandidates(category,best,goal,attempt){
       ["opMargin","營業利益率門檻",[10,15,25]],
       ["lowDebt","負債比上限",[40,50,60]],
       ["insider","董監持股門檻",[10,20,30]],
-      ["smallCap","小型股市值上限（億）",[50,100,200]],
       ["largeCap","大型股市值下限（億）",[300,500,1000]]
     ];
     var present=specs.filter(function(sp){ return has(sp[0]); });
@@ -24919,7 +24921,7 @@ function thresholdSyntheticTest(){
   checks.guardOldSource=!!guardApplySource(stOld,
     {conditions:[{id:"revYoy"}],params:baseParams,sourceSplitDate:null});
   checks.guardSnapshot=!!guardApplySource(stOld,
-    {conditions:[{id:"smallCap"}],params:baseParams,
+    {conditions:[{id:"largeCap"}],params:baseParams,
      sourceSplitDate:ALL_VALIDATION_SOURCE});
   /* 舊分段紀錄：高於套用也不可當門檻、不可套用，卡片標舊口徑；
      新全部驗證期 KEEP 卡標驗證期年化 */
@@ -32688,7 +32690,7 @@ function localTreeQuestions(st){
   if(has("revYoy","revMom","revNewHigh","revStreak","sortRevYoy","sortRevYoy3m"))
     add("剔除營收一次性跳升的股票，成長訊號會比較真嗎？","成長門檻",
       "營收跳升可能來自合併，拉高年增／月增門檻試真成長股的表現。");
-  if(has("smallCap")||!has("liquidityTop50","liquidityTop70","volEnough"))
+  if(!has("liquidityTop50","liquidityTop70","volEnough"))
     add("收緊流動性門檻，最多能投入的金額會比較安心嗎？","流動性門檻",
       "比較流動性前 50%／70%，看容量與年化怎麼取捨。");
   if(has("lowPE","yield","lowPB"))
@@ -33393,7 +33395,7 @@ function computeDiag(st,id,data){
   if(id==="cred"){
     var ids=conds.map(function(c){return c.id;});
     var snapshot=ids.filter(function(x){
-      return ["smallCap","largeCap","insider"].indexOf(x)>=0;});
+      return ["largeCap","insider"].indexOf(x)>=0;});
     if(st.oos) row("偷看未來",
       "參數在 2021 年前就已選出並鎖定，之後未用後段行情回頭調整；整段期間統一用驗證期呈現。但標的是事後選定的強勢標的，有選股偏差。","warn");
     else if(snapshot.length) row("偷看未來",
@@ -33770,7 +33772,7 @@ function computeDiag(st,id,data){
     function(v){ return v>=0.15?["獲利品質好","good"]
       :(v<0.05?["獲利品質弱","warn"]:["中性","good"]); });
   styleRow("規模","mktCapYi",function(v){return fmtNum(Math.round(v))+" 億元";},
-    function(v){ return v<100?["偏食小型股，容量與波動要留意","warn"]
+    function(v){ return v<100?["偏食小市值股，容量與波動要留意","warn"]
       :(v>1000?["偏大型股","good"]:["中性","good"]); });
   styleRow("波動","vol",function(v){return fmtPct(v,0).replace("+","");},
     function(v){ return v>0.4?["紅燈：波動極高","bad"]
@@ -34987,10 +34989,8 @@ function localQuickOptions(st,seed){
     add("籌碼","籌碼：外資買超 投信買超","法人連續買超，籌碼往有研究資源的手裡集中",70);
   if(ok("marginDown")&&!has("marginDown"))
     add("籌碼","籌碼：融資減少 大戶持股增加","散戶槓桿退場、籌碼變乾淨",64);
-  if(ok("largeCap")&&!has("largeCap","smallCap"))
+  if(ok("largeCap")&&!has("largeCap"))
     add("組合","大型股 低波動","龍頭股配低波動，流動性好、回撤通常較淺",62);
-  if(ok("smallCap")&&!has("smallCap","largeCap"))
-    add("組合","小型股 股價強勢","小型股彈性大，配強勢動量抓波段",60);
   /* 風險／出場：回撤深或夏普低時優先 */
   var stopAlt=[8,10,12,15].filter(function(v){return v!==p.stopLoss;})[0];
   add("風險","風險：停損"+stopAlt+"%",
@@ -36891,7 +36891,7 @@ function researchHTML(st){
   var supportLine='<div class="cond-support-line">條件庫共 '+CONDITIONS.length+' 個：目前資料庫可直接回測 <b>'+supCounts.ok+'</b> 個'+
     (supCounts.wait?'、需先匯入資料庫或快照無歷史擋下 <b>'+supCounts.wait+'</b> 個（籌碼／歷史基本面／補充資料庫／現金股利匯入後可回測；股本／董監目前只有快照、無歷史日期，歷史回測擋下）':"")+
     '、尚無資料來源 <b>'+supCounts.none+'</b> 個（品質分數高，可選，但回測會明說未納入，不假裝有算）。'+
-    '股價庫夠算技術／量能條件，歷史基本面夠算營收／估值／ROE／獲利成長，補充資料庫夠算毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似），股本／董監目前只有最新快照、無歷史日期，大型／小型股與董監持股高歷史回測擋下，現金股利庫夠算現金股利調高（依公告日）。下方折起來的「資料庫匯入與狀態」打開可看每個資料庫還缺哪一步。</div>';
+    '股價庫夠算技術／量能條件，歷史基本面夠算營收／估值／ROE／獲利成長，補充資料庫夠算毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似），股本／董監目前只有最新快照、無歷史日期，大型股與董監持股高歷史回測擋下，現金股利庫夠算現金股利調高（依公告日）。下方折起來的「資料庫匯入與狀態」打開可看每個資料庫還缺哪一步。</div>';
   var sel=ui.researchSel?condById(ui.researchSel):null;
   var selCond=null;
   if(sel) r.conditions.forEach(function(x){ if(x.id===sel.id) selCond=x; });
@@ -37065,8 +37065,8 @@ function researchHTML(st){
   if(!r.chat.length && !ui.geminiBusy){
     chat=hasKey
       ? '<div class="msg bot"><div class="msg-time">系統說明</div><p>已連接 Gemini，你可以直接用自然語言描述想法，例如：「我想找營收爆發又突破新高的股票，抱 20 檔，停損抓 12%」（"+unitPhraseOf(st.params)+"、用起始本金現金池）。我會回覆說明，並把條件填進上方空位與參數。</p>'+
-        '<p class="small muted">提醒：免費版對話內容會被 Google 用來改進產品，不要輸入真實持股與帳戶資料。匯入股價資料庫後打「跑回測」會真跑引擎；歷史基本面（FinMind）匯入後營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高可回測，籌碼匯入後外資／投信／法人買超可回測，補充資料庫匯入後毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）可回測，股本／董監目前只有快照、無歷史日期，大型／小型股與董監持股高歷史回測會擋下，現金股利資料庫匯入後現金股利調高可回測（依公告日）；品質分數高尚無來源，會明說未納入，基本面快照只做最新選股清單，不會編績效。</p></div>'
-      : '<div class="msg bot"><div class="msg-time">系統說明</div><p>目前未填 Gemini 金鑰，使用本機指令解析器：你打繁體中文指令，我把條件填進上方空位與參數；匯入股價資料庫後打「跑回測」會真跑引擎；歷史基本面（FinMind）匯入後營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高可回測，籌碼匯入後外資／投信／法人買超可回測，補充資料庫匯入後毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）可回測，股本／董監目前只有快照、無歷史日期，大型／小型股與董監持股高歷史回測會擋下，現金股利資料庫匯入後現金股利調高可回測（依公告日）；品質分數高尚無來源，會明說未納入，基本面快照只做最新選股清單，不會編績效。填入金鑰後就能用自然語言對話。</p>'+
+        '<p class="small muted">提醒：免費版對話內容會被 Google 用來改進產品，不要輸入真實持股與帳戶資料。匯入股價資料庫後打「跑回測」會真跑引擎；歷史基本面（FinMind）匯入後營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高可回測，籌碼匯入後外資／投信／法人買超可回測，補充資料庫匯入後毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）可回測，股本／董監目前只有快照、無歷史日期，大型股與董監持股高歷史回測會擋下，現金股利資料庫匯入後現金股利調高可回測（依公告日）；品質分數高尚無來源，會明說未納入，基本面快照只做最新選股清單，不會編績效。</p></div>'
+      : '<div class="msg bot"><div class="msg-time">系統說明</div><p>目前未填 Gemini 金鑰，使用本機指令解析器：你打繁體中文指令，我把條件填進上方空位與參數；匯入股價資料庫後打「跑回測」會真跑引擎；歷史基本面（FinMind）匯入後營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高可回測，籌碼匯入後外資／投信／法人買超可回測，補充資料庫匯入後毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）可回測，股本／董監目前只有快照、無歷史日期，大型股與董監持股高歷史回測會擋下，現金股利資料庫匯入後現金股利調高可回測（依公告日）；品質分數高尚無來源，會明說未納入，基本面快照只做最新選股清單，不會編績效。填入金鑰後就能用自然語言對話。</p>'+
         '<p>試試：「突破高點 營收年增&gt;20% 月增&gt;0 停損12% 移動停利20% 時損365天報酬低於10%」（突破天數是參數，預設 20 日，可寫「突破30日高點」或讓 AI 自動優化選）「20檔 每月換股 資金300萬」「跑回測」「說明現版策略」。</p></div>';
   }
   var geminiPanel='<section class="gemini-panel" aria-label="Gemini 連線設定">'+
@@ -37323,7 +37323,7 @@ function parseCommand(raw){
   else if(/每季|季換股/.test(t)) out.params.rebalance="quarterly";
   [["lowPE",/低本益比|本益比低/],["roe",/ROE|股東權益報酬/i],["foreignBuy",/外資買超/],
    ["trustBuy",/投信買超/],["instBuy",/法人買超/],["yield",/高殖利率|殖利率高/],["lowVol",/低波動/],
-   ["smallCap",/小型股/],["largeCap",/大型股/],["momentum",/股價強勢|動量|動能強/],["near52",/52\s*週高點|接近高點/],
+   ["largeCap",/大型股/],["momentum",/股價強勢|動量|動能強/],["near52",/52\s*週高點|接近高點/],
    ["aboveQuarter",/站上季線|季線之上|站上均線|站上\d+\s*日線/],["maBull",/均線多頭|多頭排列/],
    ["volExpand",/成交量放大|量能放大/],["rsiStrong",/RSI/i],["volEnough",/成交量足夠|量能足夠/],
    ["revStreak",/營收連續成長|連續成長/],["epsGrowth",/獲利成長|EPS\s*成長/i],
@@ -37428,13 +37428,13 @@ function helpHTML(){
     '<li>量比0.8到2（避開爆量與量縮）</li>'+
     '<li>20檔 每月換股 資金300萬（每訊號依買賣單位買進，用起始本金現金池）</li>'+
     '<li>低本益比／ROE高／外資買超／投信買超／站上均線（可寫站上20日線）／均線多頭排列／RSI強勢（可寫 RSI 7日）／營收創新高／獲利成長</li>'+
-    '<li>毛利率高／毛利率提升／營業利益率高／負債比低／自由現金流為正／融資減少／大戶持股增加／大型股／小型股／董監持股高（需先匯入補充／股本／董監資料庫）</li>'+
+    '<li>毛利率高／毛利率提升／營業利益率高／負債比低／自由現金流為正／融資減少／大戶持股增加／大型股／董監持股高（需先匯入補充／股本／董監資料庫）</li>'+
     '<li>營業利益成長／稅後淨利成長／雙均線趨勢／流動性門檻（可寫流動性前50%）／依營收年增排序／依平均營收年增排序（可寫近6月）／跌破均線出場（可寫跌破20日均線出場）</li>'+
     '<li>成長股波段（正式版：流動性門檻前70%、收盤 &gt;10 元、營收年增 &gt;20%、稅後淨利成長、站上均線60日、依平均營收年增排序近3月取前 20 檔、每月換股、無停損）／未命名1最佳候選（四碼普通股、流動性門檻前50%、營業利益成長、雙均線、依營收年增排序、跌破均線出場）</li>'+
     '<li>跑回測、看報告、說明現版策略、建立新策略、清除條件</li></ul>'+
     '<p>上方「AI 快捷選項」由 AI 依目前策略自動生成（每組含波段與趨勢），不是固定幾項：有 Gemini 金鑰時由 Gemini 生成，無金鑰或生成失敗時退回本機依目前策略生成並明說來源；按「AI 重新生成快捷選項」換一組，點任一項直接填入條件與參數，研究對話附回測按鈕。</p>'+
     '<p><b>參數規則：</b>只寫條件名、沒寫數字（例如「突破高點 營收年增」）＝參數空白，交給 AI 自動優化找最適值；寫了數字（例如「突破30日高點 營收年增&gt;20%」）＝輸入固定因子，AI 尋優不可改變。</p>'+
-    '<p class="small muted">「跑回測」用已匯入的資料庫真跑：股價庫可算突破高點（天數參數，預設 20 日）、股價強勢、創區間新高、接近高點、站上均線、均線多頭排列、成交量放大、RSI 強勢、量比區間、低波動、成交量足夠（天數／期間都是參數，可改或由 AI 自動優化選）；歷史基本面（FinMind）匯入後可算營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高，依公布日防偷看未來（月營收次月 11 日後可用、財報公布日季底＋45 天／年報＋90 天估計）；籌碼庫匯入後可算外資／投信／法人買超（累計天數與連買天數是參數）；補充資料庫匯入後可算毛利率高／毛利率提升（比前一季高）／營業利益率高／負債比低／自由現金流為正（門檻是參數），財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日），以及融資減少／大戶持股增加（比較天數是參數，大戶以外資持股比例近似、非集保大戶分級）；股本資料庫匯入後可算大型股／小型股（市值門檻是參數，股本快照近似、增資期間有誤差）；董監持股匯入且解析得到股數、並匯入股本換算比例才可算董監持股高（門檻是參數，快照無歷史日期、有前視限制），解析不到會明說未納入；現金股利資料庫匯入後可算現金股利調高（今年已公告合計高於去年全年、依公告日判斷）。品質分數高尚無資料來源，選了會明說未納入。解析出的進場條件會填入上方空位（最多 '+MAX_CONDITIONS+' 個）、停損停利獨立填入停損停利列（不限個數）與參數；看不懂的句子我會直接說，不假裝理解。</p>';
+    '<p class="small muted">「跑回測」用已匯入的資料庫真跑：股價庫可算突破高點（天數參數，預設 20 日）、股價強勢、創區間新高、接近高點、站上均線、均線多頭排列、成交量放大、RSI 強勢、量比區間、低波動、成交量足夠（天數／期間都是參數，可改或由 AI 自動優化選）；歷史基本面（FinMind）匯入後可算營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高，依公布日防偷看未來（月營收次月 11 日後可用、財報公布日季底＋45 天／年報＋90 天估計）；籌碼庫匯入後可算外資／投信／法人買超（累計天數與連買天數是參數）；補充資料庫匯入後可算毛利率高／毛利率提升（比前一季高）／營業利益率高／負債比低／自由現金流為正（門檻是參數），財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日），以及融資減少／大戶持股增加（比較天數是參數，大戶以外資持股比例近似、非集保大戶分級）；股本資料庫匯入後可算大型股（市值門檻是參數，股本快照近似、增資期間有誤差）；董監持股匯入且解析得到股數、並匯入股本換算比例才可算董監持股高（門檻是參數，快照無歷史日期、有前視限制），解析不到會明說未納入；現金股利資料庫匯入後可算現金股利調高（今年已公告合計高於去年全年、依公告日判斷）。品質分數高尚無資料來源，選了會明說未納入。解析出的進場條件會填入上方空位（最多 '+MAX_CONDITIONS+' 個）、停損停利獨立填入停損停利列（不限個數）與參數；看不懂的句子我會直接說，不假裝理解。</p>';
 }
 function explainCurrentHTML(){
   return '<p><b>現版候選策略</b>（大搜尋選出、尚未定版）：</p><ul>'+
@@ -37458,7 +37458,7 @@ function generatedCode(st){
     '# 補充資料庫（財報明細／融資券／外資持股）匯入後：毛利率／營業利益率／負債比／',
     '# 自由現金流依財報公布期限估可用日（第1季5/15、第2季8/14、第3季11/14、第4季次年3/31），',
     '# 融資減少／大戶持股增加與20個交易日前比較（大戶以外資持股比例近似，非集保大戶分級）；',
-    '# 股本資料庫匯入後大型／小型股用市值近似（實收資本額/10×股價，快照回推、增資期間有誤差）；',
+    '# 股本資料庫匯入後大型股用市值近似（實收資本額/10×股價，快照回推、增資期間有誤差）；',
     '# 董監持股解析得到股數並以股本換算比例才納入（最新月份快照、無歷史日期，有前視限制），解析不到明說未納入。','',
     '參數 = {',
     '    "條件": ['+r.conditions.map(function(c){return '"'+condLabel(c,p)+'"';}).join(", ")+'],',
@@ -37817,7 +37817,7 @@ function callGemini(userText,st){
     "不要編造回測績效、不要假裝能連線下單或看到即時行情、不要索取或假設使用者的真實持股與帳戶資料。"+
     "W Pro 資料狀態："+priceDbStatusText()+"；"+fundStatusText()+"；"+histStatusText()+"；"+chipStatusText()+"；"+extraStatusText()+"；"+capitalStatusText()+"；"+directorStatusText()+"；"+dividendStatusText()+"。"+
     "回測引擎可真跑（股價庫）：關鍵K突破（keyCandle：收盤首次站上keyMaDays日均線那根為關鍵K，之後keyWindowDays日內收盤突破關鍵K最高價進場，停損價＝關鍵K最低價下keyStopBelowPct%，停利沿keyExitMaDays日均線收盤跌破出場，逐日訊號；使用者寫關鍵K規則時用這個，不要拆成突破高點＋站上均線）、突破高點（天數是參數breakoutDays，預設20，不要寫死20日）、股價強勢、創區間新高、接近高點、站上均線（maDays）、均線多頭排列、成交量放大、RSI強勢（rsiDays/rsiMin）、量比區間、低波動、成交量足夠；籌碼資料庫已匯入時，外資/投信/法人買超也可真跑；歷史基本面資料庫（FinMind）已匯入時，營收年增/月增/創新高/連續成長（月數是參數，次月11日後才可用）、獲利成長、低本益比/高殖利率/低股價淨值比（訊號日當日或之前最近估值）、ROE高（近四季稅後淨利/最新權益，公布日季底+45天/年報+90天估計）也可真跑，依公布日防偷看未來。"+
-    "補充資料庫已匯入時，毛利率高（最近一季毛利率30%以上）/毛利率提升（比前一季高）/營業利益率高（15%以上）/負債比低（不到50%）/自由現金流為正（營運現金流減資本支出絕對值）也可真跑，財報依公布期限估可用日（第1季5/15、第2季8/14、第3季11/14、第4季次年3/31）防偷看未來；融資減少/大戶持股增加與20個交易日前比較，大戶以外資持股比例近似、非集保大戶分級，必須標明近似。股本資料庫已匯入時，大型股（市值近似500億元以上）/小型股（100億元以下）可真跑，市值近似=實收資本額/10×股價，是股本快照回推歷史、增資期間有誤差，必須標明近似。董監持股已匯入且解析得到持股股數、並已匯入股本換算比例時，董監持股高（10%以上）可真跑，但它是匯入當下快照、無歷史日期、全期間套用同一比例，有前視限制，必須提醒；董監資料已匯入但未解析得到持股股數或未匯入股本時，必須明說未納入回測，不可用假數字。"+
+    "補充資料庫已匯入時，毛利率高（最近一季毛利率30%以上）/毛利率提升（比前一季高）/營業利益率高（15%以上）/負債比低（不到50%）/自由現金流為正（營運現金流減資本支出絕對值）也可真跑，財報依公布期限估可用日（第1季5/15、第2季8/14、第3季11/14、第4季次年3/31）防偷看未來；融資減少/大戶持股增加與20個交易日前比較，大戶以外資持股比例近似、非集保大戶分級，必須標明近似。股本資料庫已匯入時，大型股（市值近似500億元以上）可真跑，市值近似=實收資本額/10×股價，是股本快照回推歷史、增資期間有誤差，必須標明近似。董監持股已匯入且解析得到持股股數、並已匯入股本換算比例時，董監持股高（10%以上）可真跑，但它是匯入當下快照、無歷史日期、全期間套用同一比例，有前視限制，必須提醒；董監資料已匯入但未解析得到持股股數或未匯入股本時，必須明說未納入回測，不可用假數字。"+
     "未匯入對應資料庫時，相關條件回測未納入，必須明說需先匯入哪個資料庫（基本面快照只有最新一期、無歷史，只能做最新選股清單，不可拿快照值回測過去）；現金股利資料庫已匯入時，現金股利調高（今年已公告合計高於去年全年、依公告日判斷、最近公告 400 天內）可真跑；品質分數高尚無資料來源、回測未納入，不可假裝已算。使用者要求跑回測時 action 用 backtest，系統會真跑並回報。"+
     "另有新條件：營業利益成長（最近一季營業利益比去年同季成長，可帶門檻如>10%，需補充資料庫，未匯入明說未納入）、稅後淨利成長（需歷史基本面）、雙均線趨勢（dualMaShort/dualMaLong天數參數，股價庫可跑）、流動性門檻（條件value為前百分之幾、liquidityDays天數參數，股價庫可跑）、依營收年增排序與依平均營收年增排序（value為平均月數，排序取股模式，需歷史基本面）、跌破均線出場（exitMaDays天數參數）。兩版預設：成長股波段正式版（流動性門檻前70%、收盤>10元、營收年增>20%、稅後淨利成長>0、站上均線60日、依平均營收年增排序近3月取前20檔、每訊號買1,000股、每月換股、無停損）與未命名1最佳候選（四碼普通股、流動性門檻前50%、營業利益成長>0、雙均線、依營收年增排序、跌破均線出場）。生成流程：描述想法讓AI生成/把想法整理成規則→研究目標面板（可控因子：研究方向、目標年化、可接受回撤、持股上限、成本滑價等，也是自動優化邊界）→查資料欄位→第一版回測→條件組合優化（AI研究：原本條件固定、把其他條件以不同子集加進來，給方向不用先套用、方向只引導挑組合，找到比原本更高的組合就顯示出來並KEEP住，不停下來、繼續跑找最高報酬組合，使用者隨時可終止尋優（沒套用也留著，停下後再按尋優以目前最高年化為最低要求接續，後面都沒有更高的可按「回到KEEP住的這一組」回到那一組；同期0050只作對照）；AI優化頁「讓AI自動優化」是條件下參數排列組合：條件整組固定不增減、只重組條件底下的空白參數，固定因子與持股／出場／換股不改；兩者挑組合都用貝氏＋遺傳混合引擎：貝氏推測依過去每組單利平均好壞推測、遺傳演化把好組合交叉變異、少量隨機探索，試過的組合與年化都記住不重跑，單利平均高於上次最佳才留下）→四指標（年化/夏普/最大回撤/平均持有）對照、最穩版本一鍵套用。不要自己編組合績效。"+
     "研究紀律：全部都是驗證期（整段期間，不分段）、不偷看：訊號只用當天以前資料，月營收與財報依公布日才可用；AI優化用整段驗證期挑最佳版，報告標明驗證期數字。同一段驗證期反覆挑版屬探索性，定版後建議紙上前向驗證，不可宣稱是沒看過的期間。月營收跳升要提醒查合併等一次性原因。"+
@@ -38668,7 +38668,7 @@ var COND_KIND={
   opGrowth:"extra", dualMA:"price", liquidityTop50:"price",
   liquidityTop70:"price", netGrowth:"hist",
   sortRevYoy:"hist", sortRevYoy3m:"hist",
-  smallCap:"capital", largeCap:"capital",
+  largeCap:"capital",
   insider:"director",
   quality:"none", dividendUp:"dividend", cbExpand:"cb",
   peRankLow:"hist", momRankTop:"price",
@@ -38702,7 +38702,7 @@ function condSupport(id){
   }
   if(kind==="capital"){
     return {ok:false,kind:"snapshot",label:"快照無歷史・回測擋下",
-      reason:"股本目前只有最新快照、沒有歷史日期，拿今天的股本回推過去市值等於偷看未來；大型／小型股歷史回測整組擋下，不默默拿掉條件。等歷史股本資料齊全再跑，最新選股清單仍可用快照"};
+      reason:"股本目前只有最新快照、沒有歷史日期，拿今天的股本回推過去市值等於偷看未來；大型股歷史回測整組擋下，不默默拿掉條件。等歷史股本資料齊全再跑，最新選股清單仍可用快照"};
   }
   if(kind==="director"){
     return {ok:false,kind:"snapshot",label:"快照無歷史・回測擋下",
@@ -44166,7 +44166,7 @@ var AUX_DB_CFG={
     refresh:refreshCapitalState, statusText:capitalStatusText,
     renderSummary:function(){ renderCapitalSummary(); },
     progressIds:["capitalImportText","capitalImportBarFill","capitalImportProgress"],
-    doneNote:"大型股／小型股現在可納入回測（市值近似＝實收資本額÷10×股價，股本快照回推、增資期間有誤差）。" },
+    doneNote:"大型股現在可納入回測（市值近似＝實收資本額÷10×股價，股本快照回推、增資期間有誤差）。" },
   director:{ dbName:DIRECTOR_DB_NAME, label:"董監持股資料庫",
     parse:parseDirectorJSON,
     toRecord:function(item){
@@ -44411,7 +44411,7 @@ function renderExtraSummary(){
 function renderCapitalSummary(){
   renderAuxSummary("capital","capitalSummary","clearCapitalDb",
     "尚未匯入。直接匯入 wpro_股本資料庫.json，不用跑程式。資料存在此瀏覽器的 IndexedDB；設定共用資料庫後，會同步到你的私人倉庫供另一台裝置下載同一組。",
-    "市值近似＝實收資本額÷10×股價：大型股為市值近似 500 億元以上、小型股為 100 億元以下，可納入回測引擎真跑。這是目前股本快照回推歷史，增資期間會有誤差，屬近似，不是歷史市值。");
+    "市值近似＝實收資本額÷10×股價：大型股為市值近似 500 億元以上，可納入回測引擎真跑。這是目前股本快照回推歷史，增資期間會有誤差，屬近似，不是歷史市值。");
 }
 function renderDirectorSummary(){
   renderAuxSummary("director","directorSummary","clearDirectorDb",
@@ -44459,7 +44459,7 @@ function fundChipPanelHTML(st){
   var crit=fundScreenCriteria(st);
   var screen="";
   if(!crit.length){
-    screen='<p class="small muted">選「營收年增／營收月增／低本益比／高殖利率／低股價淨值比」條件後，這裡會用基本面快照列出目前符合的最新選股清單（快照無歷史，不進回測）；歷史基本面資料庫匯入後，這些條件加 ROE 高直接進回測引擎真跑。外資買超／法人買超在籌碼資料庫匯入後、毛利率等條件在補充資料庫匯入後、大型／小型股與董監持股高目前只有快照、無歷史日期，歷史回測擋下。</p>';
+    screen='<p class="small muted">選「營收年增／營收月增／低本益比／高殖利率／低股價淨值比」條件後，這裡會用基本面快照列出目前符合的最新選股清單（快照無歷史，不進回測）；歷史基本面資料庫匯入後，這些條件加 ROE 高直接進回測引擎真跑。外資買超／法人買超在籌碼資料庫匯入後、毛利率等條件在補充資料庫匯入後、大型股與董監持股高目前只有快照、無歷史日期，歷史回測擋下。</p>';
   }else if(!f.count){
     screen='<p>已選基本面條件（<b>'+crit.map(function(x){return esc(x.label);}).join("、")+
       '</b>），但尚未匯入基本面快照，列不出最新選股清單。在你電腦跑 fetch_fundamentals.js 後匯入 wpro_基本面資料庫.json'+
@@ -44516,11 +44516,11 @@ function fundChipPanelHTML(st){
     '<p>'+esc(histStatusText())+'。歷史基本面（FinMind 月營收／估值／財報）有歷史：營收年增／月增／創新高（近 12 月）／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高匯入後納入回測引擎真跑，依公布日防偷看未來（月營收次月 11 日後可用、估值用訊號日當日或之前最近一筆、財報公布日季底＋45 天／年報＋90 天估計）；正式產業分類同時供產業資訊熱力圖使用。</p>'+
     '<p>'+esc(chipStatusText())+'。籌碼有歷史：外資／投信／法人買超定義為近 5 個交易日累計買超為正、且最近連續買超至少 2 日，匯入後納入回測引擎真跑；尚未匯入時這些條件會標示需匯入籌碼資料庫。</p>'+
     '<p>'+esc(extraStatusText())+'。補充資料有歷史：毛利率高／提升、營業利益率高、負債比低、自由現金流為正依財報公布期限估可用日防偷看未來，融資減少／大戶持股增加（以外資持股比例近似，非集保大戶分級）與 20 個交易日前比較，匯入後納入回測引擎真跑。</p>'+
-    '<p>'+esc(capitalStatusText())+'。股本目前只有最新快照、無歷史日期：大型／小型股不進歷史回測，避免拿今天股本回推過去偷看未來；最新選股清單仍可用快照。</p>'+
+    '<p>'+esc(capitalStatusText())+'。股本目前只有最新快照、無歷史日期：大型股不進歷史回測，避免拿今天股本回推過去偷看未來；最新選股清單仍可用快照。</p>'+
     '<p>'+esc(directorStatusText())+'。董監持股高以持股比例 10% 以上判斷，比例＝董監持股股數÷（實收資本額÷10）；目前只有最新月份快照、無歷史日期，歷史回測擋下，不拿今天比例回推過去。</p>'+
     '<p>'+esc(dividendStatusText())+'。現金股利調高以公告日判斷：今年已公告合計高於去年全年、最近公告在 400 天內才通過，不偷看未來；實測當必要條件會扣分。</p>'+
     dbStatusOverviewHTML("Research")+
-    '<p class="small muted">資料庫夠用範圍：股價庫算技術／量能、歷史基本面算營收／估值／ROE／獲利成長、籌碼庫算外資／投信／法人買超、補充資料庫算毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）、股本／董監只有快照無歷史，大型／小型股與董監持股高歷史回測擋下、現金股利庫算現金股利調高（依公告日）。品質分數高尚無資料來源，選了會明說未納入，不假裝有算。</p>'+
+    '<p class="small muted">資料庫夠用範圍：股價庫算技術／量能、歷史基本面算營收／估值／ROE／獲利成長、籌碼庫算外資／投信／法人買超、補充資料庫算毛利率／營業利益率／負債比／自由現金流／融資減少／大戶持股增加（外資持股比例近似）、股本／董監只有快照無歷史，大型股與董監持股高歷史回測擋下、現金股利庫算現金股利調高（依公告日）。品質分數高尚無資料來源，選了會明說未納入，不假裝有算。</p>'+
     '<div class="gemini-actions">'+
     '<button type="button" class="btn primary" data-open-import="fund">匯入基本面快照</button>'+
     '<button type="button" class="btn primary" data-open-import="hist">匯入歷史基本面資料庫</button>'+
@@ -44682,7 +44682,7 @@ function btConfig(st,overrides){
     roeQuarters:num(p.roeQuarters,4,1,8,true),
     sortRevMonths:3,
     grossMarginMin:30, opMarginMin:15, lowDebtMax:50,
-    insiderMin:10, smallCapMaxYi:100, largeCapMinYi:500,
+    insiderMin:10, largeCapMinYi:500,
     momentumDays:Math.min(504,Math.max(21,Math.round((p.momentumMonths||6)*21))) };
   if(!cfg.timeStopDays) cfg.timeStopReturn=0;
   if(!cfg.slowDays||!cfg.slowTrailingStop){
@@ -44806,7 +44806,6 @@ function btConfig(st,overrides){
     if(c.id==="opMargin") cfg.opMarginMin=num(c.value,15,0,80,false);
     if(c.id==="lowDebt") cfg.lowDebtMax=num(c.value,50,5,95,false);
     if(c.id==="insider") cfg.insiderMin=(c.value!=null&&isFinite(+c.value))?+c.value:10;
-    if(c.id==="smallCap") cfg.smallCapMaxYi=num(c.value,100,5,5000,false);
     if(c.id==="largeCap") cfg.largeCapMinYi=num(c.value,500,10,20000,false);
     if(c.id==="sortRevYoy3m") cfg.sortRevMonths=num(c.value,3,2,12,true);
     if(c.id==="liquidityTop50"||c.id==="liquidityTop70"){
@@ -44830,7 +44829,7 @@ function btConfig(st,overrides){
     return ids.indexOf(id)>=0; });
   cfg.needsExtra=["grossMargin","grossMarginUp","opMargin","lowDebt","freeCash","marginDown","bigHolder","opGrowth"].some(function(id){
     return ids.indexOf(id)>=0; });
-  cfg.needsCapital=["largeCap","smallCap"].some(function(id){
+  cfg.needsCapital=["largeCap"].some(function(id){
     return ids.indexOf(id)>=0; });
   cfg.needsDirector=ids.indexOf("insider")>=0;
   cfg.needsDividend=ids.indexOf("dividendUp")>=0;
@@ -44902,7 +44901,6 @@ function btDefinitions(cfg){
     if(c.id==="marginDown") defs.push("融資減少：訊號日當日或之前最近一筆融資餘額 < "+cfg.holderCompareDays+" 個交易日前當日或之前最近一筆融資餘額（補充資料庫融資券）");
     if(c.id==="bigHolder") defs.push("大戶持股增加：以外資持股比例近似，非集保大戶分級；訊號日當日或之前最近一筆外資持股比例 > "+cfg.holderCompareDays+" 個交易日前當日或之前最近一筆（補充資料庫外資持股）");
     if(c.id==="largeCap") defs.push("大型股：市值近似（實收資本額÷10×訊號日收盤價）≥ 新台幣 "+cfg.largeCapMinYi+" 億元（股本目前只有快照、無歷史日期，歷史回測擋下）");
-    if(c.id==="smallCap") defs.push("小型股：市值近似（實收資本額÷10×訊號日收盤價）≤ 新台幣 "+cfg.smallCapMaxYi+" 億元（股本目前只有快照、無歷史日期，歷史回測擋下）");
     if(c.id==="opGrowth") defs.push("營業利益成長：訊號日已可用（財報公布期限估可用日）的最近一季營業利益比去年同季成長 >"+cfg.opGrowthMin+"%（去年同季為正時以成長率計，否則要求本季轉正；補充資料庫財報明細，未匯入時明說未納入）");
     if(c.id==="netGrowth") defs.push("稅後淨利成長：近 "+cfg.growthQuarters+" 季稅後淨利合計比前 "+cfg.growthQuarters+" 季合計成長 >"+cfg.netGrowthMin+"% 且前段為正，財報公布日以季底＋45 天、年報＋90 天估計（歷史基本面 FinMind 財報，公布日為估計）");
     if(c.id==="dualMA") defs.push("雙均線趨勢：收盤價同時在 "+cfg.dualMaShort+" 日均線與 "+cfg.dualMaLong+" 日均線之上（天數為參數）");
@@ -45490,7 +45488,6 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     /* 市值近似＝實收資本額/10×股價（股本快照回推，增資期間有誤差） */
     var mktCap=cap.capital/10*close;
     if(has.largeCap&&!(mktCap>=cfg.largeCapMinYi*100000000)) return false;
-    if(has.smallCap&&!(mktCap<=cfg.smallCapMaxYi*100000000)) return false;
     return true;
   }
   function directorPass(){
@@ -45639,7 +45636,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
           var fC=idxLE(extra.foreignDates,rd), fP=idxLE(extra.foreignDates,d[ptr-cmpD]);
           t="外資持股增加（"+f2(extra.foreignPct[fP])+"%→"+f2(extra.foreignPct[fC])+"%）";
         } }
-      else if(id==="largeCap"||id==="smallCap")
+      else if(id==="largeCap")
         t="市值約"+fmtNum(Math.round(stock.capital.capital/10*rawC[ptr]/100000000))+"億元";
       else if(id==="insider"){
         var dir=stock.director, ratio=null;
@@ -47289,7 +47286,7 @@ var OPT_MASK_FIELDS={
   grossMargin:["grossMarginMin"],opMargin:["opMarginMin"],
   lowDebt:["lowDebtMax"],opGrowth:["opGrowthMin"],
   marginDown:["holderCompareDays"],bigHolder:["holderCompareDays"],
-  largeCap:["largeCapMinYi"],smallCap:["smallCapMaxYi"],
+  largeCap:["largeCapMinYi"],
   insider:["insiderMin"],
   keyCandle:["keyMaDays","keyWindowDays","keyStopBelowPct"],
   sortRevYoy3m:["sortRevMonths"],
@@ -47319,7 +47316,7 @@ function optMaskCfgFor(cfg,cond){
   c1.needsExtra=["grossMargin","grossMarginUp","opMargin",
     "lowDebt","freeCash","marginDown","bigHolder","opGrowth"]
     .indexOf(cond.id)>=0;
-  c1.needsCapital=["largeCap","smallCap"].indexOf(cond.id)>=0;
+  c1.needsCapital=cond.id==="largeCap";
   c1.needsDirector=cond.id==="insider";
   c1.needsDividend=cond.id==="dividendUp";
   c1.needsCb=cond.id==="cbExpand";
@@ -51482,7 +51479,7 @@ function catalogDatasets(){
      action:'<button type="button" class="btn primary" data-open-import="extra">匯入／更新補充資料庫</button>'},
     {id:"capital",name:"股本資料庫（市值近似）",
      status:capital.count?["ok","已匯入"]:["wait",capital.status==="loading"?"讀取中":"尚未匯入"],
-     desc:"各公司實收資本額快照，直接匯入 wpro_股本資料庫.json，不用跑程式。市值近似＝實收資本額÷10×股價：大型股為市值近似 500 億元以上、小型股為 100 億元以下，匯入後納入回測。這是目前股本快照回推歷史，增資期間會有誤差，屬近似，不是歷史市值。",
+     desc:"各公司實收資本額快照，直接匯入 wpro_股本資料庫.json，不用跑程式。市值近似＝實收資本額÷10×股價：大型股為市值近似 500 億元以上，匯入後納入回測。這是目前股本快照回推歷史，增資期間會有誤差，屬近似，不是歷史市值。",
      kv:[["涵蓋檔數",capital.count?fmtNum(capital.count)+" 檔":"—"],
          ["產生日期",capital.count?rocDateText(capital.generated):"—"],
          ["來源","證交所／櫃買開放資料（股本資料庫 JSON）"],
@@ -51491,7 +51488,7 @@ function catalogDatasets(){
      fields:[["代號／名稱","公司代號與名稱"],
              ["實收資本額","市值近似＝實收資本額÷10×股價；股本快照回推、增資期間有誤差"]],
      notes:"影響的選股條件（快照無歷史，歷史回測擋下；最新清單可用）：",
-     conds:condChips(["largeCap","smallCap"]),
+     conds:condChips(["largeCap"]),
      action:'<button type="button" class="btn primary" data-open-import="capital">匯入／更新股本資料庫</button>'},
     {id:"director",name:"董監持股資料庫",
      status:director.count?(director.parsedCount?["ok","已匯入"]:["wait","已匯入・需重新匯入修復解析"]):["wait",director.status==="loading"?"讀取中":"尚未匯入"],
@@ -53124,7 +53121,7 @@ function serviceStatusHTML(){
     '<span class="status-badge '+(ui.extra&&ui.extra.count?"ok":"wait")+'">'+(ui.extra&&ui.extra.count?"已匯入":"尚未匯入")+'</span>',
     '<button type="button" class="btn" data-open-import="extra">匯入／更新</button>');
   rows+=row("股本資料庫（市值近似）",
-    esc(capitalStatusText())+"。大型／小型股可納入回測，市值為股本快照近似、增資期間有誤差；存在此瀏覽器 IndexedDB。下一步：直接匯入 wpro_股本資料庫.json，不用跑程式。",
+    esc(capitalStatusText())+"。大型股可納入回測，市值為股本快照近似、增資期間有誤差；存在此瀏覽器 IndexedDB。下一步：直接匯入 wpro_股本資料庫.json，不用跑程式。",
     '<span class="status-badge '+(ui.capital&&ui.capital.count?"ok":"wait")+'">'+(ui.capital&&ui.capital.count?"已匯入":"尚未匯入")+'</span>',
     '<button type="button" class="btn" data-open-import="capital">匯入／更新</button>');
   rows+=row("董監持股資料庫",
@@ -53148,7 +53145,7 @@ function serviceStatusHTML(){
   rows+=row("策略與回測",
     "共 "+state.strategies.length+" 支策略，其中 "+
     state.strategies.filter(function(s){ return s.equity&&s.equity.length>=2; }).length+
-    " 支有淨值序列。基本面快照只做最新選股；歷史基本面（FinMind）、籌碼、補充資料與現金股利匯入後，營收／估值／ROE、法人買超、毛利率／負債比／自由現金流／融資／大戶（外資近似）、現金股利調高條件可回測；大型／小型股與董監持股高只有快照、歷史回測擋下，未納入時明說。",
+    " 支有淨值序列。基本面快照只做最新選股；歷史基本面（FinMind）、籌碼、補充資料與現金股利匯入後，營收／估值／ROE、法人買超、毛利率／負債比／自由現金流／融資／大戶（外資近似）、現金股利調高條件可回測；大型股與董監持股高只有快照、歷史回測擋下，未納入時明說。",
     '<span class="status-badge local">保存在此瀏覽器</span>',
     '<button type="button" class="btn" data-go="library">到策略庫</button>');
   rows+=row("儲存空間用量",
@@ -53184,6 +53181,9 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+  ["刪除小型股（≤100億）快照無歷史條件（版次 2026.12.24-25）","2026年12月24日",[
+    "King 指定：小型股只有股本快照、無歷史日期、回測擋下沒有資料，那就把這個刪除掉。先把全部要改的地方找出來算清、一次補齊：原始碼含小型股／smallCap 共 54 行全數處理——條件庫定義、條件參數（市值上限）與參數標籤、快照擋下清單、支援狀態與股本資料庫說明、AI 條件組合池與方向分類、參數尋優池與價值門檻候選、條件增減候選、AI 建議與研究方向、聊天指令解析與 Gemini 說明、回測引擎市值判定與條件定義文字、遮罩欄位與快取簽章、合成測試範例、程式產生說明與各頁說明文字，全部移除或改只寫大型股；持股風格診斷「偏食小型股」改「偏食小市值股」，診斷本身不動。舊策略／KEEP／套用紀錄若還存著這個條件，讀入、複製與套用時自動清掉，不顯示英文代號、也不進回測，其他條件不動。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 -25。",
+    "大型股與董監持股高仍是快照無歷史、歷史回測擋下，不變。實跑驗證：AI 研究條件頁查無小型股條件、大型股仍在；舊存檔含該條件時讀入自動清掉、其他條件保留。先給 King 看、未推 GitHub，其他地方不動。"]],
   ["AI 研究波段型／趨勢型明顯選項：先跑出來再選、不預選（版次 2026.12.24-24）","2026年12月24日",[
     "King 回報：沒有地方可以選波段型還是趨勢型。查明：方向只能自己打字、AI 快捷選項埋在下方小字，跑完結果波段卡的套用按鈕埋在長條件明細下面，趨勢卡沒跑出版本時只有文字叫他去按上方快捷選項、卡上根本沒按鈕。先把全部要改的地方找出來算清、一次補齊：共 5 處。一、條件組合優化方向欄上方加「波段型」「趨勢型」兩顆大選項，不預選（方向欄沒寫就兩顆都未按下），按了填方向、再按一次取消，自己打字也會同步亮起對應那顆。二、跑完結果兩張卡的選項按鈕移到卡片上方、寫明「選波段型這一版並回測／選趨勢型這一版並回測」（AI 研究條件組合與 AI 優化自動優化卡共用同一組卡，兩處都改）。三、沒跑出那一型時卡片直接給「選趨勢型：先跑一輪趨勢組合」按鈕（波段同理），按下把方向設好、優先挑那一類組合先跑一輪單利 24 組，不先套用，跑完再回卡片選。四、卡片上方說明改寫明每張卡上方就有選項按鈕。五、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 -24。",
     "定版不變：先跑出來再由 King 選、不預選，方向只引導挑組合，不換基準、不改目前策略與報告，滿意按選項才套用。合成情境實跑驗證（波段跑出、趨勢沒跑出，同 King 截圖）：方向兩顆未預選、按趨勢型填方向亮起、再按取消；趨勢卡有先跑一輪按鈕、波段卡選項按鈕在明細上方。King 本機真資料跑出趨勢版待本機確認。先給 King 看、未推 GitHub，其他地方不動。"]],
@@ -53292,7 +53292,7 @@ var FAQ_ITEMS=[
    '<li><b>歷史基本面可回測：</b>匯入歷史基本面資料庫（fetch_finmind.js，FinMind 月營收／估值／財報歷史）後，營收年增／月增、低本益比、高殖利率、ROE 高會真跑，並依公布日防偷看未來：月營收次月 11 日起才可用、估值用訊號日當日或之前最近一筆、財報公布日以季底＋45 天／年報＋90 天估計（實際公布日可能不同）。營收跳升是否為合併等一次性原因尚未排除。</li>'+
    '<li><b>籌碼可回測：</b>匯入籌碼資料庫（法人買賣超歷史）後，外資買超／法人買超（近 5 日累計且連買至少 2 日）會真跑。</li>'+
    '<li><b>補充資料可回測：</b>等 fetch_extra_v1.js 跑完匯入補充資料庫後，毛利率高／提升、營業利益率高、負債比低、自由現金流為正會真跑，財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日）防偷看未來；融資減少／大戶持股增加與 20 個交易日前比較，大戶以外資持股比例近似、非集保大戶分級。</li>'+
-   '<li><b>股本／董監快照擋下：</b>股本與董監只有最新快照、無歷史日期，拿今天值回推過去等於偷看未來，大型／小型股與董監持股高歷史回測整組擋下，不默默拿掉條件；最新選股清單仍可用快照。現金股利匯入 wpro_現金股利.json 後，現金股利調高依公告日真跑（今年已公告合計高於去年全年、最近公告 400 天內）；品質分數高尚無資料來源，明說未納入。</li>'+
+   '<li><b>股本／董監快照擋下：</b>股本與董監只有最新快照、無歷史日期，拿今天值回推過去等於偷看未來，大型股與董監持股高歷史回測整組擋下，不默默拿掉條件；最新選股清單仍可用快照。現金股利匯入 wpro_現金股利.json 後，現金股利調高依公告日真跑（今年已公告合計高於去年全年、最近公告 400 天內）；品質分數高尚無資料來源，明說未納入。</li>'+
    '<li><b>成交假設：</b>訊號日收盤選股並以收盤價成交，成本跟參數一致（買＝手續費率×折扣＋滑價，賣再加證交稅；預設買 0.1355%／賣 0.4355%）已計入，持股與交易紀錄同一口徑；低流動性與漲跌停無法成交未計。</li>'+
    '<li><b>研究紀律：</b>全部都是驗證期（整段期間，不分段）、不偷看：訊號只用當天以前資料，月營收與財報依公布日才可用；同一段驗證期反覆挑版屬探索性，定版後紙上前向驗證。月營收跳升要查是否合併造成的一次性成長。</li></ul>'],
   ["排程會自己在背景執行嗎？",
@@ -54502,7 +54502,7 @@ var FORMAT_HELP={
     '<pre>wpro_歷史基本面_01.json、_02.json…（fetch_finmind.js 輸出，一次全選）</pre>',
   extra:'<b>補充資料庫（毛利率／負債比／自由現金流／融資券／外資持股）</b>：季財報明細、每日融資券餘額與外資持股比例，有歷史可回測：毛利率高／提升、營業利益率高、負債比低、自由現金流為正依財報公布期限估可用日防偷看未來，融資減少／大戶持股增加（外資持股比例近似）與 20 個交易日前比較。等 fetch_extra_v1.js 跑完再匯入。'+
     '<pre>wpro_補充資料_01.json、_02.json…（fetch_extra_v1.js 輸出，一次全選）</pre>',
-  capital:'<b>股本資料庫（市值近似）</b>：實收資本額快照，市值近似＝實收資本額÷10×股價，大型股（500 億元以上）／小型股（100 億元以下）可回測；股本快照回推歷史、增資期間有誤差。直接匯入，不用跑程式。'+
+  capital:'<b>股本資料庫（市值近似）</b>：實收資本額快照，市值近似＝實收資本額÷10×股價，大型股（500 億元以上）可回測；股本快照回推歷史、增資期間有誤差。直接匯入，不用跑程式。'+
     '<pre>wpro_股本資料庫.json（直接匯入，不用跑程式）</pre>',
   dividend:'<b>現金股利資料庫</b>：歷年現金股利公告（盈餘分配＋法定盈餘公積），依公告日判斷現金股利調高：今年已公告合計高於去年全年、最近公告在 400 天內才通過，不偷看未來。下載完成後選這個檔案匯入。'+
     '<pre>wpro_現金股利.json（fetch_dividend_v1.js 輸出，在 C:\\Wpro\\data）</pre>',
