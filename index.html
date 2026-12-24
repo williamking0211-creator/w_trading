@@ -2847,7 +2847,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-33（持股即時價查修：訂閱清單改全部策略持股都訂閱，盤中沒開過的策略持股也收到並保存今天即時價，不再停前一交易日收盤；訂閱分批送不被橋接 50 檔截掉；FinMind 舊收盤與開頁保存報價不蓋即時價；狀態缺檔只看目前＋實際策略。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-33">2026.12.24-33</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-34（股數換算成張數：1 張＝1,000 股、張數整數不帶小數，等權重也整張買，買不起 1 張不買、現金夠（含成本）才買；持股／交易／地圖／分享／抽屜／模擬帳戶改顯示張數。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-34">2026.12.24-34</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2879,7 +2879,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-33（持股即時價查修：訂閱清單改全部策略持股都訂閱，盤中沒開過的策略持股也收到並保存今天即時價，不再停前一交易日收盤；訂閱分批送不被橋接 50 檔截掉；FinMind 舊收盤與開頁保存報價不蓋即時價；狀態缺檔只看目前＋實際策略。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-33">2026.12.24-33</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-34（股數換算成張數：1 張＝1,000 股、張數整數不帶小數，等權重也整張買，買不起 1 張不買、現金夠（含成本）才買；持股／交易／地圖／分享／抽屜／模擬帳戶改顯示張數。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-34">2026.12.24-34</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -4764,6 +4764,20 @@ function fmtQty(v){
     return Math.round(n).toLocaleString("zh-TW");
   return n.toLocaleString("zh-TW",
     {minimumFractionDigits:0,maximumFractionDigits:4});
+}
+/* 張數顯示（King 2026-12-24 版次 -34）：股數換算成張數，
+   1 張＝1,000 股，張數一律整數、不可以有小數位。整張的
+   直接寫「X 張」；舊紀錄／匯入持股有零頭的寫「X 張又
+   Y 股」、不足 1 張寫「Y 股（不足 1 張）」，不四捨五入
+   成整張騙人。金額照實際股數算，顯示只換單位。 */
+function fmtLots(v){
+  if(v==null||!isFinite(v)) return "—";
+  var n=Number(v);
+  if(n<0) return "-"+fmtLots(-n);
+  var lots=Math.floor(n/1000), rem=n-lots*1000;
+  if(rem<1e-9) return fmtNum(lots)+" 張";
+  if(lots===0) return fmtQty(rem)+" 股（不足 1 張）";
+  return fmtNum(lots)+" 張又 "+fmtQty(rem)+" 股";
 }
 function fmtMoney(v){
   if(v==null||!isFinite(v)) return "—";
@@ -9069,9 +9083,9 @@ function unitSettingHTML(id,showJump,st){
   if(!locked&&isEqualWeightRecord(st)&&hasRecord)
     /* 等權重紀錄不照整張／零股股數（版次 -14）：設定卡
        不可再寫下方紀錄依每筆 1,000 股，與明細矛盾 */
-    status='<span>目前是<b>等權重</b>紀錄：下方明細照每檔實際買進股數與金額顯示與加總（整數股），不照整張 1,000 股重算；買進前檢查剩餘現金（含成本），未賣出持股不算可用資金，現金不足買滿分配股數就整檔跳過、不部分買進。整張／零股設定只影響改回固定股數後重跑的回測。</span>';
+    status='<span>目前是<b>等權重</b>紀錄：下方明細照每檔實際買進張數與金額顯示與加總（整數張、1 張＝1,000 股），不照固定 1 張重算；買進前檢查剩餘現金（含成本），未賣出持股不算可用資金，買不起 1 張或現金不足買滿分配張數就整檔跳過、不部分買進。整張／零股設定只影響改回固定股數後重跑的回測。</span>';
   else if(!locked&&p.weightMode==="equal"&&!hasRecord)
-    status='<span>目前設定：<b>等權重（取前 '+(p.holdingsCount||10)+' 檔平均分配）</b>，下次跑回測照實際分配股數買進，持股不超過 '+(p.holdingsCount||10)+' 檔，買進前檢查剩餘現金（含成本），現金不足不可買。</span>';
+    status='<span>目前設定：<b>等權重（取前 '+(p.holdingsCount||10)+' 檔平均分配）</b>，下次跑回測照分配金額買整數張（1 張＝1,000 股、張數不帶小數），持股不超過 '+(p.holdingsCount||10)+' 檔，買進前檢查剩餘現金（含成本），買不起 1 張或現金不足不可買。</span>';
   else if(locked)
     status='<span>這支是樣本外驗證範例，參數已鎖定不能切換；複製成自己的策略後，就能切換整張／零股。</span>'+
       '<button type="button" class="btn primary" data-unit-copy>複製成我的策略並切換</button>';
@@ -9297,7 +9311,7 @@ function tradesHTML(st){
            (x.priceDate&&x.priceDate!==x.daysAsOf
              ?"；現價為 "+x.priceDate+" 收盤":""))+
         "，日曆天數，週末假日照算，買進當天算第 1 天）":"")+
-      (x.qty>0?"・買進 "+fmtQty(x.qty)+" 股":"")+
+      (x.qty>0?"・買進 "+fmtLots(x.qty):"")+
       (x.buyAmount!=null?"・買入金額 "+
         fmtNum(Math.round(x.buyAmount))+" 元":"")+
       cashTitle+(costLine?"・"+costLine:"");
@@ -9316,7 +9330,7 @@ function tradesHTML(st){
       :((x.buyAmount!=null)
         ?x.buyAmount*(1+((costsOfRecord(st)||{}).buy||0)):null);
     var buyQtyTxt=(x.signalQty!=null&&x.signalQty>0)
-      ?fmtQty(x.signalQty)+' 股・':"";
+      ?fmtLots(x.signalQty)+'・':"";
     var cashNote="";
     if(buySpend!=null&&x.buyCashBefore!=null){
       var afford=buySpend<=x.buyCashBefore+1;
@@ -9387,8 +9401,8 @@ function tradesHTML(st){
         (x.days!=null?"・"+fmtNum(x.days)+" 天":"")+
         /* 持有中直接寫目前持有股數（版次 -32，與持股明細
            同一口徑）；已平倉不加，買進股數照舊在下一行。 */
-        (!x.sellDate?((x.qty>0)?"・目前持有 "+fmtQty(x.qty)+" 股"
-          :"・目前持有股數未提供"):"")+
+        (!x.sellDate?((x.qty>0)?"・目前持有 "+fmtLots(x.qty)
+          :"・目前持有張數未提供"):"")+
         '</div>'+cashNote+reasonNote+
         '</div>'+
       '<div class="pair-right"><div class="ret num '+cls(x.ret)+'">'+
@@ -9568,7 +9582,7 @@ function rulesBarHTML(st){
   if(conds.length){
     plain="白話規則："+(p.rebalance==="daily"?"不定期（逐日訊號）：每個交易日收盤檢查條件，符合且有空位就進場，不等換股日，挑符合「":freqLabel(p.rebalance)+"選股，挑符合「")+conds.join("、")+
       "」的股票，"+(isEqualWeightRecord(st)
-        ?"依原本選股順序（"+originalSortLabel(r.conditions,p)+"）取前 "+p.holdingsCount+" 檔，"+unitPhraseOf(p)+"（照實際分配股數買進，持股不超過 "+p.holdingsCount+" 檔，起始本金現金池，買進前檢查剩餘現金含成本、未賣出不算可用，現金不足不可買）"
+        ?"依原本選股順序（"+originalSortLabel(r.conditions,p)+"）取前 "+p.holdingsCount+" 檔，"+unitPhraseOf(p)+"（照分配金額買整數張、1 張＝1,000 股，持股不超過 "+p.holdingsCount+" 檔，起始本金現金池，買進前檢查剩餘現金含成本、未賣出不算可用，買不起 1 張或現金不足不可買）"
         :"依原本選股順序（"+originalSortLabel(r.conditions,p)+"）取前 "+p.holdingsCount+" 檔，"+unitPhraseOf(p)+"（"+(unitModeOf(p)==="odd"?"零股":"整張")+"，起始本金現金池，現金不足跳過）")+
       (p.fourDigitOnly?"，只買四碼普通股（排除 00／91 開頭）":"")+
       (p.minClose?"，收盤價要高於 "+p.minClose+" 元":"")+
@@ -9598,7 +9612,7 @@ function rulesBarHTML(st){
   if(isOldSizingMeta(meta)){
     full.push("每一次買進就是 1,000 股，買入金額＝1,000 股×買價，賣出淨損益＝（賣出價－買入價）×1,000 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢。舊紀錄已依此顯示，淨值曲線重跑回測後更新。");
   }else if(isEqualWeightRecord(st)){
-    full.push("換股方式："+freqSwap(p.rebalance)+"，依排序取前 "+p.holdingsCount+" 檔等權重平均分配總資產（整數股、分配金額含買進成本，持股不超過 "+p.holdingsCount+" 檔），續抱在換股日調回等權重、未入選全數賣出；先賣後買，買進前檢查剩餘現金（含成本）、未賣出持股不算可用資金，現金不足不可買。明細照實際買進股數與金額顯示，不照整張 1,000 股重算。用起始本金 "+fmtMoney(p.capital)+" 元現金池。");
+    full.push("換股方式："+freqSwap(p.rebalance)+"，依排序取前 "+p.holdingsCount+" 檔等權重平均分配總資產（整數張、1 張＝1,000 股、張數不帶小數，分配金額含買進成本，持股不超過 "+p.holdingsCount+" 檔），續抱在換股日調回等權重、未入選全數賣出；先賣後買，買進前檢查剩餘現金（含成本）、未賣出持股不算可用資金，買不起 1 張或現金不足不可買。明細照實際買進張數與金額顯示，不照固定 1 張重算。用起始本金 "+fmtMoney(p.capital)+" 元現金池。");
   }else if(conds.length||isFixedSharesMeta(meta)){
     full.push("換股方式："+freqSwap(p.rebalance)+"，目標持有 "+p.holdingsCount+
       " 檔；買賣單位是"+unitLabelOf(p)+"，每一次買進就是 "+fmtNum(entrySharesOf(p))+" 股，買入金額＝"+fmtNum(entrySharesOf(p))+" 股×買價，賣出淨損益＝（賣出價－買入價）×"+fmtNum(entrySharesOf(p))+" 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢。用起始本金 "+fmtMoney(p.capital)+
@@ -12825,8 +12839,8 @@ function spTradeHeadHTML(focus,lastC,lastDateStr){
   return '<div class="sp-trade-head num">'+
     (focus.estDate?"約":"")+fmtShortDate(focus.buyDate)+" 買進"+
     ((focus.signalQty!=null&&focus.signalQty>0)
-      ?" "+fmtQty(focus.signalQty)+" 股"
-      :(focus.qty>0?" "+fmtQty(focus.qty)+" 股":""))+
+      ?" "+fmtLots(focus.signalQty)
+      :(focus.qty>0?" "+fmtLots(focus.qty):""))+
     (focus.buyPrice!=null?" "+fmtPrice(focus.buyPrice):"")+
     (focus.buyAmount!=null?"・買入金額 "+
       fmtNum(Math.round(focus.buyAmount))+" 元":"")+
@@ -12907,8 +12921,8 @@ function spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,chartStats){
         (x.sellDate?fmtShortDate(x.sellDate)+" 賣":"持有中")+
         (xDays!=null?"・"+fmtNum(xDays)+"天":"")+
         ((x.signalQty!=null&&x.signalQty>0)
-          ?"・買進 "+fmtQty(x.signalQty)+" 股"
-          :(x.qty>0?"・"+fmtQty(x.qty)+" 股":""))+
+          ?"・買進 "+fmtLots(x.signalQty)
+          :(x.qty>0?"・"+fmtLots(x.qty):""))+
         (x.buyPrice!=null&&x.sellPrice!=null?"・"+fmtPrice(x.buyPrice)+
           " → "+fmtPrice(x.sellPrice):"")+'</span>'+
         '<span class="t-ret num '+cls(r)+'">'+
@@ -14394,8 +14408,8 @@ var tip=(r.h.name||r.h.symbol)+" "+r.h.symbol+"・"+r.industry+"\n"+
 priceDateLabel(r.priceDate)+" "+(r.price!=null?fmtNum(r.price,2):"—")+
 (r.entryPrice!=null?"・進場價 "+fmtPrice(r.entryPrice):"")+
 (r.priceDate?"・最新價 "+r.priceDate:"")+(r.continued?"・續抱":"")+"\n"+
-((r.qty!=null&&r.qty>0)?"目前持有 "+fmtQty(r.qty)+" 股"
-:"目前持有股數未提供");
+((r.qty!=null&&r.qty>0)?"目前持有 "+fmtLots(r.qty)
+:"目前持有張數未提供");
 /* 格子在產業群組（.hm-group）裡面，百分比是相對群組寬高，
    不是整張地圖：要用相對群組左上角的座標換算，
    用整圖座標（cr.x/W）會把格子二次縮小、群組留一大片空白。 */
@@ -15700,7 +15714,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.24-33";
+var APP_VERSION="2026.12.24-34";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -16732,8 +16746,8 @@ sentence.replace(/&amp;/g,"&")+"\n"+
 rows.slice().sort(function(a,b){return b.weight-a.weight;})
 .map(function(r){
 return (r.h.name||r.h.symbol)+" "+r.h.symbol+
-((r.qty!=null&&r.qty>0)?" 目前持有 "+fmtQty(r.qty)+" 股"
-:" 目前持有股數未提供")+" 比重 "+
+((r.qty!=null&&r.qty>0)?" 目前持有 "+fmtLots(r.qty)
+:" 目前持有張數未提供")+" 比重 "+
 fmtPct(r.weight,1).replace("+","")+" 最新一日 "+
 (r.mapRet!=null&&period==="d1"?fmtPct(r.mapRet,2):"—")+
 " 累計 "+(r.cumPct!=null?fmtPct(r.cumPct,2):"—");
@@ -16849,7 +16863,7 @@ title2="匯入持股沒有進場日／訊號日，盈虧以成本價為基準";
    股數照 buildHoldRows 的 r.qty，與市值／收益同一口徑；
    缺股數明說未提供，不編數字。 */
 line2+=esc((r.qty!=null&&r.qty>0)
-?"・目前持有 "+fmtQty(r.qty)+" 股":"・目前持有股數未提供");
+?"・目前持有 "+fmtLots(r.qty):"・目前持有張數未提供");
 if(r.priceDate){
 var aq2=ui.apiQuotes&&ui.apiQuotes[h.symbol];
 title2+="・現價為 "+r.priceDate+
@@ -16865,7 +16879,7 @@ if(r.holdDays!=null) title2+="・持股 "+r.holdDays+" 天（進場日至"+
 (r.holdAsOf||"現價日")+(r.holdAsOf===dateStr(new Date())?"，算到今天":"")+
 "，日曆天數，週末假日照算，買進當天算第 1 天）";
 if(r.qty!=null&&r.qty>0){
-title2+="・目前持有 "+fmtQty(r.qty)+" 股";
+title2+="・目前持有 "+fmtLots(r.qty);
 if(r.costBasis!=null) title2+="・買進總成本 "+
 fmtNum(Math.round(r.costBasis))+" 元（含買進成本）";
 var holdCostLine=costLineText(r,true);
@@ -16959,7 +16973,7 @@ function holdingsExtrasHTML(st){
       '<div class="pair-main"><div><span class="nm">'+esc(t.name||t.symbol)+'</span>'+
       '<span class="sym num">'+esc(t.symbol)+'</span></div>'+
       '<div class="dt num" title="'+esc(t.date)+'">'+fmtShortDate(t.date)+' '+(t.side==="buy"?"買進":"賣出")+
-      (qty>0?"・"+fmtQty(qty)+" 股":"")+
+      (qty>0?"・"+fmtLots(qty):"")+
       (t.price!=null?"・"+fmtPrice(t.price)+" 元":"")+
       (qty>0&&t.price!=null?"・"+(t.side==="buy"?"買入金額 ":"賣出金額 ")+
         fmtNum(Math.round(qty*t.price))+" 元":"")+
@@ -17034,7 +17048,7 @@ function aiHTML(st){
       '<div class="field"><label for="param-weightMode">權重模式</label><select id="param-weightMode" data-param="weightMode">'+
         [["fixed","每訊號固定股數（整張／零股）"],["equal","等權重（取前幾檔平均分配）"]].map(function(o){
           return '<option value="'+o[0]+'"'+((p.weightMode||"fixed")===o[0]?" selected":"")+'>'+o[1]+'</option>';
-        }).join("")+'</select><div class="help">等權重：換股日依排序取前（持股檔數）檔平均分配總資產、整數股（分配金額含買進成本），持股不超過持股檔數上限</div></div>'+
+        }).join("")+'</select><div class="help">等權重：換股日依排序取前（持股檔數）檔平均分配總資產、買整數張（1 張＝1,000 股、張數不帶小數，分配金額含買進成本，買不起 1 張不買），持股不超過持股檔數上限</div></div>'+
       '<div class="field"><label for="param-rebalance">換股方式（獨立條件・'+(rebalanceLockedOf(p)?"已鎖定":"未鎖定")+'）</label><select id="param-rebalance" data-param="rebalance">'+
         [["daily","不定期（逐日訊號）"],["weekly","每週"],["monthly","每月"],["quarterly","每季"],["semiannual","每半年"],["annual","每年"]].map(function(o){
           return '<option value="'+o[0]+'"'+(p.rebalance===o[0]?" selected":"")+'>'+o[1]+'</option>';
@@ -17386,7 +17400,7 @@ var CONDITIONS=[
  {id:"exTrailing", name:"移動停利", cats:["停損/利"], desc:"出場條件：先用初始停損保護；漲到 +18% 後啟動（參數可調），之後自持有期收盤高點回跌 20% 出場。啟動前靠初始停損，不是一進場就用移動停利。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 19l6-8 4 4 5-9M14 6h4v4"},
  {id:"exMaExit", name:"均線出場", cats:["停損/利"], desc:"出場條件：收盤跌破均線出場，天數可調（預設 5 日均線）。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 16c5 0 6-6 10-6s5 3 8 3M3 20l6-5 4 3 8-7"},
  {id:"exTimeStop", name:"時間停損", cats:["停損/利"], desc:"出場條件：持有達 20 天且報酬低於 0% 出場（天數與報酬門檻可調；日曆天、買進當天算第 1 天；出場後須等訊號重置才可再進場）。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M12 21a9 9 0 110-18 9 9 0 010 18zM12 7v5l3 3"},
- {id:"exPartial", name:"分批停利", cats:["停損/利"], desc:"出場條件：先用初始停損保護；漲到 +10% 先賣一半（比例可調），剩餘部位自收盤高點回跌 10% 出場。賣出股數向下取整、至少 1 股；分批賣出款進現金池。一筆進場會產生兩筆出場紀錄，勝率以出場筆數計。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M4 20V10M10 20V4M16 20v-7M22 20H2"},
+ {id:"exPartial", name:"分批停利", cats:["停損/利"], desc:"出場條件：先用初始停損保護；漲到 +10% 先賣一半（比例可調），剩餘部位自收盤高點回跌 10% 出場。賣出整數張（1 張＝1,000 股）向下取整，只持有 1 張時不分批賣零股、整張續抱；分批賣出款進現金池。一筆進場會產生兩筆出場紀錄，勝率以出場筆數計。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M4 20V10M10 20V4M16 20v-7M22 20H2"},
  {id:"exNetCap", name:"單筆最多賠 8%", cats:["停損/利"], desc:"出場條件：含買賣成本的單筆淨賠上限 8%（既有定版）：盤中觸發出場，觸發價已把成本算進去；跳空跌停開盤賣不掉時可超過上限，交易紀錄逐筆標原因。同時設價格停損 8%，引擎取較高觸發價。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6l7-3zM9 12l2 2 4-4"},
  {id:"exConfirmK", name:"確認K模式", cats:["停損/利"], desc:"出場條件（也會改變進場時機）：目前買進條件通過的那根 K 叫訊號K，先不買；下一根是確認K，確認K收盤站上訊號K最高價，才以確認K收盤價進場，確認失敗就不買、等下一個訊號。停損放訊號K最低價下方 1%，收盤跌破出場；收盤跌破 5 日均線出場。確認窗口、停損緩衝、出場均線可調。可與其他出場條件多選，任一先觸發就出場。", icon:"M5 20V12M5 8V4M12 20v-6M12 10V6M19 20V9M19 5V3"},
  {id:"exRiskReward", name:"風報比模式", cats:["停損/利"], desc:"出場條件：先定停損距離（預設 8% 可調），停利距離＝停損距離 × 風報比倍數（預設 2 倍，可自行輸入）。例：停損 8%、2 倍，停利 16%。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M12 4v16M6 8l6-4 6 4M4 14a3 3 0 006 0M14 14a3 3 0 006 0"},
@@ -17930,8 +17944,8 @@ function fixedSignalResultHTML(st,includeRules){
       ?'<p class="small muted">回測期末持股（共 '+r.holdings.length+
         ' 檔）：'+r.holdings.map(function(h){
           return esc(h.symbol)+' '+esc(h.name||"")+
-            ((h.qty>0)?'（目前持有 '+fmtQty(h.qty)+' 股）'
-              :'（目前持有股數未提供）');
+            ((h.qty>0)?'（目前持有 '+fmtLots(h.qty)+'）'
+              :'（目前持有張數未提供）');
         }).join('、')+'。這是回測期末持股，不是即時帳戶持股。</p>'
       :'<p class="small muted">回測期末無持股（空手）。</p>')+
     (includeRules?fixedSignalRulesHTML(null,!isValidation):"")+
@@ -28452,11 +28466,16 @@ function equalWeightSharesSyntheticTest(){
   var spend2=sh2*1845*(1+buyCost);
   var cashLeft=70402276; /* 富世達買進前現金 */
   var checks={};
-  checks.integerShares=sh===Math.floor(sh)&&sh2===Math.floor(sh2)&&
-    sh>47000&&sh<48000;
+  checks.integerLots=sh===47000&&sh2===38000&&
+    sh%1000===0&&sh2%1000===0; /* 版次 -34：47 張／38 張 */
   checks.spendWithinAlloc=spend<=alloc&&spend2<=alloc;
-  checks.cashShortSkipsWhole=spend2>cashLeft; /* 不足買滿→跳過，不花完 */
-  checks.zeroWhenTooExpensive=equalWeightShares(1000,1500,buyCost)===0;
+  checks.cashBoundaryWholeLots=spend2<=cashLeft&&
+    equalWeightShares(spend2-1,1845,buyCost)===37000;
+  /* 版次 -34：38 張支出 70,244,962 ≤ 現金 70,402,276
+     買得起就買；現金差 1 元買不起第 38 張就只買 37 張，
+     不買零股湊數、不把現金花完 */
+  checks.zeroWhenTooExpensive=equalWeightShares(1000,1500,buyCost)===0&&
+    equalWeightShares(1500000,1500,buyCost)===0; /* 150 萬買不起 1 張（需約 150.3 萬含成本）不買 */
   checks.fixedUnchanged=entrySharesOf({weightMode:"fixed",
     unitMode:"lot"})===1000;
   var ok=Object.keys(checks).every(function(k){ return checks[k]; });
@@ -28470,8 +28489,8 @@ window.__wproEqualWeightSharesTest=equalWeightSharesSyntheticTest;
    持股地圖提示、分享文字、交易紀錄持有中四處都寫同一
    股數；已平倉不加目前持有；缺股數明說未提供。 */
 function holdingsSharesSyntheticTest(){
-  var defs=[["6214","精誠",235,273214],["7714","創泓科技",272,236068],
-    ["5388","中磊",102,629509],["3704","合勤控",55.9,1148738]];
+  var defs=[["6214","精誠",235,273000],["7714","創泓科技",272,236000],
+    ["5388","中磊",102,629000],["3704","合勤控",55.9,1148000]]; /* 版次 -34 整數張 */
   var params=Object.assign(defaultParams(),{capital:321029410,
     weightMode:"equal",rebalance:"weekly",
     stopLoss:0,stopLossNetCap:0});
@@ -28496,24 +28515,53 @@ function holdingsSharesSyntheticTest(){
   var tradeHtml=tradesHTML(st);
   var checks={};
   checks.detailEach=defs.every(function(d){
-    return html.indexOf("目前持有 "+fmtQty(d[3])+" 股")>=0; });
+    return html.indexOf("目前持有 "+fmtLots(d[3]))>=0; });
   checks.mapTipEach=defs.every(function(d){
     return html.indexOf('data-tip=')>=0&&
-      html.split("目前持有 "+fmtQty(d[3])+" 股").length>=4; });
+      html.split("目前持有 "+fmtLots(d[3])).length>=4; });
   checks.shareEach=defs.every(function(d){
-    return share.indexOf("目前持有 "+fmtQty(d[3])+" 股")>=0; });
+    return share.indexOf("目前持有 "+fmtLots(d[3]))>=0; });
   checks.tradeOpenEach=defs.every(function(d){
-    return tradeHtml.indexOf("目前持有 "+fmtQty(d[3])+" 股")>=0; });
+    return tradeHtml.indexOf("目前持有 "+fmtLots(d[3]))>=0; });
   var stMiss=Object.assign({},st,{holdings:[{symbol:"9999",
     name:"缺股數測試",qty:null,entryPrice:10,cost:10,price:10,
     entryDate:"2026-12-23",entryReason:"測試"}]});
   checks.missingSaid=holdingsHTML(stMiss)
-    .indexOf("目前持有股數未提供")>=0;
+    .indexOf("目前持有張數未提供")>=0;
   var ok=Object.keys(checks).every(function(k){ return checks[k]; });
   return {ok:ok,checks:checks,evidence:{shares:defs.map(function(d){
-    return d[1]+" "+fmtQty(d[3])+" 股"; })}};
+    return d[1]+" "+fmtLots(d[3]); })}};
 }
 window.__wproHoldingsSharesTest=holdingsSharesSyntheticTest;
+/* 合成測試（King 2026-12-24 版次 -34 整數張）：截圖合勤控
+   55.9 元、每檔分配約 6,420 萬，股數換算成張數整數、
+   不帶小數；買不起 1 張不買，現金剛好夠買 1 張才買、
+   差一點不買；舊紀錄零頭顯示張又股、不四捨五入。 */
+function wholeLotsSyntheticTest(){
+  var buyCost=0.001925, alloc=64205882;
+  var sh=equalWeightShares(alloc,55.9,buyCost);
+  var oneLotCost=55.9*1000*(1+buyCost);
+  var checks={};
+  checks.screenshotLots=sh%1000===0&&sh>1000000&&
+    fmtLots(sh)===(sh/1000).toLocaleString("zh-TW")+" 張"&&
+    fmtLots(sh).indexOf(".")<0;
+  checks.spendWithinAlloc=sh*55.9*(1+buyCost)<=alloc;
+  checks.cantAffordOneLot=equalWeightShares(oneLotCost-1,55.9,buyCost)===0&&
+    equalWeightShares(50000,55.9,buyCost)===0;
+  checks.exactlyOneLot=equalWeightShares(oneLotCost,55.9,buyCost)===1000;
+  checks.justShortNoBuy=equalWeightShares(oneLotCost*2-1,55.9,buyCost)===1000;
+  checks.displayLots=fmtLots(1148000)==="1,148 張"&&
+    fmtLots(7168)==="7 張又 168 股"&&
+    fmtLots(100)==="100 股（不足 1 張）"&&
+    fmtLots(1000)==="1 張";
+  checks.fixedLotUnchanged=entrySharesOf({weightMode:"fixed",
+    unitMode:"lot"})===1000;
+  var ok=Object.keys(checks).every(function(k){ return checks[k]; });
+  return {ok:ok,checks:checks,evidence:{heQinShares:sh,
+    heQinLots:fmtLots(sh),oneLotCost:Math.round(oneLotCost),
+    spend:Math.round(sh*55.9*(1+buyCost)),alloc:alloc}};
+}
+window.__wproWholeLotsTest=wholeLotsSyntheticTest;
 /* 合成測試（King 2026-12-24 版次 -33 即時價）：重現截圖——
    盤中連富邦、看的是別支策略，12/23 進場精誠／合勤控那支
    策略沒開過，持股停 12/23 收盤。修好後訂閱清單含全部
@@ -37518,7 +37566,7 @@ function exitModelDefs(){
      desc:"持有達 20 天且報酬低於 0% 出場（天數與報酬門檻可調；日曆天、買進當天算第 1 天；出場後須等訊號重置才可再進場）。",
      params:[P("timeStopDays","持有天數","天"),P("timeStopReturn","報酬門檻","%")]},
     {id:"partial",name:"分批停利",
-     desc:"先用初始停損保護；漲到 +10% 先賣一半（比例可調），剩餘部位自收盤高點回跌 10% 出場。賣出股數向下取整、至少 1 股；分批賣出款進現金池。注意：一筆進場會產生兩筆出場紀錄，勝率以出場筆數計，機械上可能拉高勝率與筆數。",
+     desc:"先用初始停損保護；漲到 +10% 先賣一半（比例可調），剩餘部位自收盤高點回跌 10% 出場。賣出整數張（1 張＝1,000 股）向下取整，只持有 1 張時不分批賣零股、整張續抱；分批賣出款進現金池。注意：一筆進場會產生兩筆出場紀錄，勝率以出場筆數計，機械上可能拉高勝率與筆數。",
      params:[P("stopLoss","初始停損","%"),P("partialGainPct","觸發漲幅","%"),P("partialSellPct","先賣比例","%"),P("partialTrailPct","剩餘移動停利回跌","%")]},
     {id:"netCap",name:"單筆最多賠 8%",
      desc:"含買賣成本的單筆淨賠上限 8%（既有定版）：盤中觸發出場，觸發價已把成本算進去；跳空跌停開盤賣不掉時可超過上限，交易紀錄逐筆標原因。同時設價格停損 8%，引擎取較高觸發價。",
@@ -38600,7 +38648,7 @@ function generatedCode(st){
   });
   if(p.weightMode==="equal")
     lines.push('    return 股票池.nlargest(參數["持股檔數"], "分數")  # 等權重也照持股檔數上限取前幾檔','',
-      '# 執行：換股日收盤取前持股檔數檔平均分配總資產（等權重、整數股、分配金額含買進成本，持股不超過上限），續抱調回等權重、未入選全數賣出，先賣後買、買進含成本不可超過剩餘現金 → 成本依參數 → 輸出淨值 CSV','');
+      '# 執行：換股日收盤取前持股檔數檔平均分配總資產（等權重、整數張、1 張＝1,000 股、分配金額含買進成本、買不起 1 張不買，持股不超過上限），續抱調回等權重、未入選全數賣出，先賣後買、買進含成本不可超過剩餘現金 → 成本依參數 → 輸出淨值 CSV','');
   else
     lines.push('    return 股票池.nlargest(參數["持股檔數"], "分數")','',
       '# 執行：訊號日收盤進場（每訊號買 '+entrySharesOf(p)+' 股，起始本金現金池，現金不足跳過）→ 停損／移動停利／時損出場（賣出 '+entrySharesOf(p)+' 股）→ 成本依參數（買＝手續費×折扣＋滑價，賣加證交稅，淨損益已扣）→ 輸出淨值 CSV','');
@@ -46089,7 +46137,7 @@ function btDefinitions(cfg){
   if(cfg.minClose) defs.push("股票池：訊號日收盤價 > "+cfg.minClose+" 元");
   if(cfg.rebalance==="daily") defs.push("換股方式：不定期（逐日訊號）——每個交易日收盤檢查條件，符合且持股未滿 "+cfg.holdingsCount+" 檔（有空位）才依排序遞補進場，不等換股日；已持有者不因條件不符合自動賣出，也不加碼／減碼再平衡，出場只靠停損／停利／移動停利／時損"+(cfg.exitBelowQuarter?"／跌破均線":"")+"；當日出場的股票當天不買回，隔日訊號仍符合才再進場（時損／最長持有出場者須等訊號曾不符合才可再進場）");
   defs.push("交易成本（跟參數一致）："+costText(cfg.params)+"，買賣各計一次、不重複算滑價；持股明細與交易紀錄同一口徑");
-  if(cfg.equalWeight) defs.push("部位大小與股數（等權重）：換股日依排序取前 "+cfg.holdingsCount+" 檔（持股上限 "+cfg.holdingsCount+" 檔，符合超過上限只取前幾名）平均分配當時總資產（現金＋持股市值），每檔目標金額相同、股數＝目標金額（含買進成本）÷收盤價取整數股（金額等分概念，與整張固定股數不同）；續抱檔在換股日加碼／減碼調回等權重，未入選檔全數賣出。先賣出未入選與超重部位、賣出款回到現金池，再買進新進與不足部位，每筆買進金額（含成本）不可超過當時剩餘現金、不借錢。起始本金 "+fmtNum(cfg.capital)+" 元，買賣成本照參數逐筆扣除");
+  if(cfg.equalWeight) defs.push("部位大小與股數（等權重）：換股日依排序取前 "+cfg.holdingsCount+" 檔（持股上限 "+cfg.holdingsCount+" 檔，符合超過上限只取前幾名）平均分配當時總資產（現金＋持股市值），每檔目標金額相同、張數＝目標金額（含買進成本）÷（收盤價×1,000）取整數張、股數＝張數×1,000（1 張＝1,000 股、張數不帶小數，買不起 1 張整檔不買）；續抱檔在換股日加碼／減碼整數張調回等權重，未入選檔全數賣出。先賣出未入選與超重部位、賣出款回到現金池，再買進新進與不足部位，每筆買進金額（含成本）不可超過當時剩餘現金、錢夠才買、不借錢。起始本金 "+fmtNum(cfg.capital)+" 元，買賣成本照參數逐筆扣除");
   else   defs.push("部位大小與股數：買賣單位是"+unitLabelOf(cfg.params)+"，每一次買進就是 "+fmtNum(cfg.entryShares)+" 股，買入金額＝"+fmtNum(cfg.entryShares)+" 股×買價，賣出淨損益＝（賣出價－買入價）×"+fmtNum(cfg.entryShares)+" 股－買進／賣出成本（手續費折扣後＋證交稅＋滑價），正的賺錢、負的賠錢；用起始本金 "+fmtNum(cfg.capital)+" 元現金池買股，賣出款回到現金池，之後不加碼、不減碼，賣出也是 "+fmtNum(cfg.entryShares)+" 股。每次買進先檢查當時剩餘現金，買進金額（含成本）不可超過買進前剩餘現金；現金不足買滿 "+fmtNum(cfg.entryShares)+" 股的訊號跳過、不借錢，跳過次數會在回測假設列出。買進金額可以超過起始本金，前提是先前賣出獲利已回到現金池、當時剩餘現金真的夠；買賣最低單位 1 股，股數一律整股");
   if(cfg.stopLoss>0||cfg.stopLossNetCap>0) defs.push("單檔停損：持有期間盤中最低價跌到觸發價就出場（開盤跳空跌破觸發價時以開盤價出場，跌停鎖死賣不掉的跳空可能賠超過上限，這是市場限制、不是沒設停損）"+(cfg.stopLossNetCap>0?"；單筆淨賠上限 "+cfg.stopLossNetCap+"%：觸發價已把買進／賣出成本算進去，正常成交時每筆淨損益不低於 -"+cfg.stopLossNetCap+"%（開盤跳空跌破觸發價時以開盤價出場、淨賠可超過上限，交易紀錄逐筆標觸發價／開盤價／是否跳空）":"；停損 "+cfg.stopLoss+"% 指價格跌幅，淨損益還要再扣買賣成本")); 
   if(cfg.timeStopDays) defs.push("時損：持有達 "+cfg.timeStopDays+" 天（日曆天，買進當天算第 1 天）且報酬（現價÷加權進場價－1，未扣成本）低於 "+cfg.timeStopReturn+"% 即以收盤價出場；出場後該股須等曾不在選股名單（訊號重置）才可再進場，避免賣掉又立刻買回");
@@ -47084,16 +47132,17 @@ function abortNoteText(info,thresholdCagr){
   return "無效搜尋：試跑中已確定不可能超過有效門檻年化 "+
     fmtPct(thresholdCagr)+"，提早結束，不登記最佳、不 KEEP。";
 }
-/* 等權重股數（King 2026-12-24 版次 -31）：分配金額含買進
-   成本換算整數股（最低 1 股、不買小數股），股數＝
-   floor(分配金額÷(股價×(1+買進成本率)))，買進總支出
-   不超過分配金額；現金不足買滿這一檔就整檔跳過，不把
-   剩餘現金硬花完部分買進（舊版 afford 縮股會把現金花
-   到 0、股數帶小數，如聯亞 47,299.0534 股、富世達
-   現金 70,402,276→0）。明細照實際整數股數與金額。 */
+/* 等權重股數（King 2026-12-24 版次 -34）：等權重也整張
+   買，1 張＝1,000 股、張數一律整數、不可以有小數位。
+   分配金額含買進成本換算整數張，張數＝
+   floor(分配金額÷(股價×1,000×(1+買進成本率)))，
+   股數＝張數×1,000，買進總支出不超過分配金額；分配
+   金額買不起 1 張就回 0、整檔不買，現金不足買滿這一
+   檔也整檔跳過，不部分買進、不買零股湊數。明細照
+   實際整數張數與金額。 */
 function equalWeightShares(targetAmt,price,buyCost){
   if(!(targetAmt>0)||!(price>0)) return 0;
-  return Math.floor(targetAmt/(price*(1+(buyCost||0))));
+  return Math.floor(targetAmt/(price*1000*(1+(buyCost||0)))+1e-9)*1000;
 }
 function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
   /* lite：只回淨值數字序列不建交易紀錄，進出場邏輯與一般
@@ -47175,8 +47224,11 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
        已持有加碼不算新檔（等權重加碼走 addToPosition）。 */ 
     if(!positions[pick.symbol]&&cfg.holdingsCount>0&&
         posCount>=cfg.holdingsCount) return false;
+    /* 等權重帶入的股數一律整張（版次 -34）：向下取整數
+       張×1,000 股，買不起 1 張（0 張）不買；下方現金
+       檢查照舊，錢夠（含成本）才可以買。 */
     var buyShares=(sharesOverride!=null&&sharesOverride>0)
-      ?Math.floor(sharesOverride):entryShares;
+      ?Math.floor(sharesOverride/1000)*1000:entryShares;
     if(!(buyShares>0)) return false;
     var spend=buyShares*price*(1+buyCost);
     var cashBefore=cash;
@@ -47475,7 +47527,9 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
   /* 等權重加碼：續抱檔補到目標金額，成本與進場價加權平均，
      現金檢查同 tryBuy（買進含成本不可超過剩餘現金） */
   function addToPosition(pos,pick,shares,price,dateInt,dateStr){
-    shares=Math.floor(shares||0);
+    /* 等權重加碼也整張（版次 -34）：加碼不足 1 張就不
+       加，現金不足（含成本）照舊不買。 */
+    shares=Math.floor((shares||0)/1000)*1000;
     if(!(shares>0)||!(price>0)) return false;
     var spend=shares*price*(1+buyCost);
     if(cash<spend) return false;
@@ -47681,7 +47735,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         if(!(px>0)) return;
         var want=equalWeightShares(targetAmt,px,buyCost);
         if(!pos){
-          /* 現金不足買滿分配股數（含成本）：整檔跳過，
+          /* 買不起 1 張或現金不足買滿分配張數（含成本）：整檔跳過，
              不縮股把剩餘現金花完（版次 -31） */
           if(want>0) tryBuy(p,px,dateInt,dateStr,
             "等權重買進",want);
@@ -48125,8 +48179,14 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         reason="翻亞當目標價停利";
       if(partialOpenPrice!=null&&positions[sym]&&!pos.partialDone){
         pos.partialDone=true;
-        var pQty=Math.floor(pos.shares*cfg.partialSellPct/100);
-        if(pQty<1) pQty=1;
+        /* 分批停利也賣整數張（版次 -34）：持有整張部位
+           照張數比例向下取整，只持有 1 張時不賣零股、
+           整張續抱；零股部位照舊賣整股。 */
+        var pQty=pos.shares>=1000
+          ?Math.floor(Math.floor(pos.shares/1000)*
+            cfg.partialSellPct/100)*1000
+          :Math.floor(pos.shares*cfg.partialSellPct/100);
+        if(pQty<1&&pos.shares<1000) pQty=1;
         if(pQty>=pos.shares) pQty=pos.shares;
         sellShares(pos,pQty,partialOpenPrice,dateStr,
           "分批停利+"+cfg.partialGainPct+"%",null,dateInt);
@@ -48150,8 +48210,11 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         if(cfg.exitSet.partial&&!pos.partialDone&&
             price>=pos.entryPrice*(1+cfg.partialGainPct/100)){
           pos.partialDone=true;
-          var sellQty=Math.floor(pos.shares*cfg.partialSellPct/100);
-          if(sellQty<1) sellQty=1;
+          var sellQty=pos.shares>=1000
+            ?Math.floor(Math.floor(pos.shares/1000)*
+              cfg.partialSellPct/100)*1000
+            :Math.floor(pos.shares*cfg.partialSellPct/100);
+          if(sellQty<1&&pos.shares<1000) sellQty=1;
           if(sellQty>=pos.shares) sellQty=pos.shares;
           sellShares(pos,sellQty,price,dateStr,
             "分批停利+"+cfg.partialGainPct+"%",null,dateInt);
@@ -51505,7 +51568,7 @@ function backtestMetaHTML(st){
       :'這次回測是舊版成本口徑（寫死買賣成本、滑價重複計算）；持股明細與交易紀錄「持有中」已改依目前參數（'+esc(costText(st.params))+'）計算，重跑回測後淨值與已平倉損益才會全部同口徑')+
     '；起始本金 '+
     fmtNum(meta.capital)+' 元現金池；'+(meta.equalWeight
-      ?'等權重：換股日依排序取前 '+meta.holdingsCount+' 檔平均分配總資產（持股不超過 '+meta.holdingsCount+' 檔）、整數股，續抱調回等權重、未入選全數賣出，先賣後買、買進含成本不可超過剩餘現金。'
+      ?'等權重：換股日依排序取前 '+meta.holdingsCount+' 檔平均分配總資產（持股不超過 '+meta.holdingsCount+' 檔）、整數張（1 張＝1,000 股、買不起 1 張不買），續抱調回等權重、未入選全數賣出，先賣後買、買進含成本不可超過剩餘現金。'
       :isFixedSharesMeta(meta)
       ?'每訊號買 '+fmtNum(meta.entryShares||1000)+' 股（'+(meta.unitMode==="odd"?"零股":"整張 1 張")+'），賣出款回到現金池，總資產漲多大都不放大股數，之後不加碼、不減碼，賣出也是 '+fmtNum(meta.entryShares||1000)+' 股；現金不足買滿 '+fmtNum(meta.entryShares||1000)+' 股的訊號跳過'+(meta.skippedCashBuys?'，這次共跳過 '+fmtNum(meta.skippedCashBuys)+' 次':'，這次沒有跳過')+'。'
       :'舊紀錄已依每筆買進 1,000 股顯示（買入金額＝1,000×買價，淨損益＝（賣價－買價）×1,000－買進／賣出成本）；淨值曲線重跑回測後更新。')+'</li>'+
@@ -52931,9 +52994,9 @@ function executePaperTrade(side,symbol,name,qty,price,source,exceptOrderId){
     var cur=p.positions[symbol];
     var availQty=(cur?cur.qty:0)-reservedShares(symbol,exceptOrderId);
     if(qty>availQty)
-      throw new Error("可賣股數不足：持有 "+fmtNum(cur?cur.qty:0)+" 股"+
-        (reservedShares(symbol,exceptOrderId)>0?"，其中 "+fmtNum(reservedShares(symbol,exceptOrderId))+
-        " 股已被限價賣出委託保留":"")+"，這次要賣 "+fmtNum(qty)+" 股");
+      throw new Error("可賣張數不足：持有 "+fmtLots(cur?cur.qty:0)+
+        (reservedShares(symbol,exceptOrderId)>0?"，其中 "+fmtLots(reservedShares(symbol,exceptOrderId))+
+        "已被限價賣出委託保留":"")+"，這次要賣 "+fmtLots(qty));
     var proceeds=qty*price*(1-paperCosts().sell);
     var avgCost=cur.costTotal/cur.qty;
     fill.pnl=proceeds-avgCost*qty;
@@ -53057,12 +53120,12 @@ function paperAllocCardHTML(){
   var preview="";
   if(ui.paperAlloc.rows){
     var rows=ui.paperAlloc.rows;
-    preview='<div class="alloc-preview"><table><thead><tr><th class="l">股票</th><th>權重</th><th>最新收盤</th><th>買進股數</th><th>估計金額</th></tr></thead><tbody>'+
+    preview='<div class="alloc-preview"><table><thead><tr><th class="l">股票</th><th>權重</th><th>最新收盤</th><th>買進張數</th><th>估計金額</th></tr></thead><tbody>'+
       rows.map(function(r){
         return '<tr><td data-label="股票" class="l"><b>'+esc(r.symbol)+'</b> '+esc(r.name||"")+'</td>'+
           '<td data-label="權重" class="num">'+fmtPct(r.weight,1).replace("+","")+'</td>'+
           '<td data-label="最新收盤" class="num">'+(r.price!=null?fmtNum(r.price,2):"查無")+'</td>'+
-          '<td data-label="買進股數" class="num">'+(r.qty>0?fmtNum(r.qty):"0（略過）")+'</td>'+
+          '<td data-label="買進張數" class="num">'+(r.qty>0?fmtLots(r.qty):"0 張（買不起 1 張，略過）")+'</td>'+
           '<td data-label="估計金額" class="num">'+(r.qty>0?fmtNum(Math.round(r.amount)):"—")+'</td></tr>';
       }).join("")+'</tbody></table></div>'+
       (ui.paperAlloc.note?'<p class="small muted" style="margin:10px 0 0">'+esc(ui.paperAlloc.note)+'</p>':"")+
@@ -53071,7 +53134,7 @@ function paperAllocCardHTML(){
   }
   return '<section class="card paper-card"><h3>策略配置帶入</h3>'+
     '<p class="small muted" style="margin:0">把某支策略的最新持股（回測期末持股或匯入持股）依權重一鍵帶入模擬帳戶，'+
-    '以最新收盤價紙上買進（零股股數、成本已計入）。只買進、不會自動賣出帳戶裡其他持股，也不會真的下單。</p>'+
+    '以最新收盤價紙上買進（整數張、1 張＝1,000 股，買不起 1 張略過，成本已計入）。只買進、不會自動賣出帳戶裡其他持股，也不會真的下單。</p>'+
     (withHoldings.length
       ?'<div class="paper-form-grid">'+
         '<div class="field"><label for="paperAllocStrategy">選擇策略</label><select id="paperAllocStrategy">'+
@@ -53100,12 +53163,12 @@ function paperTablesHTML(){
       body='<div class="card empty" style="border-top:none;border-radius:0 0 16px 16px"><h3>尚無持股</h3>'+
         '<p>用上方手動買賣，或把策略持股一鍵帶入，這裡會顯示市值與未實現損益（最新收盤價估值）。</p></div>';
     else body='<div class="card table-card" style="border-top:none;border-radius:0 0 16px 16px"><table><thead><tr>'+
-      '<th class="row-no">編號</th><th class="l">股票</th><th>股數</th><th>平均成本</th><th>最新收盤</th><th>市值</th><th>未實現損益</th><th>權重</th><th></th></tr></thead><tbody>'+
+      '<th class="row-no">編號</th><th class="l">股票</th><th>張數</th><th>平均成本</th><th>最新收盤</th><th>市值</th><th>未實現損益</th><th>權重</th><th></th></tr></thead><tbody>'+
       v.rows.map(function(r,ri){
         var w=v.mvTotal?r.mv/v.mvTotal:0;
         return '<tr><td class="row-no num" data-label="編號">'+(ri+1)+'</td><td data-label="股票" class="l"><b>'+esc(r.symbol)+'</b> '+esc(r.name||"")+
-          (r.reserved>0?' <span class="small muted">（'+fmtNum(r.reserved)+' 股委託保留）</span>':"")+'</td>'+
-          '<td data-label="股數" class="num">'+fmtNum(r.qty)+'</td>'+
+          (r.reserved>0?' <span class="small muted">（'+fmtLots(r.reserved)+'委託保留）</span>':"")+'</td>'+
+          '<td data-label="張數" class="num">'+fmtLots(r.qty)+'</td>'+
           '<td data-label="平均成本" class="num">'+fmtNum(r.avgCost,2)+'</td>'+
           '<td data-label="最新收盤" class="num">'+(r.price!=null?fmtNum(r.price,2)+
             ' <span class="small muted">'+fmtShortDate(r.priceDate||"")+'</span>':"尚無價格，以成本估值")+'</td>'+
@@ -53120,13 +53183,13 @@ function paperTablesHTML(){
       body='<div class="card empty" style="border-top:none;border-radius:0 0 16px 16px"><h3>尚無委託</h3>'+
         '<p>限價委託會出現在這裡；最新收盤價達到限價時自動以收盤價撮合（紙上模擬），也可以隨時取消。</p></div>';
     else body='<div class="card table-card" style="border-top:none;border-radius:0 0 16px 16px"><table><thead><tr>'+
-      '<th class="row-no">編號</th><th class="l">股票</th><th>方向</th><th>股數</th><th>限價</th><th>狀態</th><th>委託時間</th><th></th></tr></thead><tbody>'+
+      '<th class="row-no">編號</th><th class="l">股票</th><th>方向</th><th>張數</th><th>限價</th><th>狀態</th><th>委託時間</th><th></th></tr></thead><tbody>'+
       p.orders.map(function(o,oi){
         var status=o.status+(o.status==="已成交"?"（"+fmtNum(o.fillPrice,2)+"・"+fmtShortDate(o.fillDate||"")+"）":"")+
           (o.status==="失敗"?"："+esc(o.failReason||""):"");
         return '<tr><td class="row-no num" data-label="編號">'+(oi+1)+'</td><td data-label="股票" class="l"><b>'+esc(o.symbol)+'</b> '+esc(o.name||"")+'</td>'+
           '<td data-label="方向"><span class="side-tag '+o.side+'">'+(o.side==="buy"?"買進":"賣出")+'</span></td>'+
-          '<td data-label="股數" class="num">'+fmtNum(o.qty)+'</td>'+
+          '<td data-label="張數" class="num">'+fmtLots(o.qty)+'</td>'+
           '<td data-label="限價" class="num">'+fmtNum(o.price,2)+'</td>'+
           '<td data-label="狀態" class="l">'+status+'</td>'+
           '<td data-label="委託時間" class="num">'+fmtDateTime(o.ts)+'</td>'+
@@ -53138,11 +53201,11 @@ function paperTablesHTML(){
       body='<div class="card empty" style="border-top:none;border-radius:0 0 16px 16px"><h3>尚無成交紀錄</h3>'+
         '<p>每一筆紙上買賣都會記錄在這裡，賣出時顯示已實現損益（成本已計入）。</p></div>';
     else body='<div class="card table-card" style="border-top:none;border-radius:0 0 16px 16px"><table><thead><tr>'+
-      '<th class="row-no">編號</th><th class="l">股票</th><th>方向</th><th>股數</th><th>成交價</th><th>金額</th><th>已實現損益</th><th>來源</th><th>時間</th></tr></thead><tbody>'+
+      '<th class="row-no">編號</th><th class="l">股票</th><th>方向</th><th>張數</th><th>成交價</th><th>金額</th><th>已實現損益</th><th>來源</th><th>時間</th></tr></thead><tbody>'+
       p.fills.map(function(fl,fi){
         return '<tr><td class="row-no num" data-label="編號">'+(fi+1)+'</td><td data-label="股票" class="l"><b>'+esc(fl.symbol)+'</b> '+esc(fl.name||"")+'</td>'+
           '<td data-label="方向"><span class="side-tag '+fl.side+'">'+(fl.side==="buy"?"買進":"賣出")+'</span></td>'+
-          '<td data-label="股數" class="num">'+fmtNum(fl.qty)+'</td>'+
+          '<td data-label="張數" class="num">'+fmtLots(fl.qty)+'</td>'+
           '<td data-label="成交價" class="num">'+fmtNum(fl.price,2)+'</td>'+
           '<td data-label="金額" class="num">'+fmtNum(Math.round(fl.amount||0))+'</td>'+
           '<td data-label="已實現損益" class="num '+cls(fl.pnl)+'">'+(fl.pnl!=null?fmtNum(Math.round(fl.pnl)):"—")+'</td>'+
@@ -53226,7 +53289,7 @@ function bindPaper(){
       var pos=loadPaper().positions[code];
       ui.paperForm.side="sell"; ui.paperForm.symbol=code; ui.paperForm.name=paperName(code);
       ui.paperForm.qty=String(pos?pos.qty:0); ui.paperForm.type="market";
-      paperSetMsg("已帶入賣出 "+code+" "+paperName(code)+" 全部 "+fmtNum(pos?pos.qty:0)+" 股，確認後按「賣出（紙上）」。","");
+      paperSetMsg("已帶入賣出 "+code+" "+paperName(code)+" 全部 "+fmtLots(pos?pos.qty:0)+"，確認後按「賣出（紙上）」。","");
       renderContent(); window.scrollTo(0,0);
     });
   });
@@ -53281,7 +53344,7 @@ function bindPaper(){
         var fill=executePaperTrade(f.side,resolved.symbol,resolved.name,q,info.price,
           "手動市價（"+info.date+" 收盤）");
         paperSetMsg("已成交（紙上）："+(f.side==="buy"?"買進":"賣出")+" "+fill.symbol+" "+fill.name+" "+
-          fmtNum(fill.qty)+" 股 × "+fmtNum(fill.price,2)+"（"+info.date+" 收盤價，非即時價），金額約 "+
+          fmtLots(fill.qty)+" × "+fmtNum(fill.price,2)+"（"+info.date+" 收盤價，非即時價），金額約 "+
           fmtNum(Math.round(fill.amount))+" 元（成本已計入）"+
           (fill.pnl!=null?"，已實現損益 "+fmtNum(Math.round(fill.pnl))+" 元":"")+"。","ok");
         ui.paperTab="fills";
@@ -53314,7 +53377,7 @@ function bindPaper(){
       var totalMv=mvs.reduce(function(a,x){ return a+x.mv; },0);
       var rows=mvs.map(function(x){
         var weight=totalMv?x.mv/totalMv:0;
-        var qty=x.price?Math.floor(budget*weight/(x.price*(1+paperCosts().buy))):0;
+        var qty=x.price?Math.floor(budget*weight/(x.price*1000*(1+paperCosts().buy))+1e-9)*1000:0; /* 配置帶入也整張（版次 -34）：買不起 1 張就 0、略過 */
         return {symbol:x.h.symbol,name:x.h.name||paperName(x.h.symbol),weight:weight,
           price:x.price,qty:qty,amount:qty*(x.price||0)*(1+paperCosts().buy)};
       });
@@ -53324,7 +53387,7 @@ function bindPaper(){
         fmtNum(Math.round(budget))+" 元）依「"+st.name+"」持股權重買進，估計需 "+
         fmtNum(Math.round(need))+" 元，可用現金 "+fmtNum(Math.round(v.available))+" 元"+
         (need>v.available?"，現金不足的部分會在確認時逐檔跳過並回報":"")+
-        "。查無最新收盤價或股數算出 0 的會略過。";
+        "。查無最新收盤價或買不起 1 張的會略過。";
       paperSetMsg("","");
       renderContent();
     });
@@ -53337,10 +53400,10 @@ function bindPaper(){
   if(allocConfirm) allocConfirm.addEventListener("click",function(){
     var rows=ui.paperAlloc.rows||[], done=[], skipped=[];
     rows.forEach(function(r){
-      if(!(r.qty>0)||r.price==null){ skipped.push(r.symbol+"（無價格或股數 0）"); return; }
+      if(!(r.qty>0)||r.price==null){ skipped.push(r.symbol+"（無價格或買不起 1 張）"); return; }
       try{
         executePaperTrade("buy",r.symbol,r.name,r.qty,r.price,"策略配置帶入");
-        done.push(r.symbol+" "+fmtNum(r.qty)+" 股");
+        done.push(r.symbol+" "+fmtLots(r.qty));
       }catch(e){ skipped.push(r.symbol+"（"+e.message+"）"); }
     });
     ui.paperAlloc.rows=null; ui.paperAlloc.note="";
@@ -54023,7 +54086,7 @@ fmtNum(Math.round(v.mvTotal))+" 元，已實現 "+fmtNum(Math.round(v.realized))
 " 元，未實現 "+fmtNum(Math.round(v.unrealized))+" 元。"];
 if(v.rows.length){
 lines.push("持股："+v.rows.map(function(r){
-return r.symbol+" "+r.name+" "+fmtNum(r.qty)+" 股，成本 "+fmtNum(r.avgCost,2)+
+return r.symbol+" "+r.name+" "+fmtLots(r.qty)+"，成本 "+fmtNum(r.avgCost,2)+
 (r.price!=null?"，最新收盤 "+fmtNum(r.price,2)+"（"+r.priceDate+"），損益 "+
 fmtNum(Math.round(r.pnl))+" 元（"+fmtPct(r.pnlPct)+"）":"，尚無最新收盤價（以成本估值）");
 }).join("；")+"。");
@@ -54076,7 +54139,7 @@ rowsHTML([["總資產",fmtNum(Math.round(v.total))+" 元"],
 ["持股市值",fmtNum(Math.round(v.mvTotal))+" 元（"+v.rows.length+" 檔）"],
 ["已實現／未實現",fmtNum(Math.round(v.realized))+"／"+fmtNum(Math.round(v.unrealized))+" 元"]]);
 if(v.rows.length) html+=v.rows.map(function(r){
-return '<div class="brief-row"><span>'+esc(r.symbol)+" "+esc(r.name)+" "+fmtNum(r.qty)+" 股</span>"+
+return '<div class="brief-row"><span>'+esc(r.symbol)+" "+esc(r.name)+" "+fmtLots(r.qty)+"</span>"+
 '<b class="num '+cls(r.pnl)+'">'+(r.price!=null?fmtNum(Math.round(r.pnl))+" 元（"+fmtPct(r.pnlPct)+"）":"尚無收盤價")+'</b></div>';
 }).join("");
 else html+='<p>目前沒有持股。切到下方「模擬帳戶」就能手動買賣或帶入策略持股。</p>';
@@ -54370,6 +54433,9 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+  ["股數換算成張數：整數張、買不起 1 張不買（版次 2026.12.24-34）","2026年12月24日",[
+    "King 指定：股數換算成張數，張數是整數、不可以有小數位，買不起一張就不要買，錢夠才可以買，1,000 股等於 1 張。先找全部要改的地方算清、一次補齊：共 10 處。一、等權重分配改整數張：張數＝分配金額（含買進成本）÷（股價×1,000）向下取整，股數＝張數×1,000，分配金額買不起 1 張整檔不買。二、買進入口防呆：等權重帶入股數一律向下取整數張，0 張不買，現金檢查照舊、錢夠（含成本）才買、未賣出持股不算可用資金。三、等權重加碼也整張，加碼不足 1 張不加；減碼照目標整數張賣。四、分批停利賣整數張，只持有 1 張時不賣零股、整張續抱。五、模擬帳戶策略配置帶入改整數張，買不起 1 張略過並明說。六、顯示換算張數：持股明細與提示、持股地圖提示、分享文字、交易紀錄買進與持有中、股票抽屜、換股紀錄、回測期末持股共 13 處改寫「目前持有 X 張」；舊紀錄／匯入持股有零頭的寫「X 張又 Y 股」、不足 1 張寫「Y 股（不足 1 張）」，不四捨五入騙人，金額照實際股數算。七、模擬帳戶持股／委託／成交表與總管持股改張數顯示。八、說明文字同步：買賣單位設定卡、策略說明、參數說明、程式產生、引擎定義、報告說明與分批停利說明都寫明整數張、買不起 1 張不買。九、合成測試：截圖合勤控 55.9 元分配約 6,420 萬換算整數張、買不起 1 張不買、現金剛好夠買 1 張才買、差一點不買、零頭顯示張又股。十、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 -34。固定股數整張照舊每訊號 1 張；零股設定是 King 之前定的可切換選項、這次沒說拿掉，維持不動，改回固定股數並選零股時才用零股。",
+    "其他地方不動，先給 King 看、未推 GitHub。舊回測紀錄股數不會自己變整張，要重跑回測才換新口徑；King 本機真資料待本機確認。"]],
   ["持股即時價查修：全部策略持股都訂閱，不停 12/23 收盤（版次 2026.12.24-33）","2026年12月24日",[
     "King 回報：盤中都有連富邦 API，持股價格卻停 12/23 收盤沒接即時。查明根源：即時訂閱清單只含目前策略＋全部實際策略持股，盤中沒開過的那支策略（12/23 進場精誠／創泓科技／中磊／合勤控那支）持股從沒訂閱、沒收到 12/24 報價，晚上打開只能停在資料庫 12/23 收盤，進場價與收盤價相同、收益只扣成本。先把全部要改的地方找出來算清、一次補齊：共 8 處。一、訂閱清單改全部策略持股都訂閱（目前策略優先、實際策略次之、其他策略接著、0050、抽屜這檔、手機要求清單，上限 200 檔），盤中連一次每一支策略持股都收到即時價並保存，收盤後打開照樣是今天最後報價。二、訂閱分批送（每 50 檔一批），橋接單次上限同步放寬到 300，不再被橋接默默截掉後面的檔、網頁還記成已訂閱。三、FinMind 抓到前一交易日收盤不再整包覆蓋盤中即時價。四、開頁載入保存報價改逐檔合併，不蓋剛收到的即時價。五、狀態列與手機轉送缺檔只看目前＋實際策略，不拿其他策略沒成交的檔洗版；快照照樣含全部策略即時價。六、連 API 教學文字同步寫明全部策略持股都訂閱。七、合成測試重現截圖情境驗證。八、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 -33。",
     "其他地方不動，先給 King 看、未推 GitHub。King 本機盤中真連富邦待本機確認：連上後全部策略持股都應更新到今天，收盤後打開停在今天最後報價、不退回前一交易日。"]],
