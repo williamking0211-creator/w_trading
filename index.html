@@ -2861,7 +2861,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-06（修單利尋優全跳過沒有完整年度：輕量版賣出也累計已實現損益與月份，突破20日高點每週換股這類有交易的組照常跑出單利平均；已試記憶換格重跑。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-06">2026.12.25-06</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-07（滿一年不用年化只顯示已實現損益；報告321%對帳、單利平均26%每年重置不同口徑、複利卡補累計期間公式對帳。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-07">2026.12.25-07</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2893,7 +2893,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-06（修單利尋優全跳過沒有完整年度：輕量版賣出也累計已實現損益與月份，突破20日高點每週換股這類有交易的組照常跑出單利平均；已試記憶換格重跑。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-06">2026.12.25-06</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-07（滿一年不用年化只顯示已實現損益；報告321%對帳、單利平均26%每年重置不同口徑、複利卡補累計期間公式對帳。其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-07">2026.12.25-07</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -5232,10 +5232,18 @@ function metricsPeriodText(m){
   return metricsShort(m)?fmtNum(metricsDays(m))+" 天"
     :"約 "+m.years.toFixed(1)+" 年";
 }
+/* 年化顯示（King 2026-12-25 版次 -07 定版）：期間
+   滿一年不用年化、只顯示已實現損益（12 年還寫
+   換算年化怪）；不到一年才下面列換算年化，明說是
+   短期間累計換算放大。尋優挑組用的年化是另一回事、
+   照舊顯示。年化數字仍在內部算（排序／門檻用）。 */
+function metricsAnnWord(m){
+  return (m&&m.years>=1)?"年化":"換算年化";
+}
 function metricsAnnLabel(m){
   if(m&&m.sameDay) return "已實現累計（當天）";
   if(m&&m.shortCum) return "已實現累計（未滿 7 天）";
-  return "換算年化（已實現）";
+  return metricsAnnWord(m)+"（已實現）";
 }
 /* 全部只已實現、上下顯示（King 2026-12-25 版次
    2026.12.25-05）：上面已實現損益（已平倉合計金額與
@@ -5349,13 +5357,15 @@ function metricsMainDisplay(m,longLabel,isBench){
   var noConv=!!(m.sameDay||m.shortCum);
   return {value:m.total,
     label:isBench?"同期累計":"已實現損益",
-    conv:noConv?null:m.cagr,
+    conv:(noConv||m.years>=1)?null:m.cagr,
+    annWord:metricsAnnWord(m),
+    years:m.years,
     gain:(m.realizedGain!=null?m.realizedGain:null),
     short:true};
 }
-function convSmallHTML(conv){
+function convSmallHTML(conv,word){
   return conv==null?"":'<span class="conv-small conv-below num '+
-    cls(conv)+'">換算年化 '+fmtPct(conv)+'</span>';
+    cls(conv)+'">'+(word||"換算年化")+' '+fmtPct(conv)+'</span>';
 }
 /* 策略卡同口徑上下顯示：上已實現損益累計 %、
    下換算年化；當天／即時未滿 7 天只列已實現累計、
@@ -5853,7 +5863,7 @@ function renderSidebar(){
       fmtFullDate(mAnn.endDate)+"（"+metricsPeriodText(mAnn)+
       "），已實現損益 "+
       (mAnn.realizedGain!=null?fmtSignedMoney(mAnn.realizedGain)+" 元 ":"")+
-      fmtPct(mAnn.total)+"，換算年化 "+fmtPct(ann)+
+      fmtPct(mAnn.total)+(mAnn.years>=1?"":"，換算年化 "+fmtPct(ann))+
       "；不含持有中未實現，賣出才算"):"";
     return '<button type="button" class="strategy-item'+(st.id===state.activeId?" on":"")+'" data-strategy="'+st.id+'" data-search="'+esc(strategySearchText(st))+'"'+
       (annTip?' title="'+esc(annTip)+'"':"")+'>'+
@@ -5867,7 +5877,7 @@ function renderSidebar(){
       (disp?disp.label+"・"+metricsPeriodText(mAnn)+
         (disp.gain!=null?"・"+fmtSignedMoney(disp.gain)+" 元":"")
         :"已實現損益")+'</span>'+
-      (disp?convSmallHTML(disp.conv):"")+'</span>'+
+      (disp?convSmallHTML(disp.conv,disp.annWord):"")+'</span>'+
     '</button>';
   }).join("")+
   '<div class="strategy-search-empty" id="strategySearchEmpty" style="display:none">沒有符合關鍵字的策略，換個字或清空搜尋看看。</div>'+
@@ -5924,7 +5934,7 @@ function renderSidebar(){
         cls(disp?disp.value:null)+' num">'+
         (disp?fmtPct(disp.value):"—")+'</b>'+
         '</span><span>'+annLabel+'</span>'+
-        (disp?convSmallHTML(disp.conv):"")+'</span>'+
+        (disp?convSmallHTML(disp.conv,disp.annWord):"")+'</span>'+
         '<span class="ms-spark">'+sparkline(st)+'</span></span>'+
         '<span class="ms-sub">'+esc(riskLine)+'</span>'+
         '<span class="ms-foot"><span class="ms-src">台股・持股 '+holdN+' 檔</span>'+
@@ -6136,7 +6146,7 @@ function pickItemHTML(attrs,name,desc,conds,params,annM){
         '<span class="pann-label">已實現損益・'+
         metricsPeriodText(annM)+
         (disp.gain!=null?"・"+fmtSignedMoney(disp.gain)+" 元":"")+
-        '</span>'+convSmallHTML(disp.conv)+'</span>':"")+
+        '</span>'+convSmallHTML(disp.conv,disp.annWord)+'</span>':"")+
       '<span class="pick-copy">複製</span></span></button>';
 }
 function newStrategyExamplesHTML(){
@@ -6419,7 +6429,7 @@ function heroUnseenSeg(st,m){
     tradingDays:rows.length-1-baseIdx,
     calDays:Math.round((parseDate(last.date)-
       parseDate(base.date))/86400000),
-    cum:segCum, gain:segGain, conv:segConv,
+    cum:segCum, gain:segGain, conv:segConv, years:segM.years,
     benchCum:benchCum, maxDD:segDD,
     research:research };
 }
@@ -6640,7 +6650,7 @@ function heroHTML(st,m){
       '</div><div class="big2 '+
       ((rmDisp?rmDisp.value:rm.cagr)<0?"down":"up")+' num">'+
       bigNum(rmDisp?rmDisp.value:rm.cagr)+
-      (rmDisp?convSmallHTML(rmDisp.conv):"")+
+      (rmDisp?convSmallHTML(rmDisp.conv,rmDisp.annWord):"")+
       '</div><div class="hero-sub"><span>- - - '+
       (rDiff!=null?diffText(rDiff)
         :"0050 同期無法計算（基準資料未對齊）")+'</span>'+
@@ -6650,7 +6660,7 @@ function heroHTML(st,m){
       (seg.gain!=null?" "+fmtSignedMoney(seg.gain)+" 元":"")+' '+
       fmtFullDate(seg.baseDate)+' 收盤 → '+fmtFullDate(seg.endDate)+
       '</div><div class="big2 '+(seg.cum<0?"down":"up")+' num">'+
-      bigNum(seg.cum)+convSmallHTML(seg.conv)+
+      bigNum(seg.cum)+convSmallHTML(seg.years>=1?null:seg.conv,"換算年化")+
       '</div><div class="hero-sub"><span>- - - '+
       (sDiff!=null?diffText(sDiff)
         :"0050 同期累計無法計算（基準即時價未收到）")+'</span>'+
@@ -6663,7 +6673,7 @@ function heroHTML(st,m){
       '</div><div class="big2 '+
       ((disp?disp.value:m.cagr)<0?"down":"up")+' num">'+
       bigNum(disp?disp.value:m.cagr)+
-      (disp?convSmallHTML(disp.conv):"")+
+      (disp?convSmallHTML(disp.conv,disp.annWord):"")+
       '</div><div class="hero-sub"><span>- - - '+
       (diff!=null?diffText(diff)
         :(m.live?"0050 同期無法計算（基準即時價未收到）"
@@ -6673,7 +6683,7 @@ function heroHTML(st,m){
       ' '+rangeLabel+'</div>'+
       (benchDisp
         ?'<div class="big2 '+(benchDisp.value<0?"down":"up")+' num">'+
-          bigNum(benchDisp.value)+convSmallHTML(benchDisp.conv)+
+          bigNum(benchDisp.value)+convSmallHTML(benchDisp.conv,benchDisp.annWord)+
           '</div>'
         :'<div class="big2 na">無法計算</div>'+
           '<div class="hero-sub"><span>'+
@@ -6684,7 +6694,8 @@ function heroHTML(st,m){
       :m.shortCum?'才 '+fmtNum(days)+' 天，還看不出好壞。'
       :m.yearsList.length>=2
         ?m.yearsList.length+' 個曆年中有 '+m.upYears+' 年上漲。'
-        :"上面已實現損益、下面換算年化，不含持有中未實現。";
+        :(m.years>=1?"只顯示已實現損益，不含持有中未實現。"
+          :"上面已實現損益、下面換算年化，不含持有中未實現。");
   }
   /* 拖曳讀值一行：日期＋策略累計＋0050 累計＋策略回跌
      （King 2026-12-22「這裡要把策略回跌的%寫出來」）。回跌
@@ -6741,13 +6752,15 @@ function heroHTML(st,m){
   var yearNote=(ui.yearSel&&rByYear[ui.yearSel]!=null)?
     ' '+ui.yearSel+' 年已實現報酬 <b class="'+cls(rByYear[ui.yearSel])+'">'+
     fmtPct(rByYear[ui.yearSel])+'</b>。':"";
-  var how='上面已實現損益、下面換算年化，全部只算已平倉、'+
+  var how=(m.years>=1?'只顯示已實現損益、不用年化，全部只算已平倉、'
+    :'上面已實現損益、下面換算年化，全部只算已平倉、')+
     '不含手上持有中未實現，賣出才算進已實現。紅線是已實現損益'+
     '累計走勢（賣出日才跳一階），灰虛線是 0050 同期價格累計，'+
     '拖曳曲線看任一天已實現累計、0050 累計與策略回跌（回跌照'+
     '淨值離此前高點多遠，創新高當天回跌 0.0%，與下方綠色回撤'+
-    '帶同一口徑；回撤是風險統計，不算進損益）。換算年化＝'+
-    '（1＋已實現累計）^(1／年數)−1，年數以實際天數÷365.25 計；'+
+    '帶同一口徑；回撤是風險統計，不算進損益）。'+
+    (m.years>=1?'這段已滿一年，只看已實現損益累計，不再列年化。'
+      :'換算年化＝（1＋已實現累計）^(1／年數)−1，年數以實際天數÷365.25 計；')+
     '比 0050 多／少幾 個百分點就是已實現累計與 0050 同期累計相減。'+
     (m.benchTotal!=null?'0050 同期累計 '+fmtPct(m.benchTotal)+'。'
       :'0050 同期無法計算'+(m.live
@@ -6760,9 +6773,17 @@ function heroHTML(st,m){
     '這段 '+fmtNum(days)+' 天，已實現損益 '+
       (m.realizedGain!=null?fmtSignedMoney(m.realizedGain)+' 元（':'')+
       fmtPct(m.total)+(m.realizedGain!=null?'）':'')+
-      '，換算年化＝（1＋已實現累計 '+
-      fmtPct(m.total)+'）^(365.25÷'+fmtNum(days)+')−1＝'+
-      fmtPct(m.cagr)+'，期間越短放大越多，不代表一年真的會賺這麼多。')+
+      (m.years>=1?'。這段已滿一年，只顯示已實現損益、不用年化。'
+        :'，換算年化＝（1＋已實現累計 '+
+         fmtPct(m.total)+'）^(365.25÷'+fmtNum(days)+')−1＝'+
+         fmtPct(m.cagr)+'，期間越短放大越多，不代表一年真的會賺這麼多。'))+
+    (function(){ var fa=(typeof appliedFreshAvgOf==="function")
+        ?appliedFreshAvgOf(st):null;
+      return (fa!=null&&isFinite(fa))
+        ?'逐年單利平均 '+fmtPct(fa)+' 是每年重置 '+
+         yearlyWanLabel(st.params&&st.params.yearlyCapital)+
+         '、只算完整年度的算術平均；上面已實現損益是資金連續滾存的複利結果，分母隨獲利變大、每訊號固定股數不放大，兩者不同口徑、本來就不會一樣，不可拿單利平均跟已實現累計比。'
+        :""; })()+
     '下方綠色是回撤（離前高多遠，最深點有標數字），年度色條是'+
     '該年已實現報酬，紅正綠負，點色塊看該年已實現報酬。';
   return '<div class="hero'+(neg?" neg":"")+'">'+
@@ -6771,7 +6792,7 @@ function heroHTML(st,m){
       (disp&&disp.gain!=null?fmtSignedMoney(disp.gain)+" 元 ":"")+
       fmtPct(m.total)+
       (disp&&disp.conv!=null
-        ?"・換算年化 "+fmtPct(disp.conv):"")+
+        ?"・"+disp.annWord+" "+fmtPct(disp.conv):"")+
       '</span>'+
       '<span class="range num">'+esc(rangeLabel)+
       ""+
@@ -6836,18 +6857,18 @@ function checkupHTML(st,m){
       " 筆未實現不計入，賣出才算已實現"):"";
     rows=[
       ["earn","賺多少？",
-        "已實現損益 "+(m.realizedGain!=null?fmtSignedMoney(m.realizedGain)+" 元 ":"")+fmtPct(m.total)+"，換算年化 "+fmtPct(m.cagr)+(alpha!=null?"，超額換算年化 "+fmtPct(alpha):""),
+        "已實現損益 "+(m.realizedGain!=null?fmtSignedMoney(m.realizedGain)+" 元 ":"")+fmtPct(m.total)+(m.years>=1?"":"，換算年化 "+fmtPct(m.cagr)+(alpha!=null?"，超額換算年化 "+fmtPct(alpha):"")),
         m.shortCum?"ok":(m.cagr>=0.15?"good":(m.cagr>=0.05?"ok":"warn")),
         "期間 "+fmtShortDate(m.startDate)+" 至 "+fmtShortDate(m.endDate)+"（"+metricsPeriodText(m)+"），上面已實現損益 "+
         (m.realizedGain!=null?fmtSignedMoney(m.realizedGain)+" 元 ":"")+fmtPct(m.total)+
-        "，下面換算年化 "+fmtPct(m.cagr)+"；不含持有中未實現，賣出才算"+
+        (m.years>=1?"，滿一年只顯示已實現損益、不用年化":"，下面換算年化 "+fmtPct(m.cagr))+"；不含持有中未實現，賣出才算"+
         (m.benchTotal!=null?"，同期"+(st.benchName||"大盤")+"累計 "+fmtPct(m.benchTotal)
           :(m.live?"，同期"+(st.benchName||"大盤")+"累計無法計算（基準即時價未收到或期間未對齊，不顯示假 0%）"
             :"（未匯入大盤序列）"))+"。"+
         '<div class="kv"><div><span>已實現損益</span><b class="'+cls(m.total)+'">'+
         (m.realizedGain!=null?fmtSignedMoney(m.realizedGain)+" 元 ":"")+fmtPct(m.total)+'</b></div>'+
-        '<div><span>換算年化</span><b class="'+cls(m.cagr)+'">'+fmtPct(m.cagr)+'</b></div>'+
-        (alpha!=null?'<div><span>超額換算年化</span><b class="'+cls(alpha)+'">'+fmtPct(alpha)+'</b></div>':"")+"</div>"],
+        (m.years>=1?"":'<div><span>換算年化</span><b class="'+cls(m.cagr)+'">'+fmtPct(m.cagr)+'</b></div>')+
+        (alpha!=null&&m.years<1?'<div><span>超額換算年化</span><b class="'+cls(alpha)+'">'+fmtPct(alpha)+'</b></div>':"")+"</div>"],
       ["fall","跌多深？",
         "最大回撤 "+fmtPct(m.maxDD)+(m.recoverDays!=null?"，約 "+Math.round(m.recoverDays/30.4)+" 個月回到前高":"，尚未回到前高"),
         m.maxDD>=-0.15?"good":(m.maxDD>=-0.30?"ok":"warn"),
@@ -6905,11 +6926,11 @@ function checkupHTML(st,m){
     '</div>';
   }).join("");
   var verdict=m?('<p style="margin:0;padding:16px 20px 4px;line-height:1.8"><b>總評：</b>'+
-    (counts.warn===0?"五項體檢沒有紅燈，"+"換算年化（已實現） "+fmtPct(m.cagr)+"、最大回撤 "+fmtPct(m.maxDD)+
+    (counts.warn===0?"五項體檢沒有紅燈，"+(m.years>=1?"已實現損益 "+fmtPct(m.total):metricsAnnLabel(m)+" "+fmtPct(m.cagr))+"、最大回撤 "+fmtPct(m.maxDD)+
       "，可以往下看蒙地卡羅與每月交易損益確認最糟情況抱不抱得住。"
-      :counts.warn<=2?"有 "+counts.warn+" 項要留意（見下方標示），"+"換算年化（已實現） "+fmtPct(m.cagr)+
+      :counts.warn<=2?"有 "+counts.warn+" 項要留意（見下方標示），"+(m.years>=1?"已實現損益 "+fmtPct(m.total):metricsAnnLabel(m)+" "+fmtPct(m.cagr))+
       "、最大回撤 "+fmtPct(m.maxDD)+"，先確認留意項目能不能接受再定稿。"
-      :"多項體檢亮紅燈，"+"換算年化（已實現） "+fmtPct(m.cagr)+"、最大回撤 "+fmtPct(m.maxDD)+
+      :"多項體檢亮紅燈，"+(m.years>=1?"已實現損益 "+fmtPct(m.total):metricsAnnLabel(m)+" "+fmtPct(m.cagr))+"、最大回撤 "+fmtPct(m.maxDD)+
       "，建議回到 AI 研究調整條件或用自動優化比較變體，不要直接定稿。")+'</p>'):"";
   return '<section class="block"><div class="block-head"><h2>策略體檢</h2><span class="note">'+summary+'</span></div>'+
     '<div class="card">'+verdict+body+'</div></section>';
@@ -7631,7 +7652,7 @@ function monthlyConcentrationNote(amts,meta){
   var closedGain=amts.total.gain;
   var totalIncl=closedGain+openPnl;
   if(Math.abs(openPnl)<Math.abs(totalIncl)*0.5) return takeWarn;
-  var txt=(takeWarn?'':'全部只已實現：上方已實現損益與換算年化、每月損益都只算已平倉。')+
+  var txt=(takeWarn?'':'全部只已實現：上方已實現損益、每月損益都只算已平倉。')+
     '已平倉合計 '+fmtSignedMoney(closedGain)+
     ' 元（'+fmtNum(amts.total.closed)+' 筆，每月加總就是這個數字）；'+
     '持有中 '+fmtNum(openN)+' 檔未實現不計入，賣出時才算進賣出月份。'+
@@ -8257,7 +8278,7 @@ function monthlyHTML(st,m){
     :"期間 "+fmtFullDate(m.startDate)+" – "+
       fmtFullDate(m.endDate)+"（"+metricsPeriodText(m)+
       "）：上面已實現損益 "+fmtPct(t.ret)+
-      "、下面換算年化，與策略卡／報告大卡同一數字；"+
+      (m.years>=1?"，滿一年只顯示已實現損益、不用年化":"、下面換算年化")+"，與策略卡／報告大卡同一數字；"+
       "不含持有中未實現，賣出才算")
     :"不含持有中未實現";
   var total;
@@ -8297,11 +8318,12 @@ function monthlyHTML(st,m){
         fmtPct(t.ret)+'</b>・起始本金 '+
         fmtNum(Math.round(amts.capital))+
         ' 元連續滾存（主回測明細）</div>'+
-        '<div class="sub">複利已平倉'+
-        (m?metricsAnnLabel(m):"年化報酬")+' <b class="num '+
-        cls(tradeAnn)+'">'+
-        (tradeAnn==null?"無法計算":fmtPct(tradeAnn))+
-        '</b>・'+closedAnnNote+
+        '<div class="sub">'+
+        ((m&&m.years>=1)?closedAnnNote
+        :'複利已平倉'+(m?metricsAnnLabel(m):"年化報酬")+
+         ' <b class="num '+cls(tradeAnn)+'">'+
+         (tradeAnn==null?"無法計算":fmtPct(tradeAnn))+
+         '</b>・'+closedAnnNote)+
         (compHeatNote?'・'+compHeatNote:"")+'</div>'+
       '</div>'+
       '</div>'+
@@ -8320,9 +8342,12 @@ function monthlyHTML(st,m){
       '<div class="md-item"><div class="k">已平倉損益率</div><div class="v num '+cls(t.ret)+'">'+fmtPct(t.ret)+'</div></div>'+
       '<div class="md-item"><div class="k">筆數</div><div class="v num">'+fmtNum(t.count)+' 筆</div>'+
         '<div class="sub">已平倉 '+fmtNum(t.closed)+' 筆・持有中 '+fmtNum(amts.openCount)+' 檔未實現不計入</div></div>'+
-      '<div class="md-item"><div class="k">已平倉'+(m?metricsAnnLabel(m):"年化報酬")+'</div><div class="v num '+cls(tradeAnn)+'">'+
-        (tradeAnn==null?"無法計算":fmtPct(tradeAnn))+'</div>'+
-        '<div class="sub">'+closedAnnNote+'</div></div>'+
+      ((m&&m.years>=1)
+        ?'<div class="md-item"><div class="k">已實現損益</div>'+
+         '<div class="sub">'+closedAnnNote+'</div></div>'
+        :'<div class="md-item"><div class="k">已平倉'+(m?metricsAnnLabel(m):"年化報酬")+'</div><div class="v num '+cls(tradeAnn)+'">'+
+         (tradeAnn==null?"無法計算":fmtPct(tradeAnn))+'</div>'+
+         '<div class="sub">'+closedAnnNote+'</div></div>')+
       '<div class="md-item"><div class="k">起始本金（複利滾存）</div><div class="v num">'+fmtNum(Math.round(amts.capital))+' 元</div>'+
         '<div class="sub">賣出款回現金池再投入，每年不重置、不用單利</div></div>'+
     '</div>';
@@ -16002,7 +16027,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.25-06";
+var APP_VERSION="2026.12.25-07";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -17022,7 +17047,7 @@ return '<div class="hm-asset-item"><div class="hm-asset-label">已實現損益</
 '<div class="hm-asset-num num '+cls(rm.realizedGain)+'">'+
 fmtSignedMoney(rm.realizedGain)+'<span class="hm-asset-unit">元</span> '+
 '<span class="hm-asset-pct">（'+fmtPct(rm.total,2)+'）</span></div>'+
-'<div class="hm-asset-note">換算年化 '+fmtPct(rm.cagr)+'・不含持有中未實現</div>'+
+'<div class="hm-asset-note">'+(rm.years>=1?"":'換算年化 '+fmtPct(rm.cagr)+'・')+'不含持有中未實現</div>'+
 '</div>';
 })()+
 '</div>';
@@ -17032,7 +17057,7 @@ ui._holdShareText=""+title+"\n"+
 (function(){var rm=selectionMetricsOf(st);
 return (rm&&rm.realizedGain!=null)?"・已實現損益 "+
 fmtSignedMoney(rm.realizedGain)+" 元（"+fmtPct(rm.total,2)+
-"）・換算年化 "+fmtPct(rm.cagr)+"・不含持有中未實現":"";})()+"\n"+
+"）"+(rm.years>=1?"":"・換算年化 "+fmtPct(rm.cagr))+"・不含持有中未實現":"";})()+"\n"+
 bigLabel+" "+(weighted!=null?fmtPct(weighted,2):"—")+"\n"+
 sentence.replace(/&amp;/g,"&")+"\n"+
 rows.slice().sort(function(a,b){return b.weight-a.weight;})
@@ -29366,6 +29391,85 @@ function liveSubscribeAllSyntheticTest(){
 }
 window.__wproLiveSubscribeAllTest=liveSubscribeAllSyntheticTest;
 
+
+/* 合成測試（King 2026-12-25 版次 2026.12.25-07
+   滿一年年化＋對帳）：重現截圖——2015/1/8 至
+   2026/12/23、已實現 +3,210,215 元＝+321.0%，
+   滿一年不用年化、只顯示已實現損益 +321.0%，
+   0050 只顯示同期累計 +423.6%；23 天照舊換算年化
+   +7.4%；複利對帳卡寫累計、期間、公式與單利
+   平均每年重置不同口徑，舊紀錄明說重按。 */
+function annualWordReconSyntheticTest(){
+  var st={id:"t-ann07",name:"合成12年",isActual:false,
+    source:"合成",trades:[],holdings:[],updatedAt:0,
+    equity:[{date:"2015-01-08",value:1000000,bench:100},
+      {date:"2026-12-23",value:4210215,bench:523.6}],
+    params:Object.assign(defaultParams(),
+      {capital:1000000,yearlyCapital:1000000}),
+    research:{conditions:[],chat:[]},
+    backtestMeta:{capital:1000000,
+      periodStart:"2015-01-08",periodEnd:"2026-12-23",
+      tradesTotal:4,tradesStored:4,
+      yearlyMillion:{capital:1000000,mode:"both",rows:[
+        {year:2025,full:true,
+         monthsClosed:{fresh:[0,0,0,0,0,0,0,0,0,0,0,260000],
+           comp:[0,0,0,0,0,0,0,0,0,0,0,260000]}}]},
+      monthlyAgg:{v:2,capital:1000000,
+        monthsList:["2026-12"],
+        closedByKey:{"2026-12":{gain:3210215,count:4,missing:0}},
+        closedCount:4,tradesTotal:4}}};
+  var m=applyRealizedMetrics(st,computeMetrics(st.equity));
+  var disp=metricsMainDisplay(m,"年化");
+  var hero=heroHTML(st,m);
+  var check=checkupHTML(st,m);
+  var short=realizedOnlySt();
+  var sm=applyRealizedMetrics(short,computeMetrics(short.equity));
+  var sdisp=metricsMainDisplay(sm,"年化");
+  var recon=compoundReconText({freshAvg:0.26,
+    compoundCagr:0.127,compoundTotal:3.210215,
+    compoundGain:3210215,periodStart:"2015-01-08",
+    periodEnd:"2026-12-23"});
+  var reconOld=compoundReconText({freshAvg:0.26,
+    compoundCagr:0.127});
+  var checks={};
+  checks.total321=fmtPct(m.total)==="+321.0%"&&
+    m.realizedGain===3210215;
+  checks.annual128=fmtPct(m.cagr)==="+12.8%"&&
+    Math.abs(Math.pow(1+m.total,1/m.years)-1-m.cagr)<1e-9;
+  checks.wordAnnual=disp.conv===null&&m.years>=1;
+  checks.heroAnnualNotConv=
+    hero.indexOf("+321.0%")>=0&&
+    hero.indexOf("+423.6%")>=0&&
+    hero.indexOf("+12.8%")<0&&
+    hero.indexOf("+14.9%")<0&&
+    hero.indexOf("換算年化")<0;
+  checks.heroRecon=hero.indexOf("不用年化")>=0&&
+    hero.indexOf("逐年單利平均 +26.0%")>=0&&
+    hero.indexOf("不同口徑")>=0;
+  checks.checkupAnnual=check.indexOf("+321.0%")>=0&&
+    check.indexOf("+12.8%")<0&&
+    check.indexOf("換算年化")<0;
+  checks.shortStillConv=sdisp.annWord==="換算年化"&&
+    fmtPct(sdisp.conv)==="+7.4%";
+  checks.reconCard=recon.indexOf("+321.0%")>=0&&
+    recon.indexOf("2015/1/8")>=0&&
+    recon.indexOf("單利平均 +26.0%")>=0&&
+    recon.indexOf("每年重置")>=0&&
+    recon.indexOf("不可直接比")>=0;
+  checks.reconOldHonest=reconOld.indexOf("舊紀錄")>=0&&
+    reconOld.indexOf("重按複利")>=0;
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]; });
+  return {ok:ok,checks:checks,evidence:{
+    total:fmtPct(m.total),annual:fmtPct(m.cagr),
+    years:Math.round(m.years*100)/100,
+    benchAnnual:fmtPct(m.benchCagr),
+    shortWord:sdisp.annWord,
+    shortConv:fmtPct(sdisp.conv)}};
+}
+window.__wproAnnualWordReconTest=
+  annualWordReconSyntheticTest;
+
 function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var cfg=btConfig(st,{conditions:conditions,params:params});
   if(!cfg.used.length||cfg.skipped.length){
@@ -31751,6 +31855,8 @@ function runAutoOptCompoundCheck(st){
         tradesTotal:r.tradesTotal||0,
         dataLast:(ui.priceDb&&ui.priceDb.last)||null,
         at:Date.now()};
+      Object.assign(st.autoOptCompoundCheck,
+        compoundCheckFields(r,params));
       loop.note="複利跑完了：單利最佳這一組複利年化 "+
         fmtPct(r.metrics.cagr)+"（單利平均 "+
         fmtPct(src.freshAvg)+"）。結果在按鈕下方，報告與 KEEP 沒有被改動，滿意再按一鍵套用。";
@@ -31764,6 +31870,48 @@ function runAutoOptCompoundCheck(st){
     loop.note="複利沒有跑成："+((e&&e.message)||"未知錯誤")+"。單利最佳還留著，沒有被改動。";
     renderContent();
   });
+}
+
+/* 複利對帳（King 2026-12-25 版次 -07）：報告 +321%／
+   年化 12.8% 與單利平均 26%／複利 12.7% 看起來對
+   不上。查清：321% 累計用約 12 年開根號就是 12.8%
+   年化，同一筆；26% 是每年重置 100 萬、只算完整
+   年度算術平均，分母每年重置、逐年重跑交易，與
+   複利資金滾存不同口徑，本來就不會一樣；12.7 與
+   12.8 是起訖日／資料差造成的小數差。複利卡以前
+   只存年化、沒存累計與期間，無法逐項對帳，改存
+   累計、金額、期間並寫公式；舊紀錄明說重按。 */
+function compoundReconText(c){
+  var singleNote="單利平均 "+fmtPct(c.freshAvg)+
+    " 是每年重置起始本金、只算完整年度的算術平均，"+
+    "分母每年重置、交易逐年重跑；複利是資金連續滾存、"+
+    "分母隨獲利變大、每訊號固定股數不放大，兩者不同"+
+    "口徑、本來就不會一樣，不可直接比。";
+  if(c.compoundTotal!=null&&isFinite(c.compoundTotal)&&
+     c.periodStart&&c.periodEnd){
+    var yrs=(parseDate(c.periodEnd)-parseDate(c.periodStart))/
+      86400000/365.25;
+    return "對帳：期間 "+fmtFullDate(c.periodStart)+" – "+
+      fmtFullDate(c.periodEnd)+"（約 "+yrs.toFixed(1)+" 年），"+
+      "已實現累計 "+fmtPct(c.compoundTotal)+
+      (c.compoundGain!=null?"（"+fmtSignedMoney(c.compoundGain)+" 元）":"")+
+      "，年化＝（1＋已實現累計）^(1／"+yrs.toFixed(2)+")−1＝"+
+      fmtPct(c.compoundCagr)+"，累計與年化是同一筆；"+
+      "報告滿一年只顯示已實現累計、不用年化，這張複利卡的年化是尋優對帳用。"+
+      singleNote+"報告套用重跑若起訖日或資料不同，"+
+      "年化小數可能差 0.1 個百分點，先看期間對帳。";
+  }
+  return "對帳：這是舊紀錄，只存了複利年化、沒存累計與"+
+    "期間，無法與報告逐項對帳；重按複利按鈕真跑一次，"+
+    "新紀錄會寫累計、期間與公式。"+singleNote;
+}
+function compoundCheckFields(r,params){
+  var cap=(params&&params.capital>0)?params.capital:1000000;
+  return {compoundTotal:r.metrics.total!=null?r.metrics.total:null,
+    compoundGain:r.metrics.total!=null
+      ?Math.round(r.metrics.total*cap):null,
+    periodStart:r.metrics.startDate||null,
+    periodEnd:r.metrics.endDate||null};
 }
 function autoOptCompoundCheckHTML(st){
   var loop=ui.autoOptLoop;
@@ -31794,7 +31942,7 @@ function autoOptCompoundCheckHTML(st){
       Math.round(c.avgHoldDays)+" 天":"")+
     '・交易 '+fmtNum(c.tradesTotal||0)+' 筆</div>'+
     '<div class="best-version-note">條件：'+esc(conds)+
-    '。這一組是「單利優化」以單利平均挑出的最佳參數，複利照同一組條件與參數真跑；報告與 KEEP 沒有被改動，滿意再按一鍵套用。</div>'+
+    '。這一組是「單利優化」以單利平均挑出的最佳參數，複利照同一組條件與參數真跑；報告與 KEEP 沒有被改動，滿意再按一鍵套用。'+esc(compoundReconText(c))+'</div>'+
     '</div></div>';
 }
 function autoOptCompoundBtnHTML(busy){
@@ -37573,7 +37721,7 @@ function aiOptResultsHTML(st,res,running){
       ?aiOptRunHighCardHTML(st,res,candBest,candIdx,running):"";
     var bcCompare="";
     if(thrIsRunHigh&&freshRes){
-      bcCompare='<div class="bc-compare"><span>單利平均（完整年度）挑最佳；複利年化按上方「依單利組合跑複利」看這一組。</span></div>';
+      bcCompare='<div class="bc-compare"><span>單利平均（每年重置起始本金、只算完整年度的算術平均）挑最佳，與複利年化不同口徑、不可直接比；複利年化按上方「依單利組合跑複利」看這一組。</span></div>';
     }else if(thrIsRunHigh){
       var bd=runHighDiffInfo(candBest.metrics.cagr,applied);
       bcCompare='<div class="bc-compare"><span>報告套用年化 '+
@@ -37932,6 +38080,8 @@ function runAiOptCompoundCheck(st){
         tradesTotal:r.tradesTotal||0,
         dataLast:(ui.priceDb&&ui.priceDb.last)||null,
         at:Date.now()};
+      Object.assign(st.aiOptCompoundCheck,
+        compoundCheckFields(r,params));
       ui.aiOpt.note="複利跑完了：單利最佳這一組複利年化 "+
         fmtPct(r.metrics.cagr)+"（單利平均 "+
         fmtPct(src.freshAvg)+"）。結果在按鈕下方，報告與 KEEP 沒有被改動，滿意再按套用。";
@@ -37980,7 +38130,7 @@ function aiOptCompoundCheckHTML(st){
       Math.round(c.avgHoldDays)+" 天":"")+
     '・交易 '+fmtNum(c.tradesTotal||0)+' 筆</div>'+
     '<div class="best-version-note">條件：'+esc(conds)+
-    '。這一組是「單利組合」以單利平均挑出的最佳，複利照同一組條件與參數真跑；報告與 KEEP 沒有被改動。</div>'+
+    '。這一組是「單利組合」以單利平均挑出的最佳，複利照同一組條件與參數真跑；報告與 KEEP 沒有被改動。'+esc(compoundReconText(c))+'</div>'+
     '</div></div>';
 }
 function aiOptPanelHTML(st){
@@ -53169,7 +53319,7 @@ function stratCardHTML(st){
       metric(disp?("已實現損益・"+metricsPeriodText(m)+
           (disp.gain!=null?"・"+fmtSignedMoney(disp.gain)+" 元":""))
         :"已實現損益",
-        disp?(fmtPct(disp.value)+convSmallHTML(disp.conv)):"未回測",
+        disp?(fmtPct(disp.value)+convSmallHTML(disp.conv,disp.annWord)):"未回測",
         disp?cls(disp.value):"muted")+
       metric("夏普比率",m&&m.sharpe!=null?m.sharpe.toFixed(2):"—")+
       metric("最大回撤",m?fmtPct(m.maxDD):"—",m?cls(m.maxDD):"")+
@@ -53285,7 +53435,7 @@ function exampleCardHTML(def){
       '<span class="cond-chip">持股 '+def.params.holdingsCount+' 檔</span>'+
       (def.params.stopLoss?'<span class="cond-chip">停損 '+def.params.stopLoss+'%</span>':"")+'</div>'+
     (m?'<div class="strat-metrics">'+
-      '<div><div class="k">已實現損益・'+metricsPeriodText(m)+(disp&&disp.gain!=null?"・"+fmtSignedMoney(disp.gain)+" 元":"")+'</div><div class="v num '+cls(disp?disp.value:m.cagr)+'">'+fmtPct(disp?disp.value:m.cagr)+(disp?convSmallHTML(disp.conv):"")+'</div></div>'+
+      '<div><div class="k">已實現損益・'+metricsPeriodText(m)+(disp&&disp.gain!=null?"・"+fmtSignedMoney(disp.gain)+" 元":"")+'</div><div class="v num '+cls(disp?disp.value:m.cagr)+'">'+fmtPct(disp?disp.value:m.cagr)+(disp?convSmallHTML(disp.conv,disp.annWord):"")+'</div></div>'+
       '<div><div class="k">夏普比率</div><div class="v num">'+(m.sharpe==null?"—":m.sharpe.toFixed(2))+'</div></div>'+
       '<div><div class="k">最大回撤</div><div class="v num '+cls(m.maxDD)+'">'+fmtPct(m.maxDD)+'</div></div>'+
       '<div><div class="k">回測期間</div><div class="v num" style="font-size:13.5px">'+fmtShortDate(m.startDate)+' 起</div></div></div>'
@@ -53298,7 +53448,7 @@ function libraryHTML(){
   var hasDb=ui.priceDb&&ui.priceDb.count;
   var cats=["全部","我的策略","範例策略"].concat(COND_CATS);
   var head='<div class="watch-head"><div><h1>策略庫</h1>'+
-    '<p class="muted">你的策略與範例策略都在這裡。已實現損益與換算年化只算已平倉、不含持有中未實現（實際策略看實際期間），夏普、最大回撤照淨值風險統計，報告看整段驗證期；沒有淨值的策略標「未回測」，不放假績效。點卡片進入該策略報告。</p></div>'+
+    '<p class="muted">你的策略與範例策略都在這裡。已實現損益只算已平倉（不到一年下面列換算年化，滿一年只顯示已實現損益）、不含持有中未實現（實際策略看實際期間），夏普、最大回撤照淨值風險統計，報告看整段驗證期；沒有淨值的策略標「未回測」，不放假績效。點卡片進入該策略報告。</p></div>'+
     '<div class="watch-head-actions"><span class="pill">'+esc(priceDbStatusText())+'</span>'+
     '<button type="button" class="btn" id="libNew">＋ 新增策略</button></div></div>';
   var msg=ui.libMsg?'<div class="lib-msg" id="libMsg">'+ui.libMsg+
@@ -53313,7 +53463,7 @@ function libraryHTML(){
     '<input type="search" class="lib-search" id="libSearch" placeholder="搜尋策略名稱、條件或來源…" '+
     'value="'+esc(ui.libSearch)+'" aria-label="搜尋策略">'+
     '<label class="small muted">排序 <select class="lib-sort" id="libSort" aria-label="策略庫排序">'+
-    [["annual","換算年化（已實現）"],["sharpe","夏普比率"],["maxDD","最大回撤"],["winRate","勝率"],["updated","最近更新"],["name","名稱"]]
+    [["annual","年化（已實現）"],["sharpe","夏普比率"],["maxDD","最大回撤"],["winRate","勝率"],["updated","最近更新"],["name","名稱"]]
       .map(function(o){ return '<option value="'+o[0]+'"'+(ui.libSort===o[0]?" selected":"")+'>'+o[1]+'</option>'; }).join("")+
     '</select></label>'+
     '<button type="button" class="btn" id="libSortDir" title="切換排序方向">'+
@@ -55236,6 +55386,9 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+  ["滿一年不用年化只顯示已實現損益、321%與單利26%複利12.7%對帳查清（版次 2026.12.25-07）","2026年12月25日",[
+    "King 截圖：未命名策略 2 報告已實現 +321.0%（+3,210,215 元、約 12.0 年）下面還寫換算年化 +12.8%，0050 +423.6% 也寫換算年化 +14.9%，問這怎麼怪怪的；又說數據完全對不上，這是從單利最佳 +26.0%、依單利組合跑複利 +12.7% 那一組代出來的。對帳查清：+321.0% 累計用約 11.96 年開根號（1＋321.0%）^(1／11.96)−1＝+12.8%，累計與年化是同一筆已實現損益、沒有算錯，King 定版滿一年不用年化、只顯示已實現損益；單利平均 +26.0% 是每年重置 100 萬、只算完整年度的算術平均，分母每年重置、交易逐年重跑（逐年交易 4,157 筆），複利是資金連續滾存、分母隨獲利變大、每訊號固定 1 張不放大（交易 4,349 筆），兩者不同口徑、本來就不會一樣，不可直接比；複利卡 +12.7% 與報告 +12.8% 差 0.1 個百分點，是起訖日／資料差的小數差（單利卡對帳起點 2014-12-31、報告起點 2015/1/8），但複利卡以前只存年化、沒存累計與期間，無法逐項對帳。先找全部要改的地方算清、一次補齊：共 12 處。一、共用顯示：期間滿一年不用年化、只顯示已實現損益，不到一年才下面列換算年化，數字不變。二、策略卡小字與提示、複製／範例／策略庫卡同口徑。三、報告大卡頂列、左欄、0050 右欄、AI 研究段、AI 沒看過段同口徑。四、報告提示與怎麼算的：滿一年明說只顯示已實現損益、不用年化，並列逐年單利平均與已實現累計不同口徑原因。五、策略體檢賺多少、超額與總評同口徑。六、每月已平倉年化說明與集中說明同口徑。七、持股摘要與分享文字同口徑。八、策略庫說明同步滿一年只顯示已實現損益，不到一年卡片仍列換算年化。九、單利最佳卡寫明每年重置、完整年度平均、與複利不可直接比。十、條件組合複利卡與 AI 優化複利卡：新跑的存已實現累計、金額、起訖期間，卡上寫年化公式與單利不同口徑對帳；舊紀錄沒存累計期間就明說重按複利才有對帳數字，不假裝。十一、合成測試重現截圖實跑驗證。十二、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.25-07。",
+    "數字本身不重算、不換口徑：321%／12.8%／26%／12.7% 都是原來真跑的數字，這次只改用字與補對帳說明；不到一年照舊寫換算年化、當天／未滿 7 天照舊不換算。舊複利卡要重按一次複利按鈕才會補累計與期間。其他地方不動，先給 King 看、未推 GitHub；King 本機真資料待本機確認。"]],
   ["修單利尋優全跳過沒有完整年度（版次 2026.12.25-06）","2026年12月25日",[
     "King 截圖：未命名策略 2 突破高點（20日）、每週換股、持股 5 檔、固定股數，尋優 49 組全跳過「沒有完整年度」、無交易 0 組。查明不是沒交易、也不是條件太嚴：單利尋優跑輕量版不建交易紀錄，-05 改逐年只已實現後改從交易紀錄加總賣出損益，輕量版每一年都加總到 0，又因沒存單月已平倉被當舊紀錄清空，完整年度還在、報酬卻全變無法計算，所以每一組都跳過。先找全部要改的地方算清、一次補齊：共 6 處。一、回測引擎賣出當下就累計已實現淨損益與賣出月份，輕量版不建明細也累計，含買賣成本、年末持有中未實現不算。二、逐年單利改用引擎累計已實現，輕量版也存單月已平倉，完整年度單利平均算得出來，紫線逐年照真值長、提前停門檻照真值判定。三、條件組合單利評估快取換鍵，舊跳過結果不沿用。四、AI 優化單利評估快取換鍵，同一根源一起修。五、條件組合單利已試／學習記憶換格，49 組被誤記跳過的組合重跑、不被避開。六、AI 優化單利記憶換格，同一根源一起修；版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.25-06，合成測試重現輕量版有交易逐年實跑驗證。",
     "複利尋優、報告逐年表與每月格子口徑不動；重新整理後再按單利組合，基準版先跑出單利平均、曲線出現。其他地方不動，先給 King 看、未推 GitHub；King 本機真資料待本機確認。"]],
