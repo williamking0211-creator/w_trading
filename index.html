@@ -2770,7 +2770,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-03（尋優進行中按套用立刻有反應：排隊停下尋優後自動套用剛按的那一組並回測，全部套用路徑一次補齊）" aria-label="版次 2026.12.24-03">2026.12.24-03</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-04（單利組合回測加速：先找全部慢的地方一次補齊驗證，數字與邏輯不變，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-04">2026.12.24-04</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2802,7 +2802,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-03（尋優進行中按套用立刻有反應：排隊停下尋優後自動套用剛按的那一組並回測，全部套用路徑一次補齊）" aria-label="版次 2026.12.24-03">2026.12.24-03</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.24-04（單利組合回測加速：先找全部慢的地方一次補齊驗證，數字與邏輯不變，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.24-04">2026.12.24-04</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -14836,7 +14836,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.24-03";
+var APP_VERSION="2026.12.24-04";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -19489,6 +19489,7 @@ function optRepairAttach(uni,missing){
   });
   return chain.then(function(){
     uni._attach=optAttachCounts(uni.stocks);
+    uni._auxFp=optAuxFingerprint(uni.stocks);
     return uni;
   });
 }
@@ -19541,6 +19542,7 @@ function loadUniverseForOpt(need,onProgress,mustNeed){
   }
   function finish(uni){
     uni._attach=optAttachCounts(uni.stocks);
+    uni._auxFp=optAuxFingerprint(uni.stocks);
     var missing=optMissingAttachKinds(uni,loadNeed,must);
     uni._missingKinds=missing;
     var mustMissing=missing.filter(function(k){ return must[k]; });
@@ -19622,54 +19624,67 @@ function loadUniverseForOpt(need,onProgress,mustNeed){
 function loadUniverseForOptFresh(need,onProgress){
   var summaries=(ui.priceDb&&ui.priceDb.summaries)||{};
   return priceDbKeys().then(function(keys){
-    var stocks=[], bySymbol={}, chain=Promise.resolve(), done=0;
-    keys.forEach(function(sym){
-      chain=chain.then(function(){
-        return priceDbGet(sym).then(function(stock){
-          done++;
-          if(!stock) return null;
-          if(!stock.name&&summaries[sym])
-            stock.name=summaries[sym].name||"";
-          /* 最高價 h 也要帶：關鍵K條件用最高／最低價判突破，
-             尋優少了 h 會退回收盤價、跟報告全資料跑出的
-             數字不同（套用對帳查修）。 */
-          var slim={symbol:stock.symbol,name:stock.name||"",
-            dates:stock.dates,c:stock.c,o:stock.o,h:stock.h,
-            l:stock.l,v:stock.v};
-          var loads=[];
-          if(need.chip) loads.push(chipDbGet(sym).then(function(x){
-            slim.chip=x||null; }).catch(function(){ slim.chip=null; }));
-          if(need.hist) loads.push(histDbGet(sym).then(function(x){
-            slim.hist=x||null; }).catch(function(){ slim.hist=null; }));
-          if(need.extra) loads.push(extraDbGet(sym).then(function(x){
-            slim.extra=x||null; }).catch(function(){ slim.extra=null; }));
-          if(need.capital) loads.push(capitalDbGet(sym).then(function(x){
-            slim.capital=x||null; }).catch(function(){ slim.capital=null; }));
-          if(need.director) loads.push(directorDbGet(sym).then(function(x){
-            slim.director=x||null; }).catch(function(){ slim.director=null; }));
-          if(need.dividend) loads.push(dividendDbGet(sym).then(function(x){
-            slim.dividend=x||null; }).catch(function(){ slim.dividend=null; }));
-          if(need.cb) loads.push(cbDbGet(sym).then(function(x){
-            slim.cb=x||null; }).catch(function(){ slim.cb=null; }));
-          return Promise.all(loads).then(function(){
-            stocks.push(slim); bySymbol[sym]=slim;
-            if(done%100===0){
-              var loadMsg="載入全市場資料中（整趟只載入這一次），已載入 "+
-                fmtNum(done)+"／"+fmtNum(keys.length)+" 檔…";
-              if(onProgress) onProgress(loadMsg);
-              else ui.aiOpt.progress="條件組合優化："+loadMsg;
-              /* 只更新進度文字，不整頁重繪：手機上每 100 檔
-                 重建整頁會把畫面凍住、按鈕像沒反應；進度節點
-                 不在畫面上時才整頁重繪一次補上。 */
-              if(!updateOptProgressDOM()&&!onProgress)
-                renderContent();
-              return tick();
-            }
-          });
+    /* 有限並行載入（2026.12.24-04）：以前逐檔排隊等
+       IndexedDB 回應，全市場載入白等；改 16 路並行，
+       結果照原代號順序放回，股票順序與逐檔載入完全
+       相同，進度照樣每 100 檔更新 */
+    var slots=new Array(keys.length), bySymbol={}, done=0;
+    var nextIdx=0;
+    function loadOne(idx){
+      var sym=keys[idx];
+      return priceDbGet(sym).then(function(stock){
+        if(!stock) return null;
+        if(!stock.name&&summaries[sym])
+          stock.name=summaries[sym].name||"";
+        /* 最高價 h 也要帶：關鍵K條件用最高／最低價判突破，
+           尋優少了 h 會退回收盤價、跟報告全資料跑出的
+           數字不同（套用對帳查修）。 */
+        var slim={symbol:stock.symbol,name:stock.name||"",
+          dates:stock.dates,c:stock.c,o:stock.o,h:stock.h,
+          l:stock.l,v:stock.v};
+        var loads=[];
+        if(need.chip) loads.push(chipDbGet(sym).then(function(x){
+          slim.chip=x||null; }).catch(function(){ slim.chip=null; }));
+        if(need.hist) loads.push(histDbGet(sym).then(function(x){
+          slim.hist=x||null; }).catch(function(){ slim.hist=null; }));
+        if(need.extra) loads.push(extraDbGet(sym).then(function(x){
+          slim.extra=x||null; }).catch(function(){ slim.extra=null; }));
+        if(need.capital) loads.push(capitalDbGet(sym).then(function(x){
+          slim.capital=x||null; }).catch(function(){ slim.capital=null; }));
+        if(need.director) loads.push(directorDbGet(sym).then(function(x){
+          slim.director=x||null; }).catch(function(){ slim.director=null; }));
+        if(need.dividend) loads.push(dividendDbGet(sym).then(function(x){
+          slim.dividend=x||null; }).catch(function(){ slim.dividend=null; }));
+        if(need.cb) loads.push(cbDbGet(sym).then(function(x){
+          slim.cb=x||null; }).catch(function(){ slim.cb=null; }));
+        return Promise.all(loads).then(function(){
+          slots[idx]=slim; bySymbol[sym]=slim;
         });
+      }).then(function(){
+        done++;
+        if(done%100===0){
+          var loadMsg="載入全市場資料中（整趟只載入這一次），已載入 "+
+            fmtNum(done)+"／"+fmtNum(keys.length)+" 檔…";
+          if(onProgress) onProgress(loadMsg);
+          else ui.aiOpt.progress="條件組合優化："+loadMsg;
+          /* 只更新進度文字，不整頁重繪：手機上每 100 檔
+             重建整頁會把畫面凍住、按鈕像沒反應；進度節點
+             不在畫面上時才整頁重繪一次補上。 */
+          if(!updateOptProgressDOM()&&!onProgress)
+            renderContent();
+        }
       });
-    });
-    return chain.then(function(){
+    }
+    function worker(){
+      if(nextIdx>=keys.length) return Promise.resolve();
+      var idx=nextIdx++;
+      return loadOne(idx).then(worker);
+    }
+    var lanes=[];
+    for(var li=0;li<Math.min(16,keys.length);li++)
+      lanes.push(worker());
+    return Promise.all(lanes).then(function(){
+      var stocks=slots.filter(function(x){ return !!x; });
       /* 日曆股票與報告同一挑法（先看股價庫摘要，報告
          runBacktestFlow 也是 pickCalendarSymbol(摘要)）：
          兩邊挑到不同日曆，逐日訊號日就不同、套用後
@@ -21389,12 +21404,13 @@ function runAiOptimizationOnce(st,direction,opts){
       row.note="整組跳過：有條件缺資料，不少跑條件冒充完整組合（"+
         cfg.skipped.map(function(x){
           return condLabel(x.cond,v.params)+"："+x.reason; }).join("；")+"）";
-      if(!updateOptLiveDOM(st)) renderContent();
       return Promise.resolve(row);
     }
     /* 評估快取鍵含實際帶到檔數：資料修好帶到更多檔，
        舊的無交易結果不沿用（2026-12-23 全面檢查）。 */
-    var key=row._sig+"|"+(optUni?optAuxFingerprint(optUni.stocks):"")+
+    var key=row._sig+"|"+(optUni
+      ?(optUni._auxFp!=null?optUni._auxFp
+        :(optUni._auxFp=optAuxFingerprint(optUni.stocks))):"")+
       (freshMode?"|freshOnly2":"");
     if(cache[key]){
       var hit=cache[key];
@@ -21413,7 +21429,7 @@ function runAiOptimizationOnce(st,direction,opts){
           "結果不重跑";
       else
         row.note=(row.note?row.note+"；":"")+"與前面組合有效條件相同，結果相同";
-      if(!updateOptLiveDOM(st)) if(!updateOptLiveDOM(st)) renderContent(); return Promise.resolve(row);
+      return Promise.resolve(row);
     }
     return runBacktestCoreOpt({
       cfg:cfg, calendarStock:optUni.calendarStock, benchStock:optUni.bySymbol["0050"]||null,
@@ -21517,14 +21533,14 @@ function runAiOptimizationOnce(st,direction,opts){
           status:row.status,tradesTotal:row.tradesTotal,
           metaLite:row.metaLite,
           note:row.note,fromRun:runNo};
-      if(!updateOptLiveDOM(st)) renderContent();
+      /* 即時畫面由呼叫端標完無效／新最佳後重畫一次
+         （2026.12.24-04：以前每組重畫兩次） */
       if(isBase&&row.status==="notrade"&&optUni){
         ui.aiOpt.progress="基準版無交易，正在逐條件檢查哪個條件最卡…";
         if(!updateOptLiveDOM(st)) renderContent();
         return conditionFunnel(st,optUni,v.conditions,
           evalParams(v.params)).then(function(txt){
           if(txt){ row.note+=txt; cache[key].note=row.note; }
-          if(!updateOptLiveDOM(st)) renderContent();
           return row;
         });
       }
@@ -21532,7 +21548,6 @@ function runAiOptimizationOnce(st,direction,opts){
     }).catch(function(e){
       row.status="skipped";
       row.note="跳過："+((e&&e.message)||"回測失敗");
-      if(!updateOptLiveDOM(st)) renderContent();
       return row;
     });
   }
@@ -23221,7 +23236,9 @@ function optWorkerBootstrap(){
     summaries=uniCache.summaries||{};
     if(uniCache.stamp===stamp&&covers(uniCache.need,need)){
       if(uniCache.uni){
-        var catt=optAttachCounts(uniCache.uni.stocks);
+        var catt=uniCache.uni._attach||
+          (uniCache.uni._attach=
+            optAttachCounts(uniCache.uni.stocks));
         var cmiss=expected?["chip","hist","extra","capital",
           "director","dividend","cb"].filter(function(k){
           return need[k]&&expected[k]>0&&(!catt[k]||
@@ -23239,49 +23256,60 @@ function optWorkerBootstrap(){
         uniCache.need&&uniCache.need[k]));
     });
     var promise=priceDbKeys().then(function(keys){
-      var stocks=[],bySymbol={},chain=Promise.resolve(),done=0;
-      keys.forEach(function(sym){
-        chain=chain.then(function(){
-          return priceDbGet(sym).then(function(stock){
-            done++;
-            if(!stock) return null;
-            if(!stock.name&&summaries[sym])
-              stock.name=summaries[sym].name||"";
-            var slim={symbol:stock.symbol,name:stock.name||"",
-              dates:stock.dates,c:stock.c,o:stock.o,h:stock.h,
-              l:stock.l,v:stock.v};
-            var loads=[];
-            if(loadNeed.chip) loads.push(chipDbGet(sym)
-              .then(function(x){ slim.chip=x||null; })
-              .catch(function(){ slim.chip=null; }));
-            if(loadNeed.hist) loads.push(histDbGet(sym)
-              .then(function(x){ slim.hist=x||null; })
-              .catch(function(){ slim.hist=null; }));
-            if(loadNeed.extra) loads.push(extraDbGet(sym)
-              .then(function(x){ slim.extra=x||null; })
-              .catch(function(){ slim.extra=null; }));
-            if(loadNeed.capital) loads.push(capitalDbGet(sym)
-              .then(function(x){ slim.capital=x||null; })
-              .catch(function(){ slim.capital=null; }));
-            if(loadNeed.director) loads.push(directorDbGet(sym)
-              .then(function(x){ slim.director=x||null; })
-              .catch(function(){ slim.director=null; }));
-            if(loadNeed.dividend) loads.push(dividendDbGet(sym)
-              .then(function(x){ slim.dividend=x||null; })
-              .catch(function(){ slim.dividend=null; }));
-            if(loadNeed.cb) loads.push(cbDbGet(sym)
-              .then(function(x){ slim.cb=x||null; })
-              .catch(function(){ slim.cb=null; }));
-            return Promise.all(loads).then(function(){
-              stocks.push(slim); bySymbol[sym]=slim;
-              if(done%200===0&&progress)
-                progress("背景載入全市場資料中（整趟只載入這一次），已載入 "+
-                  done+"／"+keys.length+" 檔…");
-            });
+      /* 有限並行載入（2026.12.24-04），順序照原代號 */
+      var slots=new Array(keys.length),bySymbol={},done=0;
+      var nextIdx=0;
+      function loadOne(idx){
+        var sym=keys[idx];
+        return priceDbGet(sym).then(function(stock){
+          if(!stock) return null;
+          if(!stock.name&&summaries[sym])
+            stock.name=summaries[sym].name||"";
+          var slim={symbol:stock.symbol,name:stock.name||"",
+            dates:stock.dates,c:stock.c,o:stock.o,h:stock.h,
+            l:stock.l,v:stock.v};
+          var loads=[];
+          if(loadNeed.chip) loads.push(chipDbGet(sym)
+            .then(function(x){ slim.chip=x||null; })
+            .catch(function(){ slim.chip=null; }));
+          if(loadNeed.hist) loads.push(histDbGet(sym)
+            .then(function(x){ slim.hist=x||null; })
+            .catch(function(){ slim.hist=null; }));
+          if(loadNeed.extra) loads.push(extraDbGet(sym)
+            .then(function(x){ slim.extra=x||null; })
+            .catch(function(){ slim.extra=null; }));
+          if(loadNeed.capital) loads.push(capitalDbGet(sym)
+            .then(function(x){ slim.capital=x||null; })
+            .catch(function(){ slim.capital=null; }));
+          if(loadNeed.director) loads.push(directorDbGet(sym)
+            .then(function(x){ slim.director=x||null; })
+            .catch(function(){ slim.director=null; }));
+          if(loadNeed.dividend) loads.push(dividendDbGet(sym)
+            .then(function(x){ slim.dividend=x||null; })
+            .catch(function(){ slim.dividend=null; }));
+          if(loadNeed.cb) loads.push(cbDbGet(sym)
+            .then(function(x){ slim.cb=x||null; })
+            .catch(function(){ slim.cb=null; }));
+          return Promise.all(loads).then(function(){
+            slots[idx]=slim; bySymbol[sym]=slim;
           });
+        }).then(function(){
+          done++;
+          if(done%200===0&&progress)
+            progress("背景載入全市場資料中（整趟只載入這一次），已載入 "+
+              done+"／"+keys.length+" 檔…");
         });
-      });
-      return chain.then(function(){
+      }
+      function lane(){
+        if(nextIdx>=keys.length) return Promise.resolve();
+        var idx=nextIdx++;
+        return loadOne(idx).then(lane);
+      }
+      var lanes=[];
+      for(var li=0;li<Math.min(16,keys.length);li++)
+        lanes.push(lane());
+      return Promise.all(lanes).then(function(){
+        var stocks=slots.filter(function(x){ return !!x; });
         var calSymbol=pickCalendarSymbol(summaries||{});
         if(!calSymbol||!bySymbol[calSymbol]){
           var calPick=pickCalendarEntry(stocks.map(function(x){
@@ -23305,14 +23333,22 @@ function optWorkerBootstrap(){
            stocks.length<expected.price*0.8)
           throw new Error("資料帶不到：股價摘要 "+
             expected.price+" 檔、背景只讀到 "+stocks.length+" 檔");
-        if(!expected) return uniOut;
+        if(!expected){
+          uniOut._attach=optAttachCounts(stocks);
+          uniOut._auxFp=optAuxFingerprint(stocks);
+          return uniOut;
+        }
         var attach0=optAttachCounts(stocks);
         var miss0=["chip","hist","extra","capital","director",
           "dividend","cb"].filter(function(k){
           return loadNeed[k]&&expected[k]>0&&(!attach0[k]||
             (k==="hist"&&expected.histRev&&!attach0.histRev)||
             (k==="chip"&&expected.chipRows&&!attach0.chipRows)); });
-        if(!miss0.length) return uniOut;
+        if(!miss0.length){
+          uniOut._attach=attach0;
+          uniOut._auxFp=optAuxFingerprint(stocks);
+          return uniOut;
+        }
         var dbNames={chip:CHIP_DB_NAME,hist:HIST_DB_NAME,
           extra:EXTRA_DB_NAME,capital:CAPITAL_DB_NAME,
           director:DIRECTOR_DB_NAME,dividend:DIVIDEND_DB_NAME,
@@ -23356,6 +23392,8 @@ function optWorkerBootstrap(){
           if(miss.length)
             throw new Error("資料帶不到："+miss.join("、")+
               "摘要有匯入但背景讀不到紀錄");
+          uniOut._attach=attach;
+          uniOut._auxFp=optAuxFingerprint(stocks);
           return uniOut;
         });
       });
@@ -23425,7 +23463,7 @@ function buildOptWorkerCode(){
     "priceDbGet","priceDbKeys","openAuxDb","auxStore","auxGet",
     "auxDbGetSymbol","auxDbKeys","chipDbGet","histDbGet","extraDbGet","capitalDbGet",
     "directorDbGet","dividendDbGet","cbDbGet","btDefinitions",
-    "rebalanceIndices","rollingMaxClose","rollingMinClose",
+    "rebalanceIndices","scratchArr","rollingMaxClose","rollingMinClose",
     "revMapOf","splitFactorsOf","splitCumOf","splitAdjClose",
     "stockSignalSeries","benchLagAbortCheck",
     "abortNoteText","simulateBacktest","yearlyCapitalOf",
@@ -23458,10 +23496,11 @@ function buildOptWorkerCode(){
     "var DAYS_MONTH_CUM="+JSON.stringify(DAYS_MONTH_CUM)+";",
     "var priceDbPromise=null;var auxDbPromises={};",
     "var revAvailCache={};",
+    "var signalScratch={};",
     "var revMapCache=(typeof WeakMap!==\"undefined\")?new WeakMap():null;",
     "var optMaskCache={ctxKey:null,gridIdx:null,gridDates:null,"+
       "stocks:null,masks:{},order:[],bytes:0,closeArr:null,"+
-      "validArr:null,scoreArrs:{},liqArr:null,liqThresh:{},"+
+      "validBits:null,scoreArrs:{},liqArr:null,liqThresh:{},"+
       "peArr:null,momArr:null,momArrDays:null,rankThresh:{},"+
       "stats:{built:0,hits:0,evals:0,noTradeSkip:0,aborted:0,"+
       "benchLagAborted:0}};",
@@ -36790,7 +36829,7 @@ function invalidateSessionDataCaches(){
   if(typeof optMaskCache!=="undefined"&&optMaskCache)
     optMaskCache={ctxKey:null,gridIdx:null,gridDates:null,
       stocks:null,masks:{},order:[],bytes:0,closeArr:null,
-      validArr:null,scoreArrs:{},liqArr:null,liqThresh:{},
+      validBits:null,scoreArrs:{},liqArr:null,liqThresh:{},
       peArr:null,momArr:null,momArrDays:null,rankThresh:{},
       stats:optMaskCache.stats||{built:0,hits:0,evals:0,
         noTradeSkip:0,aborted:0,benchLagAborted:0}};
@@ -42818,8 +42857,22 @@ function rebalanceIndices(calDates,freq,minIdx,maxIdx){
   if(curIdx!=null) out.push(curIdx);
   return out;
 }
-function rollingMaxClose(c,window,excludeToday){
-  var n=c.length, out=new Float64Array(n), deque=[], head=0;
+/* 單利加速（2026.12.24-04）：遮罩建立逐檔重複配置的
+   前綴／滾動極值暫存陣列改共用同一份（同步計算、不重入，
+   逐檔覆寫），不再每檔配置數十 KB 造成手機回收壓力；
+   算出的數值與每檔新配置完全相同。 */
+var signalScratch={};
+function scratchArr(name,len){
+  var a=signalScratch[name];
+  if(!a||a.length<len){
+    a=new Float64Array(Math.max(len,1024));
+    signalScratch[name]=a;
+  }
+  return a;
+}
+function rollingMaxClose(c,window,excludeToday,out){
+  var n=c.length; out=out||new Float64Array(n);
+  var deque=[], head=0;
   for(var i=0;i<n;i++){
     var addIdx=excludeToday?i-1:i;
     if(addIdx>=0){
@@ -42908,40 +42961,72 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
      快取用，不建每格物件。判定邏輯與舊版逐項相同。 */
   var has={}; ids.forEach(function(id){ has[id]=true; });
   var typed=!!(opts&&opts.typed);
-  var maxBreak=has.breakout?rollingMaxClose(c,cfg.breakoutDays,true):null;
-  var max252=has.near52?rollingMaxClose(c,cfg.nearHighDays,false):null;
-  var max252Prev=has.newHigh1y?rollingMaxClose(c,cfg.newHighDays,true):null;
+  /* 單利加速（2026.12.24-04）：typed 建遮罩時只算這次
+     真的要存的欄位（建條件遮罩不算排序分數／流動性／
+     本益比／漲幅，建分數不判條件通過），結果直接寫進
+     遮罩陣列的對應段（opts.buffers），不再每檔配置
+     一整組 typed 陣列再複製。非 typed（報告逐檔掃描）
+     行為完全不變。 */
+  var tbuf=(typed&&opts.buffers)||null;
+  var needPass=!typed||!tbuf||!!tbuf.passBits;
+  var needScore=!typed||!tbuf||!!tbuf.score;
+  var needLiq=!typed||!tbuf||!!tbuf.liq;
+  var needPe=!typed||!tbuf||!!tbuf.pe;
+  var needMom=!typed||!tbuf||!!tbuf.mom;
+  var maxBreak=(needPass&&has.breakout)
+    ?rollingMaxClose(c,cfg.breakoutDays,true,
+      scratchArr("maxBreak",n)):null;
+  var max252=(needPass&&has.near52)
+    ?rollingMaxClose(c,cfg.nearHighDays,false,
+      scratchArr("max252",n)):null;
+  var max252Prev=(needPass&&has.newHigh1y)
+    ?rollingMaxClose(c,cfg.newHighDays,true,
+      scratchArr("max252Prev",n)):null;
   var volPrefix=null, retPrefix=null, ret2Prefix=null, closePrefix=null;
   var down2Prefix=null, gainPrefix=null, lossPrefix=null, winPrefix=null;
-  if(has.aboveQuarter||has.maBull||has.dualMA||has.keyCandle){
-    closePrefix=new Float64Array(n+1);
+  var rsiGainPrefix=null, rsiLossPrefix=null;
+  if(needPass&&(has.aboveQuarter||has.maBull||has.dualMA||has.keyCandle)){
+    closePrefix=scratchArr("closePrefix",n+1);
+    closePrefix[0]=0;
     for(var ci=0;ci<n;ci++) closePrefix[ci+1]=closePrefix[ci]+(c[ci]||0);
   }
   function maAt(idx,days){
     if(idx<days-1) return null;
     return (closePrefix[idx+1]-closePrefix[idx+1-days])/days;
   }
-  if(has.volRatio||has.volExpand||has.volEnough){
-    volPrefix=new Float64Array(n+1);
+  if(needPass&&(has.volRatio||has.volExpand||has.volEnough)){
+    volPrefix=scratchArr("volPrefix",n+1);
+    volPrefix[0]=0;
     for(var i=0;i<n;i++) volPrefix[i+1]=volPrefix[i]+(v[i]||0);
   }
-  if(has.lowVol||cfg.rankByVol){
-    retPrefix=new Float64Array(n+1); ret2Prefix=new Float64Array(n+1);
-    down2Prefix=new Float64Array(n+1);
-    gainPrefix=new Float64Array(n+1); lossPrefix=new Float64Array(n+1);
-    winPrefix=new Float64Array(n+1);
+  if((needPass&&has.lowVol)||(needScore&&cfg.rankByVol)){
+    retPrefix=scratchArr("retPrefix",n+1);
+    ret2Prefix=scratchArr("ret2Prefix",n+1);
+    retPrefix[0]=0; ret2Prefix[0]=0;
+    if(n>0){ retPrefix[1]=0; ret2Prefix[1]=0; }
     for(var j=1;j<n;j++){
       var r=c[j-1]>0?c[j]/c[j-1]-1:0;
       retPrefix[j+1]=retPrefix[j]+r; ret2Prefix[j+1]=ret2Prefix[j]+r*r;
-      down2Prefix[j+1]=down2Prefix[j]+(r<0?r*r:0);
-      gainPrefix[j+1]=gainPrefix[j]+(r>0?r:0);
-      lossPrefix[j+1]=lossPrefix[j]+(r<0?-r:0);
-      winPrefix[j+1]=winPrefix[j]+(r>0?1:0);
+    }
+  }
+  /* RSI 改漲跌前綴和（2026.12.24-04）：以前每個訊號日
+     重加最近 rsiDays 天漲跌，逐日格線下每檔重算數萬次；
+     前綴和取段與逐日加總同口徑。 */
+  if(needPass&&has.rsiStrong){
+    rsiGainPrefix=scratchArr("rsiGainPrefix",n+1);
+    rsiLossPrefix=scratchArr("rsiLossPrefix",n+1);
+    rsiGainPrefix[0]=0; rsiLossPrefix[0]=0;
+    if(n>0){ rsiGainPrefix[1]=0; rsiLossPrefix[1]=0; }
+    for(var rj=1;rj<n;rj++){
+      var rd2=c[rj]-c[rj-1];
+      rsiGainPrefix[rj+1]=rsiGainPrefix[rj]+(rd2>0?rd2:0);
+      rsiLossPrefix[rj+1]=rsiLossPrefix[rj]+(rd2<0?-rd2:0);
     }
   }
   var tradedPrefix=null;
-  if(has.liquidityTop50||has.liquidityTop70){
-    tradedPrefix=new Float64Array(n+1);
+  if(needLiq&&(has.liquidityTop50||has.liquidityTop70)){
+    tradedPrefix=scratchArr("tradedPrefix",n+1);
+    tradedPrefix[0]=0;
     for(var ti=0;ti<n;ti++) tradedPrefix[ti+1]=tradedPrefix[ti]+(rawC[ti]||0)*(v[ti]||0);
   }
   function avgTraded60(idx){
@@ -42958,12 +43043,15 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     return Math.sqrt(variance)*Math.sqrt(252);
   }
   var chip=stock.chip||null, chipPtr=-1;
-  var chipMemoKey=null, chipMemoVal=false;
+  var chipMemoKey=-1, chipMemoVal=false;
   function chipPass(which){
-    var buyDays=cfg.chipBuyDays||5, buyStreak=cfg.chipBuyStreak||2;
+    var buyDays=cfg.chipBuyDays||5;
     if(!chip||chipPtr<buyDays-1) return false;
-    var stale=diffDaysInt(rebDatesInt[chipK],chip.dates[chipPtr])>15;
-    var memoKey=which+"|"+chipPtr+"|"+(stale?1:0);
+    /* 日期數字差 ≤15 必在 15 天內，跨月才算真正天數 */
+    var rdChip=rebDatesInt[chipK], cdChip=chip.dates[chipPtr];
+    var stale=(rdChip-cdChip>15)&&diffDaysInt(rdChip,cdChip)>15;
+    var memoKey=((which==="foreign"?0:which==="trust"?1:2)*2+
+      (stale?1:0))*1000000+chipPtr;
     if(memoKey===chipMemoKey) return chipMemoVal;
     var out=chipPassRaw(which,stale);
     chipMemoKey=memoKey; chipMemoVal=out;
@@ -42972,16 +43060,23 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
   function chipPassRaw(which,stale){
     var buyDays=cfg.chipBuyDays||5, buyStreak=cfg.chipBuyStreak||2;
     if(stale) return false;
-    function val(i){
-      return which==="foreign"?chip.foreign[i]
-        :which==="trust"?chip.trust[i]
-        :(chip.foreign[i]+chip.trust[i]+chip.dealer[i]);
-    }
-    var sum5=0;
-    for(var i=chipPtr-buyDays+1;i<=chipPtr;i++) sum5+=val(i);
+    var arr=which==="foreign"?chip.foreign
+      :which==="trust"?chip.trust:null;
+    var sum5=0, i;
+    if(arr){ for(i=chipPtr-buyDays+1;i<=chipPtr;i++) sum5+=arr[i]; }
+    else for(i=chipPtr-buyDays+1;i<=chipPtr;i++)
+      sum5+=chip.foreign[i]+chip.trust[i]+chip.dealer[i];
     if(!(sum5>0)) return false;
+    /* 連買只數到門檻就停，判定與數完整段相同 */
     var streak=0;
-    for(var j=chipPtr;j>=0&&val(j)>0;j--) streak++;
+    if(arr){
+      for(var j=chipPtr;j>=0&&streak<buyStreak&&arr[j]>0;j--)
+        streak++;
+    }else{
+      for(var j2=chipPtr;j2>=0&&streak<buyStreak&&
+          chip.foreign[j2]+chip.trust[j2]+chip.dealer[j2]>0;j2--)
+        streak++;
+    }
     return streak>=buyStreak;
   }
   var chipK=0;
@@ -43022,7 +43117,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     }
     return sum/months;
   }
-  var histMemoKey=null, histMemoVal=false;
+  var histMemoKey=-1, histMemoVal=false;
   /* 快取鍵只含這組條件真的用到的指標：估值指標天天變，
      以前連淨成長這種只看財報的條件也每格重算八季。 */
   var histKeyRev=(has.revYoy||has.revMom||has.revNewHigh||
@@ -43030,8 +43125,8 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
   var histKeyVal=(has.lowPE||has.peRankLow||has.lowPB||has.yield);
   var histKeyFin=(has.netGrowth||has.epsGrowth||has.roe);
   function histPass(){
-    var memoKey=(histKeyRev?revPtr:0)+"|"+(histKeyVal?valPtr:0)+
-      "|"+(histKeyFin?finPtr:0);
+    var memoKey=((histKeyRev?revPtr+2:0)*8192+
+      (histKeyVal?valPtr+2:0))*256+(histKeyFin?finPtr+2:0);
     if(memoKey===histMemoKey) return histMemoVal;
     var out=histPassRaw();
     histMemoKey=memoKey; histMemoVal=out;
@@ -43150,13 +43245,13 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     }
     return ans;
   }
-  var extraMemoKey=null, extraMemoVal=false;
+  var extraMemoKey=-1, extraMemoVal=false;
   function extraPass(rd,ptrIdx){
     if(!extra) return false;
     /* 財報型補充條件只看 extraFinPtr，指標沒變就沿用；
        融資／大戶要看當日位置，鍵含 ptrIdx */
-    var memoKey=extraFinPtr+"|"+
-      ((has.marginDown||has.bigHolder)?ptrIdx:0);
+    var memoKey=(extraFinPtr+2)*100000+
+      ((has.marginDown||has.bigHolder)?ptrIdx+1:0);
     if(memoKey===extraMemoKey) return extraMemoVal;
     var out=extraPassRaw(rd,ptrIdx);
     extraMemoKey=memoKey; extraMemoVal=out;
@@ -43263,16 +43358,18 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
        今年累計已公告合計 > 去年全年合計才算調高，
        且最近公告在 400 天內（停發後不再一直通過）。 */
     var cur=null, prev=null, lastAvail=0;
-    div.years.forEach(function(y){
-      var cum=null;
-      (y.events||[]).forEach(function(ev){
-        if(ev.avail<=rd){ cum=ev.cum; if(ev.avail>lastAvail) lastAvail=ev.avail; }
-      });
-      if(cum==null) return;
+    for(var yi=0;yi<div.years.length;yi++){
+      var y=div.years[yi], cum=null, evs=y.events||[];
+      for(var ei=0;ei<evs.length;ei++){
+        var ev=evs[ei];
+        if(ev.avail<=rd){ cum=ev.cum;
+          if(ev.avail>lastAvail) lastAvail=ev.avail; }
+      }
+      if(cum==null) continue;
       if(!cur||y.year>cur.year){ prev=cur; cur={year:y.year,cum:cum}; }
       else if(y.year<cur.year&&(!prev||y.year>prev.year))
         prev={year:y.year,cum:cum};
-    });
+    }
     if(!cur||!prev||prev.year!==cur.year-1) return false;
     if(diffDaysInt(rd,lastAvail)>400) return false;
     return cur.cum>prev.cum&&cur.cum>0;
@@ -43286,13 +43383,14 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     var cb=stock.cb;
     if(!cb||!Array.isArray(cb.events)) return null;
     var best=null;
-    cb.events.forEach(function(ev){
-      if(!ev.expansion) return;
-      if(ev.avail>rd) return;
-      if(diffDaysInt(rd,ev.avail)>(cfg.cbWindowDays||365)) return;
-      if(ev.maturity&&rd>ev.maturity) return;
+    for(var ci3=0;ci3<cb.events.length;ci3++){
+      var ev=cb.events[ci3];
+      if(!ev.expansion||ev.avail>rd) continue;
+      if(rd-ev.avail>(cfg.cbWindowDays||365)&&
+         diffDaysInt(rd,ev.avail)>(cfg.cbWindowDays||365)) continue;
+      if(ev.maturity&&rd>ev.maturity) continue;
       if(!best||ev.avail>best.avail) best=ev;
-    });
+    }
     return best;
   }
   function cbPass(rd){ return !!cbExpandEvent(rd); }
@@ -43409,41 +43507,87 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     return parts.join("、");
   }
   var out=typed?null:new Array(rebDatesInt.length), ptr=-1;
-  var outPtr=new Array(rebDatesInt.length);
-  var tPass=typed?new Uint8Array(rebDatesInt.length):null;
-  var tValid=typed?new Uint8Array(rebDatesInt.length):null;
-  /* 收盤／流動性／關鍵K停損用 Float64：Float32 會讓買價
-     與舊版差小數點後幾位，現金與交易逐筆對不起來 */
-  var tClose=typed?new Float64Array(rebDatesInt.length):null;
-  var tScore=typed?new Float64Array(rebDatesInt.length):null;
-  var tLiq=typed?new Float64Array(rebDatesInt.length):null;
-  var tKeyStop=typed?new Float64Array(rebDatesInt.length):null;
-  var tPe=typed?new Float64Array(rebDatesInt.length):null;
-  var tMom=typed?new Float64Array(rebDatesInt.length):null;
-  var tKeyDate=typed?new Int32Array(rebDatesInt.length):null;
-  if(typed){ tLiq.fill(NaN); tKeyStop.fill(NaN); tScore.fill(NaN);
-    tPe.fill(NaN); tMom.fill(NaN); }
+  /* typed 遮罩改位元打包（2026.12.24-04）：通過／有效
+     每格 1 bit（原每格 1 byte），全市場逐日遮罩從約
+     8.5MB 降到約 1.1MB，快取留得住更多條件、不再一直
+     淘汰重算；判定值與原遮罩逐格相同。收盤／分數等
+     仍 Float64（Float32 會讓買價差小數、對不起來）。 */
+  if(typed&&!tbuf){
+    var packedLen=Math.ceil(rebDatesInt.length/8);
+    tbuf={passBits:new Uint8Array(packedLen),passBase:0,
+      validBits:new Uint8Array(packedLen),validBase:0,
+      close:new Float64Array(rebDatesInt.length),
+      score:new Float64Array(rebDatesInt.length),
+      liq:new Float64Array(rebDatesInt.length),
+      pe:new Float64Array(rebDatesInt.length),
+      mom:new Float64Array(rebDatesInt.length)};
+    needPass=needScore=needLiq=needPe=needMom=true;
+  }
+  var tPassBits=typed?tbuf.passBits:null;
+  var tPassBase=typed?(tbuf.passBase||0):0;
+  var tValidBits=typed?tbuf.validBits:null;
+  var tValidBase=typed?(tbuf.validBase||0):0;
+  var tClose=typed?tbuf.close:null;
+  var tScore=typed?tbuf.score:null;
+  var tLiq=typed?tbuf.liq:null;
+  var tPe=typed?tbuf.pe:null;
+  var tMom=typed?tbuf.mom:null;
+  var passCount=0;
+  var keyEntries=(typed&&needPass&&has.keyCandle)?[]:null;
+  /* 關鍵K最高／最低調整價整段只算一次（2026.12.24-04
+     查修最慢處：以前每個訊號日把整段歷史 map 一遍，
+     一檔重算數千次、全市場遮罩建立慢到分鐘級） */
+  var keyHH=null, keyLL=null;
+  if(needPass&&has.keyCandle){
+    if(stock.h){
+      keyHH=scratchArr("keyHH",n);
+      for(var khi=0;khi<n;khi++) keyHH[khi]=(stock.h[khi]||0)*cumF[khi];
+    }else keyHH=c;
+    if(stock.l){
+      keyLL=scratchArr("keyLL",n);
+      for(var kli=0;kli<n;kli++) keyLL[kli]=(stock.l[kli]||0)*cumF[kli];
+    }else keyLL=c;
+  }
   var minPtr=Math.max(126,cfg.rankDays||126);
   var needChipPtr=!!(chip&&cfg.needsChip);
   var needHistPtr=!!(hist&&cfg.needsHist);
   var needExtraPtr=!!(extra&&cfg.needsExtra);
+  /* 下一筆可用日先記住（2026.12.24-04）：以前每個訊號日
+     都呼叫 revAvailInt 查表、重讀陣列邊界；指標推進
+     結果與逐日重查完全相同。 */
+  var nextChipDate=(needChipPtr&&chip.dates.length)
+    ?chip.dates[0]:Infinity;
+  var nextRevAvail=(needHistPtr&&hist.revYM.length)
+    ?revAvailInt(hist.revYM[0]):Infinity;
+  var nextValDate=(needHistPtr&&hist.valDates.length)
+    ?hist.valDates[0]:Infinity;
+  var nextFinAvail=(needHistPtr&&hist.finAvail.length)
+    ?hist.finAvail[0]:Infinity;
+  var nextExtraFinAvail=(needExtraPtr&&extra.finAvail.length)
+    ?extra.finAvail[0]:Infinity;
   for(var k=0;k<rebDatesInt.length;k++){
     var rd=rebDatesInt[k];
     chipK=k;
     while(ptr+1<n&&d[ptr+1]<=rd) ptr++;
-    /* 加速：沒用到的資料庫指標不推進（以前每組都推進
-       籌碼／基本面／補充指標，純股價條件也付全額）；
-       用到的指標推進方式與舊版相同，判定不變。 */
     if(needChipPtr)
-      while(chipPtr+1<chip.dates.length&&chip.dates[chipPtr+1]<=rd) chipPtr++;
+      while(nextChipDate<=rd){ chipPtr++;
+        nextChipDate=chipPtr+1<chip.dates.length
+          ?chip.dates[chipPtr+1]:Infinity; }
     if(needHistPtr){
-      while(revPtr+1<hist.revYM.length&&revAvailInt(hist.revYM[revPtr+1])<=rd) revPtr++;
-      while(valPtr+1<hist.valDates.length&&hist.valDates[valPtr+1]<=rd) valPtr++;
-      while(finPtr+1<hist.finDates.length&&hist.finAvail[finPtr+1]<=rd) finPtr++;
+      while(nextRevAvail<=rd){ revPtr++;
+        nextRevAvail=revPtr+1<hist.revYM.length
+          ?revAvailInt(hist.revYM[revPtr+1]):Infinity; }
+      while(nextValDate<=rd){ valPtr++;
+        nextValDate=valPtr+1<hist.valDates.length
+          ?hist.valDates[valPtr+1]:Infinity; }
+      while(nextFinAvail<=rd){ finPtr++;
+        nextFinAvail=finPtr+1<hist.finAvail.length
+          ?hist.finAvail[finPtr+1]:Infinity; }
     }
     if(needExtraPtr){
-      while(extraFinPtr+1<extra.finAvail.length&&
-            extra.finAvail[extraFinPtr+1]<=rd) extraFinPtr++;
+      while(nextExtraFinAvail<=rd){ extraFinPtr++;
+        nextExtraFinAvail=extraFinPtr+1<extra.finAvail.length
+          ?extra.finAvail[extraFinPtr+1]:Infinity; }
     }
     /* 過期檢查快速路徑：日期數字差 ≤15 必在 15 天內，
        只有數字差大（跨月或真的過期）才算真正天數 */
@@ -43451,28 +43595,27 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
         (rd-d[ptr]>15&&diffDaysInt(rd,d[ptr])>15)){
       if(!typed) out[k]=null; continue; }
     var pass=true, keyStopPrice=null, keyDateInt=null;
-    if(has.keyCandle){
+    if(needPass&&has.keyCandle){
       /* 找最近一根關鍵K：關鍵K當日收盤站上均線、前一交易日
          收盤在均線下或等於；進場日在關鍵K之後 1～keyWindowDays
          個交易日內，且當日收盤突破關鍵K最高價。只用當日以前
          資料，不偷看未來。股價庫無最高／最低時退回收盤價。 */
-      var hh=stock.h?stock.h.map(function(x,hi){ return (x||0)*cumF[hi]; }):c,
-        ll=stock.l?stock.l.map(function(x,li){ return (x||0)*cumF[li]; }):c,
-        foundKey=-1;
+      var foundKey=-1;
       for(var ki=ptr-1;ki>=Math.max(1,ptr-(cfg.keyWindowDays||5));ki--){
         var maKey=maAt(ki,cfg.keyMaDays), maPrev=maAt(ki-1,cfg.keyMaDays);
         if(maKey==null||maPrev==null) continue;
-        if(c[ki]>maKey&&c[ki-1]<=maPrev&&c[ptr]>(hh[ki]||c[ki])){
+        if(c[ki]>maKey&&c[ki-1]<=maPrev&&c[ptr]>(keyHH[ki]||c[ki])){
           foundKey=ki; break;
         }
       }
       if(foundKey<0) pass=false;
       else{
-        keyStopPrice=((ll[foundKey]||c[foundKey])/cumF[ptr])*
+        keyStopPrice=((keyLL[foundKey]||c[foundKey])/cumF[ptr])*
           (1-(cfg.keyStopBelowPct||0)/100);
         keyDateInt=d[foundKey];
       }
     }
+    if(needPass){
     if(maxBreak&&!(c[ptr]>maxBreak[ptr])) pass=false;
     if(pass&&has.momentum){
       if(ptr<cfg.momentumDays||!(c[ptr]>c[ptr-cfg.momentumDays])) pass=false;
@@ -43490,16 +43633,31 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     }
     if(pass&&max252Prev&&!(ptr>=cfg.newHighDays&&c[ptr]>max252Prev[ptr])) pass=false;
     if(pass&&has.aboveQuarter){
-      var ma60=maAt(ptr,cfg.maDays);
+      var ma60=ptr>=cfg.maDays-1
+        ?(closePrefix[ptr+1]-closePrefix[ptr+1-cfg.maDays])/cfg.maDays
+        :null;
       if(!(ma60!=null&&c[ptr]>ma60*((cfg.maAbovePct||100)/100))) pass=false;
     }
     if(pass&&cfg.minClose&&!(rawC[ptr]>cfg.minClose)) pass=false;
     if(pass&&has.dualMA){
-      var ma20d=maAt(ptr,cfg.dualMaShort), ma60d=maAt(ptr,cfg.dualMaLong);
+      var ma20d=ptr>=cfg.dualMaShort-1
+        ?(closePrefix[ptr+1]-closePrefix[ptr+1-cfg.dualMaShort])/
+          cfg.dualMaShort:null;
+      var ma60d=ptr>=cfg.dualMaLong-1
+        ?(closePrefix[ptr+1]-closePrefix[ptr+1-cfg.dualMaLong])/
+          cfg.dualMaLong:null;
       if(!(ma20d!=null&&ma60d!=null&&c[ptr]>ma20d&&c[ptr]>ma60d)) pass=false;
     }
     if(pass&&has.maBull){
-      var ma5=maAt(ptr,cfg.maBullShort), ma20=maAt(ptr,cfg.maBullMid), ma60b=maAt(ptr,cfg.maBullLong);
+      var ma5=ptr>=cfg.maBullShort-1
+        ?(closePrefix[ptr+1]-closePrefix[ptr+1-cfg.maBullShort])/
+          cfg.maBullShort:null;
+      var ma20=ptr>=cfg.maBullMid-1
+        ?(closePrefix[ptr+1]-closePrefix[ptr+1-cfg.maBullMid])/
+          cfg.maBullMid:null;
+      var ma60b=ptr>=cfg.maBullLong-1
+        ?(closePrefix[ptr+1]-closePrefix[ptr+1-cfg.maBullLong])/
+          cfg.maBullLong:null;
       if(!(ma5!=null&&ma20!=null&&ma60b!=null&&ma5>ma20&&ma20>ma60b)) pass=false;
     }
     if(pass&&has.volExpand){
@@ -43522,17 +43680,17 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
       var rsiD=cfg.rsiDays||14;
       if(ptr<rsiD) pass=false;
       else{
-        var gain=0, loss=0;
-        for(var ri2=ptr-rsiD+1;ri2<=ptr;ri2++){
-          var diff=c[ri2]-c[ri2-1];
-          if(diff>0) gain+=diff; else loss-=diff;
-        }
+        var gain=rsiGainPrefix[ptr+1]-rsiGainPrefix[ptr+1-rsiD];
+        var loss=rsiLossPrefix[ptr+1]-rsiLossPrefix[ptr+1-rsiD];
         var rsi=loss===0?(gain>0?100:50):100-100/(1+(gain/rsiD)/(loss/rsiD));
         if(!(rsi>=cfg.rsiMin)) pass=false;
       }
     }
+    }
     var vol=null;
-    if(has.lowVol||cfg.rankByVol) vol=vol60(ptr);
+    if((needPass&&has.lowVol)||(needScore&&cfg.rankByVol))
+      vol=vol60(ptr);
+    if(needPass){
     if(pass&&has.lowVol&&!(vol!=null&&vol<=cfg.lowVolMax)) pass=false;
     if(pass&&has.foreignBuy&&!chipPass("foreign")) pass=false;
     if(pass&&has.trustBuy&&!chipPass("trust")) pass=false;
@@ -43545,26 +43703,37 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     if(pass&&has.momRankTop&&!(ptr>=cfg.momRankDays&&
         c[ptr-cfg.momRankDays]>0)) pass=false;
     if(pass&&cfg.needsCb&&!cbPass(rd)) pass=false;
-    var score=cfg.rankByRevYoy3m?(revYoy3mValue()==null?-Infinity:revYoy3mValue())
+    }
+    var score=needScore
+      ?(cfg.rankByRevYoy3m?(revYoy3mValue()==null?-Infinity:revYoy3mValue())
       :cfg.rankByRevYoy?(revYoyValue()==null?-Infinity:revYoyValue())
-      :cfg.rankByVol?(vol==null?-Infinity:-vol):(c[ptr]/c[ptr-(cfg.rankDays||126)]-1);
-    outPtr[k]=ptr;
-    var liqVal=(has.liquidityTop50||has.liquidityTop70)
+      :cfg.rankByVol?(vol==null?-Infinity:-vol):(c[ptr]/c[ptr-(cfg.rankDays||126)]-1))
+      :null;
+    var liqVal=(needLiq&&(has.liquidityTop50||has.liquidityTop70))
       ?avgTraded60(ptr):null;
     /* 全市場排名用原始值：本益比（正值才參與排名）與
        近 momRankDays 日漲幅，門檻在全市場層級算 */
-    var peVal=(hist&&valPtr>=0&&hist.pe[valPtr]>0)
+    var peVal=(needPe&&hist&&valPtr>=0&&hist.pe[valPtr]>0)
       ?hist.pe[valPtr]:null;
-    var momVal=(ptr>=cfg.momRankDays&&c[ptr-cfg.momRankDays]>0)
+    var momVal=(needMom&&ptr>=cfg.momRankDays&&c[ptr-cfg.momRankDays]>0)
       ?(c[ptr]/c[ptr-cfg.momRankDays]-1):null;
     if(typed){
-      tValid[k]=1; tPass[k]=pass?1:0; tClose[k]=rawC[ptr];
-      tScore[k]=score;
-      tLiq[k]=(liqVal==null?NaN:liqVal);
-      tPe[k]=(peVal==null?NaN:peVal);
-      tMom[k]=(momVal==null?NaN:momVal);
-      tKeyStop[k]=(keyStopPrice==null?NaN:keyStopPrice);
-      tKeyDate[k]=keyDateInt||0;
+      if(tValidBits){
+        var vi2=tValidBase+k;
+        tValidBits[vi2>>3]|=1<<(vi2&7);
+      }
+      if(tClose) tClose[k]=rawC[ptr];
+      if(needPass&&pass){
+        passCount++;
+        var pi2=tPassBase+k;
+        tPassBits[pi2>>3]|=1<<(pi2&7);
+        if(keyEntries&&keyStopPrice!=null)
+          keyEntries.push([k,keyStopPrice,keyDateInt||0]);
+      }
+      if(tScore) tScore[k]=score;
+      if(tLiq) tLiq[k]=(liqVal==null?NaN:liqVal);
+      if(tPe) tPe[k]=(peVal==null?NaN:peVal);
+      if(tMom) tMom[k]=(momVal==null?NaN:momVal);
     }else{
       out[k]={pass:pass,score:score,close:rawC[ptr],
         keyStop:keyStopPrice,keyDate:keyDateInt,liq:liqVal,
@@ -43573,8 +43742,9 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
           ?buildEntryDetail(ptr,rd,keyStopPrice,keyDateInt,vol):null};
     }
   }
-  if(typed) return {pass:tPass,valid:tValid,close:tClose,
-    score:tScore,liq:tLiq,keyStop:tKeyStop,keyDate:tKeyDate,
+  if(typed) return {passBits:tPassBits,passCount:passCount,
+    validBits:tValidBits,close:tClose,
+    score:tScore,liq:tLiq,keyEntries:keyEntries,
     pe:tPe,mom:tMom};
   return out;
 }
@@ -43681,6 +43851,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       pos.lastPrice);
   }
   var cash=cfg.capital, positions={}, trades=[], equity=[];
+  var posCount=0; /* 持股檔數直接維護，不每日 Object.keys 數 */
   var buyCost=cfg.costs.buy, sellCost=cfg.costs.sell;
   /* 時損／最長持有出場後暫停再進場，直到該股曾不在選股名單
      （訊號重置）才解除，避免定期換股下期又買回、時損形同虛設 */
@@ -43780,6 +43951,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       pos.atrTrailStop=atrTV!=null
         ?price-cfg.atrTrailMultiple*atrTV:null;
     }
+    pos.entryDayNum=daysFromCivilInt(dateInt);
+    if(!positions[pick.symbol]) posCount++;
     positions[pick.symbol]=pos;
     delete skippedCashSet[pick.symbol];
     cash-=spend;
@@ -43788,7 +43961,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     if(minCashAfterBuy==null||cash<minCashAfterBuy)
       minCashAfterBuy=cash;
     if(spend>maxBuyAmount){ maxBuyAmount=spend;
-      maxBuyCashBefore=cashBefore; maxBuyDate=dateStr;
+      maxBuyCashBefore=cashBefore;
+      maxBuyDate=dateStr||intToDateStr(dateInt);
       maxBuySymbol=pick.symbol; }
     if(!lite) trades.push({date:dateStr,symbol:pick.symbol,
       name:pick.name||"",side:"buy",
@@ -44012,7 +44186,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     if(minCashAfterBuy==null||cash<minCashAfterBuy)
       minCashAfterBuy=cash;
     if(spend>maxBuyAmount){ maxBuyAmount=spend;
-      maxBuyCashBefore=cashBefore; maxBuyDate=dateStr;
+      maxBuyCashBefore=cashBefore;
+      maxBuyDate=dateStr||intToDateStr(dateInt);
       maxBuySymbol=pos.symbol; }
     if(!lite) trades.push({date:dateStr,symbol:pos.symbol,
       name:pos.name||"",side:"buy",
@@ -44026,7 +44201,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       cashAfter:Math.round(cash*100)/100});
     return true;
   }
-  function sellShares(pos,shares,price,dateStr,reason,exitDetail){
+  function sellShares(pos,shares,price,dateStr,reason,exitDetail,
+      dateInt){
     if(shares<=0||price<=0) return;
     shares=Math.min(shares,pos.shares);
     var proceeds=shares*price*(1-sellCost);
@@ -44056,7 +44232,9 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         Math.round(exitDetail.exitPrevClose*10000)/10000:null,
       gapDown:exitDetail?(exitDetail.gapDown===true):null});
     if(!lite&&shares>=pos.shares-1e-9&&pos.entryDateInt!=null){
-      var holdD=diffDaysInt(ymdIntFromStr(dateStr),pos.entryDateInt)+1;
+      var holdD=(dateInt!=null&&pos.entryDayNum!=null)
+        ?daysFromCivilInt(dateInt)-pos.entryDayNum+1
+        :diffDaysInt(ymdIntFromStr(dateStr),pos.entryDateInt)+1;
       if(holdD>=365) longHolds.push({symbol:pos.symbol,
         name:pos.name||"",entryDate:intToDateStr(pos.entryDateInt),
         exitDate:dateStr,holdDays:holdD,open:false,reason:reason,
@@ -44074,16 +44252,19 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     pos.shares-=shares; pos.costBasis-=costPart;
     if(pos.shares<1e-9){
       if(pos.entryDateInt!=null)
-        holdDaysList.push(diffDaysInt(ymdIntFromStr(dateStr),pos.entryDateInt)+1);
+        holdDaysList.push((dateInt!=null&&pos.entryDayNum!=null)
+          ?daysFromCivilInt(dateInt)-pos.entryDayNum+1
+          :diffDaysInt(ymdIntFromStr(dateStr),pos.entryDateInt)+1);
+      if(positions[pos.symbol]===pos) posCount--;
       delete positions[pos.symbol];
     }
   }
   function portfolioValue(dateInt){
     var total=cash;
-    Object.keys(positions).forEach(function(sym){
+    for(var sym in positions){
       var pos=positions[sym];
       total+=pos.shares*priceAt(pos,dateInt);
-    });
+    }
     return total;
   }
   /* 確認K模式（King 指定選單白話定義）：條件通過那根是
@@ -44124,7 +44305,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       if(close>pd.signalHigh){
         delete pendingConfirm[sym];
         if(positions[sym]||exitedToday[sym]||timeStopBan[sym]) return;
-        if(Object.keys(positions).length>=cfg.holdingsCount) return;
+        if(posCount>=cfg.holdingsCount) return;
         var pick2=Object.assign({},pd.pick,{
           confirmStop:pd.signalLow*(1-(cfg.confirmStopBelowPct||0)/100),
           signalDateInt:pd.signalDateInt,
@@ -44137,7 +44318,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     });
   }
   function doRebalance(dayIdx){
-    var dateInt=cal.dates[dayIdx], dateStr=intToDateStr(dateInt);
+    var dateInt=cal.dates[dayIdx];
+    var dateStr=lite?null:intToDateStr(dateInt);
     var picks=picksAt(dayIdx);
     var target={}; picks.forEach(function(p){ target[p.symbol]=p; });
     Object.keys(timeStopBan).forEach(function(sym){
@@ -44153,7 +44335,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         pos.lastRebDateInt=dateInt;
         pos.lastRebPrice=priceAt(pos,dateInt);
         pos.continued=true;
-        pos.continueReason="續抱："+dateStr.slice(5).replace("-","/")+
+        if(!lite) pos.continueReason="續抱："+
+          dateStr.slice(5).replace("-","/")+
           "仍入選"+(p.entryRank?"第"+p.entryRank+"名":"")+
           (p.detail?"・"+p.detail:"");
       }
@@ -44162,7 +44345,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     Object.keys(positions).slice().forEach(function(sym){
       if(!target[sym]){
         var pos=positions[sym];
-        sellShares(pos,pos.shares,priceAt(pos,dateInt),dateStr,"換股未入選");
+        sellShares(pos,pos.shares,priceAt(pos,dateInt),dateStr,
+          "換股未入選",null,dateInt);
       }
     });
     if(cfg.equalWeight){
@@ -44182,7 +44366,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         var px=priceAt(pos,dateInt);
         var want=px>0?targetAmt/px:0;
         if(pos.shares>want+1e-9)
-          sellShares(pos,pos.shares-want,px,dateStr,"等權重減碼");
+          sellShares(pos,pos.shares-want,px,dateStr,"等權重減碼",
+            null,dateInt);
       });
       picks.forEach(function(p){
         if(timeStopBan[p.symbol]) return;
@@ -44228,18 +44413,20 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
      符合才再進場（時損／最長持有出場者須等訊號重置）。 */
   var dailyMode=cfg.rebalance==="daily";
   function doDailyEntry(dayIdx,exitedToday){
-    var dateInt=cal.dates[dayIdx], dateStr=intToDateStr(dateInt);
+    var dateInt=cal.dates[dayIdx];
+    var dateStr=lite?null:intToDateStr(dateInt);
     var picks=picksAt(dayIdx);
     var pickSet={}; picks.forEach(function(pk){ pickSet[pk.symbol]=true;
       var hp=positions[pk.symbol];
-      if(hp) hp.continueReason="續抱："+dateStr.slice(5).replace("-","/")+
+      if(hp&&!lite) hp.continueReason="續抱："+
+        dateStr.slice(5).replace("-","/")+
         "仍符合"+(pk.entryRank?"第"+pk.entryRank+"名":"")+
         (pk.detail?"・"+pk.detail:""); });
     Object.keys(timeStopBan).forEach(function(sym){
       if(!pickSet[sym]) delete timeStopBan[sym]; });
     Object.keys(skippedCashSet).forEach(function(sym){
       if(!pickSet[sym]) delete skippedCashSet[sym]; });
-    var slots=cfg.holdingsCount-Object.keys(positions).length-
+    var slots=cfg.holdingsCount-posCount-
       (cfg.exitSet.confirmK?Object.keys(pendingConfirm).length:0);
     if(slots<=0||cash<=1) return;
     for(var i=0;i<picks.length&&slots>0;i++){
@@ -44270,8 +44457,18 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
             ?firstReb-1:firstReb]:null});
     }
   }
+  /* 均線出場天數清單只跟設定有關，整段模擬共用一份
+     （2026.12.24-04：以前每檔持股每天重建） */
+  var maDaysList=[];
+  if(cfg.ids&&cfg.ids.indexOf("keyCandle")>=0&&cfg.keyExitMaDays>0)
+    maDaysList.push(cfg.keyExitMaDays);
+  (cfg.maExitList||[]).forEach(function(dy){ maDaysList.push(dy); });
+  if(cfg.exitSet.confirmK&&cfg.confirmExitMaDays>0)
+    maDaysList.push(cfg.confirmExitMaDays);
   for(var dayIdx=firstReb;dayIdx<=endIdx;dayIdx++){
-    var dateInt=cal.dates[dayIdx], dateStr=intToDateStr(dateInt);
+    var dateInt=cal.dates[dayIdx];
+    var dateStr=lite?null:intToDateStr(dateInt);
+    var curDayNum=daysFromCivilInt(dateInt);
     /* 停損／停利／移動停利／慢牛收緊／時損／最長持有：
        以當日收盤判斷、收盤出場。定期模式賣出後現金等下次換股；
        逐日模式隔日檢查訊號遞補。持有天數為日曆天（進場日起算，
@@ -44301,24 +44498,27 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
          （30 天內）照舊等下一根K，不誤賣。 */
       if(!hasBar&&serB&&pos.ptr>=serB.dates.length-1&&
           pos.lastBarDateInt!=null&&
+          dateInt-pos.lastBarDateInt>30&&
           diffDaysInt(dateInt,pos.lastBarDateInt)>30){
         exitedToday[sym]=true;
-        dataEndExits.push({symbol:sym,name:pos.name||"",
+        if(!lite) dataEndExits.push({symbol:sym,name:pos.name||"",
           entryDate:intToDateStr(pos.entryDateInt),
           lastBarDate:intToDateStr(pos.lastBarDateInt),
           exitPrice:Math.round(pos.lastPrice*10000)/10000});
         sellShares(pos,pos.shares,pos.lastPrice,
-          intToDateStr(pos.lastBarDateInt),
+          lite?null:intToDateStr(pos.lastBarDateInt),
           "股價資料結束出場（最後K線 "+
           intToDateStr(pos.lastBarDateInt).slice(5).replace("-","/")+
-          "，之後無資料）");
+          "，之後無資料）",null,pos.lastBarDateInt);
         return;
       }
       if(hasBar){
         /* 資料斷層記錄：停牌／缺K超過 30 天後復牌，斷層
            期間賣不掉、出場只能等復牌，報告要明說這段
            不是程式沒檢查停損 */
-        if(pos.prevBarDateInt!=null&&pos.entryDateInt<pos.prevBarDateInt&&
+        if(!lite&&pos.prevBarDateInt!=null&&
+            pos.entryDateInt<pos.prevBarDateInt&&
+            dateInt-pos.prevBarDateInt>30&&
             diffDaysInt(dateInt,pos.prevBarDateInt)>30)
           longGapHolds.push({symbol:sym,name:pos.name||"",
             gapFrom:intToDateStr(pos.prevBarDateInt),
@@ -44335,7 +44535,11 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
          價賣。損益含成本以實際賣出價算（sellShares）。
          觸發價一律用開盤前已知數字（均線／ATR／布林／SAR
          用前一交易日值），不偷看當日收盤。 */
-      var stopList=[];
+      /* 多個停損只追最高觸發價（先觸發的那個）與其理由
+         （2026.12.24-04：以前每檔每天建停損清單陣列＋
+         物件、理由字串全組好再挑一個；同價先到者優先，
+         與原清單挑最高完全相同） */
+      var topStopPrice=0, topStopReason=null;
       if(cfg.stopLoss>0||cfg.stopLossNetCap>0){
         var gTrig=cfg.stopLoss>0?pos.entryPrice*(1-cfg.stopLoss/100):0;
         var netCapBinds=false;
@@ -44348,16 +44552,18 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
            單筆最多賠的觸發價含成本、比同%數的價格停損
            （例風報比停損8%）高，會先觸發，理由就寫單筆
            最多賠；價格停損先到才寫它的來源條件。 */
-        if(gTrig>0) stopList.push({price:gTrig,general:true,
-          reason:netCapBinds
+        if(gTrig>topStopPrice){ topStopPrice=gTrig;
+          topStopReason=netCapBinds
             ?"單筆最多賠"+cfg.stopLossNetCap+"%停損"
             :((cfg.stopSource?cfg.stopSource:"")+
-              "停損-"+cfg.stopLoss+"%")});
+              "停損-"+cfg.stopLoss+"%"); }
       }
-      if(cfg.exitSet.breakeven&&pos.beArmed)
-        stopList.push({price:pos.entryPrice,reason:"保本移動出場"});
-      if(cfg.exitSet.atr&&pos.atrStop!=null)
-        stopList.push({price:pos.atrStop,reason:"ATR 停損"});
+      if(cfg.exitSet.breakeven&&pos.beArmed&&
+          pos.entryPrice>topStopPrice){
+        topStopPrice=pos.entryPrice; topStopReason="保本移動出場"; }
+      if(cfg.exitSet.atr&&pos.atrStop!=null&&
+          pos.atrStop>topStopPrice){
+        topStopPrice=pos.atrStop; topStopReason="ATR 停損"; }
       if(cfg.exitSet.atrTrail){
         var atrTrailPrev=atrAtIdx(sym,pos.ptr-1,
           cfg.atrTrailDays);
@@ -44368,22 +44574,34 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
              atrTrailCand>pos.atrTrailStop)
             pos.atrTrailStop=atrTrailCand;
         }
-        if(pos.atrTrailStop!=null)
-          stopList.push({price:pos.atrTrailStop,
-            reason:"ATR 移動停損"});
+        if(pos.atrTrailStop!=null&&
+            pos.atrTrailStop>topStopPrice){
+          topStopPrice=pos.atrTrailStop;
+          topStopReason="ATR 移動停損"; }
       }
-      if(cfg.exitSet.swing&&pos.swingPreLow!=null)
-        stopList.push({price:pos.swingPreLow*(1-cfg.swingBufferPct/100),
-          reason:"前低停損"});
-      if(cfg.exitSet.sr&&pos.srPreLow!=null)
-        stopList.push({price:pos.srPreLow*(1-cfg.srBufferPct/100),
-          reason:"跌破支撐停損"});
+      if(cfg.exitSet.swing&&pos.swingPreLow!=null){
+        var swingTrig=pos.swingPreLow*(1-cfg.swingBufferPct/100);
+        if(swingTrig>topStopPrice){ topStopPrice=swingTrig;
+          topStopReason="前低停損"; }
+      }
+      if(cfg.exitSet.sr&&pos.srPreLow!=null){
+        var srTrig=pos.srPreLow*(1-cfg.srBufferPct/100);
+        if(srTrig>topStopPrice){ topStopPrice=srTrig;
+          topStopReason="跌破支撐停損"; }
+      }
       if(cfg.exitSet.adam){
-        if(pos.adamCrossed&&pos.adamPreHigh!=null)
-          stopList.push({price:pos.adamPreHigh*(1-cfg.adamBufferPct/100),
-            reason:"翻亞當停損"});
-        else stopList.push({price:pos.entryPrice*(1-cfg.adamInitStopPct/100),
-          reason:"翻亞當初始停損-"+cfg.adamInitStopPct+"%"});
+        if(pos.adamCrossed&&pos.adamPreHigh!=null){
+          var adamTrig=pos.adamPreHigh*(1-cfg.adamBufferPct/100);
+          if(adamTrig>topStopPrice){ topStopPrice=adamTrig;
+            topStopReason="翻亞當停損"; }
+        }else{
+          var adamInitTrig=pos.entryPrice*
+            (1-cfg.adamInitStopPct/100);
+          if(adamInitTrig>topStopPrice){
+            topStopPrice=adamInitTrig;
+            topStopReason="翻亞當初始停損-"+
+              cfg.adamInitStopPct+"%"; }
+        }
       }
       function openExit(trig,rsn){
         reason=rsn; exitPrice=dayOpen;
@@ -44392,22 +44610,13 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       }
       /* 一、開盤跌破／漲破觸發價：以開盤價賣 */
       if(hasBar){
-        var topStop=null;
-        stopList.forEach(function(ms){
-          if(ms.price>0&&(!topStop||ms.price>topStop.price)) topStop=ms; });
-        if(topStop&&dayOpen<topStop.price-1e-9)
-          openExit(topStop.price,topStop.reason+"跳空出場");
+        if(topStopPrice>0&&dayOpen<topStopPrice-1e-9)
+          openExit(topStopPrice,topStopReason+"跳空出場");
         if(!reason&&pos.keyStop!=null&&dayOpen<pos.keyStop)
           openExit(pos.keyStop,"跌破關鍵K停損價");
         if(!reason&&cfg.exitSet.confirmK&&pos.confirmStop!=null&&
             dayOpen<pos.confirmStop)
           openExit(pos.confirmStop,"跌破訊號K停損價");
-        var maDaysList=[];
-        if(cfg.ids&&cfg.ids.indexOf("keyCandle")>=0&&cfg.keyExitMaDays>0)
-          maDaysList.push(cfg.keyExitMaDays);
-        (cfg.maExitList||[]).forEach(function(dy){ maDaysList.push(dy); });
-        if(cfg.exitSet.confirmK&&cfg.confirmExitMaDays>0)
-          maDaysList.push(cfg.confirmExitMaDays);
         for(var mdi=0;mdi<maDaysList.length&&!reason;mdi++){
           var maPrev=maAtIdx(sym,pos.ptr-1,maDaysList[mdi]);
           if(maPrev!=null&&dayOpen<maPrev)
@@ -44482,15 +44691,11 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       }
       /* 二、盤中最低價跌到停損觸發價：以觸發價賣
          （多個停損取最高觸發價，先觸發的那個） */
-      if(!reason&&stopList.length){
+      if(!reason&&topStopPrice>0){
         var effLow=Math.min(dayLow,dayOpen,price);
-        var hitStop=null;
-        stopList.forEach(function(ms){
-          if(ms.price>0&&effLow<=ms.price&&
-              (!hitStop||ms.price>hitStop.price)) hitStop=ms; });
-        if(hitStop){
-          reason=hitStop.reason; exitPrice=hitStop.price;
-          exitDetail={stopTrigger:hitStop.price,exitOpen:dayOpen,
+        if(effLow<=topStopPrice){
+          reason=topStopReason; exitPrice=topStopPrice;
+          exitDetail={stopTrigger:topStopPrice,exitOpen:dayOpen,
             exitLow:dayLow,exitPrevClose:pos.prevClose,gapDown:false};
         }
       }
@@ -44526,7 +44731,9 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       }
       if(!reason&&(cfg.slowDays>0||
           (cfg.timeRules&&cfg.timeRules.length)||cfg.maxHoldDays>0)){
-        var holdDays=diffDaysInt(dateInt,pos.entryDateInt)+1;
+        var holdDays=(curDayNum!=null&&pos.entryDayNum!=null)
+          ?curDayNum-pos.entryDayNum+1
+          :diffDaysInt(dateInt,pos.entryDateInt)+1;
         var retPct=pos.entryPrice>0?(price/pos.entryPrice-1)*100:0;
         if(cfg.slowDays>0&&holdDays>=cfg.slowDays&&
            retPct<=cfg.slowGainMax&&
@@ -44614,13 +44821,14 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         if(pQty<1) pQty=1;
         if(pQty>=pos.shares) pQty=pos.shares;
         sellShares(pos,pQty,partialOpenPrice,dateStr,
-          "分批停利+"+cfg.partialGainPct+"%");
+          "分批停利+"+cfg.partialGainPct+"%",null,dateInt);
         if(!positions[sym]){ exitedToday[sym]=true; return; }
       }
       if(reason){ exitedToday[sym]=true;
         if(reason.indexOf("時損")===0||reason==="最長持有到期")
           timeStopBan[sym]=true;
-        sellShares(pos,pos.shares,exitPrice,dateStr,reason,exitDetail); }
+        sellShares(pos,pos.shares,exitPrice,dateStr,reason,
+          exitDetail,dateInt); }
       else{
         /* 保本移動啟動：收盤漲到門檻後，從隔日盤中起
            停損移買進價（啟動判斷用已確認收盤） */
@@ -44638,7 +44846,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
           if(sellQty<1) sellQty=1;
           if(sellQty>=pos.shares) sellQty=pos.shares;
           sellShares(pos,sellQty,price,dateStr,
-            "分批停利+"+cfg.partialGainPct+"%");
+            "分批停利+"+cfg.partialGainPct+"%",null,dateInt);
           if(!positions[sym]) exitedToday[sym]=true;
         }
       }
@@ -44650,7 +44858,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     if(lite) equity.push(value);
     else equity.push({date:dateStr,value:Math.round(value*100)/100,
       bench:cal.bench?cal.bench[dayIdx]:null});
-    holdingsDays+=Object.keys(positions).length;
+    holdingsDays+=posCount;
     cashRatioSum+=value>0?cash/value:0;
     days++;
     /* 有效門檻提早結束，兩種判定：
@@ -44878,7 +45086,7 @@ function optAttachCounts(stocks){
 }
 var optMaskCache={ctxKey:null,gridIdx:null,gridDates:null,
   stocks:null,masks:{},order:[],bytes:0,closeArr:null,
-  validArr:null,scoreArrs:{},liqArr:null,liqThresh:{},
+  validBits:null,scoreArrs:{},liqArr:null,liqThresh:{},
   stats:{built:0,hits:0,evals:0,noTradeSkip:0,aborted:0,benchLagAborted:0}};
 function optMaskStats(){
   return {built:optMaskCache.stats.built,hits:optMaskCache.stats.hits,
@@ -44967,48 +45175,69 @@ function optScoreCfgFor(cfg){
   return c1;
 }
 /* 建一份遮罩／分數／流動性陣列：逐檔算 typed 訊號，
-   每約 50 毫秒讓出主執行緒，手機畫面不凍住、終止鈕
-   按得下去。回傳 Promise。 */
+   直接寫進目標陣列對應段（2026.12.24-04 位元打包＋
+   不複製）。主執行緒每約 50 毫秒讓出、手機畫面不凍住；
+   背景 Worker 不需讓畫面，改每約 500 毫秒回報進度，
+   不再頻繁中斷計算。回傳 Promise。 */
 function optBuildMaskArray(cfg1,kind,onProgress,label){
   var cache=optMaskCache, stocks=cache.stocks;
   var gridLen=cache.gridDates.length, total=stocks.length;
-  var pass=(kind==="mask"||kind==="key")
-    ?new Uint8Array(total*gridLen):null;
-  var keyStop=kind==="key"?new Float64Array(total*gridLen):null;
-  var keyDate=kind==="key"?new Int32Array(total*gridLen):null;
-  var score=kind==="score"?new Float64Array(total*gridLen):null;
-  var liq=kind==="liq"?new Float64Array(total*gridLen):null;
-  var peArr=kind==="pe"?new Float64Array(total*gridLen):null;
-  var momArr=kind==="mom"?new Float64Array(total*gridLen):null;
+  var cells=total*gridLen;
+  var passBits=(kind==="mask"||kind==="key")
+    ?new Uint8Array(Math.ceil(cells/8)):null;
+  var keyIdxArr=kind==="key"?[]:null;
+  var keyStopArr=kind==="key"?[]:null;
+  var keyDateArr=kind==="key"?[]:null;
+  var score=kind==="score"?new Float64Array(cells):null;
+  var liq=kind==="liq"?new Float64Array(cells):null;
+  var peArr=kind==="pe"?new Float64Array(cells):null;
+  var momArr=kind==="mom"?new Float64Array(cells):null;
   var needClose=!cache.closeArr;
-  var closeArr=needClose?new Float64Array(total*gridLen):null;
-  var validArr=needClose?new Uint8Array(total*gridLen):null;
+  var closeArr=needClose?new Float64Array(cells):null;
+  var validBits=needClose
+    ?new Uint8Array(Math.ceil(cells/8)):null;
+  var passCount=0;
+  var yieldMs=(typeof document==="undefined")?500:50;
   var idx=0, lastYield=Date.now();
   function step(){
     while(idx<total){
       var stock=stocks[idx], base=idx*gridLen;
       var sig=stockSignalSeries(stock,cfg1,cache.gridDates,
-        {typed:true});
-      if(pass) pass.set(sig.pass,base);
-      if(keyStop){ for(var k=0;k<gridLen;k++){
-        keyStop[base+k]=sig.keyStop[k]; keyDate[base+k]=sig.keyDate[k]; } }
-      if(score) score.set(sig.score,base);
-      if(liq) liq.set(sig.liq,base);
-      if(peArr) peArr.set(sig.pe,base);
-      if(momArr) momArr.set(sig.mom,base);
-      if(needClose){ closeArr.set(sig.close,base);
-        validArr.set(sig.valid,base); }
+        {typed:true,buffers:{
+          passBits:passBits,passBase:base,
+          validBits:validBits,validBase:base,
+          close:closeArr
+            ?closeArr.subarray(base,base+gridLen):null,
+          score:score?score.subarray(base,base+gridLen):null,
+          liq:liq?liq.subarray(base,base+gridLen):null,
+          pe:peArr?peArr.subarray(base,base+gridLen):null,
+          mom:momArr?momArr.subarray(base,base+gridLen):null}});
+      passCount+=sig.passCount||0;
+      if(keyIdxArr&&sig.keyEntries){
+        for(var ke=0;ke<sig.keyEntries.length;ke++){
+          var ent=sig.keyEntries[ke];
+          keyIdxArr.push(base+ent[0]);
+          keyStopArr.push(ent[1]);
+          keyDateArr.push(ent[2]);
+        }
+      }
       idx++;
-      if(idx<total&&Date.now()-lastYield>50){
+      if(idx<total&&Date.now()-lastYield>yieldMs){
         lastYield=Date.now();
         if(onProgress) onProgress(label+"（已算 "+fmtNum(idx)+"／"+
           fmtNum(total)+" 檔，算過的條件之後每組共用）",0.3);
         return tick().then(step);
       }
     }
-    if(needClose){ cache.closeArr=closeArr; cache.validArr=validArr; }
-    if(kind==="mask") return {pass:pass};
-    if(kind==="key") return {pass:pass,keyStop:keyStop,keyDate:keyDate};
+    if(needClose){ cache.closeArr=closeArr;
+      cache.validBits=validBits; }
+    if(kind==="mask")
+      return {passBits:passBits,passCount:passCount};
+    if(kind==="key")
+      return {passBits:passBits,passCount:passCount,
+        keySparse:{idx:Int32Array.from(keyIdxArr),
+          stop:Float64Array.from(keyStopArr),
+          date:Int32Array.from(keyDateArr)}};
     if(kind==="score") return score;
     if(kind==="pe") return peArr;
     if(kind==="mom") return momArr;
@@ -45020,7 +45249,8 @@ function optMaskEnsure(cfg,cond,onProgress){
   var cache=optMaskCache, key=optMaskKeyOf(cfg,cond);
   if(key==null) return Promise.resolve(null);
   if(isExitCondId(cond.id))
-    return Promise.resolve({pass:null,bytes:0,exitOnly:true});
+    return Promise.resolve({passBits:null,passCount:0,
+      bytes:0,exitOnly:true});
   var hit=cache.masks[key];
   if(hit){
     cache.stats.hits++;
@@ -45033,8 +45263,10 @@ function optMaskEnsure(cfg,cond,onProgress){
     "計算條件「"+condLabel(cond,cfg.params)+"」全市場通過遮罩")
   .then(function(mask){
     cache.stats.built++;
-    mask.bytes=mask.pass.byteLength+
-      (mask.keyStop?mask.keyStop.byteLength+mask.keyDate.byteLength:0);
+    mask.bytes=mask.passBits.byteLength+
+      (mask.keySparse?mask.keySparse.idx.byteLength+
+        mask.keySparse.stop.byteLength+
+        mask.keySparse.date.byteLength:0);
     cache.masks[key]=mask; cache.order.push(key);
     cache.bytes+=mask.bytes;
     /* 記憶體上限：超過約 96MB 淘汰最久沒用的遮罩，
@@ -45070,16 +45302,17 @@ function optLiqThresholds(pct){
   if(cache.liqThresh[pct]) return cache.liqThresh[pct];
   var gridLen=cache.gridDates.length, total=cache.stocks.length;
   var out=new Float64Array(gridLen);
+  var vals=new Float64Array(total), validBits=cache.validBits;
   for(var k=0;k<gridLen;k++){
-    var vals=[];
+    var cnt=0;
     for(var s=0;s<total;s++){
       var i=s*gridLen+k;
-      if(cache.validArr[i]&&isFinite(cache.liqArr[i]))
-        vals.push(cache.liqArr[i]);
+      if(((validBits[i>>3]>>(i&7))&1)&&isFinite(cache.liqArr[i]))
+        vals[cnt++]=cache.liqArr[i];
     }
-    if(!vals.length){ out[k]=NaN; continue; }
-    vals.sort(function(a,b){ return a-b; });
-    out[k]=vals[Math.floor((1-pct)*(vals.length-1))];
+    if(!cnt){ out[k]=NaN; continue; }
+    var seg=vals.subarray(0,cnt); seg.sort();
+    out[k]=seg[Math.floor((1-pct)*(cnt-1))];
   }
   cache.liqThresh[pct]=out;
   return out;
@@ -45122,17 +45355,19 @@ function optRankThresholds(kind,pct){
   var arr=kind==="pe"?cache.peArr:cache.momArr;
   var gridLen=cache.gridDates.length, total=cache.stocks.length;
   var out=new Float64Array(gridLen);
+  var vals=new Float64Array(total), validBits=cache.validBits;
   for(var k=0;k<gridLen;k++){
-    var vals=[];
+    var cnt=0;
     for(var s2=0;s2<total;s2++){
       var i=s2*gridLen+k;
-      if(cache.validArr[i]&&arr&&isFinite(arr[i])) vals.push(arr[i]);
+      if(arr&&((validBits[i>>3]>>(i&7))&1)&&isFinite(arr[i]))
+        vals[cnt++]=arr[i];
     }
-    if(!vals.length){ out[k]=NaN; continue; }
-    vals.sort(function(a,b){ return a-b; });
+    if(!cnt){ out[k]=NaN; continue; }
+    var seg=vals.subarray(0,cnt); seg.sort();
     out[k]=kind==="pe"
-      ?vals[Math.max(0,Math.ceil(pct*vals.length)-1)]
-      :vals[Math.floor((1-pct)*(vals.length-1))];
+      ?seg[Math.max(0,Math.ceil(pct*cnt)-1)]
+      :seg[Math.floor((1-pct)*(cnt-1))];
   }
   cache.rankThresh[key]=out;
   return out;
@@ -45632,12 +45867,17 @@ function runBacktestCore(opts){
     var benchAdj=splitAdjClose(benchStock);
     if(benchStock===calStock)
       bench=Array.prototype.slice.call(benchAdj);
+    else if(benchStock._alignedBench&&
+        benchStock._alignedCal===calStock)
+      bench=benchStock._alignedBench.slice();
     else{
       var benchByDate={};
       for(var bi=0;bi<benchStock.dates.length;bi++)
         benchByDate[benchStock.dates[bi]]=benchAdj[bi];
       bench=calDates.map(function(d){
         return benchByDate[d]!=null?benchByDate[d]:null; });
+      benchStock._alignedBench=bench;
+      benchStock._alignedCal=calStock;
     }
   }
   var startInt=cfg.start?ymdIntFromStr(cfg.start):null;
@@ -45676,7 +45916,8 @@ function runBacktestCore(opts){
      這一份，排序同分代號小到大、取股檔數、現金檢查口徑
      完全相同。liqValues 有值時才做流動性百分位篩選（舊
      路徑）；快路徑在交集時已套快取門檻。 */
-  function finishWithCandidates(candidates,scanned,liqValues,rankValues){
+  function finishWithCandidates(candidates,scanned,liqValues,rankValues,
+      eligibleOverride,presorted){
     /* 全市場排名條件（本益比前%低／漲幅前%）：舊路徑用
        rankValues 的全市場原始值算百分位門檻再篩；快路徑
        已用遮罩門檻篩過、rankValues 為空不重複篩 */
@@ -45722,28 +45963,36 @@ function runBacktestCore(opts){
     }
     var picksByReb={}, everPicked={}, eligibleCounts=[];
     rebIdxList.forEach(function(dayIdx,k){
-      var list=candidates[k].slice().sort(function(a,b){
-        if(b.score!==a.score) return b.score-a.score;
-        return a.symbol<b.symbol?-1:1;
-      });
-      eligibleCounts.push(list.length);
-      /* 進場理由用：排序名次與當日符合檔數（King 2026-12-23） */
-      list.forEach(function(p,pi){
-        p.entryRank=pi+1; p.eligibleCount=list.length;
-        p.signalDateInt=calDates[dayIdx]; });
+      /* 快路徑交集時已只留前幾名並排好（2026.12.24-04），
+         不再每日把全部符合者全排序；名次與符合檔數照
+         原口徑（符合檔數是全部通過數，不是留下的檔數） */
+      var list=presorted?candidates[k]
+        :candidates[k].slice().sort(function(a,b){
+          if(b.score!==a.score) return b.score-a.score;
+          return a.symbol<b.symbol?-1:1;
+        });
+      var eligibleN=eligibleOverride
+        ?eligibleOverride[k]:list.length;
+      eligibleCounts.push(eligibleN);
       /* 逐日模式遞補時要跳過已持有者，名單留兩倍檔數備遞補 */
       var picks=cfg.equalWeight?list.slice()
         :list.slice(0,cfg.rebalance==="daily"
           ?cfg.holdingsCount*2:cfg.holdingsCount);
+      /* 進場理由用：排序名次與當日符合檔數（King 2026-12-23）；
+         只寫入選名單，未入選者不留名次（畫面用不到） */
+      picks.forEach(function(p,pi){
+        p.entryRank=pi+1; p.eligibleCount=eligibleN;
+        p.signalDateInt=calDates[dayIdx];
+        everPicked[p.symbol]=true; });
       picksByReb[dayIdx]=picks;
-      picks.forEach(function(p){ everPicked[p.symbol]=true; });
     });
     /* 快路徑（遮罩交集）候選沒有逐條件實際值；正式報告回測
        （wantReasons）才對入選檔逐檔補算進場理由，尋優不算、
        不拖慢。補算用同一支判定函式、同一訊號日，數字同口徑。 */
     if(opts.wantReasons&&uni&&uni.stocks){
-      var bySym={};
-      uni.stocks.forEach(function(x){ bySym[x.symbol]=x; });
+      var bySym=uni.bySymbol||{};
+      if(!uni.bySymbol)
+        uni.stocks.forEach(function(x){ bySym[x.symbol]=x; });
       var wantBySym={};
       Object.keys(picksByReb).forEach(function(di){
         picksByReb[di].forEach(function(p){
@@ -45773,21 +46022,23 @@ function runBacktestCore(opts){
     if(opts.universe){
       var entryShares0=cfg.entryShares||ENTRY_SHARES;
       var buyCost0=cfg.costs.buy, anyAffordable=false;
-      var skippedSet={}, skippedCnt=0;
-      rebIdxList.forEach(function(dayIdx){
+      /* 現金不足跳過計數（2026.12.24-04 加速）：記每檔
+         上次出現在名單的訊號序號，連續出現只計一次、
+         中斷再出現重計，與原逐日清集合口徑相同，
+         不再每日掃全部已跳過代號 */
+      var skippedLastK={}, skippedCnt=0;
+      rebIdxList.forEach(function(dayIdx,k0){
         var picks=picksByReb[dayIdx]||[];
-        var inList={};
-        picks.forEach(function(p){ inList[p.symbol]=true; });
-        Object.keys(skippedSet).forEach(function(sym){
-          if(!inList[sym]) delete skippedSet[sym]; });
         if(cfg.rebalance==="daily"&&cfg.capital<=1) return;
         picks.forEach(function(p){
           if(cfg.equalWeight&&p.close>0&&cfg.capital>0)
             anyAffordable=true;
           else if(p.close>0&&cfg.capital>=
               entryShares0*p.close*(1+buyCost0)) anyAffordable=true;
-          else if(p.close>0&&!skippedSet[p.symbol]){
-            skippedSet[p.symbol]=true; skippedCnt++; }
+          else if(p.close>0){
+            if(skippedLastK[p.symbol]!==k0-1) skippedCnt++;
+            skippedLastK[p.symbol]=k0;
+          }
         });
       });
       if(!anyAffordable){
@@ -45821,17 +46072,38 @@ function runBacktestCore(opts){
     if(opts.onProgress&&!simOverride) opts.onProgress("選股完成，正在讀取曾持有股票的價格序列（"+symbols.length+" 檔）…",0.85);
     var seriesMap={};
     var chain=Promise.resolve();
-    (simOverride?[]:symbols).forEach(function(sym,idx){
-      chain=chain.then(function(){ return opts.getStock(sym); }).then(function(stock){
-        if(stock) seriesMap[sym]={dates:stock.dates,c:stock.c,o:stock.o,h:stock.h,l:stock.l,name:stock.name||"",
-          splits:splitFactorsOf(stock),cumF:splitCumOf(stock),
-          cAdj:splitAdjClose(stock)};
-        if(idx%50===49){
-          if(opts.onProgress) opts.onProgress("選股完成，正在讀取曾持有股票的價格序列（"+(idx+1)+"／"+symbols.length+" 檔）…",0.85+0.1*(idx+1)/Math.max(symbols.length,1));
-          return tick();
+    if(!simOverride&&uni&&uni.bySymbol){
+      /* 全市場已在記憶體（尋優）：價格序列直接取、包裝
+         物件跨組共用（2026.12.24-04），不再每組逐檔排
+         Promise 鏈＋每 50 檔讓出＋重建包裝；序列內容
+         與逐檔讀取完全相同。報告串流路徑不走這裡。 */
+      var wrapCache=uni._seriesWrappers||(uni._seriesWrappers={});
+      symbols.forEach(function(sym){
+        var w=wrapCache[sym];
+        if(!w){
+          var stock=uni.bySymbol[sym];
+          if(!stock) return;
+          w={dates:stock.dates,c:stock.c,o:stock.o,h:stock.h,
+            l:stock.l,name:stock.name||"",
+            splits:splitFactorsOf(stock),cumF:splitCumOf(stock),
+            cAdj:splitAdjClose(stock)};
+          wrapCache[sym]=w;
         }
+        seriesMap[sym]=w;
       });
-    });
+    }else{
+      (simOverride?[]:symbols).forEach(function(sym,idx){
+        chain=chain.then(function(){ return opts.getStock(sym); }).then(function(stock){
+          if(stock) seriesMap[sym]={dates:stock.dates,c:stock.c,o:stock.o,h:stock.h,l:stock.l,name:stock.name||"",
+            splits:splitFactorsOf(stock),cumF:splitCumOf(stock),
+            cAdj:splitAdjClose(stock)};
+          if(idx%50===49){
+            if(opts.onProgress) opts.onProgress("選股完成，正在讀取曾持有股票的價格序列（"+(idx+1)+"／"+symbols.length+" 檔）…",0.85+0.1*(idx+1)/Math.max(symbols.length,1));
+            return tick();
+          }
+        });
+      });
+    }
     return chain.then(function(){
       if(opts.onProgress) opts.onProgress("正在逐日模擬持股、停損與換股…",0.95);
       var cal={dates:calDates.slice(0,endIdx+1),bench:bench?bench.slice(0,endIdx+1):null};
@@ -45874,7 +46146,18 @@ function runBacktestCore(opts){
          逐年現金池真跑。複利等按第二顆按鈕才跑，
          不再兩個一起回測拖慢一倍。 */
       var freshOnly=opts.yearlyMillion==="liteFresh";
-      var simCache={indCache:{},ma60Cache:{}};
+      /* 指標前綴跨組共用（2026.12.24-04）：尋優每組逐年
+         模擬以前都重算持有檔的 SAR／ATR／均線前綴（整段
+         歷史重掃）；同一份全市場資料下指標只跟價格有關、
+         與條件無關，跨組共用數字完全相同。檔數超過上限
+         整份重來，避免手機記憶體無上限累積。 */
+      var simCache;
+      if(opts.universe&&uni){
+        simCache=uni._simCache||(uni._simCache=
+          {indCache:{},ma60Cache:{}});
+        if(Object.keys(simCache.indCache).length>600)
+          simCache=uni._simCache={indCache:{},ma60Cache:{}};
+      }else simCache={indCache:{},ma60Cache:{}};
       if(simOpts){ simOpts.indCache=simCache.indCache;
         simOpts.ma60Cache=simCache.ma60Cache; }
       var sim=freshOnly?null:(simOverride||
@@ -45913,8 +46196,20 @@ function runBacktestCore(opts){
         var ymCap=yearlyMillion?yearlyMillion.capital
           :yearlyCapitalOf(cfg);
         var benchByDateInt={};
-        if(bench) calDates.forEach(function(di,bi){
-          if(bench[bi]!=null) benchByDateInt[di]=bench[bi]; });
+        if(bench){
+          var benchKey=calStock.symbol+"|"+calDates.length+"|"+
+            calDates[0]+"|"+calDates[calDates.length-1]+"|"+
+            (benchStock?benchStock.symbol:"");
+          if(uni&&uni._benchByDateKey===benchKey&&
+              uni._benchByDateInt)
+            benchByDateInt=uni._benchByDateInt;
+          else{
+            calDates.forEach(function(di,bi){
+              if(bench[bi]!=null) benchByDateInt[di]=bench[bi]; });
+            if(uni){ uni._benchByDateKey=benchKey;
+              uni._benchByDateInt=benchByDateInt; }
+          }
+        }
         var freshEquity=[];
         ymRows.forEach(function(r){
           if(r.startDate&&!freshEquity.length)
@@ -46045,8 +46340,11 @@ function runBacktestCore(opts){
       cfg.fourDigitOnly?1:0,cfg.liquidityDays,
       /* 這批股票實際帶了哪些資料庫也要進快取鍵：補載
          歷史基本面／籌碼等之後，舊快取股票沒帶那些資料，
-         不重建就會把營收等條件遮罩全算成 0 通過 */
-      optAuxFingerprint(uni.stocks)].join("|");
+         不重建就會把營收等條件遮罩全算成 0 通過。指紋
+         在全市場載入時算好共用（2026.12.24-04），不再
+         每組重掃全部股票 */
+      uni._auxFp!=null?uni._auxFp
+        :(uni._auxFp=optAuxFingerprint(uni.stocks))].join("|");
     if(cache.ctxKey!==ctxKey){
       var gridIdx=rebalanceIndices(calDates,cfg.rebalance,
         Math.max(startIdx,Math.max(126,cfg.rankDays)),endIdx);
@@ -46055,14 +46353,18 @@ function runBacktestCore(opts){
         stocks:uni.stocks.filter(function(s){
           return s&&s.symbol!=="0050"&&(!cfg.fourDigitOnly||
             (/^[1-9]\d{3}$/.test(s.symbol)&&!/^91/.test(s.symbol))); }),
-        masks:{},order:[],bytes:0,closeArr:null,validArr:null,
+        masks:{},order:[],bytes:0,closeArr:null,validBits:null,
         scoreArrs:{},liqArr:null,liqThresh:{},
         peArr:null,momArr:null,momArrDays:null,rankThresh:{},
         stats:cache.stats};
       cache=optMaskCache;
     }
-    var gridPos={}, gridOk=true;
-    cache.gridIdx.forEach(function(di,k){ gridPos[di]=k; });
+    var gridPos=cache.gridPos, gridOk=true;
+    if(!gridPos){
+      gridPos={};
+      cache.gridIdx.forEach(function(di,k){ gridPos[di]=k; });
+      cache.gridPos=gridPos;
+    }
     rebIdxList.forEach(function(di){
       if(gridPos[di]==null) gridOk=false; });
     if(gridOk){
@@ -46101,36 +46403,88 @@ function runBacktestCore(opts){
         var gridLen=cache.gridDates.length;
         var cands=rebIdxList.map(function(){ return []; });
         var gridKs=rebIdxList.map(function(di){ return gridPos[di]; });
+        /* 交集加速（2026.12.24-04）：最罕見的條件先查、
+           大多數格子第一個條件就淘汰；非等權重只留入選
+           名單前幾名（分數高到低、同分代號小到大，與原
+           全排序取前幾名完全相同），符合檔數照樣全數計，
+           不再每組建幾十萬個候選物件再全排序 */
+        var checkMasks=masks.filter(function(m){
+          return m&&m.passBits; }).sort(function(a,b){
+            return (a.passCount||0)-(b.passCount||0); });
+        var checkBits=checkMasks.map(function(m){ return m.passBits; });
+        var validBits=cache.validBits, closeArr=cache.closeArr;
+        var liqArr=cache.liqArr, peArr=cache.peArr,
+          momArr=cache.momArr;
+        var keepN=cfg.equalWeight?Infinity
+          :(cfg.rebalance==="daily"
+            ?cfg.holdingsCount*2:cfg.holdingsCount);
+        var eligibleCounts=rebIdxList.map(function(){ return 0; });
         for(var s=0;s<cache.stocks.length;s++){
           var stock=cache.stocks[s], base=s*gridLen;
+          var sym=stock.symbol;
           for(var kk=0;kk<gridKs.length;kk++){
-            var i=base+gridKs[kk];
-            if(!cache.validArr[i]) continue;
+            var gk=gridKs[kk], i=base+gk;
+            if(!((validBits[i>>3]>>(i&7))&1)) continue;
             var passAll=true;
-            for(var mi=0;mi<masks.length;mi++){
-              if(masks[mi].pass&&!masks[mi].pass[i]){
+            for(var mi=0;mi<checkBits.length;mi++){
+              if(!((checkBits[mi][i>>3]>>(i&7))&1)){
                 passAll=false; break; }
             }
             if(!passAll) continue;
-            var liqVal=needLiq?cache.liqArr[i]:null;
+            var liqVal=needLiq?liqArr[i]:null;
             if(thresh&&!(isFinite(liqVal)&&
-                liqVal>=thresh[gridKs[kk]])) continue;
-            if(peThr&&!(cache.peArr&&isFinite(cache.peArr[i])&&
-                cache.peArr[i]<=peThr[gridKs[kk]])) continue;
-            if(momThr&&!(cache.momArr&&isFinite(cache.momArr[i])&&
-                cache.momArr[i]>momThr[gridKs[kk]])) continue;
-            cands[kk].push({symbol:stock.symbol,
-              name:stock.name||"",score:scoreArr[i],
-              close:cache.closeArr[i],
-              pe:needPe?cache.peArr[i]:null,
-              mom:needMom?cache.momArr[i]:null,
+                liqVal>=thresh[gk])) continue;
+            if(peThr&&!(peArr&&isFinite(peArr[i])&&
+                peArr[i]<=peThr[gk])) continue;
+            if(momThr&&!(momArr&&isFinite(momArr[i])&&
+                momArr[i]>momThr[gk])) continue;
+            eligibleCounts[kk]++;
+            var sc=scoreArr[i];
+            var list=cands[kk];
+            if(list.length>=keepN){
+              var last=list[list.length-1];
+              if(sc<last.score||
+                  (sc===last.score&&sym>last.symbol)) continue;
+            }
+            var keyStopV=null, keyDateV=null;
+            if(keyMask&&keyMask.keySparse){
+              var ks=keyMask.keySparse, klo=0,
+                khi2=ks.idx.length-1;
+              while(klo<=khi2){
+                var kmid=(klo+khi2)>>1;
+                if(ks.idx[kmid]===i){
+                  keyStopV=ks.stop[kmid];
+                  keyDateV=ks.date[kmid]||null; break;
+                }
+                if(ks.idx[kmid]<i) klo=kmid+1;
+                else khi2=kmid-1;
+              }
+            }
+            var cand={symbol:sym,
+              name:stock.name||"",score:sc,
+              close:closeArr[i],
+              pe:needPe?peArr[i]:null,
+              mom:needMom?momArr[i]:null,
               liq:needLiq?(isFinite(liqVal)?liqVal:null):null,
-              keyStop:keyMask?(isFinite(keyMask.keyStop[i])
-                ?keyMask.keyStop[i]:null):null,
-              keyDate:keyMask?(keyMask.keyDate[i]||null):null});
+              keyStop:keyStopV,
+              keyDate:keyDateV};
+            if(keepN===Infinity){ list.push(cand); continue; }
+            var ins=list.length;
+            while(ins>0){
+              var prev=list[ins-1];
+              if(prev.score>sc||
+                  (prev.score===sc&&prev.symbol<sym)) break;
+              ins--;
+            }
+            list.splice(ins,0,cand);
+            if(list.length>keepN) list.length=keepN;
           }
         }
-        return finishWithCandidates(cands,cache.stocks.length,null);
+        if(keepN===Infinity)
+          return finishWithCandidates(cands,
+            cache.stocks.length,null);
+        return finishWithCandidates(cands,cache.stocks.length,
+          null,null,eligibleCounts,true);
       });
     }
   }
@@ -50637,6 +50991,10 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+  ["單利組合回測加速：全部慢的地方一次補齊（版次 2026.12.24-04）","2026年12月24日",[
+    "King 回報：回測太慢。先把全部慢的地方找出來一次補齊、一起驗證，其他不動。最慢的是關鍵K條件：以前每個訊號日都把整段歷史最高／最低價重算一遍，改整段只算一次。條件遮罩改位元打包（每格 1 bit），全市場逐日遮罩約 8.5MB 降到約 1.1MB，快取留得住更多條件、不再一直淘汰重算；關鍵K停損只存通過的格子。建遮罩時只算需要的欄位（建分數不白判條件、建條件不白算排名值），暫存陣列共用不反覆配置，RSI／均線改前綴和，籌碼／基本面指標推進不重查日期。",
+    "交集改最罕見條件先查、只留入選名單前幾名（符合檔數照樣全數計），不再每組建幾十萬個候選物件再全排序；流動性／本益比／漲幅門檻改型別陣列排序。逐年單利模擬的均線／ATR／SAR 等指標前綴跨組共用（有上限、資料換了重算），停損只追最高觸發價不建清單，理由字串與日期字串尋優時不建，持有天數用日序號相減。全市場載入改 16 路並行（順序不變），資料指紋只算一次，即時畫面每組只重畫一次，背景計算減少中斷回報。",
+    "數字與邏輯完全不變：合成全市場 500 檔 8 種情境（逐日單利、籌碼低波動、等權重、營收排序、流動性排名、複利報告含進出場理由）新舊逐年報酬、交易筆數、淨值與交易紀錄逐項相同；關鍵K 120 檔新舊相同。合成計時：同一組冷啟動約 10.4 秒→1.9 秒、暖快取每組約 0.52 秒→0.10 秒、新增一個條件約 2.1 秒→0.54 秒，8 情境合計約 54.8 秒→14.5 秒；關鍵K 500 檔新版約 3.9 秒（舊版同規模跑超過 3 分鐘未完）。King 本機全市場真速度待本機驗證。先給 King 看、未推 GitHub，其他地方不動。"]],
   ["按套用沒反應修復：尋優中按套用排隊自動套用（版次 2026.12.24-03）","2026年12月24日",[
     "King 回報：單利最佳字卡「套用目前最高組合並回測」按了沒反應。查明根源：單利尋優進行中套用按鈕被停用、又沒有停用外觀，看起來能按卻按了沒反應（同卡「帶回條件格」「終止中」也是停用狀態）。",
     "全部套用路徑一次補齊（先盤點再補）：單利最佳／目前最高字卡、目前最高比較卡、KEEP 卡、波段／趨勢各列、版本一鍵套用、手改試跑套用、預設版一鍵套用、AI 優化最佳版與確認套用、研究方向／先前最佳版套用、帶回條件格、回到 KEEP，忙碌時全部照樣能按。按下立刻明說已收到並排隊：單利／自動優化正在跑的這一組跑完就停，接著自動套用剛按的那一組並回測，不用先自己按終止、不用再按一次；回測／複利進行中就等它跑完自動套用。排隊中按鈕顯示「已收到套用，跑完就套用…」，也可按「取消排隊套用」取消。舊口徑不可套用、已套用、套用回測中維持停用並寫明原因。先給 King 看、未推 GitHub，其他地方不動。"]],
