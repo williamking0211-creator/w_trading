@@ -2923,7 +2923,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-17（尋優圖座標軸年份重疊修復：回測從 2014/12/31 開始時左緣 2014 與 2015 疊在一起，拿掉區間外被夾住的年份，只留 2015 起每年一個，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-17">2026.12.25-17</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-18（複利卡一鍵套用修復：依單利組合跑複利與依單利最佳跑複利兩張複利卡下方加一鍵套用這一組並回測，照卡上全部條件與完整參數套用、複利年化對帳，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-18">2026.12.25-18</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2957,7 +2957,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-17（尋優圖座標軸年份重疊修復：回測從 2014/12/31 開始時左緣 2014 與 2015 疊在一起，拿掉區間外被夾住的年份，只留 2015 起每年一個，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-17">2026.12.25-17</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-18（複利卡一鍵套用修復：依單利組合跑複利與依單利最佳跑複利兩張複利卡下方加一鍵套用這一組並回測，照卡上全部條件與完整參數套用、複利年化對帳，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-18">2026.12.25-18</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -16381,7 +16381,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.25-15";
+var APP_VERSION="2026.12.25-18";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -30445,6 +30445,82 @@ function annualWordReconSyntheticTest(){
 }
 window.__wproAnnualWordReconTest=
   annualWordReconSyntheticTest;
+/* 複利卡一鍵套用合成測試（King 2026-12-25 版次 -18
+   截圖：轉成複利後沒有一鍵套用鈕）：重現 +77.1% 複利
+   卡型態，兩張複利卡（條件組合／AI 優化）都要有
+   data-version-apply 一鍵套用鈕，登記的條件、參數、
+   來源複利年化就是卡上那一組，不混單利平均。 */
+function compoundCardApplySyntheticTest(){
+  var checks={};
+  var st={id:"compound-apply-test",name:"複利卡套用測試",
+    conditions:[{id:"maAbove"}],params:defaultParams()};
+  var conds=[{id:"maAbove"},{id:"revYoy"}];
+  var params=Object.assign({},defaultParams(),
+    {holdingsCap:13,yearlyMode:"comp"});
+  var card={conditions:conds,params:params,freshAvg:0.841,
+    label:"第4輪排列組合・第2批",compoundCagr:0.771,
+    sharpe:2.10,maxDD:-0.321,benchCagr:0.149,
+    avgHoldDays:6,tradesTotal:5823,compoundTotal:9.5,
+    compoundGain:9500000,periodStart:"2015-01-08",
+    periodEnd:"2026-12-23",at:Date.now()};
+  st.aiOptCompoundCheck=cloneJSON(card);
+  st.autoOptCompoundCheck=cloneJSON(card);
+  state.strategies.push(st);
+  var oldQ=ui.aiOpt.compoundQueued,
+      oldR=ui.aiOpt.compoundRunning,
+      oldAQ=ui.autoOptLoop.compoundQueued,
+      oldAR=ui.autoOptLoop.compoundRunning;
+  ui.aiOpt.compoundQueued=false;
+  ui.aiOpt.compoundRunning=false;
+  ui.autoOptLoop.compoundQueued=false;
+  ui.autoOptLoop.compoundRunning=false;
+  function entryOf(html){
+    var m=html.match(/data-version-apply="([^"]+)"/);
+    return m&&ui.versionApply?ui.versionApply[m[1]]:null;
+  }
+  var html1="",html2="";
+  try{ html1=aiOptCompoundCheckHTML(st); }catch(e){}
+  try{ html2=autoOptCompoundCheckHTML(st); }catch(e){}
+  var e1=entryOf(html1),e2=entryOf(html2);
+  checks.comboCardHasApply=
+    html1.indexOf("+77.1%")>=0&&
+    html1.indexOf("一鍵套用這一組並回測")>=0&&
+    html1.indexOf("data-version-apply")>=0&&!!e1;
+  checks.comboEntryIsCardGroup=!!e1&&
+    e1.conditions.length===2&&
+    e1.conditions[0].id==="maAbove"&&
+    e1.conditions[1].id==="revYoy"&&
+    e1.params.holdingsCap===13&&
+    e1.params.yearlyMode==="comp"&&
+    e1.sourceMetrics.cagr===0.771&&
+    e1.sourceSplitDate===ALL_VALIDATION_SOURCE&&
+    guardApplySource(st,e1)==="";
+  checks.autoCardHasApply=
+    html2.indexOf("+77.1%")>=0&&
+    html2.indexOf("一鍵套用這一組並回測")>=0&&
+    html2.indexOf("data-version-apply")>=0&&!!e2;
+  checks.autoEntryIsCardGroup=!!e2&&
+    e2.conditions.length===2&&
+    e2.params.holdingsCap===13&&
+    e2.sourceMetrics.cagr===0.771&&
+    e2.sourceSplitDate===ALL_VALIDATION_SOURCE&&
+    guardApplySource(st,e2)==="";
+  ui.aiOpt.compoundQueued=oldQ;
+  ui.aiOpt.compoundRunning=oldR;
+  ui.autoOptLoop.compoundQueued=oldAQ;
+  ui.autoOptLoop.compoundRunning=oldAR;
+  state.strategies=state.strategies.filter(function(x){
+    return x!==st; });
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]; });
+  return {ok:ok,checks:checks,evidence:{
+    comboBtn:html1.indexOf("一鍵套用這一組並回測")>=0,
+    autoBtn:html2.indexOf("一鍵套用這一組並回測")>=0,
+    comboCagr:e1?fmtPct(e1.sourceMetrics.cagr):null,
+    autoCagr:e2?fmtPct(e2.sourceMetrics.cagr):null}};
+}
+window.__wproCompoundCardApplyTest=
+  compoundCardApplySyntheticTest;
 
 function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var cfg=btConfig(st,{conditions:conditions,params:params});
@@ -32770,7 +32846,8 @@ function stopAutoOptLoop(){
 }
 /* 依單利最佳跑複利（King 2026-12-24 版次 -20 第二顆）：
    拿 AI 優化「單利優化」挑出的最佳參數原樣真跑複利，
-   只顯示複利年化，不套用、不改報告與 KEEP。還沒跑
+   顯示複利年化，不自動套用、不改報告與 KEEP；滿意
+   按複利卡下方一鍵套用（版次 2026.12.25-18）。還沒跑
    單利優化就明說先按第一顆，不拿別組冒充。單利還在
    跑時按下排隊：正在跑的這一組跑完就停、自動接跑。 */
 function autoOptCompoundSource(st){
@@ -32947,8 +33024,24 @@ function autoOptCompoundCheckHTML(st){
       Math.round(c.avgHoldDays)+" 天":"")+
     '・交易 '+fmtNum(c.tradesTotal||0)+' 筆</div>'+
     '<div class="best-version-note">條件：'+esc(conds)+
-    '。這一組是「單利優化」以單利平均挑出的最佳參數，複利照同一組條件與參數真跑；報告與 KEEP 沒有被改動，滿意再按一鍵套用。'+esc(compoundReconText(c))+'</div>'+
-    '</div></div>';
+    '。這一組是「單利優化」以單利平均挑出的最佳參數，複利照同一組條件與參數真跑；報告與 KEEP 沒有被改動，滿意按下方「一鍵套用這一組並回測」把這一組寫進報告。'+esc(compoundReconText(c))+'</div>'+
+    '</div>'+
+    /* 複利卡一鍵套用（King 2026-12-25 版次 -18）：
+       與條件組合複利卡同一修法，照卡上登記的全部
+       條件與完整參數快照登記，來源年化用複利年化
+       對帳，忙碌排隊照共用路徑。 */
+    '<div class="bc-actions">'+versionApplyBtnHTML(st.id,
+      {conditions:c.conditions,params:c.params,
+       metrics:{cagr:c.compoundCagr,sharpe:c.sharpe,
+         maxDD:c.maxDD,benchCagr:c.benchCagr,
+         total:c.compoundTotal!=null?c.compoundTotal:null,
+         startDate:c.periodStart||null,
+         endDate:c.periodEnd||null},
+       splitDate:ALL_VALIDATION_SOURCE},
+      c.label||"單利優化最佳",
+      "依單利最佳跑複利一鍵套用（複利年化 "+
+        fmtPct(c.compoundCagr)+"）",
+      "一鍵套用這一組並回測","bc-apply")+'</div></div>';
 }
 function autoOptCompoundBtnHTML(busy){
   var loop=ui.autoOptLoop;
@@ -39068,7 +39161,8 @@ function exitFixedLabel(goal,conds){
 }
 /* 依單利組合跑複利（King 版次 -45 第二顆按鈕）：拿
    「單利組合」挑出的最佳組條件與參數原樣真跑複利，
-   只顯示複利年化，不套用、不改報告與 KEEP。還沒跑
+   顯示複利年化，不自動套用、不改報告與 KEEP；滿意
+   按複利卡下方一鍵套用（版次 2026.12.25-18）。還沒跑
    單利組合就明說先按第一顆，不拿別組冒充。 */
 function aiOptCompoundSource(st){
   var res=ui.aiOpt&&ui.aiOpt.results;
@@ -39221,8 +39315,24 @@ function aiOptCompoundCheckHTML(st){
       Math.round(c.avgHoldDays)+" 天":"")+
     '・交易 '+fmtNum(c.tradesTotal||0)+' 筆</div>'+
     '<div class="best-version-note">條件：'+esc(conds)+
-    '。這一組是「單利組合」以單利平均挑出的最佳，複利照同一組條件與參數真跑；報告與 KEEP 沒有被改動。'+esc(compoundReconText(c))+'</div>'+
-    '</div></div>';
+    '。這一組是「單利組合」以單利平均挑出的最佳，複利照同一組條件與參數真跑；報告與 KEEP 沒有被改動，滿意按下方「一鍵套用這一組並回測」把這一組寫進報告。'+esc(compoundReconText(c))+'</div>'+
+    '</div>'+
+    /* 複利卡一鍵套用（King 2026-12-25 版次 -18 截圖：
+       轉成複利後沒有一鍵套用鈕）：照卡上登記的全部
+       條件與完整參數快照登記套用，來源年化用複利
+       年化對帳（不混單利平均），忙碌排隊照共用路徑。 */
+    '<div class="bc-actions">'+versionApplyBtnHTML(st.id,
+      {conditions:c.conditions,params:c.params,
+       metrics:{cagr:c.compoundCagr,sharpe:c.sharpe,
+         maxDD:c.maxDD,benchCagr:c.benchCagr,
+         total:c.compoundTotal!=null?c.compoundTotal:null,
+         startDate:c.periodStart||null,
+         endDate:c.periodEnd||null},
+       splitDate:ALL_VALIDATION_SOURCE},
+      c.label||"單利組合最佳",
+      "依單利組合跑複利一鍵套用（複利年化 "+
+        fmtPct(c.compoundCagr)+"）",
+      "一鍵套用這一組並回測","bc-apply")+'</div></div>';
 }
 function aiOptPanelHTML(st){
   var ao=ui.aiOpt||{};
@@ -56530,6 +56640,9 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+  ["轉成複利後沒有一鍵套用鈕：兩張複利卡補一鍵套用（版次 2026.12.25-18）","2026年12月25日",[
+    "King 截圖：依單利組合跑複利年化 +77.1%（單利平均 +84.1%）那張複利卡，轉成複利後沒有一鍵套用鈕，卡上還寫滿意再按套用、卻沒鈕可按。查明兩張複利卡都一樣：條件組合「依單利組合跑複利」與 AI 優化「依單利最佳跑複利」都只顯示年化、沒登記套用。先找全部要改的地方算清、一次補齊：共 5 處。一、條件組合複利卡下方加「一鍵套用這一組並回測」，照卡上登記的全部條件與完整參數快照套用，來源年化用複利年化對帳、不混單利平均，忙碌排隊照共用路徑。二、AI 優化複利卡同一修法加同一顆鈕。三、兩張卡說明改寫滿意按下方一鍵套用把這一組寫進報告。四、合成測試重現 +77.1% 複利卡型態實跑驗證：兩張卡都有鈕、登記條件參數與來源複利年化就是卡上那一組。五、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.25-18。",
+    "複利真跑、年化數字、單利挑最佳與報告／KEEP 不自動改動照舊；沒按套用報告不變，按下才覆蓋目前策略條件與參數、自動回測跳報告並對帳。其他地方不動，先給 King 看、未推 GitHub；King 本機真資料待本機確認。"]],
   ["策略字卡可以上下拖拉排序（版次 2026.12.25-15）","2026年12月25日",[
     "King 截圖指定：設計這個字卡可以上下拖拉的（左欄策略字卡：76%全測、高報酬、實際76%_測 2025~2026、高報酬_2025~2026 兩年回測、實際高報酬_12/23開始回測）。先找全部要改的地方算清、一次補齊：共 6 處。一、每張字卡左邊加圓點把手，桌機左欄與手機「我的策略」清單都有，卡片旁寫明按住圓點上下拖拉排序。二、按住把手上下拖，拖的卡跟著走、其他卡即時讓位，靠近上下邊緣自動捲動，長清單拖得到最上／最下；放開就照畫面上看到的順序保存，重新整理還在。三、拖完自動切到排序選單新加的「自訂順序（拖拉）」，不再被年化報酬／名稱／最近更新自動排序蓋掉；切回年化等排序照舊，拖好的順序留著、再切回自訂順序就回來。四、點卡片本身照舊切換策略，點把手或剛拖完不會誤切換；拖拉中即時價更新不重繪清單，不會把正在拖的卡換掉。五、搜尋篩選中先清空關鍵字再拖（會明說），免得只看到一部分排錯；鍵盤在卡片上按 Alt＋↑／↓ 也可上下移一格。六、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.25-15。",
     "策略內容、年化數字、回測與其他功能完全不動，只改字卡順序的排法與保存；順序跟策略一起保存在這台瀏覽器（共用資料庫同步照舊）。其他地方不動，先給 King 看、未推 GitHub；King 本機真資料待本機確認。"]],
