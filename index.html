@@ -2923,7 +2923,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-16（AI 組合組數預設值改為前兩個打勾：2組、3組打勾，4組到10組空白；沒設定過的新策略照這個預設，已經自己勾好的不動，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-16">2026.12.25-16</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-17（尋優圖座標軸年份重疊修復：回測從 2014/12/31 開始時左緣 2014 與 2015 疊在一起，拿掉區間外被夾住的年份，只留 2015 起每年一個，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-17">2026.12.25-17</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2957,7 +2957,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-16（AI 組合組數預設值改為前兩個打勾：2組、3組打勾，4組到10組空白；沒設定過的新策略照這個預設，已經自己勾好的不動，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-16">2026.12.25-16</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-17（尋優圖座標軸年份重疊修復：回測從 2014/12/31 開始時左緣 2014 與 2015 疊在一起，拿掉區間外被夾住的年份，只留 2015 起每年一個，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-17">2026.12.25-17</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -27052,6 +27052,18 @@ function atrTrailSyntheticTest(){
         html.indexOf("橫軸：年份")<0&&
         html.indexOf("縱軸：報酬率")<0&&
         html.indexOf("live-chart-hit")>=0;
+      /* 年份重疊（版次 -17）：區間從 2014/12/31 開始，
+         左緣不可同時出現 2014 與 2015 疊在一起，
+         只留 2015 起每年一個 */
+      var htmlLateStart=liveEquityChartHTML("合成圖","",
+        [{rows:rows,color:"#2563eb",dash:false,kind:"best",
+          label:"藍線：這次最佳版",cagr:0.12}],
+        [{date:"2014-12-31"}].concat(rows),
+        "2014/12/31 至 2026/1/1",false,null,null,{});
+      checks.yearTicksNoOverlap=
+        htmlLateStart.indexOf(">2014<")<0&&
+        htmlLateStart.indexOf(">2015<")>=0&&
+        htmlLateStart.indexOf(">2016<")>=0;
       var m=html.match(/data-live-probe="(lc\d+)"/);
       var data=m?liveChartProbes[m[1]]:null;
       var probeRows=data?liveChartProbeRows(data,
@@ -33668,24 +33680,39 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
     :"";
   /* 橫軸改年份刻度（King 2026-12-23）：每年 1 月 1 日
      一個刻度標年份，起始年若從年中開始標在左緣；
-     確切起訖日期看圖上方回測區間。 */
+     確切起訖日期看圖上方回測區間。
+     年份重疊修復（King 2026-12-25 版次 -17 截圖）：
+     回測從 2014/12/31 開始時，2014 的 1 月 1 日在區間
+     外、被夾到左緣，2015 的 1 月 1 日只差一天也落在
+     左緣，兩個年份疊在一起看不清。標籤和相鄰年份距離
+     太近（<34，年份字寬約 30）時，拿掉區間外被夾住的那個年份，留
+     真正落在區間內的年份；其他年份照舊每年一個。 */
   var yearTicksHTML=(function(){
     var y0=new Date(t0).getFullYear(),
         y1=new Date(t1).getFullYear();
-    var step=(y1-y0>16)?2:1, out="";
+    var step=(y1-y0>16)?2:1, ticks=[];
     for(var y=y0;y<=y1;y+=step){
       var ty=new Date(y,0,1).getTime();
       var tx=padL+(W-padL-padR)*
         (Math.max(t0,Math.min(t1,ty))-t0)/(t1-t0);
       var lx=Math.max(padL+16,Math.min(W-padR-16,tx));
-      out+='<line x1="'+tx.toFixed(1)+'" y1="'+(H-padB)+
-        '" x2="'+tx.toFixed(1)+'" y2="'+(H-padB+5)+
-        '" stroke="#c9cec9" stroke-width="1"/>'+
-        '<text x="'+lx.toFixed(1)+'" y="'+(H-26)+
-        '" font-size="12.5" fill="#7a807a" '+
-        'text-anchor="middle">'+y+'</text>';
+      ticks.push({y:y,tx:tx,lx:lx,out:ty<t0||ty>t1});
     }
-    return out;
+    ticks=ticks.filter(function(tk,i){
+      if(!tk.out) return true;
+      var prev=ticks[i-1], next=ticks[i+1];
+      if(next&&next.lx-tk.lx<34) return false;
+      if(prev&&tk.lx-prev.lx<34) return false;
+      return true;
+    });
+    return ticks.map(function(tk){
+      return '<line x1="'+tk.tx.toFixed(1)+'" y1="'+(H-padB)+
+        '" x2="'+tk.tx.toFixed(1)+'" y2="'+(H-padB+5)+
+        '" stroke="#c9cec9" stroke-width="1"/>'+
+        '<text x="'+tk.lx.toFixed(1)+'" y="'+(H-26)+
+        '" font-size="12.5" fill="#7a807a" '+
+        'text-anchor="middle">'+tk.y+'</text>';
+    }).join("");
   })();
   var probeId="lc"+(++liveChartProbeSeq);
   liveChartProbes[probeId]={freshOnly:!!freshOnly,
