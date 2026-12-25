@@ -491,8 +491,12 @@ code.inline{background:#f1f3f1;border-radius:6px;padding:1px 6px;font-size:13px}
 .year-chips button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .month-amounts .ma-note{font-size:13px;color:var(--muted);margin:0 0 8px;line-height:1.7}
 .month-amounts td .wan{display:block;font-size:12px;color:var(--muted);font-weight:400}
-.month-amounts tr[data-month]{cursor:pointer}
-.month-amounts tr[data-month]:hover td{background:#f7f8f7}
+.month-amounts tr[data-month],.month-amounts tr[data-year-filter]{cursor:pointer}
+.month-amounts tr[data-month]:hover td,.month-amounts tr[data-year-filter]:hover td{background:#f7f8f7}
+.month-amounts .year-detail-hint{display:block;font-size:12px;font-weight:700;color:#1d6fd1}
+button.heat-year,button.ym-heat-year{min-height:0;width:100%;font-family:inherit;cursor:pointer}
+button.heat-year:hover,button.ym-heat-year:hover{outline:2px solid rgba(28,30,28,.35);outline-offset:-2px}
+button.heat-year.sel,button.ym-heat-year.sel{outline:2px solid var(--ink);outline-offset:-2px}
 .month-amounts tr.sel td{background:#fdf4f4;font-weight:700}
 .month-amounts tr.year-total td{font-weight:800;border-top:2px solid var(--line)}
 /* 金額對帳說明：每月金額照下方交易紀錄逐筆加總，兩邊同一數字 */
@@ -2927,7 +2931,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-21（收摺／展開改藍色比較顯眼：收摺・展開字樣與箭頭、詳細、點這列收摺／展開、收合／顯示全部、完整規則、怎麼算的等摺疊開關統一藍色，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-21">2026.12.25-21</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-22（可以看全年交易明細：每月損益「年全年」列與兩張熱力圖全年格都可點，點了篩選該年全年已平倉明細、合計對全年金額，可解除篩選回到全部，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-22">2026.12.25-22</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2961,7 +2965,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-21（收摺／展開改藍色比較顯眼：收摺・展開字樣與箭頭、詳細、點這列收摺／展開、收合／顯示全部、完整規則、怎麼算的等摺疊開關統一藍色，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-21">2026.12.25-21</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-22（可以看全年交易明細：每月損益「年全年」列與兩張熱力圖全年格都可點，點了篩選該年全年已平倉明細、合計對全年金額，可解除篩選回到全部，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-22">2026.12.25-22</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -8497,17 +8501,23 @@ function monthlyHTML(st,m){
               ?'；複利列照主回測每月已平倉金額加總'
               :'；單利列照比例換算，按「單利組合」跑完後改真跑')
             :'');
-        grid+='<div class="heat-year num" data-sort-value="'+
+        var yearSelTwo=(ui.monthFilter===String(y)&&
+          (!ui.monthFilterKind||ui.monthFilterKind===spec.kind))?" sel":"";
+        grid+='<button type="button" class="heat-year num'+yearSelTwo+
+          '" data-year-filter="'+y+'" data-kind="'+spec.kind+
+          '" data-sort-value="'+
           (spec.ann==null?"":spec.ann)+'" title="'+
-          esc(annualTitleTwo)+'">'+
-          annualInnerTwo(spec.total,spec.ann)+'</div>';
+          esc(annualTitleTwo+'（點了直接篩選下方交易明細該年全年清單）')+
+          '" aria-label="'+
+          esc(y+' 年全年，點看全年交易明細')+'">'+
+          annualInnerTwo(spec.total,spec.ann)+'</button>';
       }
       grid+='</div>';
     });
   });
   grid+="</div>";
   var monthlyGridHint=!showTwoGroups
-    ?'實際策略只用複利、不用單利：資金連續滾存、每年不重置，全年報酬 % 分母是該年年初資產（起始本金＋以前年度累計已平倉損益）。每月一格只顯示已平倉損益金額（萬元，照賣出月份歸月，持有中未實現不算進每月，賣出時才算），% 不顯示在每月，只在最右欄顯示全年萬與報酬 %。0.0＝該月沒有已平倉、損益 0，不是漏算。月份與全年金額不帶加減號：月份格紅底賺、綠底賠，全年金額正的紅字、賠的綠字，全年報酬率照舊帶加減號，顏色越深金額越大。點月份金額直接篩選下方交易明細該月清單（已平倉照賣出月份），明細上方按「解除篩選回到全部」看全部。'
+    ?'實際策略只用複利、不用單利：資金連續滾存、每年不重置，全年報酬 % 分母是該年年初資產（起始本金＋以前年度累計已平倉損益）。每月一格只顯示已平倉損益金額（萬元，照賣出月份歸月，持有中未實現不算進每月，賣出時才算），% 不顯示在每月，只在最右欄顯示全年萬與報酬 %。0.0＝該月沒有已平倉、損益 0，不是漏算。月份與全年金額不帶加減號：月份格紅底賺、綠底賠，全年金額正的紅字、賠的綠字，全年報酬率照舊帶加減號，顏色越深金額越大。點月份金額直接篩選下方交易明細該月清單（已平倉照賣出月份），點全年金額或下方「年全年」列看該年全年明細，明細上方按「解除篩選回到全部」看全部。'
     :'每年單利一行、複利一行合在同一張熱力圖：1 至 12 月一格一格只顯示單月已平倉金額（萬元，照賣出月份歸月，持有中未實現不算進每月，賣出時才算），% 不顯示在每月，只在最右欄顯示全年萬（12 個月加總）與報酬 %。月份與全年金額不帶加減號：月份格紅底賺、綠底賠，全年金額正的紅字、賠的綠字，全年報酬率照舊帶加減號，顏色越深金額越大；複利列左邊「初」是該年年初資產（萬元）。'+
       (derivedCompTwo&&!derivedFreshTwo
         ?'單利列是逐年真跑（每年重置 '+yearlyWanLabel(capTwo)+'）；複利列照主回測每月已平倉金額（主回測就是起始本金連續滾存的複利版），所以複利格與下方該月損益卡的複利金額是同一數字。'
@@ -8516,7 +8526,7 @@ function monthlyHTML(st,m){
         :derivedFreshTwo&&derivedCompTwo
         ?'這份舊紀錄還沒有逐年真跑單月金額，複利列照主回測每月金額、單利列照比例換算，重跑回測後改真跑兩列，數字可能不同。'
         :'單利、複利兩列都是真跑金額。')+
-      '點單利／複利月份金額直接篩選下方交易明細該月清單，明細口徑標明是複利主回測已平倉，與單利格不同口徑不可混比；按「解除篩選回到全部」看全部。年份連續顯示。下方「每月獲利格子」同樣只算已實現、不含持有中未實現。';
+      '點單利／複利月份金額直接篩選下方交易明細該月清單，點全年金額或下方「年全年」列看該年全年明細，明細口徑標明是複利主回測已平倉，與單利格不同口徑不可混比；按「解除篩選回到全部」看全部。年份連續顯示。下方「每月獲利格子」同樣只算已實現、不含持有中未實現。';
   /* 點選月份明細：未點選時先顯示最新月份 */
   var selKey=(ui.monthFilter&&amts.byKey[ui.monthFilter])?ui.monthFilter:amts.monthsList[amts.monthsList.length-1];
   var sa=amts.byKey[selKey], sp=selKey.split("-");
@@ -8810,7 +8820,11 @@ function monthlyHTML(st,m){
     return x.kind==="fresh"; })[0]||null;
   var compYearSpec=specYear.filter(function(x){
     return x.kind==="comp"; })[0]||null;
-  rows+='<tr class="year-total"><td data-label="年月">'+amtYear+' 年全年</td>'+
+  rows+='<tr class="year-total'+(ui.monthFilter===String(amtYear)?' sel':"")+
+    '" data-year-filter="'+amtYear+
+    '" title="點選看 '+amtYear+' 年全年計入的交易紀錄">'+
+    '<td data-label="年月">'+amtYear+' 年全年'+
+    '<span class="year-detail-hint">點看全年明細</span></td>'+
     (showTwoGroups&&freshYearSpec&&compYearSpec
       ?listAmtCell(freshYearSpec.total,
           '・全年報酬 '+fmtPct(freshYearSpec.ann))+
@@ -9146,12 +9160,19 @@ function yearlyMonthGridHTML(ym,st){
       var ann=annualOf(r,spec.key);
       /* 全年欄（版次 -20）：金額不帶加減號、正紅字賠綠字；
          報酬率照舊帶加減號 */
-      g+='<div class="ym-heat-year num" title="'+
-        esc(annualTitle(r,spec.key))+'">'+
+      var ymYearSel=(ui.monthFilter===String(r.year)&&
+        ui.monthFilterKind===ymKind)?" sel":"";
+      g+='<button type="button" class="ym-heat-year num'+ymYearSel+
+        '" data-year-filter="'+r.year+'" data-kind="'+ymKind+
+        '" title="'+
+        esc(annualTitle(r,spec.key)+
+          '（點了篩選下方交易明細該年全年已平倉清單）')+
+        '" aria-label="'+
+        esc(r.year+' 年全年，點看全年交易明細')+'">'+
         '<span class="amt '+cls(ann.profit)+'">'+
         fmtHeatAmount(ann.profit)+'萬</span>'+
         '<span class="pct '+cls(ann.ret)+'">'+
-        fmtPct(ann.ret)+'</span></div></div>';
+        fmtPct(ann.ret)+'</span></button></div>';
     });
   });
   g+='</div>';
@@ -9161,7 +9182,7 @@ function yearlyMonthGridHTML(ym,st){
     '每格只顯示金額（萬元）不帶加減號，格子紅底賺、綠底賠、全年金額正的紅字賠的綠字（全年報酬率照舊帶加減號），顏色越深該月已實現損益'+
     '絕對值越大；% 只在最右欄全年萬與報酬顯示，複利列'+
     '左邊「初」是該年年初已實現資本（萬元），滑鼠停留看精確金額。'+
-    '點單利／複利月份格直接篩選下方交易明細該月已平倉清單，按「解除篩選回到全部」看全部。'+
+    '點單利／複利月份格直接篩選下方交易明細該月已平倉清單，點全年格看該年全年明細，按「解除篩選回到全部」看全部。'+
     (derivedCompG&&!derivedFreshG
       ?'單利列是逐年真跑；複利列照主回測已平倉逐月加總。'
       :derivedFreshG&&!derivedCompG
@@ -9846,8 +9867,16 @@ function tradesHTML(st){
      加總＝上方每月金額；未篩選時全部列出（含持有中） */
   var allPairs=displayPairs(st);
   var totalPairs=allPairs.length;
+  /* 全年篩選（King 2026-12-25：可以看 2026 年全年的交易
+     明細嗎）：monthFilter 為四位年份字串＝該年全年，照賣出
+     年份歸年，加總＝上方該年全年金額；YYYY-MM＝單月。 */
+  var yearFilter=(ui.monthFilter&&ui.monthFilter.length===4)
+    ?ui.monthFilter:null;
   var pairs=ui.monthFilter
-    ?allPairs.filter(function(x){ return x.amountMonth===ui.monthFilter; })
+    ?allPairs.filter(function(x){
+        return yearFilter
+          ?(x.amountMonth&&x.amountMonth.slice(0,4)===yearFilter)
+          :x.amountMonth===ui.monthFilter; })
     :allPairs;
   /* 排序列緊貼清單正上方（King 指定這裡要可以排序）：
      最近／賺最多／賠最多／金額／名稱／持有天數；
@@ -9882,8 +9911,12 @@ function tradesHTML(st){
     [ui.monthFilterKind]||"";
   var caliberNote="";
   if(ui.monthFilter){
-    caliberNote=(kindLabel?"篩選來源：熱力圖"+kindLabel+"・":"")+
-      "明細口徑：複利主回測已平倉（照賣出月份歸月，持有中未實現不計入）"+
+    caliberNote=(kindLabel
+        ?"篩選來源："+(ui.monthFilterKind==="main"
+          ?kindLabel+"清單":"熱力圖"+kindLabel)+"・":"")+
+      "明細口徑：複利主回測已平倉（"+
+      (yearFilter?"照賣出年份歸年":"照賣出月份歸月")+
+      "，持有中未實現不計入）"+
       ((ui.monthFilterKind==="fresh"||ui.monthFilterKind==="ym-fresh")
         ?"；單利格金額是每年重置本金的口徑，與明細加總不同口徑、不可混比":"")+
       ((ui.monthFilterKind==="ym-fresh"||ui.monthFilterKind==="ym-comp")
@@ -9892,11 +9925,14 @@ function tradesHTML(st){
   var filterNote="";
   if(ui.monthFilter){
     var parts=ui.monthFilter.split("-");
-    filterNote='<span class="filter-chip">'+parts[0]+' 年 '+Number(parts[1])+' 月'+
+    filterNote='<span class="filter-chip">'+
+      (yearFilter?yearFilter+' 年全年'
+        :parts[0]+' 年 '+Number(parts[1])+' 月')+
       (kindLabel?"・"+kindLabel:"")+
       '<button type="button" id="clearMonth" '+
       'style="width:auto;height:auto;border-radius:999px;padding:4px 12px;font-weight:700;color:var(--ink)" '+
-      'aria-label="解除月份篩選，回到全部交易明細">解除篩選回到全部</button></span>';
+      'aria-label="解除'+(yearFilter?"全年":"月份")+
+      '篩選，回到全部交易明細">解除篩選回到全部</button></span>';
   }
   /* 加總列：含分頁全部筆數逐筆相加；篩選月份時只含該月
      已平倉，與上方每月金額完全相等 */
@@ -9905,7 +9941,9 @@ function tradesHTML(st){
      但未實現金額不進合計。 */
   pairs.forEach(function(x){ if(x.sellDate) addToBucket(sumBucket,x); });
   finishBucket(sumBucket,amountBasis(st).capital);
-  var sumLabel=ui.monthFilter
+  var sumLabel=yearFilter
+    ?(yearFilter+" 年全年已平倉合計")
+    :ui.monthFilter
     ?(ui.monthFilter.replace("-"," 年 ")+" 月已平倉合計")
     :"全部已實現合計（不含持有中未實現）";
   var sumNote='<div class="trade-sum" aria-live="polite"><span>'+sumLabel+
@@ -9931,8 +9969,15 @@ function tradesHTML(st){
     return head+'<div class="card empty"><h3>尚無交易紀錄</h3><p>跑回測或匯入後顯示。</p>'+
       '<div class="row"><button type="button" class="btn primary" data-open-import="trades">匯入交易紀錄</button></div></div></section>';
   if(!pairs.length)
-    return head+'<div class="card empty"><h3>這個月沒有計入的交易紀錄</h3>'+
-      '<p>已平倉照賣出月份計入，持有中未實現不算進每月；這個月沒有賣出，加總 0 元，與上方每月金額相等。點上方其他月份，或清除月份篩選看全部（含持有中）。</p></div></section>';
+    return head+'<div class="card empty"><h3>'+
+      (yearFilter?yearFilter+' 年全年':'這個月')+
+      '沒有計入的交易紀錄</h3>'+
+      '<p>已平倉照賣出'+(yearFilter?'年份':'月份')+
+      '計入，持有中未實現不算進'+(yearFilter?'全年':'每月')+
+      '；'+(yearFilter?'這一年':'這個月')+
+      '沒有賣出，加總 0 元，與上方'+(yearFilter?'全年':'每月')+
+      '金額相等。點上方其他'+(yearFilter?'年份或月份':'月份')+
+      '，或清除篩選看全部（含持有中）。</p></div></section>';
   var sorted=pairs.slice();
   /* 每種排序的預設方向：最近／賺最多／金額／持有天數由大到小，
      賠最多由小到大，名稱順序；賺最多／賠最多第一次看金額、
@@ -16422,7 +16467,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.25-21";
+var APP_VERSION="2026.12.25-22";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -27857,6 +27902,10 @@ function tradeDetailSyntheticTest(){
   var filt1=tradesHTML(st);
   ui.tradePage=2;
   var filt2=tradesHTML(st);
+  /* 點 2026 年全年：篩選該年全部 130 筆（King 2026-12-25） */
+  ui.monthFilter="2026"; ui.monthFilterKind="main";
+  ui.tradePage=1;
+  var yearFilt=tradesHTML(st);
   /* 解除篩選回到全部（clearMonth 處理器同邏輯） */
   ui.monthFilter=null; ui.monthFilterKind=null; ui.tradePage=1;
   var cleared=tradesHTML(st);
@@ -27891,6 +27940,15 @@ function tradeDetailSyntheticTest(){
   checks.heatCellsClickableKind=
     heatHtml.indexOf('data-month="2026-01" data-kind="fresh"')>=0&&
     heatHtml.indexOf('data-month="2026-01" data-kind="comp"')>=0;
+  checks.yearFilterAll=
+    rowCount(yearFilt)===50&&
+    yearFilt.indexOf("2026 年全年")>=0&&
+    yearFilt.indexOf("2026 年全年已平倉合計")>=0&&
+    yearFilt.indexOf("共 130 筆（全部 130 筆）")>=0;
+  checks.yearCellsClickable=
+    heatHtml.indexOf('data-year-filter="2026"')>=0&&
+    ymHtml.indexOf('data-year-filter="2026"')>=0&&
+    heatHtml.indexOf("點看全年明細")>=0;
   checks.ymCellsClickableKind=
     ymHtml.indexOf('data-month="2026-01" data-kind="ym-fresh"')>=0&&
     ymHtml.indexOf('data-month="2026-01" data-kind="ym-comp"')>=0;
@@ -57825,6 +57883,14 @@ function bindContent(st){
   document.querySelectorAll(".month-amounts tr[data-month]").forEach(function(b){
     b.addEventListener("click",function(){
       pickMonth(b.getAttribute("data-month"),"tradesBlock","main");
+    });
+  });
+  /* 點全年（每月損益「年全年」列、兩張熱力圖全年格）：
+     篩選該年全年已平倉明細並跳到明細（King 2026-12-25） */
+  document.querySelectorAll("[data-year-filter]").forEach(function(b){
+    b.addEventListener("click",function(){
+      pickMonth(b.getAttribute("data-year-filter"),"tradesBlock",
+        b.getAttribute("data-kind")||"main");
     });
   });
   var earnCard=document.getElementById("monthEarnDetail");
