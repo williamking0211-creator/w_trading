@@ -1635,6 +1635,33 @@ details.faq[open] summary::after,details.doc[open] summary::after{content:"－"}
   padding:12px 16px;margin:0 0 12px;font-size:14.5px;font-weight:600}
 .trade-sum b{font-size:20px;font-weight:800}
 .trade-sum .trade-sum-eq{color:var(--muted);font-weight:600;font-size:13.5px}
+/* 買賣單位與檢查收摺（King 2026-12-25 截圖指定「收摺」）：
+   交易紀錄上方買賣單位設定＋全部已實現合計＋現金檢查＋
+   單筆淨賠上限檢查四塊合成一區，平常關起來只留標題列
+   （目前單位、已實現合計、警示照樣看得到），有需要再
+   展開；開合狀態記在 ui.researchFolds.tradechecks，
+   重繪不自己合上也不自己打開，重新整理回到平常關起來。 */
+.trade-checks-panel{border:1.5px solid #b9d6c8;background:#eef7f2;
+  border-radius:14px;margin:2px 0 12px;overflow:hidden}
+.trade-checks-panel>summary{cursor:pointer;list-style:none;display:flex;
+  align-items:center;gap:6px 14px;flex-wrap:wrap;padding:13px 16px;min-height:52px}
+.trade-checks-panel>summary::-webkit-details-marker{display:none}
+.trade-checks-panel>summary:hover{background:#e3f3ea}
+.trade-checks-panel>summary:focus-visible{outline:3px solid #1d4ed8;outline-offset:-3px}
+.trade-checks-panel .tc-title{font-size:15px;font-weight:800;line-height:1.5}
+.trade-checks-panel .tc-meta{font-size:13.5px;color:#3c423c;line-height:1.6}
+.trade-checks-panel .tc-meta b{font-size:17px;font-weight:800}
+.trade-checks-panel .tc-warn{font-size:13.5px;color:#8c1d18;font-weight:800;line-height:1.6}
+.trade-checks-panel .tc-attn{font-size:13.5px;color:#7a5a12;font-weight:800;line-height:1.6}
+.trade-checks-panel .tc-toggle{margin-left:auto;color:#1d4ed8;font-weight:700;
+  font-size:13.5px;white-space:nowrap;flex:none}
+.trade-checks-panel>summary:hover .tc-toggle{color:#1e40af}
+.trade-checks-panel .tc-close-label{display:none}
+.trade-checks-panel[open] .tc-open-label{display:none}
+.trade-checks-panel[open] .tc-close-label{display:inline}
+.trade-checks-panel .tc-body{padding:2px 12px 2px}
+@media(max-width:680px){.trade-checks-panel>summary{padding:12px 14px}
+  .trade-checks-panel .tc-body{padding:2px 8px 2px}}
 /* 持股明細排序膠囊（與交易紀錄排序列分開，勿刪） */
 .trade-sort{display:flex;gap:2px;flex-wrap:wrap;align-items:center;background:#f1f2f1;border-radius:999px;padding:4px;margin-left:auto}
 .trade-sort button{border:1px solid transparent;background:transparent;border-radius:999px;padding:6px 16px;font-size:14px;font-weight:600;color:var(--muted);min-height:36px}
@@ -1788,23 +1815,39 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 .hold-more button{border:1px solid var(--line);border-radius:999px;background:#fff;
   padding:9px 26px;font-weight:700;font-size:14.5px;min-height:42px;color:#1d4ed8}
 .hold-more button:hover{border-color:#c9cdc9;background:#fafbfa}
-/* 總市值／現金／已實現損益／未實現損益四格並排：放大後與持股地圖融合在最上方（King 指定，版次 2026.12.25-10 加未實現；寬版四格一列、手機 2×2） */
-.hm-asset{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));
+/* 總市值／現金／已實現損益／未實現損益四格並排：放大後與持股地圖融合在最上方（King 指定，版次 2026.12.25-10 加未實現；寬版四格一列、手機 2×2）。
+   自動最適合大小（King 2026-12-25 截圖指定，版次 -26）：
+   欄寬照每格數字長度自動分配（--asset-cols／手機
+   --asset-cols-mobile，長數字分到較寬的欄、短數字不佔
+   空欄），字級再照該欄實際寬度與數字長度（--fit-em）
+   自動縮到剛好放得下、能多大就多大（上限照舊：總市值
+   40、其他 32，手機 30／25），數字＋元＋% 永遠同一行
+   不重疊、不把「元」擠到下一行；JS 再照實際字寬微調
+   到最大可放下的字級（enhanceAssetSummary）。 */
+.hm-asset{display:grid;
+  grid-template-columns:var(--asset-cols,repeat(auto-fit,minmax(165px,1fr)));
   gap:10px 28px;padding:2px 2px 16px;margin-bottom:16px;
   border-bottom:1px solid var(--line-soft)}
-.hm-asset-item{min-width:0}
+.hm-asset-item{min-width:0;container-type:inline-size}
 .hm-asset-label{color:var(--muted);font-size:15px;font-weight:700;
   letter-spacing:.04em;margin-bottom:3px}
-.hm-asset-num{font-size:clamp(24px,2.6vw,32px);font-weight:800;line-height:1.15;
-  letter-spacing:-.5px}
-.hm-asset-item:first-child .hm-asset-num{font-size:clamp(30px,3.4vw,40px)}
+.hm-asset-num{--asset-max:32px;
+  font-size:clamp(24px,2.6vw,32px);
+  font-size:min(var(--asset-max),calc(99cqw/var(--fit-em,8)));
+  font-weight:800;line-height:1.15;letter-spacing:-.5px;
+  white-space:nowrap}
+.hm-asset-item:first-child .hm-asset-num{--asset-max:40px;
+  font-size:clamp(30px,3.4vw,40px);
+  font-size:min(var(--asset-max),calc(99cqw/var(--fit-em,8)))}
 .hm-asset-unit{font-size:.52em;font-weight:700;letter-spacing:0;margin-left:2px}
-.hm-asset-pct{font-size:.58em;font-weight:800;letter-spacing:0;white-space:nowrap}
+.hm-asset-pct{font-size:.58em;font-weight:800;letter-spacing:0;
+  white-space:nowrap;margin-left:.18em}
 .hm-asset-note{color:var(--muted);font-size:13px;line-height:1.6;margin-top:3px}
 @media(max-width:760px){
-  .hm-asset{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px;padding-bottom:14px}
-  .hm-asset-num{font-size:25px}
-  .hm-asset-item:first-child .hm-asset-num{font-size:30px}
+  .hm-asset{grid-template-columns:var(--asset-cols-mobile,repeat(2,minmax(0,1fr)));
+    gap:14px 18px;padding-bottom:14px}
+  .hm-asset-num{--asset-max:25px}
+  .hm-asset-item:first-child .hm-asset-num{--asset-max:30px}
 }
 .hold-head .trade-sort{border-radius:20px}
 .pair-right .amt .amt-label{font-weight:500;color:var(--muted);font-size:12.5px}
@@ -2973,7 +3016,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-24（試跑與套用都加進度條：條件格下方黑色大按鈕試跑中整顆變進度條（藍色填到目前百分比＋小字寫在算什麼）；一鍵套用回測中進度條加在按鈕下面一點點（百分比＋在算什麼），即時跟著回測進度走，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-24">2026.12.25-24</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-26（持股上方總市值／現金／已實現損益／未實現損益四格自動調整成最適合的大小：欄寬照數字長度自動分配、字級照欄寬自動縮到剛好放得下的最大值，長數字不重疊、「元」不被擠到下一行，數字本身不變，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-26">2026.12.25-26</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3007,7 +3050,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-24（試跑與套用都加進度條：條件格下方黑色大按鈕試跑中整顆變進度條（藍色填到目前百分比＋小字寫在算什麼）；一鍵套用回測中進度條加在按鈕下面一點點（百分比＋在算什麼），即時跟著回測進度走，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-24">2026.12.25-24</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-26（持股上方總市值／現金／已實現損益／未實現損益四格自動調整成最適合的大小：欄寬照數字長度自動分配、字級照欄寬自動縮到剛好放得下的最大值，長數字不重疊、「元」不被擠到下一行，數字本身不變，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-26">2026.12.25-26</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -5096,6 +5139,80 @@ function cls(v){ return v>0?"up":(v<0?"down":""); }
 function fmtSignedMoney(v){
   if(v==null||!isFinite(v)) return "—";
   return (v>0?"+":(v<0?"-":""))+fmtNum(Math.round(Math.abs(v)));
+}
+/* 持股上方四格（總市值／現金／已實現／未實現）自動
+   最適合大小（King 2026-12-25 截圖：十億級長數字互相
+   重疊、「元」被擠到下一行，指定自動調整成最適合的
+   大小，版次 -26）：先估每格數字實際佔多寬（以字級
+   1em 為單位，含正負號、千分位、「元」與後面的 %），
+   欄寬照佔寬比例分配（長數字分到較寬的欄），字級再
+   由 CSS 依欄寬除以佔寬自動縮放，JS 量實際字寬微調
+   到最大可放下的字級。數字本身、順序、顏色與小字
+   說明完全不變，只改欄寬與字級。 */
+function assetNumFitEm(main,pct,unit){
+  function w(s){
+    var t=0;
+    String(s==null?"":s).split("").forEach(function(c){
+      if(c>="0"&&c<="9") t+=0.60;
+      else if(c===","||c===".") t+=0.30;
+      else if(c==="+"||c==="-") t+=0.58;
+      else if(c==="%") t+=0.95;
+      else if(c==="（"||c==="）"||c==="("||c===")") t+=0.38;
+      else if(c===" ") t+=0.28;
+      else if(c==="—") t+=1.00;
+      else t+=0.62;
+    });
+    return t;
+  }
+  var em=w(main);
+  if(unit) em+=0.56; /* 「元」0.52em＋左邊距 */
+  if(pct) em+=0.18+0.58*w(pct); /* % 是主數字的 0.58 倍字級 */
+  return Math.max(1,Math.round(em*100)/100);
+}
+function assetSummaryHTML(items){
+  var fits=items.map(function(it){
+    return assetNumFitEm(it.main,it.pct,it.unit); });
+  /* 欄寬權重：照「數字佔寬×原本字級上限」分配——
+     總市值上限 40、其他 32（手機 30／25），長數字與
+     上限較大的總市值分到較寬的欄，每一格都盡量接近
+     自己原本的字級；下限 4.8 讓短數字那欄標籤與小字
+     說明不被壓太窄 */
+  function weightsFor(firstCap,cap){
+    return fits.map(function(f,i){
+      return Math.max(4.8,
+        Math.round(f*(i===0?firstCap:cap)/cap*100)/100); });
+  }
+  var weights=weightsFor(40,32);
+  function cols(ws){
+    return ws.map(function(x){
+      return "minmax(0,"+x+"fr)"; }).join(" ");
+  }
+  /* 手機 2×2：兩欄權重各取該欄上下兩格較寬者，
+     長數字那欄自動變寬、另一欄自動變窄 */
+  var mobileItemWeights=weightsFor(30,25);
+  var mobileWeights=[];
+  for(var c=0;c<Math.min(2,mobileItemWeights.length);c++){
+    var mw=mobileItemWeights[c];
+    if(mobileItemWeights[c+2]!=null)
+      mw=Math.max(mw,mobileItemWeights[c+2]);
+    mobileWeights.push(mw);
+  }
+  return '<div class="hm-asset" aria-label="持股資產摘要" style="'+
+    '--asset-cols:'+cols(weights)+
+    ';--asset-cols-mobile:'+cols(mobileWeights)+'">'+
+    items.map(function(it,i){
+      return '<div class="hm-asset-item">'+
+        '<div class="hm-asset-label">'+esc(it.label)+'</div>'+
+        '<div class="hm-asset-num num '+(it.cls||"")+
+        '" style="--fit-em:'+fits[i]+'">'+esc(it.main)+
+        (it.unit?'<span class="hm-asset-unit">'+esc(it.unit)+
+          '</span>':"")+
+        (it.pct?'<span class="hm-asset-pct">'+esc(it.pct)+
+          '</span>':"")+'</div>'+
+        (it.note?'<div class="hm-asset-note">'+esc(it.note)+
+          '</div>':"")+
+        '</div>';
+    }).join("")+'</div>';
 }
 function fmtWan(v){
   if(v==null||!isFinite(v)) return "—";
@@ -9998,15 +10115,58 @@ function tradesHTML(st){
       fmtNum(sumBucket.missing)+' 筆缺金額</span>':"")+
     '</div>';
   var tradeLiveNote=reportLiveShortNote(st);
+  /* 買賣單位與檢查收摺（King 2026-12-25 截圖指定「收摺」）：
+     截圖四塊（買賣單位設定、全部已實現合計、現金檢查、
+     單筆淨賠上限檢查）合成一區平常關起來，標題列留目前
+     單位與已實現合計金額；現金／停損檢查沒通過、單位已
+     切換但紀錄未重跑時，警示直接寫在標題列，不藏起來。
+     展開後四塊內容與數字照舊，一個字不改。 */
+  var cashHtml=(st.trades&&st.trades.length)
+    ?cashCheckHTML(st,allPairs):"";
+  var stopHtml=(st.trades&&st.trades.length)
+    ?stopCheckHTML(st,allPairs):"";
+  var unitNeedsRerun=false;
+  if(!st.oos&&(st.backtestMeta||(st.trades&&st.trades.length))){
+    unitNeedsRerun=isEqualWeightRecord(st)
+      ?unitModeOf(st.params)!==recordUnitMode(st)
+      :entrySharesOf(st.params)!==recordSharesOf(st);
+  }
+  var tcWarns="";
+  if(unitNeedsRerun)
+    tcWarns+='<span class="tc-attn">已切換單位、紀錄未重跑，'+
+      '展開按「套用並重跑回測」</span>';
+  if(cashHtml.indexOf("cash-check bad")>=0)
+    tcWarns+='<span class="tc-warn">現金檢查未通過，展開看原因</span>';
+  else if(cashHtml.indexOf("cash-check warn")>=0)
+    tcWarns+='<span class="tc-attn">現金檢查無法驗證，展開看原因</span>';
+  if(stopHtml.indexOf("cash-check bad")>=0)
+    tcWarns+='<span class="tc-warn">停損檢查未通過，展開看原因</span>';
+  else if(stopHtml.indexOf("cash-check warn")>=0)
+    tcWarns+='<span class="tc-attn">停損檢查有超過上限，展開看原因</span>';
+  var tcOpen=!!(ui.researchFolds&&ui.researchFolds.tradechecks);
+  var checksPanel='<details class="trade-checks-panel" '+
+    'data-fold="tradechecks" id="tradeChecksPanel" '+
+    'aria-label="買賣單位與檢查（平常收摺，需要再展開）"'+
+    (tcOpen?" open":"")+"><summary>"+
+    '<span class="tc-title">買賣單位與檢查</span>'+
+    '<span class="tc-meta">目前：'+esc(unitLabelOf(st.params))+'</span>'+
+    '<span class="tc-meta">'+sumLabel+'（'+fmtNum(pairs.length)+' 筆） '+
+    '<b class="num '+cls(sumBucket.gain)+'">'+
+    (sumBucket.gain==null?"無法計算"
+      :fmtSignedMoney(sumBucket.gain)+' 元')+'</b></span>'+
+    tcWarns+
+    '<span class="tc-toggle" aria-hidden="true">'+
+    '<span class="tc-open-label">展開 ▾</span>'+
+    '<span class="tc-close-label">收摺 ▴</span></span></summary>'+
+    '<div class="tc-body">'+
+    unitSettingHTML("unitSettingTrades",true,st)+sumNote+
+    cashHtml+stopHtml+'</div></details>';
   var head='<section class="block" id="tradesBlock"><div class="block-head trade-head"><h2>交易紀錄'+
     '<span class="trade-count">共 '+fmtNum(pairs.length)+' 筆'+
     (ui.monthFilter?"（全部 "+fmtNum(totalPairs)+" 筆）":"")+
     '</span></h2>'+
     (tradeLiveNote?'<span class="note">'+esc(tradeLiveNote)+'</span>':"")+
-    filterNote+'</div>'+
-    unitSettingHTML("unitSettingTrades",true,st)+sumNote+
-    ((st.trades&&st.trades.length)?cashCheckHTML(st,allPairs):"")+
-    ((st.trades&&st.trades.length)?stopCheckHTML(st,allPairs):"");
+    filterNote+'</div>'+checksPanel;
   if(!st.trades.length)
     return head+'<div class="card empty"><h3>尚無交易紀錄</h3><p>跑回測或匯入後顯示。</p>'+
       '<div class="row"><button type="button" class="btn primary" data-open-import="trades">匯入交易紀錄</button></div></div></section>';
@@ -16509,7 +16669,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.25-24";
+var APP_VERSION="2026.12.25-26";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -17525,42 +17685,38 @@ var showPnl=!!(data.totalCost&&!st.oos);
    未實現只是多顯示一格、不進已實現合計。 */
 var unrealPct=(showPnl&&missingPnlCount<rows.length)
 ?data.totalPnl/data.totalCost:null;
-var unrealItem='<div class="hm-asset-item"><div class="hm-asset-label">未實現損益</div>'+
-(missingPnlCount>=rows.length
-?'<div class="hm-asset-num num">—</div>'+
-'<div class="hm-asset-note">無法計算（進場價未提供）</div>'
-:'<div class="hm-asset-num num '+cls(data.totalPnl)+'">'+
-fmtSignedMoney(data.totalPnl)+'<span class="hm-asset-unit">元</span> '+
-(unrealPct!=null?'<span class="hm-asset-pct">（'+fmtPct(unrealPct,2)+'）</span>':"")+'</div>'+
-'<div class="hm-asset-note">'+(missingPnlCount>0
-?"已知部分・"+missingPnlCount+" 檔無法計算未計入・賣出才算已實現"
-:"持有中 "+rows.length+" 檔・賣出才算已實現")+'</div>')+
-'</div>';
+var unrealItem=missingPnlCount>=rows.length
+?{label:"未實現損益",main:"—",unit:"",
+  note:"無法計算（進場價未提供）"}
+:{label:"未實現損益",main:fmtSignedMoney(data.totalPnl),
+  unit:"元",cls:cls(data.totalPnl),
+  pct:unrealPct!=null?"（"+fmtPct(unrealPct,2)+"）":"",
+  note:missingPnlCount>0
+    ?"已知部分・"+missingPnlCount+" 檔無法計算未計入・賣出才算已實現"
+    :"持有中 "+rows.length+" 檔・賣出才算已實現"};
 var unrealShareText=missingPnlCount>=rows.length
 ?"・未實現損益無法計算（進場價未提供）"
 :"・未實現損益 "+fmtSignedMoney(data.totalPnl)+" 元"+
 (unrealPct!=null?"（"+fmtPct(unrealPct,2)+"）":"")+
 (missingPnlCount>0?"（已知部分，"+missingPnlCount+" 檔無法計算未計入）":"");
-var assetSummary='<div class="hm-asset" aria-label="持股資產摘要">'+
-'<div class="hm-asset-item"><div class="hm-asset-label">總市值</div>'+
-'<div class="hm-asset-num num">'+fmtNum(Math.round(data.totalMv))+
-'<span class="hm-asset-unit">元</span></div></div>'+
-(data.cash!=null
-?'<div class="hm-asset-item"><div class="hm-asset-label">現金</div>'+
-'<div class="hm-asset-num num">'+fmtNum(Math.round(data.cash))+
-'<span class="hm-asset-unit">元</span></div></div>':"")+
+/* 四格數字、順序、顏色與小字照舊，只交給
+   assetSummaryHTML 照數字長度自動分配欄寬與字級
+   （King 2026-12-25 指定自動最適合大小，版次 -26） */
+var assetItems=[{label:"總市值",
+  main:fmtNum(Math.round(data.totalMv)),unit:"元"}];
+if(data.cash!=null) assetItems.push({label:"現金",
+  main:fmtNum(Math.round(data.cash)),unit:"元"});
 (function(){
 var rm=selectionMetricsOf(st);
-if(!rm||rm.realizedGain==null) return "";
-return '<div class="hm-asset-item"><div class="hm-asset-label">已實現損益</div>'+
-'<div class="hm-asset-num num '+cls(rm.realizedGain)+'">'+
-fmtSignedMoney(rm.realizedGain)+'<span class="hm-asset-unit">元</span> '+
-(metricsAnnualOnly(rm)?"":'<span class="hm-asset-pct">（'+fmtPct(rm.total,2)+'）</span>')+'</div>'+
-'<div class="hm-asset-note">'+((rm.sameDay||rm.shortCum)?"":metricsAnnWord(rm)+' '+fmtPct(rm.cagr)+'・')+'不含持有中未實現</div>'+
-'</div>';
-})()+
-unrealItem+
-'</div>';
+if(!rm||rm.realizedGain==null) return;
+assetItems.push({label:"已實現損益",
+  main:fmtSignedMoney(rm.realizedGain),unit:"元",
+  cls:cls(rm.realizedGain),
+  pct:metricsAnnualOnly(rm)?"":"（"+fmtPct(rm.total,2)+"）",
+  note:((rm.sameDay||rm.shortCum)?"":metricsAnnWord(rm)+' '+fmtPct(rm.cagr)+'・')+'不含持有中未實現'});
+})();
+assetItems.push(unrealItem);
+var assetSummary=assetSummaryHTML(assetItems);
 ui._holdShareText=""+title+"\n"+
 "總市值 "+fmtNum(Math.round(data.totalMv))+" 元"+
 (data.cash!=null?"・現金 "+fmtNum(Math.round(data.cash))+" 元":"")+
@@ -30578,6 +30734,97 @@ function unrealizedHoldSummarySyntheticTest(){
 window.__wproUnrealizedHoldTest=
   unrealizedHoldSummarySyntheticTest;
 
+/* 合成測試（King 2026-12-25 版次 2026.12.25-26
+   四格自動最適合大小）：用截圖同一組數字——總市值
+   1,250,948,900 元、現金 945,745 元、已實現
+   +1,281,566,113 元、未實現 -36,719,841 元
+   （-2.86%）——在桌機寬與手機寬各量一次：每一格
+   數字實際字寬都不超過欄寬（不重疊）、同一行不把
+   「元」擠下去、字級沒有被白白縮太小；短數字時
+   字級回到原本上限（總市值 40、其他 32）。 */
+function assetSummaryFitSyntheticTest(){
+  var items=[
+    {label:"總市值",main:"1,250,948,900",unit:"元"},
+    {label:"現金",main:"945,745",unit:"元"},
+    {label:"已實現損益",main:"+1,281,566,113",unit:"元",
+      cls:"up",note:"實際年化 +82.0%・不含持有中未實現"},
+    {label:"未實現損益",main:"-36,719,841",unit:"元",
+      cls:"down",pct:"（-2.86%）",
+      note:"持有中 5 檔・賣出才算已實現"}];
+  var host=document.createElement("div");
+  host.style.cssText="position:absolute;left:-9999px;top:0;"+
+    "visibility:hidden";
+  document.body.appendChild(host);
+  function measure(width,mobile){
+    host.style.width=width+"px";
+    host.innerHTML=assetSummaryHTML(items);
+    var grid=host.querySelector(".hm-asset");
+    if(mobile){
+      grid.style.gridTemplateColumns=
+        "var(--asset-cols-mobile)";
+      grid.style.columnGap="18px";
+      grid.querySelectorAll(".hm-asset-num")
+        .forEach(function(n,i){
+          n.style.setProperty("--asset-max",
+            i===0?"30px":"25px"); });
+    }
+    enhanceAssetSummary(host);
+    return Array.prototype.map.call(
+      grid.querySelectorAll(".hm-asset-item"),
+      function(item){
+        var num=item.querySelector(".hm-asset-num");
+        var range=document.createRange();
+        range.selectNodeContents(num);
+        var rect=range.getBoundingClientRect();
+        return {label:item.querySelector(".hm-asset-label")
+            .textContent,
+          itemWidth:item.clientWidth,
+          textWidth:Math.round(rect.width*10)/10,
+          fontSize:parseFloat(
+            getComputedStyle(num).fontSize),
+          oneLine:rect.height<=
+            parseFloat(getComputedStyle(num).fontSize)*1.35};
+      });
+  }
+  var checks={},evidence={};
+  try{
+    var desktop=measure(786,false);
+    evidence.desktop=desktop;
+    checks.desktopNoOverlap=desktop.every(function(m){
+      return m.textWidth<=m.itemWidth+1&&m.oneLine; });
+    checks.desktopReadable=desktop.every(function(m){
+      return m.fontSize>=20; });
+    checks.longGetsWiderColumn=
+      desktop[3].itemWidth>desktop[1].itemWidth&&
+      desktop[0].itemWidth>desktop[1].itemWidth;
+    var mobile=measure(390,true);
+    evidence.mobile=mobile;
+    checks.mobileNoOverlap=mobile.every(function(m){
+      return m.textWidth<=m.itemWidth+1&&m.oneLine; });
+    checks.mobileReadable=mobile.every(function(m){
+      return m.fontSize>=18; });
+    items=[
+      {label:"總市值",main:"1,250,000",unit:"元"},
+      {label:"現金",main:"945,745",unit:"元"},
+      {label:"已實現損益",main:"+281,566",unit:"元",
+        cls:"up"},
+      {label:"未實現損益",main:"-36,719",unit:"元",
+        cls:"down",pct:"（-2.86%）"}];
+    var short=measure(786,false);
+    evidence.short=short;
+    checks.shortBackToMax=
+      short[0].fontSize>=39&&short[1].fontSize>=31&&
+      short.every(function(m){
+        return m.textWidth<=m.itemWidth+1; });
+  }finally{
+    host.remove();
+  }
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]; });
+  return {ok:ok,checks:checks,evidence:evidence};
+}
+window.__wproAssetFitTest=assetSummaryFitSyntheticTest;
+
 /* 合成測試（King 2026-12-25 版次 2026.12.25-11
    停利停損固定幾個／不固定）：已選 2 個停損停利時，
    固定 4 個每一組總數剛好 4（AI 剛好加 2、已選不拿掉）、
@@ -41803,12 +42050,6 @@ function submitChat(st,raw,after){
 }
 function bindResearch(st){
   var r=researchOf(st);
-  document.querySelectorAll("[data-fold]").forEach(function(d){
-    d.addEventListener("toggle",function(){
-      if(!ui.researchFolds) ui.researchFolds={};
-      ui.researchFolds[d.getAttribute("data-fold")]=d.open;
-    });
-  });
   /* 條件頁籤與條件卡改事件委派（2026-12-22 King 回報
      頁籤按了沒反應）：尋優進行中畫面頻繁重繪，原本
      逐顆綁定的按鈕在點下與放開之間被換掉，點擊就
@@ -57097,6 +57338,12 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+  ["持股上方四格數字自動調整成最適合的大小（版次 2026.12.25-26）","2026年12月25日",[
+    "King 截圖指定：總市值 1,250,948,900 元、現金 945,745 元、已實現損益 +1,281,566,113 元、未實現損益 -36,719,841 元（-2.86%）四格長數字互相重疊、「元」被擠到下一行，先說調整成自動適應格式、再定版調整成自動調整成最適合的大小。先找全部要改的地方算清、一次補齊：共 6 處。一、四格欄寬自動分配：照每格數字實際佔寬（正負號、千分位、「元」與後面的 % 都算進去）分配欄寬，長數字分到較寬的欄、短數字不佔空欄，欄寬同時照原本字級上限比例分配，總市值維持原本較大的層級、每一格都盡量接近自己原本的字級；手機 2×2 兩欄各照該欄上下兩格較長者分配。二、字級自動縮放：字級照該欄實際寬度除以數字佔寬自動縮到剛好放得下，能多大就多大，上限照舊（總市值 40、其他 32，手機 30／25），數字＋元＋% 永遠同一行，不重疊、不把「元」擠下去。三、四格改共用同一支產生（總市值／現金／已實現／未實現，現金或已實現缺格時照舊少一格、欄寬照剩下的格重新分配），數字、順序、紅漲綠跌與小字說明一個字不改。四、實際字寬微調：畫面重繪、視窗大小改變、字型載入完成後都重新量每個數字的實際字寬，把字級調到該欄放得下的最大值，短數字不被白白縮小。五、合成測試用截圖同一組數字在桌機寬與手機寬各量一次：每格字寬不超過欄寬、同一行、字級夠大，短數字時字級回到原本上限。六、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.25-26。",
+    "只改持股上方四格的欄寬與字級自動適應，金額、% 與小字說明、持股地圖、明細與其他功能完全不動。其他地方不動，先給 King 看、未推 GitHub；King 本機真資料待本機確認。"]],
+  ["買賣單位與檢查做收摺：平常關起來、需要再展開（版次 2026.12.25-25）","2026年12月25日",[
+    "King 截圖指定「收摺」：交易紀錄上方買賣單位設定、全部已實現合計、現金檢查、單筆淨賠上限檢查四塊。先找全部要改的地方算清、一次補齊：共 5 處。一、四塊合成一個收摺區：平常關起來只留標題列「買賣單位與檢查」加目前單位（整張／零股照目前設定）加已實現合計筆數與金額（篩選月份／全年時標題列照篩選口徑，金額與展開後的合計列同一數字）與右邊藍色「展開 ▾」，點標題列展開、再點收摺（藍色「收摺 ▴」，照全站摺疊開關藍色定版）；展開後四塊內容、數字與按鈕照舊，一個字不改。二、警示不藏：現金檢查未通過／無法驗證、停損檢查未通過／有超過上限、單位已切換但紀錄未重跑，警示直接寫在標題列（未通過紅字、要注意黃字），不用展開就看得到，展開看原因與「套用並重跑回測」按鈕。三、開合狀態記住：展開後切換單位、改零股股數、篩選月份、排序分頁重繪都不會自己合上，收摺後也不會自己打開；重新整理回到平常關起來。收摺狀態綁定移到每一頁共用，手動輸入參數等原有收摺區行為不變。四、其他兩處買賣單位設定卡（AI 優化進階參數、研究目標）不在截圖範圍、不動；單位切換、現金檢查、停損檢查與合計的算法全部不動。五、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.25-25。",
+    "只改交易紀錄上方四塊的收摺與標題列警示，買賣單位、合計、現金／停損檢查、交易明細與其他功能完全不動。其他地方不動，先給 King 看、未推 GitHub；King 本機真資料待本機確認。"]],
   ["試跑換進度條、一鍵套用下面加進度條（版次 2026.12.25-24）","2026年12月25日",[
     "King 截圖指定兩處：一、條件格下方那顆黑色大按鈕寫「試跑計算中…」，要換成進度條。二、複利卡「套用回測中…」那顆按鈕，加在這裡、一鍵套用回測的下面一點點也要進度條。先找全部要改的地方算清、一次補齊：共 6 處。一、試跑進度條：整顆黑色按鈕就是進度條，黑色是還沒跑到的部分，藍色由左往右填到目前百分比，上面寫「試跑計算中…」加百分比，下面小字寫目前在算什麼（例如已掃描幾檔，照回測進度原文，太長省略、完整句放在滑鼠提示）。二、即時更新接線：回測每回報一次進度，藍色填充、百分比與小字就跟著更新，不用等重繪；中途重繪也照目前進度畫，不會跳回 0%。三、一鍵套用進度條共用件：進度條加在按鈕正下方一點點，上面小字寫目前在算什麼加百分比，下面藍色條填到目前百分比，跟試跑同一份回測進度即時更新。四、接上全部缺進度條的套用按鈕共 4 類：共用一鍵套用按鈕（截圖兩張複利卡依單利最佳／依單利組合跑複利的一鍵套用都在這類，全部共用處一起有）、尋優列套用、試跑結果卡套用這一組、研究對話一鍵套用。五、原本按鈕下方已有套用狀態列進度條的地方（預設版一鍵套用、目前最高、KEEP、最佳版代入）不重複加，照舊只有一條。六、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.25-24。百分比就是回測原本在算的那一份進度（準備 2%、逐檔掃描往上走、選股完成 85%、逐日模擬 95%），沒有另外編進度數字。",
     "只改試跑與套用回測中的進度顯示，試跑、套用、條件、參數與其他功能完全不動；跑完按鈕照舊回到原本文字。其他地方不動，先給 King 看、未推 GitHub；King 本機真資料待本機確認。"]],
@@ -57693,8 +57940,42 @@ function enhanceTableScrollHints(root){
     hint.classList.toggle("on",overflow);
   });
 }
+/* 持股上方四格自動最適合字級（King 2026-12-25 指定，
+   版次 -26）：CSS 先依估算佔寬縮放，這裡再量每個數字
+   的實際字寬，把字級微調到該欄剛好放得下的最大值
+   （不超過原本上限：總市值 40、其他 32，手機 30／25），
+   長數字不重疊、短數字不被白白縮小。重繪、視窗大小
+   改變、字型載入完成後都重新量一次。 */
+function enhanceAssetSummary(root){
+  (root||document).querySelectorAll(".hm-asset-item")
+    .forEach(function(item){
+      var num=item.querySelector(".hm-asset-num");
+      if(!num||item.clientWidth<=0) return;
+      var avail=item.clientWidth-1;
+      var cap=parseFloat(getComputedStyle(num)
+        .getPropertyValue("--asset-max"))||32;
+      for(var pass=0;pass<3;pass++){
+        var size=parseFloat(getComputedStyle(num).fontSize);
+        if(!size) return;
+        var range=document.createRange();
+        range.selectNodeContents(num);
+        var width=range.getBoundingClientRect().width;
+        if(!width) return;
+        var target=Math.min(cap,size*avail/width);
+        target=Math.floor(target*10)/10;
+        if(target<9) target=9;
+        if(Math.abs(target-size)<0.05) break;
+        num.style.fontSize=target+"px";
+      }
+    });
+}
+if(document.fonts&&document.fonts.ready){
+  document.fonts.ready.then(function(){
+    enhanceAssetSummary(document); });
+}
 window.addEventListener("resize",function(){
   enhanceTableScrollHints(document);
+  enhanceAssetSummary(document);
 });
 function enhanceSortable(root){
   enhanceSortableTables(root);
@@ -57742,6 +58023,7 @@ function renderContent(){
   bindContent(st);
   startSkyRotation();
   enhanceSortable(el);
+  enhanceAssetSummary(el);
   /* 重繪後回到原捲動位置，點佇列／狀態更新時畫面不亂跳；
      需要回頂的按鈕都在 renderContent 之後自己 scrollTo(0,0)。 */
   if(keepY&&Math.abs((window.scrollY||0)-keepY)>1)window.scrollTo(0,keepY);
@@ -57884,6 +58166,15 @@ function bindStylePickControls(st){
   });
 }
 function bindContent(st){
+  /* 收摺開合狀態記住（手動輸入參數、買賣單位與檢查等
+     data-fold 面板共用）：每一頁都綁，展開後重繪不自己
+     合上、收摺後不自己打開；重新整理回到平常關起來。 */
+  document.querySelectorAll("[data-fold]").forEach(function(d){
+    d.addEventListener("toggle",function(){
+      if(!ui.researchFolds) ui.researchFolds={};
+      ui.researchFolds[d.getAttribute("data-fold")]=d.open;
+    });
+  });
   bindStylePickControls(st);
   if(ui.tab==="research") bindResearch(st);
   if(ui.tab==="ai") bindAiTab(st);
