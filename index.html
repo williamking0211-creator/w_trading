@@ -2923,7 +2923,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-18（複利卡一鍵套用修復：依單利組合跑複利與依單利最佳跑複利兩張複利卡下方加一鍵套用這一組並回測，照卡上全部條件與完整參數套用、複利年化對帳，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-18">2026.12.25-18</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-19（藍線也要卡門檻修復：原版最差一年低於你輸入下限就不當藍線／目前高／紅框門檻，合格組平均較低也直接變藍線，沒有合格組就沒有藍線，兩條單利尋優一起修，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-19">2026.12.25-19</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -2957,7 +2957,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-18（複利卡一鍵套用修復：依單利組合跑複利與依單利最佳跑複利兩張複利卡下方加一鍵套用這一組並回測，照卡上全部條件與完整參數套用、複利年化對帳，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-18">2026.12.25-18</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.25-19（藍線也要卡門檻修復：原版最差一年低於你輸入下限就不當藍線／目前高／紅框門檻，合格組平均較低也直接變藍線，沒有合格組就沒有藍線，兩條單利尋優一起修，其他不動，先給 King 看、未推 GitHub）" aria-label="版次 2026.12.25-19">2026.12.25-19</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -3878,15 +3878,41 @@ function freshGateViolation(metrics,goal){
   if(!metrics) return "";
   var wMin=worstYearMinOf(goal), ddCap=maxDdCapOf(goal);
   var parts=[];
-  if(wMin!=null&&metrics.worstYearRet!=null&&
-     metrics.worstYearRet<wMin-1e-9)
+  /* 門檻有輸入、這一組卻沒存最差一年／最大回撤（舊紀錄）：
+     無法證明每一年都守住下限，不可當合格最佳／門檻／藍線
+     （King 2026-12-25：藍色也要卡 7%，沒資料不算卡住）。 */
+  if(wMin!=null&&(metrics.worstYearRet==null||
+     !isFinite(metrics.worstYearRet)))
+    parts.push("沒有最差一年資料，無法證明每一個完整年度"+
+      "都守住你輸入的最差年下限 "+fmtPct(wMin,1));
+  else if(wMin!=null&&metrics.worstYearRet<wMin-1e-9)
     parts.push("最差一年 "+fmtPct(metrics.worstYearRet,1)+
       " 低於你輸入的最差年下限 "+fmtPct(wMin,1));
-  if(ddCap!=null&&metrics.maxDD!=null&&
-     metrics.maxDD<-ddCap-1e-9)
+  if(ddCap!=null&&(metrics.maxDD==null||
+     !isFinite(metrics.maxDD)))
+    parts.push("沒有最大回撤資料，無法證明守住你輸入的"+
+      "回撤上限 -"+(ddCap*100)+"%");
+  else if(ddCap!=null&&metrics.maxDD<-ddCap-1e-9)
     parts.push("最大回撤 "+fmtPct(metrics.maxDD,1)+
       " 超過你輸入的回撤上限 -"+(ddCap*100)+"%");
   return parts.join("；");
+}
+/* 逐年表版門檻判定（報告套用組）：照完整年度最差一年與
+   最深回撤判定，套用組自己違反門檻就不可當紅框門檻擋
+   合格組換最佳；沒有逐年表就無法證明合格。 */
+function freshGateViolationOfYearly(ym,goal){
+  if(!freshGateLabel(goal)) return "";
+  var rows=(ym&&Array.isArray(ym.rows))?ym.rows.filter(
+    function(r){ return r.full&&r.ret!=null&&
+      isFinite(r.ret); }):[];
+  if(!rows.length)
+    return "沒有完整年度逐年資料，無法證明守住你輸入的門檻";
+  return freshGateViolation({
+    worstYearRet:Math.min.apply(null,rows.map(
+      function(r){ return r.ret; })),
+    maxDD:rows.reduce(function(a,r){
+      return (r.maxDD!=null&&r.maxDD<a)?r.maxDD:a; },0)},
+    goal);
 }
 /* 提前停門檻（King 2026-12-24 版次 -28）：兩個都空白
    回 null＝不限制、不提前停、照原樣跑完；有輸入才把
@@ -3957,7 +3983,8 @@ function freshGateRunNoteHTML(goal,gatedN,qualifiedN,
     (qualifiedN>0
       ?"被擋下的組平均再高也不換最佳、不算目前高，"+
         "淡藍最佳只從合格組裡挑。"
-      :"所以淡藍線停在原版基準、圖上接近 0% 不是找到"+
+      :"所以還沒有淡藍最佳線（原版只畫淡橘線當搜尋"+
+        "基礎，不合格就不當最佳），圖上接近 0% 不是找到"+
         "最佳，也不是沒跑出圖，是每一組都在某一年先"+
         "違反門檻被提前停，後面年份不用再跑。")+
     (baseViolation
@@ -3977,8 +4004,8 @@ function freshGateRunNoteText(goal,gatedN,qualifiedN,
     (gateTxt?"（"+gateTxt+"）":"")+"；"+
     (qualifiedN>0
       ?"被擋下的組不換最佳。"
-      :"目前最佳停在原版基準、不是找到新最佳，圖上"+
-        "接近 0% 是原版逐年單利，不是沒跑出圖。")+
+      :"還沒有合格最佳、不是找到新最佳，原版不合格"+
+        "不當最佳，圖上接近 0% 是原版逐年單利，不是沒跑出圖。")+
     (baseViolation
       ?"原版基準自己也不合格："+baseViolation+"。"
       :"")+freshGateAdviceText(goal);
@@ -16381,7 +16408,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.25-18";
+var APP_VERSION="2026.12.25-19";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -21513,6 +21540,7 @@ function aiOptNoBestText(res){
 function aiOptBestCagr(res){
   var best=(res&&res.thresholdCagr!=null)?res.thresholdCagr:null;
   ((res&&res.rows)||[]).forEach(function(row){
+    if(row.gated) return;
     if(row.status==="done"&&row.metrics&&row.metrics.cagr!=null&&
        (best==null||row.metrics.cagr>best)) best=row.metrics.cagr; });
   return best;
@@ -23555,13 +23583,24 @@ function runAiOptimizationOnce(st,direction,opts){
             prevBest.avgHoldDays=pbRes.meta.avgHoldDays;
             if(bucket.best) bucket.best.metrics=
               cloneJSON(prevBest.metrics);
+            /* 補跑後照真值重判門檻（King 2026-12-25）：
+               舊最佳沒存最差一年時先前判不出，補跑算出
+               最差一年低於下限就不可當基礎／門檻／藍線。 */
+            if(freshGateViolation(prevBest.metrics,goal)){
+              prevBest=null; prevBestCagr=null;
+              ui.aiOpt.results.prevBestCagr=null;
+              ui.aiOpt.results.thresholdCagr=null;
+              if(bucket.best) bucket.best=null;
+            }
           }
-          prevBest.equityLite=slimEquityRows(pbRes.equity);
-          if(bucket.best){
-            bucket.best.yearlyMillion=prevBest.yearlyMillion
-              ?cloneJSON(prevBest.yearlyMillion):null;
-            bucket.best.equityLite=prevBest.equityLite
-              ?cloneJSON(prevBest.equityLite):null;
+          if(prevBest){
+            prevBest.equityLite=slimEquityRows(pbRes.equity);
+            if(bucket.best){
+              bucket.best.yearlyMillion=prevBest.yearlyMillion
+                ?cloneJSON(prevBest.yearlyMillion):null;
+              bucket.best.equityLite=prevBest.equityLite
+                ?cloneJSON(prevBest.equityLite):null;
+            }
           }
           save();
         }).catch(function(){});
@@ -23611,9 +23650,17 @@ function runAiOptimizationOnce(st,direction,opts){
     .then(function(baseRow){
       var baseGateV=freshMode
         ?freshGateViolation(baseRow.metrics,goal):"";
-      if(baseGateV) baseRow.note=(baseRow.note?baseRow.note+"；":"")+
+      if(baseGateV){
+        /* 原版不合格就標 gated（King 2026-12-25 藍線也要
+           卡門檻）：圖表藍線／目前高／紅框門檻／比較卡
+           全部排除它，只留淡橘原版線當搜尋基礎；以前
+           只寫備註沒標記，平均 84.3% 最差一年 2.5% 的
+           原版照樣變藍線、還擋合格組換最佳。 */
+        baseRow.gated=true; baseRow.gateNote=baseGateV;
+        baseRow.note=(baseRow.note?baseRow.note+"；":"")+
         "原版基準"+baseGateV+
-        "，照跑當搜尋基礎，但不登記為單利最佳；要找符合門檻的組。";
+        "，照跑當搜尋基礎，但不登記為單利最佳、不當藍線／門檻；要找符合門檻的組。";
+      }
       optMemoryRecord(st,bucket,triedSet,baseRow._sig,{
         conditions:baseRow.conditions,params:baseRow.params,
         metrics:(baseRow.status==="done"&&!baseGateV)
@@ -23656,8 +23703,30 @@ function runAiOptimizationOnce(st,direction,opts){
         thresholdCagr=prevBestCagr;
       }
       if(baseRow.status==="done"&&baseRow.metrics){
-        if(prevBest&&prevBestCagr>baseRow.metrics.cagr+1e-9){
+        if(prevBest&&(baseGateV||
+            prevBestCagr>baseRow.metrics.cagr+1e-9)){
+          /* 原版不合格：上次合格最佳當門檻／基礎，就算
+             平均比原版低也一樣，合格組只跟合格組比。 */
           pushPrevBestRow();
+        }else if(baseGateV){
+          /* 原版不合格又沒有上次合格最佳：只當搜尋基礎，
+             門檻先空著，第一組合格候選直接成為最佳／
+             藍線，不必先贏過不合格原版的平均。接續輪次
+             已有合格組時，門檻照那一組最高平均。 */
+          currentBest={conditions:cloneCondList(baseRow.conditions),
+            params:Object.assign({},baseRow.params),
+            metrics:baseRow.metrics,avgHoldDays:baseRow.avgHoldDays,
+            label:"基準版（搜尋基礎）"};
+          thresholdCagr=null;
+          ui.aiOpt.results.rows.forEach(function(r){
+            if(r===baseRow||r.fromMemory||r.gated||
+               r.status!=="done"||!r.metrics||
+               r.metrics.cagr==null) return;
+            if(freshGateViolation(r.metrics,goal)) return;
+            if(thresholdCagr==null||
+               r.metrics.cagr>thresholdCagr)
+              thresholdCagr=r.metrics.cagr;
+          });
         }else{
           currentBest={conditions:cloneCondList(baseRow.conditions),
             params:Object.assign({},baseRow.params),
@@ -29404,6 +29473,119 @@ function freshGateBlockedSyntheticTest(){
 }
 window.__wproFreshGateBlockedTest=
   freshGateBlockedSyntheticTest;
+/* 合成測試（King 2026-12-25 截圖）：最差年下限填 7、
+   回撤上限 35，原版單利平均 +84.3% 但 2023 年只有
+   +2.5%，藍線卻是原版。重現同型態驗證：原版不合格
+   不當藍線／目前高／紅框門檻，合格組平均 +50% 較低
+   也直接變藍線；沒有合格組就沒有藍線；AI 優化同理；
+   沒存最差一年的舊紀錄不算合格。 */
+function freshGateBlueSyntheticTest(){
+  function ymOf(ret,ret2023){
+    var rows=[];
+    for(var y=2015;y<=2026;y++)
+      rows.push({year:y,full:y>2015,endDate:y+"-12-30",
+        ret:y===2023?ret2023:ret,compRet:null,
+        maxDD:-0.1});
+    return {capital:1000000,mode:"fresh",rows:rows};
+  }
+  function rowOf(name,avg,worst,ym,extra){
+    return Object.assign({group:"排列組合",name:name,
+      status:"done",conditions:[{id:"breakout"}],
+      params:{},avgHoldDays:30,equityLite:null,
+      yearlyMillion:ym,
+      metrics:{cagr:avg,freshScore:true,sharpe:1,
+        maxDD:-0.1,benchCagr:0.05,worstYearRet:worst,
+        positiveYears:11,fullYears:11}},extra||{});
+  }
+  var goal=Object.assign(defaultGoal(),
+    {worstYearMin:7,maxDdCap:35});
+  var st={id:"gate-blue-test",name:"未命名策略",
+    params:defaultParams(),backtestMeta:null,
+    research:{conditions:[],chat:[],goal:goal}};
+  var base=rowOf("基準版（原條件固定）",0.843,0.025,
+    ymOf(0.925,0.025),{group:"第一版",gated:true,
+      gateNote:"最差一年 +2.5% 低於你輸入的最差年下限 +7.0%"});
+  var qualified=rowOf("合格組",0.5,0.1,ymOf(0.5,0.1));
+  var res={scoreMode:"fresh",goal:goal,
+    rows:[base,qualified]};
+  var chart=aiOptLiveChartHTML(st,res,false);
+  var thrInfo=aiOptThresholdInfo(st,res);
+  var checks={};
+  checks.comboBlueIsQualified=
+    chart.indexOf("淡藍線：目前最佳")>=0&&
+    chart.indexOf("+50.0%")>=0&&
+    !!thrInfo.thr&&thrInfo.thr.kind==="top"&&
+    Math.abs(thrInfo.thr.metrics.cagr-0.5)<1e-9&&
+    !!thrInfo.candBest&&
+    Math.abs(thrInfo.candBest.metrics.cagr-0.5)<1e-9;
+  checks.comboRunHighQualified=
+    chart.indexOf("目前高 單利平均")>=0&&
+    chart.indexOf("目前高 單利平均 +84.3%")<0&&
+    chart.indexOf("淡橘線：原版")>=0;
+  var noQualRes={scoreMode:"fresh",goal:goal,rows:[base,
+    rowOf("不合格組",0.9,0.01,ymOf(0.9,0.01),
+      {gated:true,gateNote:"最差一年 +1.0% 低於下限"})]};
+  var noQualChart=aiOptLiveChartHTML(st,noQualRes,false);
+  checks.comboNoQualifiedNoBlue=
+    noQualChart.indexOf("淡藍線：目前最佳")<0&&
+    noQualChart.indexOf("還沒有淡藍最佳線")>=0&&
+    aiOptThresholdInfo(st,noQualRes).thr===null;
+  checks.missingWorstNotQualified=
+    freshGateViolation({maxDD:-0.1},goal)
+      .indexOf("沒有最差一年資料")>=0&&
+    freshGateViolationOfYearly(ymOf(0.925,0.025),goal)
+      .indexOf("最差一年 +2.5%")>=0;
+  var savedSession=ui.autoOptLoop.session;
+  var savedRunning=ui.autoOptLoop.running;
+  var oldActive=state.activeId;
+  try{
+    state.strategies.push(st); state.activeId=st.id;
+    ui.autoOptLoop.running=false;
+    ui.autoOptLoop.session={strategyId:st.id,goal:goal,
+      doneGroups:2,gatedGroups:1,qualifiedGroups:0,
+      baseGateNote:"最差一年 +2.5% 低於你輸入的最差年"+
+        "下限 +7.0%",
+      original:{conditions:[{id:"breakout"}],params:{},
+        metrics:{cagr:0.843,freshScore:true,
+          worstYearRet:0.025,maxDD:-0.1},
+        yearlyMillion:ymOf(0.925,0.025),label:"原版"},
+      best:{conditions:[{id:"breakout"}],params:{},
+        metrics:{cagr:0.843,freshScore:true,
+          worstYearRet:0.025,maxDD:-0.1},
+        yearlyMillion:ymOf(0.925,0.025),label:"原版"},
+      runBest:null,liveTrial:null,thresholdCagr:null,
+      thresholdLabel:null,runHighCagr:null};
+    var autoChart=autoOptLiveChartHTML();
+    checks.autoNoQualifiedNoBlue=
+      autoChart.indexOf("淡藍線：目前最佳")<0&&
+      autoChart.indexOf("還沒有淡藍最佳線")>=0&&
+      autoOptCardsHTML(st)==="";
+    ui.autoOptLoop.session.runBest={
+      conditions:[{id:"breakout"}],params:{},
+      metrics:{cagr:0.5,freshScore:true,worstYearRet:0.1,
+        maxDD:-0.1},
+      yearlyMillion:ymOf(0.5,0.1),label:"合格組"};
+    ui.autoOptLoop.session.thresholdCagr=0.5;
+    ui.autoOptLoop.session.thresholdLabel="這次最佳版";
+    ui.autoOptLoop.session.runHighCagr=0.5;
+    ui.autoOptLoop.session.qualifiedGroups=1;
+    var autoChart2=autoOptLiveChartHTML();
+    checks.autoBlueIsQualified=
+      autoChart2.indexOf("淡藍線：目前最佳")>=0&&
+      autoChart2.indexOf("+50.0%")>=0&&
+      autoChart2.indexOf("目前高 單利平均 +84.3%")<0;
+  }finally{
+    ui.autoOptLoop.session=savedSession;
+    ui.autoOptLoop.running=savedRunning;
+    state.strategies=state.strategies.filter(function(x){
+      return x!==st; });
+    state.activeId=oldActive;
+  }
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]===true; });
+  return {ok:ok,checks:checks};
+}
+window.__wproFreshGateBlueTest=freshGateBlueSyntheticTest;
 /* 合成測試（版次 -29）：直接複利組合——按鈕在、單利跑
    時按下排隊停單利後自動接跑、終止取消排隊、複利圖只
    畫複利深色線不畫單利淡線、繼續優化口徑保留。 */
@@ -31997,11 +32179,30 @@ function runAutoOptLoop(st,rounds,opts){
             session.prevBestCagr=prevBestCagr;
             if(bucket.best){
               bucket.best.equityLite=cloneJSON(pb.equityLite);
+              bucket.best.yearlyMillion=pb.yearlyMillion?
+                cloneJSON(pb.yearlyMillion):null;
+              /* 最差一年一起存（King 2026-12-25）：以前
+                 補跑存回時把 worstYearRet 丟掉，下一趟
+                 門檻判定沒資料就放行、不合格也當最佳。 */
               bucket.best.metrics={cagr:pb.metrics.cagr,
+                freshScore:true,
                 sharpe:pb.metrics.sharpe,maxDD:pb.metrics.maxDD,
+                worstYearRet:pb.metrics.worstYearRet!=null
+                  ?pb.metrics.worstYearRet:null,
+                positiveYears:pb.metrics.positiveYears!=null
+                  ?pb.metrics.positiveYears:null,
+                fullYears:pb.metrics.fullYears!=null
+                  ?pb.metrics.fullYears:null,
                 total:pb.metrics.total!=null?pb.metrics.total:null,
                 startDate:pb.metrics.startDate||null,
                 endDate:pb.metrics.endDate||null};
+            }
+            /* 補跑後照真值重判門檻：不合格就不可當
+               基礎／門檻／藍線。 */
+            if(gateViolationOf(prevBest.metrics)){
+              prevBest=null; prevBestCagr=null;
+              session.prevBestCagr=null;
+              if(bucket.best) bucket.best=null;
             }
             save();
           }
@@ -32051,22 +32252,24 @@ function runAutoOptLoop(st,rounds,opts){
           splitDate:ALL_VALIDATION_SOURCE,
           score:baseScore,label:"原版"};
         session.liveTrial=null;
-        /* 藍線起點＝這次先跑的原版基準（King 2026-12-23）：
-           之後任一組單利平均高於藍線就立刻換藍線。 */
-        session.runBest=Object.assign({},session.original);
-        /* 目前高起點＝這次先跑的原版基準年化（King
-           2026-12-23）；之後每一組跑出更高就換掉。 */
-        session.runHighCagr=(base.metrics&&
-          base.metrics.cagr!=null&&isFinite(base.metrics.cagr))
-          ?base.metrics.cagr:null;
-        session.doneGroups=1;
         var baseGenomeV={};
         condBlankEntries(origConds,origParams).forEach(
           function(e){ baseGenomeV[e.key]=e.value; });
-        var baseGateV=freshGateViolation(base.metrics,goal);
+        var baseGateV=gateViolationOf(base.metrics);
         session.baseGateNote=baseGateV||"";
+        /* 藍線／目前高起點（King 2026-12-25 藍線也要卡
+           門檻）：原版合格才當藍線起點；原版最差一年
+           低於你輸入下限就不當藍線／目前高，只畫淡橘
+           原版線當搜尋基礎，第一組合格候選直接變藍線，
+           不必先贏過不合格原版的平均。 */
+        session.runBest=baseGateV?null:
+          Object.assign({},session.original);
+        session.runHighCagr=(!baseGateV&&base.metrics&&
+          base.metrics.cagr!=null&&isFinite(base.metrics.cagr))
+          ?base.metrics.cagr:null;
+        session.doneGroups=1;
         if(baseGateV) loop.note="原版基準"+baseGateV+
-          "，照跑當搜尋基礎，但不登記為單利最佳；要找符合你輸入門檻的組。";
+          "，照跑當搜尋基礎，但不登記為單利最佳、不當藍線／門檻；要找符合你輸入門檻的組。";
         optMemoryRecord(st,bucket,tried,cfgSignature(base.cfg),{
           conditions:origConds,params:origParams,
           metrics:baseGateV?null:base.metrics,
@@ -32076,7 +32279,8 @@ function runAutoOptLoop(st,rounds,opts){
           status:"done",
           label:"原版"},{t:"p",v:baseGenomeV});
         recordAutoOptFreshBest(st,session.original);
-        if(prevBest&&prevBestCagr>base.metrics.cagr+1e-9){
+        if(prevBest&&(baseGateV||
+            prevBestCagr>base.metrics.cagr+1e-9)){
           session.best={conditions:prevBest.conditions,
             params:prevBest.params,metrics:prevBest.metrics,
             avgHoldDays:prevBest.avgHoldDays,avgHoldings:null,
@@ -32093,9 +32297,12 @@ function runAutoOptLoop(st,rounds,opts){
             "目標高於它；累計已試 "+bucket.tried.length+
             " 組，試過的不重跑。";
         }else{
+          /* session.best 留原版當搜尋基礎（挑參數出發點），
+             原版不合格時它不是合格最佳：門檻／藍線／
+             目前高都不拿它，候選替換判定也不跟它比。 */
           session.best=Object.assign({},session.original);
           session.pool=[session.original];
-          if(prevBest)
+          if(prevBest&&!baseGateV)
             loop.note="第 "+session.runNo+" 次單利優化：原版單利平均 "+
               fmtPct(base.metrics.cagr)+" 已高於上次最佳 "+
               fmtPct(prevBestCagr)+"，本輪貝氏＋遺傳引擎以原版為基礎挑參數組合，"+
@@ -32110,11 +32317,18 @@ function runAutoOptLoop(st,rounds,opts){
            它的單利平均比，不拿複利年化；複利 KEEP
            不參與單利門檻。 */
         var inUseCagr=appliedFreshAvgOf(st);
+        /* 報告套用組自己違反門檻就不當紅框門檻（照逐年
+           表最差一年判定），原版同理；合格組只跟合格
+           門檻比，不必先贏不合格組的平均。 */
+        if(inUseCagr!=null&&freshGateViolationOfYearly(
+            st.backtestMeta&&st.backtestMeta.yearlyMillion,
+            goal)) inUseCagr=null;
         var keepCagr=null;
         var thr0=optThresholdOf([
           {cagr:inUseCagr,label:"報告套用組單利"},
           {cagr:prevBestCagr,label:"上次單利最佳版"},
-          {cagr:base.metrics.cagr,label:"原版（本次基準）"}]);
+          {cagr:baseGateV?null:base.metrics.cagr,
+           label:"原版（本次基準）"}]);
         session.inUseCagr=inUseCagr;
         session.appliedCagr=inUseCagr;
         session.keepCagr=keepCagr;
@@ -32508,9 +32722,7 @@ function runAutoOptLoop(st,rounds,opts){
                     session.trialPrevBestCagr=
                       (session.runBest&&session.runBest.metrics&&
                        session.runBest.metrics.cagr!=null)
-                      ?session.runBest.metrics.cagr
-                      :(session.original&&session.original.metrics
-                        ?session.original.metrics.cagr:null);
+                      ?session.runBest.metrics.cagr:null;
                     session.trialPrevThresholdCagr=
                       session.thresholdCagr!=null
                       ?session.thresholdCagr:null;
@@ -32571,7 +32783,8 @@ function runAutoOptLoop(st,rounds,opts){
                      isFinite(res.metrics.cagr)&&
                      !gateViolationOf(res.metrics)){
                     var gateNow=Math.max(
-                      session.best&&session.best.metrics
+                      session.best&&session.best.metrics&&
+                      !gateViolationOf(session.best.metrics)
                         ?session.best.metrics.cagr:-Infinity,
                       session.thresholdCagr!=null
                         ?session.thresholdCagr:-Infinity);
@@ -32639,7 +32852,9 @@ function runAutoOptLoop(st,rounds,opts){
                 /* 超過紅框門檻才替換（King 2026-12-22）：
                    只贏這次最佳、沒贏目前使用中／KEEP／上次
                    最佳最高者，不換新最佳。 */
-                var thrGate=Math.max(bestBefore.metrics.cagr,
+                var thrGate=Math.max(
+                  gateViolationOf(bestBefore.metrics)
+                    ?-Infinity:bestBefore.metrics.cagr,
                   session.thresholdCagr!=null
                     ?session.thresholdCagr:-Infinity);
                 var keptAlready=evaluated.some(function(e){
@@ -32748,7 +32963,7 @@ function runAutoOptLoop(st,rounds,opts){
               bucket.tried.length+" 組），不會重跑舊組合。"
             :(session.constraintChanged
               ?"沒有參數組合贏過含交代條件（"+fixedParamsText(session.fixedParams)+"）的原版基準；基準版已含你交代的條件（策略目前尚未寫入），按「一鍵套用最佳版並回測」可把交代條件寫入進階參數；再按一次會排列組合下一批沒試過的參數。"
-              :"沒有參數組合贏過原版，原版仍是最佳版，不需套用；再按一次會排列組合下一批沒試過的參數。")));
+              :"沒有參數組合贏過原版，"+(session.baseGateNote?"原版自己違反你輸入的門檻、不是合格最佳，沒有合格組可套用":"原版仍是最佳版，不需套用")+"；再按一次會排列組合下一批沒試過的參數。")));
     }else if(session.stopped){
       summary="已停止：完成 "+session.completedRounds+"／"+rounds+
         " 回合，保留目前最佳版（"+(session.best?session.best.label:"無")+
@@ -32769,7 +32984,7 @@ function runAutoOptLoop(st,rounds,opts){
               " 的新組合，最佳仍是上次最佳版，可一鍵套用；再按一次會接著排列組合沒試過的條件，不會重跑舊組合。"
             :(session.constraintChanged
               ?"沒有參數組合贏過含交代條件（"+fixedParamsText(session.fixedParams)+"）的原版基準；基準版已含你交代的條件（策略目前尚未寫入），按「一鍵套用最佳版並回測」可把交代條件寫入進階參數；再按一次會排列組合下一批沒試過的參數。"
-              :"沒有參數組合贏過原版，原版仍是最佳版，不需套用；再按一次會排列組合下一批沒試過的參數。")));
+              :"沒有參數組合贏過原版，"+(session.baseGateNote?"原版自己違反你輸入的門檻、不是合格最佳，沒有合格組可套用":"原版仍是最佳版，不需套用")+"；再按一次會排列組合下一批沒試過的參數。")));
     }
     /* 門檻擋下明說（版次 2026.12.25-14，同條件組合） */
     var gateNoteText2=freshGateRunNoteText(goal,
@@ -33906,14 +34121,18 @@ function autoOptLiveChartHTML(){
      第一組還沒跑完先畫套用組淡橘線＋回測中淡紫線
      逐年長出來，不等整組跑完才有圖（版次 -16）。 */
   var orig=session.original||null;
-  var best=session.runBest||orig;
+  /* 沒有合格組就沒有淡藍最佳線（King 2026-12-25）：
+     不可退回拿不合格原版當藍線；原版照畫淡橘線。
+     舊 session 的 runBest 若違反門檻也一樣排除。 */
+  var best=(session.runBest&&!freshGateViolation(
+    session.runBest.metrics,session.goal||goalOf(st)))
+    ?session.runBest:null;
   var trial=session.liveTrial;
   var appliedYearly=(st.backtestMeta&&
     st.backtestMeta.yearlyMillion)||null;
   var appliedFresh=appliedFreshAvgOf(st);
   var thrCagr=(session.thresholdCagr!=null)
-    ?session.thresholdCagr
-    :(best&&best.metrics?best.metrics.cagr:null);
+    ?session.thresholdCagr:null;
   var thrKind=null,thrYearly=null,thrLabel="目前最高";
   if(thrCagr!=null){
     if(session.thresholdLabel==="這次最佳版"&&
@@ -34053,7 +34272,6 @@ function autoOptLiveChartHTML(){
   }
   considerRunHigh(session.runHighCagr);
   considerRunHigh(best&&best.metrics?best.metrics.cagr:null);
-  considerRunHigh(orig&&orig.metrics?orig.metrics.cagr:null);
   var trialAvg=trial&&trial.metrics?trial.metrics.cagr
     :freshScoreOfYearly(trial&&trial.yearlyMillion);
   /* 門檻擋下明說（版次 2026.12.25-14，同條件組合圖） */
@@ -34131,6 +34349,9 @@ function aiOptThresholdInfo(st,res){
     /* 交代硬門檻擋下（gated）的組年化再高也不算新最佳、
        不當門檻（King 定版：違反交代不登記最佳） */
     if(row.sameAsBase||row.invalid||row.gated) return;
+    if(res&&res.scoreMode==="fresh"&&
+       freshGateViolation(row.metrics,
+         res.goal||goalOf(st))) return;
     if(row.status!=="done"||!row.metrics||
        row.metrics.cagr==null) return;
     if(topIdx<0||row.metrics.cagr>
@@ -34142,6 +34363,14 @@ function aiOptThresholdInfo(st,res){
   var baseRow=(rows[0]&&rows[0].status==="done"&&
     rows[0].metrics&&rows[0].metrics.cagr!=null)
     ?rows[0]:null;
+  /* 單利門檻判定照這趟輸入重判（King 2026-12-25）：
+     原版／上次最佳違反最差年／回撤門檻就不當紅框門檻，
+     就算舊結果列沒標 gated 也一樣。 */
+  var gateGoal=(res&&res.goal)||goalOf(st);
+  function rowGateBad(row){
+    return !!row&&(row.gated||(freshRes&&
+      !!freshGateViolation(row.metrics,gateGoal)));
+  }
   var prevIdx=-1;
   rows.forEach(function(row,i){
     if(row.group==="上次最佳版"&&row.status==="done"&&
@@ -34183,9 +34412,11 @@ function aiOptThresholdInfo(st,res){
       thr={kind:kind,row:row,idx:idx,metrics:metrics,
         avgHoldDays:avgHoldDays,name:name};
   }
-  if(baseRow) thrConsider("base",baseRow,0,baseRow.metrics,
+  if(baseRow&&!rowGateBad(baseRow))
+    thrConsider("base",baseRow,0,baseRow.metrics,
     baseRow.avgHoldDays,baseRow.group+"・"+baseRow.name);
-  if(prevIdx>=0) thrConsider("prev",rows[prevIdx],prevIdx,
+  if(prevIdx>=0&&!rowGateBad(rows[prevIdx]))
+    thrConsider("prev",rows[prevIdx],prevIdx,
     rows[prevIdx].metrics,rows[prevIdx].avgHoldDays,
     rows[prevIdx].group+"・"+rows[prevIdx].name);
   if(topRow&&topIdx!==0&&topIdx!==prevIdx)
@@ -34220,7 +34451,7 @@ function aiOptThresholdInfo(st,res){
   var candBest=null,candIdx=-1;
   rows.forEach(function(row,i){
     if(i===prevIdx||row.sameAsBase||
-       row.gated||row.fromMemory) return;
+       row.gated||row.fromMemory||rowGateBad(row)) return;
     if(row.status!=="done"||!row.metrics||
        row.metrics.cagr==null) return;
     if(!candBest||row.metrics.cagr>candBest.metrics.cagr){
@@ -34368,6 +34599,8 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
        不是這次跑出來的，不當藍線；違反交代硬門檻
        （gated）與基準版同結果（sameAsBase）不當藍線。 */
     if(row.fromMemory||row.sameAsBase||row.gated) return;
+    if(freshRes&&freshGateViolation(row.metrics,
+        (res&&res.goal)||goalOf(st))) return;
     if(row.status!=="done"||!row.metrics||row.metrics.cagr==null)
       return;
     if(freshRes?!hasYearly(row)
@@ -34375,7 +34608,9 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
     if(bestIdx<0||row.metrics.cagr>
         rows[bestIdx].metrics.cagr+1e-9) bestIdx=i;
   });
-  if(bestIdx<0) bestIdx=baseIdx;
+  /* 沒有合格組就沒有淡藍最佳線（King 2026-12-25）：
+     不可退回拿不合格原版當藍線；原版照畫淡橘線。 */
+  if(bestIdx<0&&!freshRes) bestIdx=baseIdx;
   var trialIdx=-1;
   rows.forEach(function(row,i){
     if(i===baseIdx||row.fromMemory) return;
@@ -34391,7 +34626,8 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
     if(row._running&&partialRowsOf(row).length)
       trialIdx=i;
   });
-  var base=rows[baseIdx],best=rows[bestIdx];
+  var base=rows[baseIdx],
+    best=bestIdx>=0?rows[bestIdx]:null;
   var benchCagr=aiOptBenchCagr(res);
   if(benchCagr==null) benchCagr=benchCagrFromEquity(base.equityLite);
   /* 橘線＝報告套用組、紅線＝門檻那一組（King
@@ -34538,9 +34774,10 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
       gated:trGated,incomplete:trRunning,trialNote:trNote,
       cagr:tr.metrics?(tr.metrics.compoundCagr!=null?tr.metrics.compoundCagr:tr.metrics.cagr):null});
   }
-  pushYearly(best.yearlyMillion,best.equityLite,YM_COLORS.best.light,
+  if(best) pushYearly(best.yearlyMillion,best.equityLite,
+    YM_COLORS.best.light,
     "bestYearly","淡藍線：目前最佳・每年 100 萬");
-  if(!freshRes) specs.push({rows:best.equityLite,
+  if(best&&!freshRes) specs.push({rows:best.equityLite,
     color:YM_COLORS.best.deep,dash:false,kind:"best",
     label:best.fromMemory?"深藍線：上次最佳・複利"
       :"深藍線：目前最佳・複利",
@@ -34597,7 +34834,7 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
          :'')+'</p>'
       :"");
   if(trialInfo&&(trialInfo.gated||trialInfo.running)&&
-     trialInfo.avg!=null&&best.metrics&&
+     trialInfo.avg!=null&&best&&best.metrics&&
      best.metrics.cagr!=null&&
      trialInfo.avg>best.metrics.cagr+1e-9)
     summary+='<p class="small" style="margin:8px 0 0" '+
@@ -34611,7 +34848,7 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
     :((res.validThresholdCagr!=null)
       ?res.validThresholdCagr
       :(res.goalCagr!=null?res.goalCagr
-        :(best.metrics?best.metrics.cagr:null)));
+        :(best&&best.metrics?best.metrics.cagr:null)));
   var reconcileNote=optBaseVsAppliedNote(st,
     res.baseConds||base.conditions,
     res.baseParams||base.params,
@@ -34627,6 +34864,7 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
   rows.forEach(function(row,i){
     if(row.fromMemory) return;
     if(!row.gated&&row.status==="done"&&row.metrics&&
+       !(freshRes&&freshGateViolation(row.metrics,gateGoal))&&
        row.metrics.cagr!=null&&isFinite(row.metrics.cagr)&&
        (runHighCagr==null||row.metrics.cagr>runHighCagr))
       runHighCagr=row.metrics.cagr;
@@ -34648,6 +34886,8 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
   rows.forEach(function(row,i){
     if(i===lastTrialIdx||row.fromMemory||row.sameAsBase||
        row.gated) return;
+    if(freshRes&&freshGateViolation(row.metrics,gateGoal))
+      return;
     if(row.status!=="done"||!row.metrics||
        row.metrics.cagr==null||!isFinite(row.metrics.cagr))
       return;
@@ -34662,9 +34902,13 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
        (prevThrCagr==null||v>prevThrCagr)) prevThrCagr=v;
   }
   considerPrevThr(applied?applied.cagr:null);
-  considerPrevThr(thrInfo.baseRow&&thrInfo.baseRow.metrics
-    ?thrInfo.baseRow.metrics.cagr:null);
-  if(thrInfo.prevIdx>=0)
+  if(!(freshRes&&thrInfo.baseRow&&
+       freshGateViolation(thrInfo.baseRow.metrics,gateGoal)))
+    considerPrevThr(thrInfo.baseRow&&thrInfo.baseRow.metrics
+      ?thrInfo.baseRow.metrics.cagr:null);
+  if(thrInfo.prevIdx>=0&&
+     !(freshRes&&freshGateViolation(
+       rows[thrInfo.prevIdx].metrics,gateGoal)))
     considerPrevThr(rows[thrInfo.prevIdx].metrics
       ?rows[thrInfo.prevIdx].metrics.cagr:null);
   if(thrInfo.keepIsFloor&&thrInfo.keepTop&&
@@ -34685,10 +34929,13 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
     var fv=freshOfRow(row);
     if(fv==null||!isFinite(fv)) return;
     if(!row.fromMemory&&!row.gated&&row.status==="done"&&
+       !(freshRes&&freshGateViolation(row.metrics,gateGoal))&&
        (runHighFreshCagr==null||fv>runHighFreshCagr))
       runHighFreshCagr=fv;
     if(i===lastTrialIdx||row.fromMemory||row.sameAsBase||
        row.gated||row.status!=="done") return;
+    if(freshRes&&freshGateViolation(row.metrics,gateGoal))
+      return;
     if(prevFreshBestCagr==null||fv>prevFreshBestCagr)
       prevFreshBestCagr=fv;
   });
@@ -34698,9 +34945,18 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
        (prevFreshThrCagr==null||v>prevFreshThrCagr))
       prevFreshThrCagr=v;
   }
-  considerPrevFreshThr(appliedFreshAvgOf(st));
-  considerPrevFreshThr(freshOfRow(thrInfo.baseRow));
-  if(thrInfo.prevIdx>=0)
+  /* 報告套用組／原版／上次最佳自己違反門檻就不算
+     之前門檻，淡紫合格組不必先贏過不合格組才藍底 */
+  if(!freshGateViolationOfYearly(
+       st.backtestMeta&&st.backtestMeta.yearlyMillion,
+       gateGoal))
+    considerPrevFreshThr(appliedFreshAvgOf(st));
+  if(!(freshRes&&thrInfo.baseRow&&
+       freshGateViolation(thrInfo.baseRow.metrics,gateGoal)))
+    considerPrevFreshThr(freshOfRow(thrInfo.baseRow));
+  if(thrInfo.prevIdx>=0&&
+     !(freshRes&&freshGateViolation(
+       rows[thrInfo.prevIdx].metrics,gateGoal)))
     considerPrevFreshThr(freshOfRow(rows[thrInfo.prevIdx]));
   if(thrInfo.keepIsFloor&&thrInfo.keepTop)
     considerPrevFreshThr(
@@ -34983,12 +35239,15 @@ function autoOptCardsHTML(st){
       metrics:{cagr:appliedFresh,freshScore:true},
       avgHoldDays:null}:null;
   var keepNow=null;
+  /* 紅框門檻只認合格門檻（King 2026-12-25）：原版／
+     套用組違反最差年門檻時 thresholdCagr 已不拿它們，
+     還沒有合格門檻就不出假紅框卡，圖上警示說明原因。 */
   var thrCagr=(session.thresholdCagr!=null)
-    ?session.thresholdCagr
-    :(applied?applied.cagr
-      :(session.best.metrics?session.best.metrics.cagr:null));
+    ?session.thresholdCagr:null;
   if(thrCagr==null||!isFinite(thrCagr)) return "";
-  var runBest=session.runBest||session.original;
+  var runBest=(session.runBest&&!freshGateViolation(
+    session.runBest.metrics,session.goal||goalOf(st)))
+    ?session.runBest:null;
   var thrKind=null,thrVersion=null,thrName="";
   if(session.thresholdLabel==="這次最佳版"&&session.best.metrics&&
      Math.abs(session.best.metrics.cagr-thrCagr)<=1e-9){
@@ -39071,7 +39330,8 @@ function aiOptResultsHTML(st,res,running){
       var styleGoal=goalOf(st);
       stylePick=stylePickHTML(res.rows.map(function(row,i){
         return {conditions:row.conditions,params:row.params,
-          metrics:(row.status==="done"&&!row.invalid)?row.metrics:null,
+          metrics:(row.status==="done"&&!row.invalid&&
+            !row.gated)?row.metrics:null,
           avgHoldDays:row.avgHoldDays,
           score:row.metrics?aiOptScore(row.metrics,row.avgHoldDays,styleGoal):null,
           label:"編號 "+(i+1)+"・"+row.group+"・"+row.name,
@@ -56640,6 +56900,9 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+  ["藍線也要卡門檻：原版不合格不當藍線／門檻（版次 2026.12.25-19）","2026年12月25日",[
+    "King 截圖追問：最差年下限填 7%、回撤上限 35%，圖上藍線單利平均 +84.3% 但 2023 年只有 +2.5%，為什麼沒有卡到 7%。查明候選組有卡（違反就提前停、不換最佳），錯在原版基準：原版照跑完整段當搜尋基礎，以前只寫備註不登記單利最佳，卻照樣被種成目前最佳／藍線／目前高／紅框門檻，合格組平均比原版低就換不掉它，藍線看起來像沒卡門檻。先找全部要改的地方算清、一次補齊：共 10 處。一、共用門檻判定：沒存最差一年／最大回撤的舊紀錄無法證明合格，不算合格；報告套用組照逐年表最差一年判定；沒有合格組的警示改寫還沒有淡藍最佳線、原版只畫淡橘線。二、條件組合單利引擎：原版不合格標記擋下，不種目前最佳／門檻／目前高，第一組合格候選直接成為最佳，不必先贏不合格原版平均；上次合格最佳平均較低也照樣當門檻。三、條件組合上次最佳補跑後照真值重判門檻，不合格就不用。四、條件組合紅框門檻／藍線／目前高／比較卡／波段趨勢選版：原版與上次最佳違反門檻全部排除，沒有合格組就沒有藍線，不退回原版。五、AI 優化單利引擎：原版不合格不種藍線／目前高／紅框門檻，候選替換不跟不合格原版比，報告套用組違反門檻也不當門檻，完成說明明說沒有合格組可套用。六、AI 優化上次最佳補跑存回最差一年並重判門檻。七、AI 優化圖表與字卡：沒有合格最佳就不畫藍線、不出假紅框卡。八、兩張圖回測中顏色判定：之前最佳／之前門檻只認合格組。九、合成測試重現 King 情境實跑驗證：原版 +84.3%／2023 年 +2.5%／門檻 7%，合格組 +50% 直接變藍線與門檻、目前高 +50% 不是 +84.3%，沒有合格組就沒有藍線，AI 優化同理。十、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.25-19。",
+    "候選提前停、單利平均挑最佳、複利與報告／KEEP 不自動改動照舊；門檻空白不限制時原版照舊當藍線起點。其他地方不動，先給 King 看、未推 GitHub；King 本機真資料待本機確認。"]],
   ["轉成複利後沒有一鍵套用鈕：兩張複利卡補一鍵套用（版次 2026.12.25-18）","2026年12月25日",[
     "King 截圖：依單利組合跑複利年化 +77.1%（單利平均 +84.1%）那張複利卡，轉成複利後沒有一鍵套用鈕，卡上還寫滿意再按套用、卻沒鈕可按。查明兩張複利卡都一樣：條件組合「依單利組合跑複利」與 AI 優化「依單利最佳跑複利」都只顯示年化、沒登記套用。先找全部要改的地方算清、一次補齊：共 5 處。一、條件組合複利卡下方加「一鍵套用這一組並回測」，照卡上登記的全部條件與完整參數快照套用，來源年化用複利年化對帳、不混單利平均，忙碌排隊照共用路徑。二、AI 優化複利卡同一修法加同一顆鈕。三、兩張卡說明改寫滿意按下方一鍵套用把這一組寫進報告。四、合成測試重現 +77.1% 複利卡型態實跑驗證：兩張卡都有鈕、登記條件參數與來源複利年化就是卡上那一組。五、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.25-18。",
     "複利真跑、年化數字、單利挑最佳與報告／KEEP 不自動改動照舊；沒按套用報告不變，按下才覆蓋目前策略條件與參數、自動回測跳報告並對帳。其他地方不動，先給 King 看、未推 GitHub；King 本機真資料待本機確認。"]],
