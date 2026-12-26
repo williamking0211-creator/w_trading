@@ -1022,8 +1022,9 @@ textarea.new-code-area{min-height:220px}
 .framework-row .fw-note{flex:1 1 100%;font-size:12.5px;color:var(--muted);line-height:1.55}
 .framework-row .fw-note b{color:var(--ink)}
 /* AI 組合組數勾選方框（King 2026-12-23 定、2026-12-26
-   改）：1組～10組各一個方框，平常預設全部空白（不預勾），
-   勾選的最大組數就是 AI 條件尋優的組數上限。 */
+   改）：1組～10組各一個方框，上面進場條件有幾個就
+   自動勾幾組帶入，有必要使用者再變更；勾選的最大
+   組數就是 AI 條件尋優的組數上限。 */
 .ai-max-checks{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .field label.ai-max-check{display:inline-flex;margin-bottom:0;align-items:center;gap:7px;border:1px solid var(--line);border-radius:999px;padding:8px 13px;background:#fff;font-weight:600;cursor:pointer;min-height:40px}
 .field label.ai-max-check input{width:18px;height:18px;accent-color:var(--ink);margin:0}
@@ -3035,7 +3036,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-07（突破均線進場與回檔檢查分開寫、原附加條件拿掉；條件字卡加星星與我的最愛頁籤，保存起來重新整理還在。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-07">2026.12.26-07</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-08（上面條件有幾個，下面 AI 組合組數與停利停損個數就自動帶入，有必要再自己變更。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-08">2026.12.26-08</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3069,7 +3070,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-07（突破均線進場與回檔檢查分開寫、原附加條件拿掉；條件字卡加星星與我的最愛頁籤，保存起來重新整理還在。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-07">2026.12.26-07</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-08（上面條件有幾個，下面 AI 組合組數與停利停損個數就自動帶入，有必要再自己變更。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-08">2026.12.26-08</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -16894,7 +16895,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.26-07";
+var APP_VERSION="2026.12.26-08";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -23944,6 +23945,15 @@ function runAiOptimizationOnce(st,direction,opts){
     baseConds=cloneCondList(researchOf(st).conditions);
     baseParams=Object.assign({},st.params);
   }
+  /* 上面條件有幾個、下面直接帶入（King 2026-12-26
+     版次 2026.12.26-08）：一般流程照條件格進場／
+     停損停利個數自動帶入組合組數與停利停損個數，
+     個數沒變時使用者自己改的設定不動；繼續優化／
+     固定基礎／預設版基準不是條件格那組，不照條件
+     格帶入、照原設定與擋下說明走。 */
+  if(!baseFixedFlow&&!continueBase&&!usePreset&&
+     !useCandidate&&syncComboCountsFromConditions(st))
+    save();
   /* 用預設版當基準時，使用者已輸入固定的參數仍是固定因子：
      同條件的固定值帶進基準版，變體不可改掉 */
   /* 預設版的每月換股不可蓋掉已鎖定的換股方式（獨立條件）；
@@ -24018,14 +24028,16 @@ function runAiOptimizationOnce(st,direction,opts){
     aiOptBlockedFeedback(opts,"尋優沒有開始：還沒有基準條件，先選條件再按");
     return Promise.resolve();
   }
-  /* AI 組合組數預設全部空白（King 2026-12-26 版次
-     2026.12.26-01）：沒勾不跑、不偷用別的上限；勾的
-     最大組數小於基準已有進場條件數也擋下明說，AI
-     不可拿掉 King 選的條件（停損停利不占組數）。 */
+  /* AI 組合組數照上面進場條件個數自動帶入（King
+     2026-12-26 版次 2026.12.26-08，取代 -01 預設
+     全部空白）：自己把勾全部取消才會空白，空白不
+     跑、不偷用別的上限；勾的最大組數小於基準已有
+     進場條件數也擋下明說，AI 不可拿掉 King 選的
+     條件（停損停利不占組數）。 */
   var aiMaxCap=aiMaxCondsOf(goal);
   if(aiMaxCap==null){
     ui.aiOpt.blockedShort=null;
-    ui.aiOpt.note="尋優沒有開始：AI 組合組數還沒勾（平常預設全部空白）。先在上方「AI 組合組數」勾你要的組數（只想用 1 個進場條件組就勾 1組，想組到幾組就勾到幾組），再按開始；沒勾不會偷用別的上限跑。";
+    ui.aiOpt.note="尋優沒有開始：AI 組合組數還沒勾。上面進場條件有幾個平常會自動帶入幾組，你把勾全部取消才會空白；先在上方「AI 組合組數」勾你要的組數再按開始，沒勾不會偷用別的上限跑。上面進場條件個數一改變，組數會重新自動帶入。";
     ui.aiOpt.noteKind="blocked";
     if(!continuingEarly) ui.aiOpt.results=null;
     else ui.aiOpt.results.roundFailed=ui.aiOpt.note;
@@ -24043,7 +24055,7 @@ function runAiOptimizationOnce(st,direction,opts){
       entryCondCount(baseConds)+
       "組，或自己先拿掉 "+
       (entryCondCount(baseConds)-aiMaxCap)+
-      " 個進場條件，再按開始。停損停利不占組數，不用拿掉。";
+      " 個進場條件，再按開始。停損停利不占組數，不用拿掉。上面進場條件個數一改變，下面組數會重新自動帶入新個數。";
     ui.aiOpt.noteKind="blocked";
     if(!continuingEarly) ui.aiOpt.results=null;
     else ui.aiOpt.results.roundFailed=ui.aiOpt.note;
@@ -24063,7 +24075,7 @@ function runAiOptimizationOnce(st,direction,opts){
       exitCondsOf(baseConds).length+
       " 個、改回不固定，或自己先拿掉 "+
       (exitCondsOf(baseConds).length-exitFixedN)+
-      " 個停損停利，再按開始。";
+      " 個停損停利，再按開始。上面停損停利個數一改變，下面會重新自動帶入新個數。";
     ui.aiOpt.noteKind="blocked";
     if(!continuingEarly) ui.aiOpt.results=null;
     else ui.aiOpt.results.roundFailed=ui.aiOpt.note;
@@ -32173,7 +32185,8 @@ function exitFixedCountSyntheticTest(){
     holdings:[],trades:[],equity:[],params:baseParams,
     research:{conditions:baseConds,chat:[],
       goal:Object.assign(defaultGoal(),
-        {exitFixedMode:"fixed",exitFixedCount:4})}};
+        {exitFixedMode:"fixed",exitFixedCount:4,
+         comboAutoEntryN:1,comboAutoExitN:2})}};
   var html=aiOptPanelHTML(st);
   var checks={};
   checks.fixed4AllExactly4=g4.candidates.length>0&&
@@ -32222,12 +32235,12 @@ function exitFixedCountSyntheticTest(){
 window.__wproExitFixedTest=exitFixedCountSyntheticTest;
 
 /* 合成測試（King 2026-12-26 版次 2026.12.26-01
-   AI 組合組數加入 1組、預設全部空白）：沒設定過與
-   明確全部取消都是空白（上限 null、不預勾 2組3組），
-   只勾 1組上限就是 1，已勾好的與舊資料單一上限
-   不變；面板有 1組～10組、預設無一打勾並明說還沒
-   勾，只勾 1組時面板寫最大組數 1組；上限 1組時候
-   選進場條件不超過 1 個。只用合成條件，不碰使用
+   AI 組合組數加入 1組；版次 2026.12.26-08 改上面
+   有幾個自動帶入幾組）：資料層沒設定過與明確全部
+   取消都是空白（上限 null），只勾 1組上限就是 1，
+   已勾好的與舊資料單一上限不變；面板照上面 1 個
+   進場條件自動勾 1組帶入並明說；上限 1組時候選
+   進場條件不超過 1 個。只用合成條件，不碰使用
    者策略。 */
 function aiMaxCondSyntheticTest(){
   var checks={};
@@ -32252,13 +32265,12 @@ function aiMaxCondSyntheticTest(){
     var b=html.indexOf("停利停損個數",a);
     return html.slice(a,b);
   }
-  var blank=panel({});
-  checks.panelBlank=blank.indexOf(
-      'data-ai-max-check="1"')>=0&&
-    blank.indexOf('data-ai-max-check="10"')>=0&&
-    blank.indexOf("checked")<0&&
-    blank.indexOf("還沒勾組數")>=0&&
-    blank.indexOf("預設全部空白")>=0;
+  var auto=panel({});
+  checks.panelAutoBringIn=auto.indexOf(
+      'data-ai-max-check="1" checked')>=0&&
+    auto.indexOf('data-ai-max-check="2" checked')<0&&
+    auto.indexOf('data-ai-max-check="10"')>=0&&
+    auto.indexOf("自動勾 <b>1組</b>帶入")>=0;
   var one=panel({aiMaxCondChecks:[1],aiMaxConds:1});
   checks.panelOne=one.indexOf(
       'data-ai-max-check="1" checked')>=0&&
@@ -32286,6 +32298,76 @@ function aiMaxCondSyntheticTest(){
       return entryCondCount(c.conditions); })}};
 }
 window.__wproAiMaxCondTest=aiMaxCondSyntheticTest;
+
+/* 合成測試（King 2026-12-26 版次 2026.12.26-08
+   截圖定版：上面條件有幾個，下面組合和停損直接
+   帶入，有必要使用者再變更）：重現截圖型態，上面
+   進場 3 個（均線多頭排列、突破均線、突破均線
+   確認K）＋停損停利 2 個（單筆最多賠8%、跌破
+   均線確認K出場），下面舊設定只勾 2組＋不固定，
+   自動變勾 3組＋固定 2 個；自己改大組數與不固定
+   在個數沒變時不被蓋掉；上面多一個進場只重帶
+   組數、拿掉一個停損只重帶停損；面板真的畫出
+   勾 3組、固定 2 個與自動帶入說明；進場 0 個
+   空白。只用合成條件，不碰使用者策略。 */
+function comboAutoSyncSyntheticTest(){
+  var checks={};
+  var shotConds=[{id:"maBull"},{id:"maCrossUp"},
+    {id:"maKeyConfirmEntry"},{id:"exNetCap"},
+    {id:"exMaKeyConfirm"}];
+  var st={id:"t-combo-auto",name:"合成自動帶入",
+    isActual:false,holdings:[],trades:[],equity:[],
+    params:defaultParams(),
+    research:{conditions:cloneCondList(shotConds),chat:[],
+      goal:Object.assign(defaultGoal(),
+        {aiMaxCondChecks:[2],aiMaxConds:2,
+         exitFixedMode:"free",exitFixedCount:null})}};
+  var goal=goalOf(st);
+  checks.screenshotBringIn=
+    syncComboCountsFromConditions(st)===true&&
+    goal.aiMaxCondChecks.join(",")==="3"&&
+    aiMaxCondsOf(goal)===3&&
+    exitFixedCountOf(goal)===2;
+  goal.aiMaxCondChecks=[3,5]; goal.aiMaxConds=5;
+  goal.exitFixedMode="free";
+  checks.manualKept=
+    syncComboCountsFromConditions(st)===false&&
+    aiMaxCondsOf(goal)===5&&
+    exitFixedCountOf(goal)===null;
+  st.research.conditions.push({id:"maPullback"});
+  checks.entryChangeResync=
+    syncComboCountsFromConditions(st)===true&&
+    goal.aiMaxCondChecks.join(",")==="4"&&
+    exitFixedCountOf(goal)===null;
+  goal.aiMaxCondChecks=[4,6]; goal.aiMaxConds=6;
+  st.research.conditions=st.research.conditions.filter(
+    function(c){ return c.id!=="exMaKeyConfirm"; });
+  checks.exitChangeResync=
+    syncComboCountsFromConditions(st)===true&&
+    exitFixedCountOf(goal)===1&&
+    aiMaxCondsOf(goal)===6;
+  st.research.conditions=cloneCondList(shotConds);
+  delete goal.comboAutoEntryN;
+  delete goal.comboAutoExitN;
+  var html=aiOptPanelHTML(st);
+  checks.panelShowsBringIn=
+    html.indexOf('data-ai-max-check="3" checked')>=0&&
+    html.indexOf('data-ai-max-check="2" checked')<0&&
+    html.indexOf('data-exit-fixed-mode="fixed" checked')>=0&&
+    html.indexOf('<option value="2" selected>2 個</option>')>=0&&
+    html.indexOf("自動勾 <b>3組</b>帶入")>=0&&
+    html.indexOf("上面停損停利有幾個，這裡就自動固定幾個帶入")>=0;
+  st.research.conditions=[{id:"exNetCap"}];
+  syncComboCountsFromConditions(st);
+  checks.zeroEntryBlank=aiMaxCondsOf(goal)===null&&
+    exitFixedCountOf(goal)===1;
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]; });
+  return {ok:ok,checks:checks,evidence:{
+    checks:goal.aiMaxCondChecks,
+    exitFixed:exitFixedCountOf(goal)}};
+}
+window.__wproComboAutoSyncTest=comboAutoSyncSyntheticTest;
 
 /* 合成測試（King 2026-12-26 截圖「這裡的一鍵套用回測
    呢？」版次 2026.12.26-02）：單利組合只試 1 組、
@@ -42199,12 +42281,13 @@ function aiOptResultsHTML(st,res,running){
   return tableHTML;
 }
 /* AI 組合組數勾選（King 2026-12-23 定、2026-12-26
-   版次 2026.12.26-01 改）：1組～10組各一個勾選方框，
-   AI 條件尋優依勾選的最大組數為上限來跑。平常預設
-   全部空白、不預勾（取代 2026.12.25-16 預設勾 2組、
-   3組）：沒設定過的策略就是空白，全部取消也回到
-   空白；空白時 aiMaxCondsOf 回 null，尋優入口擋下
-   明說先勾，不偷用別的上限跑。已經自己勾好的不動。
+   版次 2026.12.26-08 改）：1組～10組各一個勾選方框，
+   AI 條件尋優依勾選的最大組數為上限來跑。上面進場
+   條件有幾個就自動勾幾組帶入（syncComboCounts-
+   FromConditions，取代 -01 預設全部空白），有必要
+   使用者再自己勾更大組數；全部取消也可以，空白時
+   aiMaxCondsOf 回 null，尋優入口擋下明說先勾，不
+   偷用別的上限跑，上面個數改變會重新自動帶入。
    舊資料只有 aiMaxConds 單一上限、沒有勾選清單時，
    換算成勾 2組到該上限，意思不變；aiMaxConds 同步
    存最大勾選值（空白存 null），引擎既有讀取處照常。 */
@@ -42236,7 +42319,9 @@ function aiMaxCondsOf(goal){
    停損停利（原行為）；固定 N 個＝每一組候選的停損停利
    總數剛好 N 個，你已選的不拿掉——N 大於已選 AI 剛好
    補足、等於已選不加不減、小於已選擋下明說（不默默
-   拿掉你選的）。回傳 null＝不固定，數字＝固定總數。 */
+   拿掉你選的）。上面停損停利有幾個就自動固定幾個
+   帶入（版次 2026.12.26-08），有必要再自己改不
+   固定或改個數。回傳 null＝不固定，數字＝固定總數。 */
 function exitFixedCountOf(goal){
   if(!goal||goal.exitFixedMode!=="fixed") return null;
   var n=Math.round(+goal.exitFixedCount);
@@ -42254,6 +42339,40 @@ function exitFixedLabel(goal,conds){
     " 個，AI 不加不減）";
   return "固定 "+n+" 個（目前已選 "+cur+" 個，AI 剛好再加入 "+
     (n-cur)+" 個）";
+}
+/* 上面條件有幾個、下面直接帶入（King 2026-12-26
+   版次 2026.12.26-08 截圖定版）：上面進場條件有
+   幾個，AI 組合組數就自動勾幾組；上面停損停利有
+   幾個，停利停損個數就自動固定幾個。兩項分開對：
+   哪一項的個數跟上次帶入時不同，才重新帶入那一
+   項；個數沒變時使用者自己改的（勾更大組數、改
+   不固定、全部取消）不動，有必要使用者再變更。
+   第一次打開（還沒帶入紀錄）直接照上面個數帶入，
+   取代 2026.12.26-01 預設全部空白。進場 0 個就
+   空白（選了條件自動帶入）；進場超過 10 個勾
+   10組、停損停利超過 20 個固定 20 個，尋優擋下
+   明說，不默默拿掉條件。回傳有沒有重新帶入。 */
+function syncComboCountsFromConditions(st){
+  if(!st) return false;
+  var conds=researchOf(st).conditions;
+  var entryN=entryCondCount(conds);
+  var exitN=exitCondsOf(conds).length;
+  var goal=goalOf(st), changed=false;
+  if(goal.comboAutoEntryN!==entryN){
+    goal.comboAutoEntryN=entryN;
+    goal.aiMaxCondChecks=entryN>=1
+      ?[Math.min(10,entryN)]:[];
+    goal.aiMaxConds=entryN>=1
+      ?Math.min(10,entryN):null;
+    changed=true;
+  }
+  if(goal.comboAutoExitN!==exitN){
+    goal.comboAutoExitN=exitN;
+    goal.exitFixedMode="fixed";
+    goal.exitFixedCount=Math.min(20,exitN);
+    changed=true;
+  }
+  return changed;
 }
 /* 依單利組合跑複利（King 版次 -45 第二顆按鈕）：拿
    「單利組合」挑出的最佳組條件與參數原樣真跑複利，
@@ -42431,6 +42550,11 @@ function aiOptCompoundCheckHTML(st){
       "一鍵套用這一組並回測","bc-apply")+'</div></div>';
 }
 function aiOptPanelHTML(st){
+  /* 上面條件有幾個、下面直接帶入（King 2026-12-26）：
+     面板每次畫之前先對個數，進場／停損停利個數變了
+     才重新帶入那一項，自己改的設定在個數沒變時不動。 */
+  syncComboCountsFromConditions(st);
+  var entryN0=entryCondCount(researchOf(st).conditions);
   var ao=ui.aiOpt||{};
   var res=ao.results;
   var running=ao.running||!!ao.autoGoal;
@@ -42469,9 +42593,17 @@ function aiOptPanelHTML(st){
         (checks.indexOf(n)>=0?" checked":"")+
         ' aria-label="AI 組合最多 '+n+' 組">'+n+'組</label>';
     }).join("")+'</div>'+
-     '<div class="help">'+(aiMaxCondsOf(goalOf(st))==null
-       ?'目前<b>還沒勾組數</b>（平常預設全部空白、不預勾）：先勾你要的組數，再按下方「單利組合」或「直接複利組合」；沒勾不會跑、會提醒先勾，不會偷用別的上限。只想用 1 個進場條件組就勾 <b>1組</b>，AI 就不會再加其他進場條件（停損停利照下方設定另外搭配、不占組數）；想組到幾組就勾到幾組，勾了幾個依最大那個為上限。'
-       :'目前勾選的最大組數是 <b>'+aiMaxCondsOf(goalOf(st))+'組</b>，AI 條件尋優就依這個上限跑：原條件整組固定不拿掉，AI 加入其他進場條件後進場總數不可超過 '+aiMaxCondsOf(goalOf(st))+' 個；<b>停損停利獨立搭配、不占組數上限</b>，個數照下方「停利停損個數」設定：不固定時 AI 可另外加入、不限個數；固定幾個時每一組總數剛好那個數。原進場條件已達上限時不會再加進場條件（停損停利仍可加），也不會拿掉你選的條件。平常預設全部空白、不預勾；只想用 1 個進場條件組就只勾 1組，想組到 4 組就再勾 4組，想一直組到 10 組，就勾到 10組。全部取消也可以，回到預設空白，沒勾之前按尋優會提醒先勾、不會偷用別的上限跑。')+'</div></div>'+
+     '<div class="help">'+(function(){
+       var cap=aiMaxCondsOf(goalOf(st));
+       if(cap==null) return entryN0===0
+         ?'上面還沒有進場條件：先在上方選進場條件，<b>上面有幾個，這裡就自動勾幾組帶入</b>（例如上面 3 個就自動勾 <b>3組</b>），不用自己勾。'
+         :'你把組數全部取消了，目前<b>還沒勾組數</b>，按尋優不會跑、不會偷用別的上限。上面進場條件目前 <b>'+entryN0+' 個</b>，個數一改變這裡會重新自動勾 <b>'+Math.min(10,entryN0)+'組</b>帶入；也可以自己先勾你要的組數，再按下方「單利組合」或「直接複利組合」。';
+       return '上面進場條件目前 <b>'+entryN0+' 個</b>，'+
+         (cap===Math.min(10,entryN0)
+           ?'這裡已自動勾 <b>'+cap+'組</b>帶入'
+           :'你自己改成最大 <b>'+cap+'組</b>（上面個數一改變，會重新自動帶入新個數）')+
+         '，AI 條件尋優就依最大組數 '+cap+'組 為上限跑：原條件整組固定不拿掉，AI 加入其他進場條件後進場總數不可超過 '+cap+' 個；<b>停損停利獨立搭配、不占組數上限</b>，個數照下方「停利停損個數」設定。想讓 AI 再加進場條件，有必要再自己勾更大的組數（例如組到 4 組就再勾 4組、一直組到 10 組就勾到 10組）；不改就照上面個數跑，AI 不再加其他進場條件。';
+     })()+'</div></div>'+
     (function(){
       var g2=goalOf(st), fixedN=exitFixedCountOf(g2);
       var curExitN=exitCondsOf(researchOf(st).conditions).length;
@@ -42507,7 +42639,10 @@ function aiOptPanelHTML(st){
         '總數剛好那個數，你已選的不會被 AI 拿掉——固定個數'+
         '等於已選就是不加不減，大於已選 AI 剛好補足，小於'+
         '已選會擋下明說、不默默拿掉。選「不固定」就是原本'+
-        '做法，AI 可另外加入停損停利、不限個數。</div></div>';
+        '做法，AI 可另外加入停損停利、不限個數。'+
+        '<b>上面停損停利有幾個，這裡就自動固定幾個帶入</b>；'+
+        '想讓 AI 另外加，有必要再自己改不固定或改個數，'+
+        '上面個數一改變會重新自動帶入新個數。</div></div>';
     })()+
     freshGateInputsHTML(st,"aiOpt")+
     '<div class="gemini-actions">'+
@@ -43316,7 +43451,7 @@ document.addEventListener("change",function(e){
     st.updatedAt=Date.now(); save();
     toast("停利停損個數："+
       exitFixedLabel(goal2,researchOf(st).conditions)+
-      "，下一輪條件組合尋優照這個設定組",5200);
+      "，下一輪條件組合尋優照這個設定組；上面停損停利個數改變會重新自動帶入",5200);
     renderContent();
     return;
   }
@@ -43327,8 +43462,8 @@ document.addEventListener("change",function(e){
     if(e.target.checked){
       if(checks.indexOf(n)<0) checks.push(n);
     }else{
-      /* 全部取消也可以（King 2026-12-26：平常預設
-         勾選全部空白），回到空白預設，不再擋最後一個。 */
+      /* 全部取消也可以（King 2026-12-26），回到空白，
+         不再擋最後一個；上面進場個數改變會重新帶入。 */
       checks=checks.filter(function(x){ return x!==n; });
     }
     checks.sort(function(a,b){return a-b;});
@@ -43338,8 +43473,8 @@ document.addEventListener("change",function(e){
     st.updatedAt=Date.now(); save();
     toast(checks.length
       ?("AI 組合組數已勾 "+checks.map(function(x){return x+"組";}).join("、")+
-        "，依最大組數 "+goal.aiMaxConds+"組 為上限，下一輪尋優照這個上限組")
-      :"AI 組合組數已全部取消，回到預設空白；按尋優前先勾你要的組數（1組～10組）",5200);
+        "，依最大組數 "+goal.aiMaxConds+"組 為上限，下一輪尋優照這個上限組；上面進場條件個數改變會重新自動帶入")
+      :"AI 組合組數已全部取消，目前空白；上面進場條件個數改變會重新自動帶入，也可以自己先勾（1組～10組）",5200);
     renderContent();
     return;
   }
@@ -60564,6 +60699,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+["2026.12.26-08","上面條件有幾個，下面組合和停損直接帶入（King 2026-12-26 定版，先給 King 看、未推 GitHub）",
+    "King 截圖：上面進場條件 3 個、停損停利 2 個，下面 AI 組合組數與停利停損個數還要自己對著勾，上一輪組數只勾 2組還被擋下。King 定版上面有幾個、下面就直接帶入，有必要使用者再變更。先找全部要改的地方算清、一次補齊：一、自動帶入：上面進場條件有幾個，AI 組合組數自動勾幾組（上面 3 個就勾 3組）；上面停損停利有幾個，停利停損個數自動固定幾個（上面 2 個就固定 2 個），不用再自己對數字。二、兩項分開對個數：哪一項個數變了才重新帶入那一項，個數沒變時自己改的設定不動——想讓 AI 再加進場條件自己勾更大組數、想讓 AI 另外加停損停利自己改不固定或改個數，都照自己改的跑；上面個數一改變才重新帶入新個數，之後有必要再自己變更。第一次打開直接照上面個數帶入，取代 2026.12.26-01 預設全部空白；進場 0 個空白、選了條件自動帶入，全部取消也可以、上面個數改變會重新帶入。三、面板兩段說明與手動改的提示照新規則寫，擋下訊息同步（組數小於上面進場個數、停損固定小於已選時明說上面個數改變會重新自動帶入）；一般流程按單利／直接複利開始前也會先對個數帶入，繼續優化／固定基礎／預設版基準不是條件格那組、不照條件格帶入。四、合成測試重現截圖型態實跑：上面 3 個進場＋2 個停損、下面舊設定只勾 2組＋不固定，自動變勾 3組＋固定 2 個；自己改大組數與不固定在個數沒變時不被蓋掉；上面多一個進場只重帶組數、拿掉一個停損只重帶停損；面板真的畫出勾 3組、固定 2 個與自動帶入說明。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-08，先給 King 看、未推 GitHub，King 本機真資料待確認。其他地方不動：條件、參數、尋優算法與門檻判定照舊。"],
 ["2026.12.26-07","突破均線與回檔檢查分開寫＋條件字卡星星我的最愛（King 2026-12-26 定版，先給 King 看、未推 GitHub）",
     "King 設定回檔才買跑不出回測，查明突破均線附加四條全勾太嚴、又同時選突破均線與突破均線確認K（買進日不同、永遠無法同時成立）。King 定版分開寫、原來的附加條件拿掉；同日新增條件字卡星星與我的最愛。先找全部要改的地方算清、一次補齊。一、突破均線進場只管以均線進場：昨天收盤在均線下或等於、今天第一根站上才買，唯一參數均線天數（預設 20 日，填數字固定、空白交 AI），原附加四條全部拿掉。二、新增獨立進場條件「回檔檢查」（熱門／動能頁籤）：專門看前面有沒有回檔，自己的均線天數預設 20 日，四條打勾選要看哪幾條、至少勾一條（前面從高點跌 %／前面連續下跌天／回檔跌破均線天／回檔跌到均線下面 %），沒勾不看、勾了沒填數字交 AI 尋優、勾了填數字固定、AI 不可改勾選，全沒勾不通過；第一次從條件卡加入先勾「回檔跌破均線至少天」空白交 AI。看最近一次跌破均線那段回檔：還在均線下算進行中、已站上算站上前那段，所以突破當天與確認K晚幾根進場看同一段回檔，兩個進場條件都能自由搭配回檔檢查、不再互相卡住；只選突破均線就是不看回檔。三、舊策略自動拆：舊突破均線帶附加勾選或附加固定數字的，讀入時自動拆成突破均線＋回檔檢查，勾選與固定數字原封不動搬過去、回檔均線天數對齊原突破天數，拆完刪掉回檔檢查不會被加回；原本選滿 10 個進場條件的拆完變 11 個先全部保留、不默默切掉，回到 10 個內恢復上限。已遷移組合條件不同、尋優要重跑，不沿用舊結果。四、條件字卡星星與我的最愛：每張條件卡右上角加星星，點了加入我的最愛（實心金色星）、再點取消；條件頁籤最前面加「★ 我的最愛」集中顯示已加星星的條件（頁籤寫目前幾張，空的時候說明怎麼加），全部策略共用、保存起來重新整理還在；點星星只管最愛，不改變已選條件、參數、報告與持股。五、兩個熱門範本照新寫法：上升趨勢範本帶均線多頭排列＋突破均線＋回檔檢查（勾回檔跌破均線至少天空白交 AI）＋突破 20 日高點＋近 60 日漲幅前 50%（這一項 King 還在考慮去留，本次不動）；回檔再突破範本帶突破均線＋回檔檢查（四條先勾好供選）＋成交量放大。六、條件名稱與說明、參數摘要（只顯示有用的）、固定條件說明、回測定義、進場理由（第一根站上／前面回檔符合）、產生程式碼、AI 研究本機解析（突破20日均線進場與回檔四條分開認、確認K也能配回檔）、說明範例、Gemini 說明都照兩張卡分開寫。七、AI 尋優：回檔檢查進條件組合候選池與趨勢／波段方向，均線天數與四條門檻空白才尋優、填數字固定、勾選 AI 不可改；改天數或勾選不沿用舊回測（簽章與遮罩鍵加回檔參數）；匯出／匯入分享帶回檔參數、舊分享檔匯入自動拆；背景尋優程式自動帶新條件。八、合成測試真跑引擎：突破買在第一根站上那天、四條門檻過／擋照舊路徑驗、只選突破不看殘留勾選、全沒勾不通過、確認K配回檔檢查買在確認K日、舊附加寫法自動拆兩張卡且刪掉不加回、星星加入／取消與保存內容、名稱／空白清單／解析／簽章／卡片位置一起驗。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-07，先給 King 看、未推 GitHub，King 本機真資料待確認。其他地方不動。"],
   ["另外新增突破均線確認K進場＋跌破均線確認K出場（版次 2026.12.26-06）","2026年12月26日",[
