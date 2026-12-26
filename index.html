@@ -213,6 +213,10 @@ body.strategy-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none
   border:1px solid var(--line);background:#fff;font-weight:600;font-size:14px;white-space:nowrap;
 }
 .btn:hover{background:#f4f6f4}
+/* 範本按鈕點了變藍色（King 2026-12-26：才知道有沒有點）：
+   目前條件格就是這個範本時藍底白字，沒點維持白底。 */
+.btn.template-on{background:#2563eb;color:#fff;border-color:#2563eb;font-weight:800}
+.btn.template-on:hover{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
 .btn.collapse-btn{color:#1d4ed8;border-color:#b9cbe4;font-weight:700}
 .btn svg{width:16px;height:16px}
 .btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
@@ -3039,7 +3043,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-10（換股未鎖定四種方式加進尋優一起跑、空白參數也進組合尋優；回檔再站上四種用法寫清：直接進場／等確認K、多頭趨勢中回檔再站上直接進場／等確認K。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-10">2026.12.26-10</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-11（上升趨勢範本改前面多頭趨勢＋回檔、後面站上MA直接進場或確認K進場二選一，回檔多少與站上多少MA空白交AI跑或自填固定，兩個範本可同時使用、點了都變藍色、再點一次取消。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-11">2026.12.26-11</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3073,7 +3077,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-10（換股未鎖定四種方式加進尋優一起跑、空白參數也進組合尋優；回檔再站上四種用法寫清：直接進場／等確認K、多頭趨勢中回檔再站上直接進場／等確認K。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-10">2026.12.26-10</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-11（上升趨勢範本改前面多頭趨勢＋回檔、後面站上MA直接進場或確認K進場二選一，回檔多少與站上多少MA空白交AI跑或自填固定，兩個範本可同時使用、點了都變藍色、再點一次取消。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-11">2026.12.26-11</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -17243,7 +17247,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.26-10";
+var APP_VERSION="2026.12.26-11";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -33773,110 +33777,225 @@ function maKeyConfirmSyntheticTest(){
 }
 window.__wproMaKeyConfirmTest=maKeyConfirmSyntheticTest;
 
-/* 合成測試（King 2026-12-26 上升趨勢範本加在進場條件範本區，
-   同日更正：上升趨勢一定要回檔破 MA 再突破 MA 才進場）：
-   一按帶入均線多頭排列勾 5>20、20>60＋突破均線進場
-   20 日＋回檔檢查 20 日（勾回檔跌破均線至少天、沒填
-   交 AI）＋突破 20 日
-   高點＋近 60 日漲幅前 50%，只換進場條件、停損停利
-   保留，不套用報告不改持股。只用合成資料。 */
+/* 合成測試（King 2026-12-26 上升趨勢範本再定版）：
+   前面多頭趨勢＋回檔（回檔多少空白交 AI、填數字
+   固定），後面進場二選一：站上 MA 直接進場／確認K
+   過關鍵K高點進場（站上多少 MA 空白交 AI、填數字
+   固定）；點了變藍色，與回檔再突破範本可以同時
+   使用、條件一起帶入不互相蓋掉，再點一次取消該
+   範本。停損停利保留，不套用報告不改持股，不再帶
+   突破高點與近 60 日漲幅前 50%。只用合成資料。 */
 function uptrendTemplateSyntheticTest(){
   var trades=[{symbol:"2330",side:"buy"}];
   var equity=[{date:"2026-01-01",value:1000000}];
-  var st={params:Object.assign(defaultParams(),
-      {maBullChecks:16,breakoutDays:60}),
-    research:{conditions:[{id:"revYoy",value:20},
-      {id:"exFixed"}],chat:[],goal:defaultGoal()},
-    trades:trades,equity:equity};
-  var conds=applyUptrendTemplate(st);
-  var entry=conds.filter(function(c){
-    return !isExitCondId(c.id); }).map(function(c){ return c.id; });
+  function mkSt(){
+    return {params:Object.assign(defaultParams(),
+        {breakoutDays:60,momRankPct:90}),
+      research:{conditions:[{id:"revYoy",value:20},
+        {id:"exFixed"}],chat:[],goal:defaultGoal()},
+      trades:trades,equity:equity};
+  }
+  function entryIds(st){
+    return st.research.conditions.filter(function(c){
+      return !isExitCondId(c.id);
+    }).map(function(c){ return c.id; });
+  }
+  function byId(st,id){
+    var found=null;
+    st.research.conditions.forEach(function(c){
+      if(c.id===id) found=c; });
+    return found;
+  }
   var checks={};
-  checks.entryIsTemplate=JSON.stringify(entry)===
-    JSON.stringify(["maBull","maCrossUp","maPullback","breakout","momRankTop"]);
+  /* 直接進場版：自己選的 revYoy 不被蓋掉 */
+  var st=mkSt();
+  var conds=applyUptrendTemplate(st,"direct");
+  var entry=entryIds(st);
+  checks.directEntry=JSON.stringify(entry)===
+    JSON.stringify(["revYoy","trendIn","maPullback","maCrossUp"]);
   checks.exitKept=conds.some(function(c){
     return c.id==="exFixed"; });
-  checks.maBullChecks53=st.params.maBullChecks===3&&
-    st.params.maBullShort===5&&st.params.maBullMid===20&&
-    st.params.maBullLong===60;
-  checks.breakout20=st.params.breakoutDays===20;
-  checks.momRank60Top50=st.params.momRankDays===60&&
-    st.params.momRankPct===50;
-  checks.maCrossPullback=st.params.maCrossDays===20&&
-    st.params.pullbackMaDays===20&&
-    st.params.maCrossChecks===4&&
-    !(conds[2].fixed&&conds[2].fixed.maCrossBelowDays!=null);
+  checks.noBreakoutNoMomRank=entry.indexOf("breakout")<0&&
+    entry.indexOf("momRankTop")<0&&
+    st.params.breakoutDays===60&&st.params.momRankPct===90;
+  var blankKeys=condBlankEntries(conds,st.params).map(
+    function(e){ return e.key; });
+  checks.pullbackBlankAi=st.params.maCrossChecks===1&&
+    blankKeys.indexOf("maCrossDropPct")>=0&&
+    blankKeys.indexOf("maCrossDays")>=0&&
+    blankKeys.indexOf("trendMaDays")>=0;
   checks.labelsPlain=
-    condLabel(conds[0],st.params).indexOf("均線多頭排列（5／20／60日）")>=0&&
-    condLabel(conds[1],st.params)==="突破均線進場（20日均線）"&&
-    condLabel(conds[2],st.params).indexOf("回檔檢查（20日均線・回檔跌破均線≥5天）")>=0&&
-    condLabel(conds[3],st.params).indexOf("突破高點（20日）")>=0&&
-    condLabel(conds[4],st.params).indexOf("近60日漲幅前50%")>=0;
+    condLabel(byId(st,"trendIn"),st.params)
+      .indexOf("趨勢中")>=0&&
+    condLabel(byId(st,"maPullback"),st.params)
+      .indexOf("回檔檢查（20日均線・前面從高點跌≥10%）")>=0&&
+    condLabel(byId(st,"maCrossUp"),st.params)
+      ==="突破均線進場（20日均線）";
+  checks.directModeBlue=uptrendTemplateMode(conds)==="direct"&&
+    uptrendTemplateHTML(st).indexOf(
+      'id="uptrendTemplateDirect" aria-pressed="true"')>=0;
+  /* 同時點回檔再突破：都變藍、只補量比不重複不蓋掉 */
+  applyPullbackTemplate(st);
+  var bothEntry=entryIds(st);
+  checks.bothTemplatesOn=
+    uptrendTemplateMode(st.research.conditions)==="direct"&&
+    pullbackTemplateActive(st.research.conditions)&&
+    bothEntry.filter(function(id){
+      return id==="maPullback"; }).length===1&&
+    bothEntry.filter(function(id){
+      return id==="maCrossUp"; }).length===1&&
+    bothEntry.indexOf("volRatio")>=0&&
+    bothEntry.indexOf("revYoy")>=0&&
+    st.params.maCrossChecks===1&&
+    (uptrendTemplateHTML(st).match(/template-on/g)||[])
+      .length===2;
+  /* 再點一次取消上升趨勢，回檔再突破保留 */
+  applyUptrendTemplate(st,"direct");
+  checks.toggleOffUptrendKeepsPullback=
+    uptrendTemplateMode(st.research.conditions)===""&&
+    pullbackTemplateActive(st.research.conditions)&&
+    entryIds(st).indexOf("trendIn")<0&&
+    entryIds(st).indexOf("volRatio")>=0;
+  /* 再點一次取消回檔再突破，回到自己選的條件 */
+  applyPullbackTemplate(st);
+  checks.toggleOffPullback=
+    !pullbackTemplateActive(st.research.conditions)&&
+    JSON.stringify(entryIds(st))===
+      JSON.stringify(["revYoy"]);
+  /* 確認K版＋同時回檔再突破：進場照確認K不帶直接進場 */
+  var st2=mkSt();
+  applyUptrendTemplate(st2,"confirm");
+  var blankKeys2=condBlankEntries(
+    st2.research.conditions,st2.params).map(
+    function(e){ return e.key; });
+  checks.confirmEntry=
+    uptrendTemplateMode(st2.research.conditions)==="confirm"&&
+    blankKeys2.indexOf("maCrossDropPct")>=0&&
+    blankKeys2.indexOf("maKeyDays")>=0&&
+    blankKeys2.indexOf("maKeyWindowDays")>=0&&
+    uptrendTemplateHTML(st2).indexOf(
+      'id="uptrendTemplateConfirm" aria-pressed="true"')>=0;
+  applyPullbackTemplate(st2);
+  checks.confirmPlusPullback=
+    uptrendTemplateMode(st2.research.conditions)==="confirm"&&
+    pullbackTemplateActive(st2.research.conditions)&&
+    entryIds(st2).indexOf("maCrossUp")<0&&
+    entryIds(st2).indexOf("volRatio")>=0;
+  /* 取消上升趨勢確認K版：回檔再突破回到直接進場 */
+  applyUptrendTemplate(st2,"confirm");
+  checks.cancelConfirmBackToDirect=
+    uptrendTemplateMode(st2.research.conditions)===""&&
+    pullbackTemplateActive(st2.research.conditions)&&
+    entryIds(st2).indexOf("maCrossUp")>=0&&
+    entryIds(st2).indexOf("maKeyConfirmEntry")<0;
+  /* 直接／確認K互換不影響回檔再突破 */
+  applyUptrendTemplate(st2,"direct");
+  applyUptrendTemplate(st2,"confirm");
+  checks.switchEntryMode=
+    uptrendTemplateMode(st2.research.conditions)==="confirm"&&
+    pullbackTemplateActive(st2.research.conditions);
+  checks.notClickedNoBlue=
+    uptrendTemplateHTML(mkSt()).indexOf("template-on")<0;
   checks.reportUntouched=st.trades===trades&&
-    st.equity===equity;
-  var html=uptrendTemplateHTML();
+    st.equity===equity&&st2.trades===trades;
+  var html=uptrendTemplateHTML(st2);
   checks.hotTemplateText=html.indexOf("進場條件範本")>=0&&
-    html.indexOf("上升趨勢範本")>=0&&
+    html.indexOf("上升趨勢範本・站上MA直接進場")>=0&&
+    html.indexOf("上升趨勢範本・確認K進場")>=0&&
+    html.indexOf("前面是條件、後面是進場")>=0&&
+    html.indexOf("回檔多少勾「前面從高點跌至少 %」，空白交 AI 跑、填數字固定")>=0&&
+    html.indexOf("確認K收盤過關鍵K高點才買")>=0&&
+    html.indexOf("兩個範本可以同時點選使用")>=0&&
+    html.indexOf("再點一次已點選的範本就取消那一個")>=0&&
     html.indexOf("不直接套用報告、不改持股")>=0&&
-    html.indexOf("近 60 日漲幅前 50%")>=0&&
-    html.indexOf("第一根再次站上 20 日均線才買")>=0&&
-    html.indexOf("回檔檢查")>=0&&
-    html.indexOf("不是收盤站上均線就買")>=0;
+    html.indexOf("近 60 日漲幅前 50%")<0;
   var ok=Object.keys(checks).every(function(k){
     return checks[k]; });
   return {ok:ok,checks:checks,evidence:{
-    entry:entry,
-    labels:conds.map(function(c){
-      return condLabel(c,st.params); })}};
+    both:bothEntry,confirmPlusPullback:entryIds(st2)}};
 }
 window.__wproUptrendTemplateTest=uptrendTemplateSyntheticTest;
-/* 合成測試（King 2026-12-26 回檔再突破範本，與上升趨勢
-   範本分開、都在熱門）：帶入突破均線進場＋回檔檢查＋
-   成交量放大，回檔四條先勾好供選（沒勾不看、有勾沒填
-   交 AI、
-   有勾填數字固定），只換進場、停損停利保留，不套用
-   報告不改持股。只用合成資料。 */
+/* 合成測試（King 2026-12-26 回檔再突破範本）：回檔
+   檢查＋站上 MA 進場＋成交量放大，回檔四條先勾好
+   供選（沒勾不看、有勾沒填交 AI、有勾填數字固定）；
+   點了變藍色，與上升趨勢範本可以同時使用、條件
+   一起帶入不互相蓋掉，再點一次取消。停損停利保留，
+   不套用報告不改持股。只用合成資料。 */
 function pullbackTemplateSyntheticTest(){
   var trades=[{symbol:"2330",side:"buy"}];
   var equity=[{date:"2026-01-01",value:1000000}];
-  var st={params:defaultParams(),
-    research:{conditions:[{id:"revYoy",value:20},
-      {id:"exFixed"}],chat:[],goal:defaultGoal()},
-    trades:trades,equity:equity};
+  function mkSt(){
+    return {params:defaultParams(),
+      research:{conditions:[{id:"revYoy",value:20},
+        {id:"exFixed"}],chat:[],goal:defaultGoal()},
+      trades:trades,equity:equity};
+  }
+  function entryIds(st){
+    return st.research.conditions.filter(function(c){
+      return !isExitCondId(c.id);
+    }).map(function(c){ return c.id; });
+  }
+  function byId(st,id){
+    var found=null;
+    st.research.conditions.forEach(function(c){
+      if(c.id===id) found=c; });
+    return found;
+  }
+  var st=mkSt();
   var conds=applyPullbackTemplate(st);
-  var entry=conds.filter(function(c){
-    return !isExitCondId(c.id); }).map(function(c){ return c.id; });
+  var entry=entryIds(st);
   var checks={};
   checks.entryIsTemplate=JSON.stringify(entry)===
-    JSON.stringify(["maCrossUp","maPullback","volRatio"]);
+    JSON.stringify(["revYoy","maPullback","maCrossUp","volRatio"])&&
+    pullbackTemplateActive(conds)&&
+    uptrendTemplateHTML(st).indexOf(
+      'id="pullbackTemplate" aria-pressed="true"')>=0;
   checks.exitKept=conds.some(function(c){
     return c.id==="exFixed"; });
   checks.allGatesCheckedBlankAi=st.params.maCrossChecks===15&&
     st.params.pullbackMaDays===20&&
-    !(conds[1].fixed&&conds[1].fixed.maCrossDropPct!=null)&&
+    !(byId(st,"maPullback").fixed&&
+      byId(st,"maPullback").fixed.maCrossDropPct!=null)&&
     condBlankEntries(conds,st.params).some(function(e){
       return e.key==="maCrossDropPct"; });
   checks.volExpand15=st.params.volRatioDays===20&&
     st.params.volRatioMin===1.5&&st.params.volRatioMax===0;
   checks.labelsPlain=
-    condLabel(conds[0],st.params)==="突破均線進場（20日均線）"&&
-    condLabel(conds[1],st.params)
+    condLabel(byId(st,"maCrossUp"),st.params)
+      ==="突破均線進場（20日均線）"&&
+    condLabel(byId(st,"maPullback"),st.params)
       .indexOf("回檔檢查（20日均線・前面從高點跌≥10%")>=0&&
-    condLabel(conds[2],st.params)
+    condLabel(byId(st,"volRatio"),st.params)
       .indexOf("量比區間（前20日・1.5–∞）")>=0;
+  /* 再點上升趨勢同時使用：都變藍、不蓋掉四條勾選 */
+  applyUptrendTemplate(st,"direct");
+  checks.bothTemplatesOn=
+    pullbackTemplateActive(st.research.conditions)&&
+    uptrendTemplateMode(st.research.conditions)==="direct"&&
+    st.params.maCrossChecks===15&&
+    entryIds(st).filter(function(id){
+      return id==="maPullback"; }).length===1&&
+    (uptrendTemplateHTML(st).match(/template-on/g)||[])
+      .length===2;
+  /* 再點一次取消回檔再突破，上升趨勢保留 */
+  applyPullbackTemplate(st);
+  checks.toggleOffKeepsUptrend=
+    !pullbackTemplateActive(st.research.conditions)&&
+    uptrendTemplateMode(st.research.conditions)==="direct"&&
+    entryIds(st).indexOf("volRatio")<0&&
+    entryIds(st).indexOf("trendIn")>=0;
   checks.reportUntouched=st.trades===trades&&
     st.equity===equity;
-  var html=uptrendTemplateHTML();
-  checks.twoTemplatesSeparate=
+  var html=uptrendTemplateHTML(st);
+  checks.twoTemplatesTogether=
     html.indexOf("上升趨勢範本")>=0&&
     html.indexOf("回檔再突破範本")>=0&&
+    html.indexOf("兩個範本可以同時使用")>=0&&
     html.indexOf("沒勾不看、有勾沒填數字交 AI 尋優")>=0;
   var ok=Object.keys(checks).every(function(k){
     return checks[k]; });
   return {ok:ok,checks:checks,evidence:{
-    entry:entry,
-    labels:conds.map(function(c){
-      return condLabel(c,st.params); })}};
+    entry:entry,both:entryIds(st)}};
 }
 window.__wproPullbackTemplateTest=pullbackTemplateSyntheticTest;
 /* 合成測試（King 2026-12-26 條件字卡星星與我的最愛）：
@@ -44509,80 +44628,187 @@ function frameworkRowHTML(st){
     '</span></span>'+
     '<span class="fw-note">目前排序 <b>'+esc(originalSortLabel(r.conditions,p))+'</b>（排序不占進場條件名額）；門檻在下方手動參數定，改好按「先試跑這一組」看驗證期結果（全部期間，不分段），滿意按套用才寫入報告。</span></div>';
 }
-/* 上升趨勢範本（King 2026-12-26 同意，加在進場條件範本區；
-   同日更正定義）：上升趨勢一定要回檔破 MA、然後再次
-   突破 MA 才進場，不是收盤站上均線就買。一按帶入：
-   均線多頭排列勾 5日>20日、20日>60日（天數 5／20／60，
-   上升趨勢）＋突破均線進場 20 日均線（第一根再次站上
-   才買）＋回檔檢查 20 日均線（勾「回檔跌破均線至少
-   天」沒填數字交 AI 尋優挑回檔天數）＋突破 20 日
-   高點＋近 60 日漲幅前 50%（全市場排名，白話標明）。
-   只換進場條件，停損停利與換股方式保留；不直接套用
-   報告、不改持股，帶入後 King 自己調整，試跑滿意才
-   套用。數字照範本固定，清空欄位交 AI 尋優。 */
-function applyUptrendTemplate(st){
-  var r=researchOf(st);
-  var exits=r.conditions.filter(function(c){
-    return isExitCondId(c.id); });
-  st.params.maBullShort=5; st.params.maBullMid=20;
-  st.params.maBullLong=60; st.params.maBullChecks=3;
-  st.params.breakoutDays=20;
-  st.params.momRankDays=60; st.params.momRankPct=50;
-  st.params.maCrossDays=20; st.params.pullbackMaDays=20;
-  st.params.maCrossChecks=4; /* 回檔檢查勾回檔跌破均線至少天 */
-  st.params.maCrossBelowDays=5; /* 沒填固定，AI 尋優起點 */
-  r.conditions=[
-    {id:"maBull",fixed:{maBullShort:5,maBullMid:20,maBullLong:60}},
-    {id:"maCrossUp",fixed:{maCrossDays:20}},
-    {id:"maPullback",fixed:{pullbackMaDays:20}},
-    {id:"breakout",value:20,fixed:{breakoutDays:20}},
-    {id:"momRankTop",value:50,
-     fixed:{momRankDays:60,momRankPct:50}}
-  ].concat(exits);
-  return r.conditions;
+/* 進場條件範本（King 2026-12-26 再定版）：上升趨勢
+   範本與回檔再突破範本可以同時使用，同時點選都變
+   藍色、條件一起帶入不互相蓋掉；再點一次取消該
+   範本，另一個範本的條件保留。上升趨勢前面是條件
+   （多頭趨勢＝趨勢中＋回檔檢查，回檔多少勾「前面
+   從高點跌至少 %」，空白交 AI 跑、填數字固定）、
+   後面是進場二選一：direct 站上 MA 直接進場（突破
+   均線進場）／confirm 確認K進場（突破均線確認K
+   進場，確認K收盤過關鍵K高點才買），站上多少 MA
+   空白交 AI 跑、填數字固定。回檔再突破＝回檔檢查
+   ＋站上 MA 進場＋量比放大。兩個範本共用回檔檢查
+   與站上 MA 進場，只帶一份不重複；已經在條件格裡
+   的條件（自己選的、另一個範本帶的、填好的固定
+   數字）不蓋掉，只補缺少的。確認K版與回檔再突破
+   同時用時進場照確認K（直接進場與等確認K買進日
+   不同、只能一個），取消上升趨勢後回檔再突破回到
+   站上 MA 直接進場。只帶進條件格，停損停利保留，
+   不直接套用報告、不改持股，試跑滿意才套用。 */
+function templateHas(conds,id){
+  return (conds||[]).some(function(c){ return c.id===id; });
 }
-/* 回檔再突破範本（King 2026-12-26 新增，與上升趨勢範本
-   分開兩個、都在進場條件範本區）：有回檔（%／天數／跌破
-   均線）然後又站上 MA 加成交量再買進。帶入突破均線
-   進場 20 日（第一根再次站上才買）＋回檔檢查 20 日
-   均線＋量比至少 1.5 倍、不限上限（成交量放大）。回檔四條
-   先勾好供
-   King 選要看哪一條：沒勾不看、有勾沒填數字交 AI
-   尋優、有勾填數字固定；不想看哪條取消勾選。只換
-   進場條件，停損停利保留，不套用報告、不改持股。 */
+/* 上升趨勢範本目前是哪一版（點了變藍色）：條件格裡
+   有多頭趨勢＋回檔檢查＋直接進場回 direct、＋確認K
+   進場回 confirm；同時有回檔再突破的量比照樣藍色，
+   自己加的條件不影響。 */
+function uptrendTemplateMode(conds){
+  if(!templateHas(conds,"trendIn")||
+     !templateHas(conds,"maPullback")) return "";
+  var cross=templateHas(conds,"maCrossUp");
+  var confirm=templateHas(conds,"maKeyConfirmEntry");
+  if(cross&&!confirm) return "direct";
+  if(confirm&&!cross) return "confirm";
+  return "";
+}
+/* 回檔再突破範本有沒有點（變藍色）：回檔檢查＋量比
+   ＋站上 MA 進場（直接進場或確認K進場都算，與上升
+   趨勢確認K版同時用時進場照確認K）。 */
+function pullbackTemplateActive(conds){
+  return templateHas(conds,"maPullback")&&
+    templateHas(conds,"volRatio")&&
+    (templateHas(conds,"maCrossUp")||
+     templateHas(conds,"maKeyConfirmEntry"));
+}
+function templateEntryList(st){
+  return researchOf(st).conditions.filter(function(c){
+    return !isExitCondId(c.id); });
+}
+function templateSetConds(st,entry){
+  var exits=researchOf(st).conditions.filter(function(c){
+    return isExitCondId(c.id); });
+  researchOf(st).conditions=entry.concat(exits);
+  return researchOf(st).conditions;
+}
+function templateAdd(entry,cond){
+  if(entry.some(function(c){ return c.id===cond.id; }))
+    return false;
+  entry.push(cond); return true;
+}
+function templateRemove(entry,id){
+  for(var i=entry.length-1;i>=0;i--)
+    if(entry[i].id===id) entry.splice(i,1);
+}
+/* 點上升趨勢範本：沒點就帶入（與回檔再突破同時用
+   不蓋掉），點同一版再點一次取消，點另一版換進場
+   方式。進場條件會超過上限就回 null 不帶入。 */
+function applyUptrendTemplate(st,entryMode){
+  var r=researchOf(st);
+  var entry=templateEntryList(st).slice();
+  var curMode=uptrendTemplateMode(r.conditions);
+  var pbActive=pullbackTemplateActive(r.conditions);
+  if(curMode===entryMode){
+    /* 再點一次取消上升趨勢；回檔再突破還在就保留它
+       的回檔、量比與站上 MA 直接進場。 */
+    templateRemove(entry,"trendIn");
+    if(pbActive){
+      if(entryMode==="confirm"){
+        templateRemove(entry,"maKeyConfirmEntry");
+        templateAdd(entry,{id:"maCrossUp"});
+      }
+    }else{
+      templateRemove(entry,"maPullback");
+      templateRemove(entry,entryMode==="confirm"
+        ?"maKeyConfirmEntry":"maCrossUp");
+    }
+    return templateSetConds(st,entry);
+  }
+  templateRemove(entry,entryMode==="confirm"
+    ?"maCrossUp":"maKeyConfirmEntry");
+  var addedTrend=templateAdd(entry,{id:"trendIn"});
+  var addedPb=templateAdd(entry,{id:"maPullback"});
+  var addedEntry=templateAdd(entry,{id:entryMode==="confirm"
+    ?"maKeyConfirmEntry":"maCrossUp"});
+  if(entry.length>MAX_CONDITIONS) return null;
+  /* 數字只是 AI 尋優起點、空白不固定；已經在格裡的
+     條件不蓋掉（回檔勾選與固定數字照原來的）。 */
+  if(addedTrend){
+    st.params.trendMaDays=20; st.params.trendLongDays=60;
+    st.params.trendRiseDays=5;
+  }
+  if(addedPb){
+    st.params.pullbackMaDays=20;
+    st.params.maCrossChecks=1; /* 勾前面從高點跌至少 % */
+    st.params.maCrossDropPct=10;
+  }
+  if(addedEntry){
+    if(entryMode==="confirm"){
+      st.params.maKeyDays=20; st.params.maKeyWindowDays=5;
+    }else st.params.maCrossDays=20;
+  }
+  return templateSetConds(st,entry);
+}
+/* 點回檔再突破範本：沒點就帶入（與上升趨勢同時用
+   不蓋掉，進場照上升趨勢選的直接／確認K），再點
+   一次取消（上升趨勢還在就只拿掉量比）。 */
 function applyPullbackTemplate(st){
   var r=researchOf(st);
-  var exits=r.conditions.filter(function(c){
-    return isExitCondId(c.id); });
-  st.params.maCrossDays=20; st.params.pullbackMaDays=20;
-  st.params.maCrossChecks=15; /* 回檔檢查四條先勾好供選 */
-  st.params.maCrossDropPct=10; st.params.maCrossDownDays=3;
-  st.params.maCrossBelowDays=5; st.params.maCrossBelowPct=3;
-  st.params.volRatioDays=20; st.params.volRatioMin=1.5;
-  st.params.volRatioMax=0;
-  r.conditions=[
-    {id:"maCrossUp",fixed:{maCrossDays:20}},
-    {id:"maPullback",fixed:{pullbackMaDays:20}},
-    {id:"volRatio",value:"1.5–∞",
-     fixed:{volRatioDays:20,volRatioMin:1.5,volRatioMax:0}}
-  ].concat(exits);
-  return r.conditions;
+  var entry=templateEntryList(st).slice();
+  if(pullbackTemplateActive(r.conditions)){
+    templateRemove(entry,"volRatio");
+    if(!uptrendTemplateMode(r.conditions)){
+      templateRemove(entry,"maPullback");
+      templateRemove(entry,"maCrossUp");
+    }
+    return templateSetConds(st,entry);
+  }
+  var addedPb=templateAdd(entry,
+    {id:"maPullback",fixed:{pullbackMaDays:20}});
+  var addedEntry=false;
+  if(!templateHas(entry,"maCrossUp")&&
+     !templateHas(entry,"maKeyConfirmEntry"))
+    addedEntry=templateAdd(entry,
+      {id:"maCrossUp",fixed:{maCrossDays:20}});
+  var addedVol=templateAdd(entry,{id:"volRatio",
+    value:"1.5–∞",
+    fixed:{volRatioDays:20,volRatioMin:1.5,volRatioMax:0}});
+  if(entry.length>MAX_CONDITIONS) return null;
+  if(addedPb){
+    st.params.pullbackMaDays=20;
+    st.params.maCrossChecks=15; /* 回檔四條先勾好供選 */
+    st.params.maCrossDropPct=10; st.params.maCrossDownDays=3;
+    st.params.maCrossBelowDays=5; st.params.maCrossBelowPct=3;
+  }
+  if(addedEntry) st.params.maCrossDays=20;
+  if(addedVol){
+    st.params.volRatioDays=20; st.params.volRatioMin=1.5;
+    st.params.volRatioMax=0;
+  }
+  return templateSetConds(st,entry);
 }
-function uptrendTemplateHTML(){
+function uptrendTemplateHTML(st){
+  var conds=st?researchOf(st).conditions:[];
+  var mode=uptrendTemplateMode(conds);
+  var pbOn=pullbackTemplateActive(conds);
+  function tplBtn(id,on,label,aria){
+    return '<button type="button" class="btn'+
+      (on?" template-on":"")+'" id="'+id+'" aria-pressed="'+
+      (on?"true":"false")+'" aria-label="'+aria+
+      (on?"，目前已點選這個範本，再點一次取消":"")+'">'+label+
+      (on?" ✓ 已點選":"")+'</button>';
+  }
   return '<div class="cond-desc" aria-label="進場條件範本區">'+
     '<span class="dash" aria-hidden="true"></span><span>'+
-    '<b>進場條件範本：</b>'+
-    '<button type="button" class="btn" id="uptrendTemplate" '+
-    'aria-label="上升趨勢範本：一按帶入均線多頭排列勾5日大於20日、20日大於60日，加突破均線進場第一根再次站上20日均線才買，加回檔檢查前面有回檔，加突破20日高點，加近60日漲幅前50%排名，只帶進條件格不套用報告">'+
-    '上升趨勢範本</button> '+
-    '一按帶入找上升趨勢股票的條件：均線多頭排列（勾 5日均線 &gt; 20日均線、20日均線 &gt; 60日均線，上升趨勢）＋突破均線進場（第一根再次站上 20 日均線才買，不是收盤站上均線就買）＋回檔檢查（20 日均線，勾「回檔跌破均線至少天」沒填數字交 AI 尋優挑回檔天數）＋突破 20 日高點＋近 60 日漲幅前 50%（近 60 個交易日漲幅排在全市場前一半）。'+
-    '只帶進上方條件格供你調整（換掉目前進場條件，出場條件保留），<b>不直接套用報告、不改持股</b>；數字照範本固定，想交 AI 尋優把欄位清空再按套用參數，試跑滿意才套用。'+
-    '<br><button type="button" class="btn" id="pullbackTemplate" '+
-    'aria-label="回檔再突破範本：一按帶入突破均線進場第一根再次站上20日均線，加回檔檢查前面有回檔，加量比至少1.5倍不限上限（成交量放大），回檔四條勾選選要看哪一條，只帶進條件格不套用報告">'+
-    '回檔再突破範本</button> '+
-    '有回檔然後又站上均線加成交量再買進：突破均線進場（第一根再次站上 20 日均線才買）＋回檔檢查（20 日均線，前面有回檔）＋量比至少 1.5 倍、不限上限（成交量放大，當日量達前 20 日平均量 1.5 倍）。'+
+    '<b>進場條件範本（兩個範本可以同時使用）：</b>'+
+    tplBtn("uptrendTemplateDirect",mode==="direct",
+      "上升趨勢範本・站上MA直接進場",
+      "上升趨勢範本站上MA直接進場：前面多頭趨勢加回檔檢查，回檔多少空白交AI跑或自己填數字固定，後面第一根重新站上均線直接進場，站上多少MA空白交AI跑或自己填數字固定，可以和回檔再突破範本同時使用，只帶進條件格不套用報告")+' '+
+    tplBtn("uptrendTemplateConfirm",mode==="confirm",
+      "上升趨勢範本・確認K進場",
+      "上升趨勢範本確認K進場：前面多頭趨勢加回檔檢查，回檔多少空白交AI跑或自己填數字固定，後面第一根站上均線是關鍵K先不買，確認K收盤過關鍵K高點才進場，站上多少MA空白交AI跑或自己填數字固定，可以和回檔再突破範本同時使用，只帶進條件格不套用報告")+' '+
+    '上升趨勢範本前面是條件、後面是進場：前面先多頭趨勢（趨勢中）＋回檔檢查（回檔多少勾「前面從高點跌至少 %」，空白交 AI 跑、填數字固定；想看連跌天數／跌破均線天數／跌到均線下面 %，在下方手動輸入參數再勾），後面再看站上 MA 進場，二選一：'+
+    '<b>站上MA直接進場</b>＝第一根重新站上均線當天直接買；'+
+    '<b>確認K進場</b>＝第一根站上均線是關鍵K先不買，後面確認K收盤過關鍵K高點才買。'+
+    '站上多少 MA 一樣空白交 AI 跑、填數字固定（確認K的確認根數也一樣）。'+
+    '<br>'+
+    tplBtn("pullbackTemplate",pbOn,"回檔再突破範本",
+      "回檔再突破範本：回檔檢查加站上均線進場加量比至少1.5倍不限上限，回檔四條勾選選要看哪一條，可以和上升趨勢範本同時使用，只帶進條件格不套用報告")+' '+
+    '有回檔然後又站上均線加成交量再買進：回檔檢查（前面有回檔）＋站上 MA 進場＋量比至少 1.5 倍、不限上限（成交量放大，當日量達前 20 日平均量 1.5 倍）。'+
     '回檔檢查四條先勾好供你選要看哪一條（前面從高點跌 %／前面連續下跌天／回檔跌破均線天／回檔跌到均線下面 %，在下方手動輸入參數打勾，至少勾一條）：沒勾不看、有勾沒填數字交 AI 尋優、有勾填數字固定，不想看哪條取消勾選。'+
-    '一樣只帶進條件格供調整，<b>不直接套用報告、不改持股</b>。'+
+    '<br><b>兩個範本可以同時點選使用</b>：同時點上升趨勢範本和回檔再突破範本，兩顆都變藍色（✓ 已點選），條件一起帶入、共用的回檔檢查與站上 MA 進場只帶一份，不互相蓋掉，自己填好的固定數字也不會被蓋掉。'+
+    '再點一次已點選的範本就取消那一個，另一個範本的條件保留；上升趨勢的直接進場與確認K進場是二選一，點另一顆就換進場方式。'+
+    '只帶進上方條件格供你調整（出場條件保留），<b>不直接套用報告、不改持股</b>，試跑滿意才套用。'+
     '</span></div>';
 }
 function researchHTML(st){
@@ -44956,7 +45182,7 @@ function researchHTML(st){
       exitRow+freqRow+frameworkRowHTML(st)+'</div>'+
       '<div class="cat-tabs" role="tablist" aria-label="條件類別">'+catTabs+'</div>'+
       '<div class="cond-desc"><span class="dash" aria-hidden="true"></span><span>'+desc+'</span></div>'+
-      (cat==="進場條件"?uptrendTemplateHTML():"")+
+      (cat==="進場條件"?uptrendTemplateHTML(st):"")+
       '<div class="cond-grid" id="condGrid">'
       +condBtns+'</div>'+paramPanel+
       '<div class="trial-flow"><b>先試跑、滿意才套用：</b>'+
@@ -46684,21 +46910,55 @@ function bindResearch(st){
       toast("已帶回條件格（不套用）：可再加固定條件後再按自動優化");
     });
   });
-  var uptrendBtn=document.getElementById("uptrendTemplate");
-  if(uptrendBtn) uptrendBtn.addEventListener("click",function(){
-    applyUptrendTemplate(st);
-    ui.researchSel=null;
-    st.code=generatedCode(st);
-    touch(); renderContent();
-    toast("已帶入上升趨勢範本到條件格：均線多頭排列（勾5日>20日、20日>60日）＋突破均線進場（第一根再次站上20日均線才買）＋回檔檢查（前面有回檔）＋突破20日高點＋近60日漲幅前50%。只帶入供調整，沒有套用報告、沒有改持股；試跑滿意才套用",5600);
+  [["uptrendTemplateDirect","direct","站上MA直接進場"],
+   ["uptrendTemplateConfirm","confirm","確認K進場"]
+  ].forEach(function(tpl){
+    var uptrendBtn=document.getElementById(tpl[0]);
+    if(uptrendBtn) uptrendBtn.addEventListener("click",function(){
+      var wasOn=uptrendTemplateMode(r.conditions)===tpl[1];
+      if(!applyUptrendTemplate(st,tpl[1])){
+        toast("進場條件已滿 "+MAX_CONDITIONS+
+          " 個，上升趨勢範本帶不進來，先移除不要的進場條件再點",5600);
+        return;
+      }
+      ui.researchSel=null;
+      st.code=generatedCode(st);
+      touch(); renderContent();
+      toast(wasOn
+        ?"已取消上升趨勢範本（"+tpl[2]+"）"+
+          (pullbackTemplateActive(r.conditions)
+            ?"，回檔再突破範本還在、它的條件保留":"")+
+          "。沒有套用報告、沒有改持股"
+        :"已帶入上升趨勢範本（"+tpl[2]+"）到條件格：前面多頭趨勢＋回檔檢查（回檔多少空白交 AI 跑、填數字固定），後面"+
+          (tpl[1]==="confirm"
+            ?"第一根站上均線是關鍵K先不買、確認K收盤過關鍵K高點才進場"
+            :"第一根重新站上均線直接進場")+
+          "（站上多少 MA 空白交 AI 跑、填數字固定）。按鈕已變藍色"+
+          (pullbackTemplateActive(r.conditions)
+            ?"，與回檔再突破範本同時使用、條件一起帶入不互相蓋掉":"")+
+          "。只帶入供調整，沒有套用報告、沒有改持股；試跑滿意才套用",5600);
+    });
   });
   var pullbackBtn=document.getElementById("pullbackTemplate");
   if(pullbackBtn) pullbackBtn.addEventListener("click",function(){
-    applyPullbackTemplate(st);
+    var wasOn=pullbackTemplateActive(r.conditions);
+    if(!applyPullbackTemplate(st)){
+      toast("進場條件已滿 "+MAX_CONDITIONS+
+        " 個，回檔再突破範本帶不進來，先移除不要的進場條件再點",5600);
+      return;
+    }
     ui.researchSel=null;
     st.code=generatedCode(st);
     touch(); renderContent();
-    toast("已帶入回檔再突破範本到條件格：突破均線進場（第一根再次站上20日均線）＋回檔檢查（前面有回檔，四條先勾好供你選）＋成交量放大（前20日均量1.5倍）。只帶入供調整，沒有套用報告、沒有改持股；試跑滿意才套用",5600);
+    toast(wasOn
+      ?"已取消回檔再突破範本"+
+        (uptrendTemplateMode(r.conditions)
+          ?"，上升趨勢範本還在、它的條件保留":"")+
+        "。沒有套用報告、沒有改持股"
+      :"已帶入回檔再突破範本到條件格：回檔檢查（前面有回檔）＋站上 MA 進場＋成交量放大（前20日均量1.5倍）。按鈕已變藍色"+
+        (uptrendTemplateMode(r.conditions)
+          ?"，與上升趨勢範本同時使用、條件一起帶入不互相蓋掉":"")+
+        "。只帶入供調整，沒有套用報告、沒有改持股；試跑滿意才套用",5600);
   });
   var clearBtn=document.getElementById("clearConditions");
   if(clearBtn) clearBtn.addEventListener("click",function(){
@@ -61897,6 +62157,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+["2026.12.26-11","上升趨勢範本改前面條件＋後面進場二選一，兩個範本可同時使用、點了都變藍色（King 2026-12-26 定版，先給 King 看、未推 GitHub）",
+    ["King 再說一次上升趨勢範本：點了要變藍色才知道有沒有點；改成多頭趨勢、然後有回檔（回檔多少可自填或是 AI 跑）、然後又站上多少 MA（可自填或是 AI 跑）進場，前面是條件、後面進場分站上 MA 直接進場或是確認K（過高點）進場。先找全部要改的地方算清、一次補齊。一、範本組成改掉：前面條件＝趨勢中（多頭趨勢）＋回檔檢查（勾「前面從高點跌至少 %」，回檔多少空白交 AI 跑、填數字固定；連跌天數／跌破均線天數／跌到均線下面 % 想看在手動輸入參數再勾）；後面進場二選一，兩顆按鈕「上升趨勢範本・站上MA直接進場」（突破均線進場，第一根重新站上均線直接買）與「上升趨勢範本・確認K進場」（突破均線確認K進場，第一根站上均線是關鍵K先不買、確認K收盤過關鍵K高點才買），站上多少 MA 與確認根數一樣空白交 AI 跑、填數字固定。舊範本的均線多頭排列、突破 20 日高點、近 60 日漲幅前 50% 都拿掉，不再跟突破均線放在一起讓人誤會重複。二、兩個範本可以同時使用：上升趨勢範本與回檔再突破範本同時點選，兩顆都藍底白字加「✓ 已點選」，條件一起帶入、共用的回檔檢查與站上 MA 進場只帶一份，不互相蓋掉，自己選的條件與填好的固定數字也不蓋掉；再點一次取消該範本、另一個範本的條件保留，上升趨勢直接進場與確認K進場二選一互換。確認K版與回檔再突破同時用時進場照確認K，取消上升趨勢後回檔再突破回到站上 MA 直接進場。三、只帶進條件格供調整、換掉目前進場條件、停損停利保留，不直接套用報告、不改持股，試跑滿意才套用，照舊。四、合成測試實跑驗證：直接進場版帶趨勢中＋回檔檢查＋突破均線進場、確認K版帶趨勢中＋回檔檢查＋突破均線確認K進場，回檔多少與站上多少 MA 都是空白交 AI、沒有固定，不帶突破高點與近 60 日漲幅，兩個範本同時點都變藍、條件一起帶入不重複不蓋掉，再點一次只取消該範本、另一個保留，確認K版同時用與取消後回到直接進場一起驗，停損停利保留、報告持股不動。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-11，先給 King 看、未推 GitHub，King 本機真資料待確認。其他地方不動。"]],
 ["2026.12.26-10","換股未鎖定加進去跑＋空白參數進組合尋優＋回檔再站上四種用法（King 2026-12-26 定版，先給 King 看、未推 GitHub）",
     ["King 截圖：進場 2 個、停損停利固定 2 個，單利組合沒動；換股改未鎖定也不會跑，問可不可以把 AI 未鎖定也加進去跑。又定版順序：前面先回檔、回檔多少由 AI 跑、再重新站上 MA（可自填或 AI）進場；多頭趨勢中回檔再站上也一樣；並區分要確認K進場或不用確認K，四種用法寫清楚。先找全部要改的地方算清、一次補齊。一、換股未鎖定真的進尋優：條件組合尋優每一組候選輪流配不定期／每週／每月／每季四種換股方式一起真跑比較，鎖定照舊只用目前那一種；進場組數與停損停利個數都固定住、沒有新條件可加時，就只換換股方式與空白參數跑，不再停下來像沒動；總組數、系統掃描、試完原因都把四種換股方式算進去。二、空白參數進組合尋優：回檔多少、均線天數等空白欄位在條件組合尋優也輪流換檔位真跑，不只 AI 優化頁才調；填數字固定的永遠不改。突破／確認K均線與回檔均線都空白時是同一條均線一起換。三、四種用法寫清並可選：1 回檔檢查＋突破均線進場＝回檔再站上直接進場；2 回檔檢查＋突破均線確認K進場＝回檔再站上、等確認K才進場；3 趨勢中＋回檔檢查＋突破均線進場＝多頭趨勢中回檔再站上直接進場；4 趨勢中＋回檔檢查＋突破均線確認K進場＝多頭趨勢中回檔再站上、等確認K才進場。參數面板照先趨勢中、再回檔檢查、再突破均線／確認K順序排，上方白話寫四種用法與你現在選的是哪一種，直接進場與等確認K一起選會提醒互相卡住；條件說明、回檔勾選區、欄位名稱（重新站上幾日均線、回檔看哪條均線）與回測定義照同一順序寫。四、引擎順序保證：回檔段結束在重新站上均線那天之前（直接進場看突破前一天結束的那段，等確認K看關鍵K前一天結束的那段），不會先站上才回頭看回檔；回檔幅度與均線天數自填固定或空白交 AI，AI 優化頁同一條均線一起調。五、合成測試實跑驗證四種用法買進日、換股未鎖定固定住也跑、空白回檔幅度與均線天數在組合尋優真的換檔位、固定數字不被改。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-10，先給 King 看、未推 GitHub，King 本機真資料待確認。"]],
 ["2026.12.26-09","全部條件分成進場／出場兩部分＋重複條件整理＋趨勢中與回檔檢查寫出來（King 2026-12-26 核准清單，先給 King 看、未推 GitHub）",
