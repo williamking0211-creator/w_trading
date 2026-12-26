@@ -3043,7 +3043,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-15（修 AI 優化套用後 % 對不起來，並加直接複利按鈕：複利卡套用照卡上換股方式跑、套用後卡上數字更新成報告重跑數字、不再同時寫已套用又標舊結果；AI 優化頁加第三顆直接複利，不先跑單利、直接以複利年化挑最佳，記憶與門檻與單利分開。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-15">2026.12.26-15</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-16（修 AI 優化複利按下去沒有曲線圖：直接複利照條件組合直接複利畫複利即時圖，深藍最佳、深紫回測中、深橘原版、深紅門檻、灰虛線 0050，原版還沒跑完先畫報告套用線；依單利最佳跑複利卡存複利淨值線、卡上畫複利曲線圖，舊卡明說重按。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-16">2026.12.26-16</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3077,7 +3077,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-15（修 AI 優化套用後 % 對不起來，並加直接複利按鈕：複利卡套用照卡上換股方式跑、套用後卡上數字更新成報告重跑數字、不再同時寫已套用又標舊結果；AI 優化頁加第三顆直接複利，不先跑單利、直接以複利年化挑最佳，記憶與門檻與單利分開。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-15">2026.12.26-15</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-16（修 AI 優化複利按下去沒有曲線圖：直接複利照條件組合直接複利畫複利即時圖，深藍最佳、深紫回測中、深橘原版、深紅門檻、灰虛線 0050，原版還沒跑完先畫報告套用線；依單利最佳跑複利卡存複利淨值線、卡上畫複利曲線圖，舊卡明說重按。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-16">2026.12.26-16</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -5481,6 +5481,8 @@ function slimStateJson(level){
     /* KEEP 淨值線（紅線）同樣可補跑，瘦身備份先裁；
        KEEP 條件／參數／年化不裁（King 2026-12-23） */
     if(x.aiOptKeep) delete x.aiOptKeep.equityLite;
+    if(x.autoOptCompoundCheck)
+      delete x.autoOptCompoundCheck.equityLite;
     if(x.research&&Array.isArray(x.research.chat))
       x.research.chat=x.research.chat.slice(level>=2?-6:-12);
     if(level>=2){ delete x.appliedSnapshot; delete x.fixedSignal; }
@@ -17323,7 +17325,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.26-15";
+var APP_VERSION="2026.12.26-16";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -37720,6 +37722,8 @@ function runAutoOptCompoundCheck(st){
         maxDD:r.metrics.maxDD,benchCagr:r.metrics.benchCagr,
         avgHoldDays:r.avgHoldDays,
         tradesTotal:r.tradesTotal||0,
+        equityLite:(r.equityLite&&r.equityLite.length>=2)
+          ?cloneJSON(r.equityLite):null,
         dataLast:(ui.priceDb&&ui.priceDb.last)||null,
         at:Date.now()};
       Object.assign(st.autoOptCompoundCheck,
@@ -37785,6 +37789,40 @@ function compoundCheckFields(r,params){
       ?Math.round(r.metrics.total*cap):null,
     periodStart:r.metrics.startDate||null,
     periodEnd:r.metrics.endDate||null};
+}
+/* 依單利最佳跑複利曲線圖（King 2026-12-26 回報）：
+   按複利不只要年化數字，卡上也要有複利曲線。深藍線
+   是這一組複利、灰虛線 0050，照尋優圖同一縱軸年化
+   口徑；已套用進報告的卡照報告淨值畫，與報告大卡
+   同一組。舊卡沒存淨值線明說重按，不拿別組線冒充。 */
+function autoOptCompoundChartHTML(st,c,disp,appliedCard){
+  var rows=(c.equityLite&&c.equityLite.length>=2)
+    ?c.equityLite:null;
+  if(appliedCard&&st.equity&&st.equity.length>=2)
+    rows=slimEquityRows(st.equity)||rows;
+  if(!rows)
+    return '<p class="small" role="status" '+
+      'style="flex:1 1 100%;margin:10px 0 0">'+
+      '這張是舊複利卡，沒存複利曲線；重按「依單利最佳'+
+      '跑複利」真跑一次，新卡會畫複利曲線圖。</p>';
+  var benchCagr=(disp.benchCagr!=null&&
+      isFinite(disp.benchCagr))
+    ?disp.benchCagr:benchCagrFromEquity(rows);
+  var specs=[
+    {rows:rows,bench:true,color:"#9aa39a",dash:true,
+     kind:"bench",label:"灰虛線：0050（同期）",
+     cagr:benchCagr},
+    {rows:rows,color:YM_COLORS.best.deep,dash:false,
+     kind:"best",label:"深藍線：這一組複利",
+     cagr:disp.compoundCagr}];
+  var periodText='（驗證期）'+fmtFullDate(rows[0].date)+
+    ' 至 '+fmtFullDate(rows[rows.length-1].date);
+  var chart=liveEquityChartHTML(
+    '複利曲線圖（依單利最佳跑複利）',"",specs,rows,
+    periodText,false,null,null,{}, "comp");
+  if(!chart) return "";
+  return '<div style="flex:1 1 100%;margin-top:10px">'+
+    chart+'</div>';
 }
 function autoOptCompoundCheckHTML(st){
   var loop=ui.autoOptLoop;
@@ -37869,6 +37907,7 @@ function autoOptCompoundCheckHTML(st){
       :'複利照同一組條件與參數真跑；報告與 KEEP 沒有被改動，滿意按下方「一鍵套用這一組並回測」把這一組寫進報告。')+
     esc(compoundReconText(disp))+'</div>'+
     '</div>'+
+    autoOptCompoundChartHTML(st,c,disp,appliedCard)+
     /* 複利卡一鍵套用（King 2026-12-25 版次 -18）：
        與條件組合複利卡同一修法，照卡上登記的全部
        條件與完整參數快照登記，來源年化用複利年化
@@ -38751,13 +38790,131 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
     '" fill="transparent" style="cursor:crosshair;touch-action:pan-y"/>'+
     '</svg><div class="live-chart-tip" style="display:none"></div></div></div>';
 }
+/* 直接複利即時走勢圖（King 2026-12-26 回報修復）：
+   上一版直接複利只寫不畫單利逐年圖、整個圖回傳空白，
+   按下去只剩進度文字、沒有曲線圖。改照條件組合直接
+   複利同一畫法畫複利深色曲線：深藍目前最佳、深紫虛線
+   回測中、深橘原版（報告套用組）、深紅門檻、灰虛線
+   0050，單利淡色線不畫、兩種口徑不混。原版基準還沒
+   跑完先畫報告套用組深橘線＋0050，不等第一組跑完
+   才有圖；每一組跑完紫線與藍線即時換。 */
+function autoOptCompLiveChartHTML(st,session){
+  var loop=ui.autoOptLoop;
+  var orig=session.original||null;
+  var best=session.runBest||null;
+  var trial=session.liveTrial||null;
+  function rowsOf(v){
+    return (v&&v.equityLite&&v.equityLite.length>=2)
+      ?v.equityLite:null; }
+  function cagrOf(v){
+    return (v&&v.metrics&&v.metrics.cagr!=null&&
+      isFinite(v.metrics.cagr))?v.metrics.cagr:null; }
+  if(session.error) return "";
+  var appliedRows=(!orig&&loop.running&&st.equity&&
+      st.equity.length>=2)
+    ?slimEquityRows(st.equity):null;
+  var baseRows=rowsOf(orig)||rowsOf(best)||rowsOf(trial)||
+    appliedRows;
+  if(!baseRows) return "";
+  var thrCagr=(session.thresholdCagr!=null&&
+    isFinite(session.thresholdCagr))
+    ?session.thresholdCagr:null;
+  var thrLabel=session.thresholdLabel||"目前最高";
+  var thrIsApplied=thrCagr!=null&&
+    thrLabel.indexOf("報告套用組")===0;
+  var thrVersion=null;
+  if(thrCagr!=null&&!thrIsApplied){
+    [session.best,best,orig].forEach(function(v){
+      if(!thrVersion&&rowsOf(v)&&cagrOf(v)!=null&&
+         Math.abs(cagrOf(v)-thrCagr)<=1e-9)
+        thrVersion=v; });
+  }
+  var merged=thrIsApplied||(thrVersion&&thrVersion===orig);
+  var benchCagr=(orig&&orig.metrics&&
+      orig.metrics.benchCagr!=null)
+    ?orig.metrics.benchCagr:benchCagrFromEquity(baseRows);
+  var specs=[{rows:baseRows,bench:true,color:"#9aa39a",
+    dash:true,kind:"bench",label:"灰虛線：0050（同期）",
+    cagr:benchCagr}];
+  /* specs 順序決定圖例反序：灰、紅、橘、紫、藍
+     → 圖例深藍、深紫、深橘、深紅、灰 */
+  if(thrVersion&&thrVersion!==orig)
+    specs.push({rows:rowsOf(thrVersion),
+      color:YM_COLORS.top.deep,dash:false,kind:"threshold",
+      label:"深紅線：門檻最高・複利（"+thrLabel+"）",
+      cagr:thrCagr});
+  if(orig&&rowsOf(orig))
+    specs.push({rows:rowsOf(orig),
+      color:YM_COLORS.applied.deep,dash:false,kind:"base",
+      thrSame:!!merged,
+      label:merged
+        ?"深橘線：原版・複利（報告套用＝門檻）"
+        :"深橘線：原版・複利（報告套用）",
+      cagr:cagrOf(orig)});
+  else if(appliedRows)
+    specs.push({rows:appliedRows,
+      color:YM_COLORS.applied.deep,dash:false,kind:"base",
+      thrSame:!!merged,
+      label:merged
+        ?"深橘線：原版・複利（報告套用＝門檻）"
+        :"深橘線：原版・複利（報告套用）",
+      cagr:(session.appliedCagr!=null&&
+        isFinite(session.appliedCagr))
+        ?session.appliedCagr:null});
+  var trialIsBest=!!(trial&&best&&rowsOf(trial)&&
+    rowsOf(trial)===rowsOf(best));
+  if(trial&&rowsOf(trial)&&!trialIsBest)
+    specs.push({rows:rowsOf(trial),
+      color:YM_COLORS.trial.deep,dash:true,kind:"trial",
+      label:"深紫線：回測中複利",
+      gated:!!trial.gated,
+      trialNote:trial.gateNote
+        ?("違反門檻："+trial.gateNote+
+          "，這一組不換深藍最佳、不算目前高。"):"",
+      cagr:cagrOf(trial)});
+  if(best&&rowsOf(best))
+    specs.push({rows:rowsOf(best),
+      color:YM_COLORS.best.deep,dash:false,kind:"best",
+      label:"深藍線：目前最佳・複利",cagr:cagrOf(best)});
+  if(specs.length<2) return "";
+  var periodText='（驗證期）'+fmtFullDate(baseRows[0].date)+
+    ' 至 '+fmtFullDate(baseRows[baseRows.length-1].date);
+  var runHighCagr=null;
+  [session.runHighCagr,cagrOf(best)].forEach(function(v){
+    if(v!=null&&isFinite(v)&&
+       (runHighCagr==null||v>runHighCagr)) runHighCagr=v; });
+  return liveEquityChartHTML(
+    '即時走勢圖（直接複利'+(loop.running?'進行中':'本次結果')+'）',
+    "",specs,baseRows,periodText,loop.running,
+    thrCagr!=null?{cagr:thrCagr,label:thrLabel,
+      merged:!!merged,
+      legendLabel:"深紅線：門檻最高・複利（"+thrLabel+"）"}:null,
+    {cagr:runHighCagr,trialCagr:cagrOf(trial),
+     prevBestCagr:(session.trialPrevBestCagr!=null&&
+       isFinite(session.trialPrevBestCagr))
+       ?session.trialPrevBestCagr:cagrOf(best),
+     prevThrCagr:(session.trialPrevThresholdCagr!=null&&
+       isFinite(session.trialPrevThresholdCagr))
+       ?session.trialPrevThresholdCagr:thrCagr},
+    session,"comp")+
+    '<p class="small" style="margin:8px 0 0" role="status">'+
+    (orig
+      ?'這一趟累計已跑完 <b>'+fmtNum(session.doneGroups||0)+
+       ' 組</b>（含原版基準）。直接複利：每一組只真跑複利、'+
+       '以複利年化挑最佳，圖上只有複利曲線（深藍最佳、'+
+       '深紫回測中、深橘原版／套用、深紅門檻、灰虛線 0050），'+
+       '單利曲線不畫；深紫線高於深藍線就換目前最佳，'+
+       '超過紅框才換最佳。'
+      :'原版基準回測中：先畫報告套用組深橘複利線與 0050，'+
+       '原版跑完補上深藍最佳線，之後每一組跑完深紫線即時換。')+
+    '</p>';
+}
 function autoOptLiveChartHTML(){
   var loop=ui.autoOptLoop, session=loop.session;
   var st=active();
   if(!session||session.strategyId!==st.id) return "";
-  /* 直接複利不畫單利逐年圖（口徑不同），進度與最佳
-     卡照複利年化顯示，不拿單利線冒充。 */
-  if(session.scoreMode==="comp") return "";
+  if(session.scoreMode==="comp")
+    return autoOptCompLiveChartHTML(st,session);
   /* 單利優化圖（King 2026-12-24 版次 -20）：只畫單利
      曲線（淡藍最佳、淡紫回測中、淡橘原版／套用、
      淡紅門檻），複利深色曲線與 0050 累計線先隱藏、
@@ -39650,7 +39807,7 @@ function autoOptProgressHTML(){
             fmtFullDate(session.goal.end||"迄今"))
           :'原版基準跑完後顯示')+
         (session&&session.scoreMode==="comp"
-          ?'・直接以複利年化挑最佳，不畫單利逐年圖</p></div>'
+          ?'・直接以複利年化挑最佳，原版基準跑完就畫複利曲線圖（深藍最佳、深紫回測中、深橘原版、深紅門檻、灰虛線 0050）</p></div>'
           :'・只跑單利，複利曲線先隱藏</p></div>');
   }
   if(!loop.running&&!loop.progress)
@@ -63996,6 +64153,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+["2026.12.26-16","修 AI 優化複利按下去沒有曲線圖（King 2026-12-26 回報，先給 King 看、未推 GitHub）",
+    ["King 回報：AI 優化複利按下去後，怎麼沒有曲線圖。查明上一版直接複利只寫不畫單利逐年圖、整個即時圖回傳空白，按下去只剩進度文字；依單利最佳跑複利卡也只存年化、沒存淨值線，卡上只有數字沒有曲線。先找全部要改的地方算清、一次補齊，共六處，全部在 AI 優化複利圖與複利卡，其他地方不動。一、直接複利即時圖：照條件組合直接複利同一畫法畫複利深色曲線，深藍目前最佳、深紫虛線回測中、深橘原版（報告套用組）、深紅門檻、灰虛線 0050，圖例藍紫橘紅灰、縱軸複利年化、點圖查詢照舊，單利淡色線不畫、兩種口徑不混。二、原版基準還沒跑完先畫報告套用組深橘線＋0050，不等第一組跑完才有圖；每一組跑完深紫線即時換、高於深藍就換目前最佳、超過紅框才換最佳，圖下寫累計跑完幾組。三、進行中佔位文字改寫原版跑完就畫複利曲線圖，不再寫不畫圖。四、依單利最佳跑複利存這一組複利淨值線（降採樣約 360 點，只作畫圖、年化照完整回測算）。五、複利卡下方畫複利曲線圖（深藍這一組複利＋灰虛線 0050）；已套用進報告的卡照報告淨值畫、與報告大卡同一組；舊卡沒存線明說重按一次、新卡會畫，不拿別組線冒充。六、localStorage 瘦身備份裁複利卡淨值線省空間（可重按補回，完整版不裁）；版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-16。合成實跑驗證：直接複利進行中與跑完都畫得出深藍／深紫／深橘／深紅／灰五線與圖例，原版未跑完先有深橘＋灰線；複利卡有線畫圖、舊卡明說重按。先給 King 看、未推 GitHub，King 本機真資料尚未驗證；直接複利重按一次就有圖，舊複利卡重按依單利最佳跑複利一次補曲線。"]],
 ["2026.12.26-15","修 AI 優化套用後 % 對不起來＋加直接複利按鈕（King 2026-12-26 截圖回報與指定，先給 King 看、未推 GitHub）",
     ["King 截圖：AI 優化「依單利最佳跑複利」卡年化 +14.0%、已實現 +3,824,010 元，按鈕寫已套用這一版，上面卻又寫舊結果；報告年化 +11.8%、已實現 +2,804,244 元，問 AI 優化後 % 怎麼不一樣。King 明確要求只修這一件、其他不需要動的地方不要改；同日再指定加入直接跑複利。先找全部要改的地方算清、一次補齊，套用對帳共三處，全部在 AI 優化複利卡與它的套用路徑，另外只加直接複利一顆按鈕與它的執行路徑。一、套用照卡上換股方式跑：複利卡的換股方式來自報告套用組、AI 沒有改它，但套用時被條件格鎖定的換股方式改掉，報告重跑的不是卡上那一組，% 當然不一樣；現在這張卡套用照卡上換股方式跑，與條件格不同時在研究對話明說，其他一鍵套用的換股鎖定不動。二、套用後卡上數字更新成報告重跑的實際年化與已實現（與報告大卡同一份口徑），對帳差異照舊在研究對話明說、不藏起來，卡與報告不再各寫一個 %。三、已套用的卡不再標舊結果：以前卡的基準記的是套用前那一組，套用後報告變成卡上這一組還被判舊結果；現在報告套用組就是卡上這一組時不標舊結果，說明改寫已套用、數字照報告重跑顯示。直接複利：AI 優化頁在單利優化、依單利最佳跑複利旁邊加第三顆「直接複利」，不先跑單利，條件整組固定、同一套貝氏＋遺傳／Gemini 候選產生與固定因子規則，直接以複利年化挑最佳；已試組合記憶、紅框門檻（照報告複利年化）與最佳與單利分開保存不混比，最差年下限不卡直接複利（那是單利挑穩定）、回撤上限與交代硬門檻照舊；直接複利不畫單利逐年圖、進度與最佳卡照複利年化寫，繼續按鈕接著跑直接複利，直接複利結果不當單利最佳來源。合成實跑驗證：重現已套用還標舊結果與換股方式被鎖定改掉兩種狀態，補完後已套用卡不標舊結果、真舊卡照舊標、套用照卡上換股方式、卡上 % 更新成報告數字；直接複利按鈕與模式切換語法與標籤檢查通過。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-15，先給 King 看、未推 GitHub；King 本機真資料尚未驗證，已套用的舊卡顯示時直接照目前報告數字、不用重新套用就與報告對齊，想照卡上換股方式重跑再按一次套用。其他地方不動。"]],
 ["2026.12.26-14","修兩種進場模式 AI 組合組數勾選不見（King 2026-12-26 截圖回報，先給 King 看、未推 GitHub）",
