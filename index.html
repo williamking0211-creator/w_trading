@@ -3052,7 +3052,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-28（King 回報 K 線圖不能左右平移：手機單指左右滑改平移 K 線，上下滑捲動頁面，點一下查詢。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-28">2026.12.26-28</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-29（King 問尋優速度能不能加快，指定 AI 研究／AI 優化單利複利四條路徑都加速：同回合候選平行跑、單組新條件遮罩分段平行預建、沒變的條件快取重用、尋優中只重畫圖區降頻，進度與最佳即時更新，數字與挑最佳不變。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-29">2026.12.26-29</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3086,7 +3086,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-28（King 回報 K 線圖不能左右平移：手機單指左右滑改平移 K 線，上下滑捲動頁面，點一下查詢。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-28">2026.12.26-28</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-29（King 問尋優速度能不能加快，指定 AI 研究／AI 優化單利複利四條路徑都加速：同回合候選平行跑、單組新條件遮罩分段平行預建、沒變的條件快取重用、尋優中只重畫圖區降頻，進度與最佳即時更新，數字與挑最佳不變。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-29">2026.12.26-29</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -17512,7 +17512,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.26-28";
+var APP_VERSION="2026.12.26-29";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -25187,6 +25187,44 @@ function updateOptLiveDOM(st){
     aiOptResultsHTML(st,ao.results,true);
   return true;
 }
+/* 尋優中畫面降頻（版次 2026.12.26-29，King 指定加速）：
+   以前參數優化每算完一年、每組候選都整頁重畫，手機／
+   電腦主執行緒被重畫吃掉。改只重畫尋優圖區、最多每
+   350 毫秒一次（與條件組合即時圖同頻率）；進度文字
+   照樣即時更新，找到新最佳／目前高立刻重畫不等待，
+   回合結束與超過門檻留版仍整頁重畫，紀錄與字卡正確。 */
+var autoOptLiveTimer=null, autoOptLiveLast=0;
+function updateAutoOptLiveDOM(){
+  var els=document.querySelectorAll(".auto-opt-progress");
+  if(!els.length) return false;
+  var html=autoOptProgressHTML();
+  if(!html) return false;
+  els.forEach(function(el){ el.outerHTML=html; });
+  updateOptProgressDOM();
+  return true;
+}
+function scheduleAutoOptLive(st,immediate){
+  function draw(){
+    if(!(ui.autoOptLoop&&ui.autoOptLoop.running)&&
+        !(ui.aiOpt&&(ui.aiOpt.running||ui.aiOpt.autoGoal)))
+      return;
+    autoOptLiveLast=Date.now();
+    var a=updateAutoOptLiveDOM();
+    var b=st?updateOptLiveDOM(st):false;
+    if(!a&&!b) renderContent();
+  }
+  if(immediate){
+    if(autoOptLiveTimer){ clearTimeout(autoOptLiveTimer);
+      autoOptLiveTimer=null; }
+    draw(); return;
+  }
+  var wait=350-(Date.now()-autoOptLiveLast);
+  if(wait<=0){ draw(); return; }
+  if(!autoOptLiveTimer)
+    autoOptLiveTimer=setTimeout(function(){
+      autoOptLiveTimer=null; draw();
+    },wait);
+}
 /* 尋優被擋下時的即時回饋（King 2026-12-21 手機版回報
    「按了尋優沒反應」）：以前只把原因寫在 AI 快捷選項下方
    一段小字，按鈕不變、沒有提示，手機上按下去當下看不到
@@ -25713,7 +25751,8 @@ function runAiOptimizationOnce(st,direction,opts){
       /* 直接複利紫線逐年即時出現（版次 -19，同單利）：
          每算完一年存已算淨值並重畫，深紫線逐年長出來 */
       onEquityPartial:!freshMode?function(rows){
-        row._partialEquity=slimEquityRows(rows);
+        row._partialEquity=(rows&&rows.length<=361)?rows
+          :slimEquityRows(rows);
         var nowMs2=Date.now();
         if(row._lastPartialDraw&&
             nowMs2-row._lastPartialDraw<350){
@@ -27770,8 +27809,17 @@ function conditionFunnel(st,uni,conditions,params){
    計算並明說，不假裝背景在跑。手機鎖屏後系統仍可能
    暫停整個瀏覽器，無法保證鎖屏全速；保持螢幕亮（Wake
    Lock，可關）可避免鎖屏暫停。 */
-var optWorkerState={worker:null,seq:0,pending:{},failed:false,
-  summariesStamp:null,note:""};
+/* ---------- 尋優背景執行（King 2026-12-22） ----------
+   尋優每一組候選的回測計算改到 Web Worker 背景執行：
+   切到其他分頁或切 App 時，背景計算不被分頁計時器節流，
+   照原本速度跑，進度訊息回傳畫面更新。Worker 用同一份
+   引擎函式（由本頁函式原文組裝，不另寫一份口徑），自己
+   從本機資料庫載入全市場資料並快取，不複製傳送大資料。
+   Worker 建不起來或背景載入失敗時，自動退回原本主執行緒
+   計算並明說，不假裝背景在跑。手機鎖屏後系統仍可能
+   暫停整個瀏覽器，無法保證鎖屏全速；保持螢幕亮（Wake
+   Lock，可關）可避免鎖屏暫停。版次 2026.12.26-29 改
+   執行緒池平行（見 optPoolMax 說明）。 */
 function optWorkerBootstrap(){
   var uniCache={stamp:null,need:null,uni:null,promise:null,
     summaries:null};
@@ -27947,7 +27995,7 @@ function optWorkerBootstrap(){
   }
   self.onmessage=function(e){
     var msg=e.data||{};
-    if(msg.type!=="eval") return;
+    if(msg.type!=="eval"&&msg.type!=="maskRange") return;
     var progress=function(text,pct){
       self.postMessage({type:"progress",id:msg.id,
         text:text,pct:pct});
@@ -27962,6 +28010,41 @@ function optWorkerBootstrap(){
         bySymbol[x.symbol]=x; });
       var cal=uni.calendarStock||
         bySymbol[msg.calendarSymbol]||uni.stocks[0];
+      if(msg.type==="maskRange"){
+        /* 平行預建遮罩分段（版次 2026.12.26-29）：只建
+           [from,to) 這段股票的條件遮罩回傳主執行緒合併，
+           與正式回測同一份格線／股票清單／判定函式 */
+        var cache2=optMaskCacheEnsureCtx(msg.cfg,uni,cal,
+          msg.stamp||"");
+        var kind2=msg.cond.id==="keyCandle"?"key":"mask";
+        return optBuildMaskArray(
+          optMaskCfgFor(msg.cfg,msg.cond),kind2,progress,
+          "平行計算條件遮罩分段",
+          {from:msg.from,to:msg.to}).then(function(mask){
+          var seg={passBits:mask.passBits,
+            passCount:mask.passCount,
+            keySparse:mask.keySparse||null,
+            gridLen:cache2.gridDates.length,
+            stockCount:cache2.stocks.length};
+          var transfer=[mask.passBits.buffer];
+          if(mask.keySparse){
+            transfer.push(mask.keySparse.idx.buffer,
+              mask.keySparse.stop.buffer,
+              mask.keySparse.date.buffer);
+          }
+          self.postMessage({type:"maskRangeResult",id:msg.id,
+            result:seg},transfer);
+          return null;
+        });
+      }
+      /* 平行預建好的遮罩注入快取（位元與自己建的相同） */
+      if(msg.masks&&msg.ctxKey){
+        msg.masks.forEach(function(m){
+          optMaskInject[msg.ctxKey+"|"+m.key]={
+            passBits:m.passBits,passCount:m.passCount,
+            keySparse:m.keySparse||null};
+        });
+      }
       return runBacktestCore({cfg:msg.cfg,calendarStock:cal,
         benchStock:bySymbol["0050"]||null,universe:uni,
         yearlyMillion:msg.yearlyMillion||null,
@@ -27972,8 +28055,11 @@ function optWorkerBootstrap(){
           self.postMessage({type:"partial",id:msg.id,
             yearlyMillion:ym}); },
         onEquityPartial:function(rows){
+          /* 紫線逐年回報先在背景瘦身再傳（版次
+             2026.12.26-29）：傳的點與主執行緒瘦身後
+             逐點相同，少傳幾千個物件 */
           self.postMessage({type:"partialEquity",id:msg.id,
-            equity:rows}); },
+            equity:slimEquityRows(rows)}); },
         forEachStock:function(cb){
           var chain=Promise.resolve();
           uni.stocks.forEach(function(stock,idx){
@@ -27988,7 +28074,9 @@ function optWorkerBootstrap(){
           return Promise.resolve(bySymbol[sym]||null);
         }});
     }).then(function(result){
-      self.postMessage({type:"result",id:msg.id,result:result});
+      if(msg.type==="eval")
+        self.postMessage({type:"result",id:msg.id,
+          result:result});
     }).catch(function(err){
       self.postMessage({type:"error",id:msg.id,
         error:String((err&&err.message)||err||"背景計算失敗")});
@@ -28029,7 +28117,8 @@ function buildOptWorkerCode(){
     "optMaskCfgFor","optScoreKeyOf","optScoreCfgFor",
     "optBuildMaskArray","optMaskEnsure","optScoreEnsure",
     "optLiqEnsure","optLiqThresholds","optPeEnsure","optMomEnsure",
-    "optRankThresholds","runBacktestCore"];
+    "optRankThresholds","runBacktestCore","slimEquityRows",
+    "optMaskCtxKeyOf","optMaskCacheEnsureCtx"];
   var parts=["var window=self;",
     "var ENTRY_SHARES="+JSON.stringify(ENTRY_SHARES)+";",
     "var EXIT_COND_MODEL="+JSON.stringify(EXIT_COND_MODEL)+";",
@@ -28051,6 +28140,7 @@ function buildOptWorkerCode(){
     "var DAYS_MONTH_CUM="+JSON.stringify(DAYS_MONTH_CUM)+";",
     "var priceDbPromise=null;var auxDbPromises={};",
     "var revAvailCache={};",
+    "var optMaskInject={};",
     "var signalScratch={};",
     "var revMapCache=(typeof WeakMap!==\"undefined\")?new WeakMap():null;",
     "var optMaskCache={ctxKey:null,gridIdx:null,gridDates:null,"+
@@ -28068,111 +28158,379 @@ function buildOptWorkerCode(){
   parts.push("("+optWorkerBootstrap.toString()+")();");
   return parts.join("\n");
 }
-function ensureOptWorker(){
-  if(optWorkerState.worker) return optWorkerState.worker;
-  if(optWorkerState.failed||typeof Worker==="undefined"||
-     typeof Blob==="undefined"||!window.URL||
-     !URL.createObjectURL) return null;
-  try{
-    var blob=new Blob([buildOptWorkerCode()],
-      {type:"text/javascript"});
-    var worker=new Worker(URL.createObjectURL(blob));
-    worker.onmessage=function(e){
-      var msg=e.data||{};
-      var pending=optWorkerState.pending[msg.id];
-      if(!pending) return;
-      if(msg.type==="progress"){
-        if(pending.onProgress)
-          pending.onProgress(msg.text,msg.pct);
-      }else if(msg.type==="partial"){
-        if(pending.onPartial)
-          pending.onPartial(msg.yearlyMillion);
-      }else if(msg.type==="partialEquity"){
-        if(pending.onEquityPartial)
-          pending.onEquityPartial(msg.equity);
-      }else if(msg.type==="result"){
-        delete optWorkerState.pending[msg.id];
-        pending.resolve(msg.result);
-      }else if(msg.type==="error"){
-        delete optWorkerState.pending[msg.id];
-        pending.reject(new Error(msg.error||"背景計算失敗"));
-      }
-    };
-    worker.onerror=function(err){
+var optWorkerState={slots:[],queue:[],seq:0,failed:false,
+  note:"",prebuilt:{},prebuiltOrder:[],lastJobAt:0,idleTimer:null};
+/* 主執行緒不注入遮罩（注入只發生在背景執行緒） */
+var optMaskInject=null;
+/* 平行背景計算（版次 2026.12.26-29 尋優加速，King 指定
+   AI 研究／AI 優化單利複利四條路徑都加速）：原本只有一個
+   背景執行緒，每回合 3 組候選排隊逐組跑；改成執行緒池，
+   同一回合已挑好的候選平行跑、結果照原本順序套用，挑
+   最佳與數字不變。單組候選（條件組合逐組挑）改平行分段
+   預建新條件遮罩。池大小照核心數，手機上限 2 個避免
+   記憶體爆掉；需要時才開新的，不用的不開。 */
+function optPoolMax(){
+  var cores=(typeof navigator!=="undefined"&&
+    navigator.hardwareConcurrency)||2;
+  var max=cores>=8?4:(cores>=4?3:(cores>=2?2:1));
+  var mem=(typeof navigator!=="undefined"&&
+    navigator.deviceMemory)||0;
+  if(mem&&mem<=2) max=1;
+  else if(mem&&mem<=4) max=Math.min(max,2);
+  var ua=(typeof navigator!=="undefined"&&
+    navigator.userAgent)||"";
+  if(/Mobi|Android|iPhone|iPad/i.test(ua))
+    max=Math.min(max,2);
+  return max;
+}
+function optPoolAvailable(){
+  return !optWorkerState.failed&&
+    typeof Worker!=="undefined"&&typeof Blob!=="undefined"&&
+    typeof window!=="undefined"&&window.URL&&
+    !!URL.createObjectURL;
+}
+function optPoolCreateSlot(){
+  var blob=new Blob([buildOptWorkerCode()],
+    {type:"text/javascript"});
+  var worker=new Worker(URL.createObjectURL(blob));
+  var slot={worker:worker,busy:false,job:null,
+    summariesStamp:null,knownCtx:null,knownMasks:{}};
+  worker.onmessage=function(e){
+    var msg=e.data||{};
+    var job=slot.job;
+    if(!job||msg.id!==job.id) return;
+    if(msg.type==="progress"){
+      if(job.onProgress) job.onProgress(msg.text,msg.pct);
+    }else if(msg.type==="partial"){
+      if(job.onPartial) job.onPartial(msg.yearlyMillion);
+    }else if(msg.type==="partialEquity"){
+      if(job.onEquityPartial) job.onEquityPartial(msg.equity);
+    }else if(msg.type==="result"||msg.type==="maskRangeResult"){
+      optPoolFinishJob(slot,job,null,msg.result);
+    }else if(msg.type==="error"){
+      optPoolFinishJob(slot,job,
+        new Error(msg.error||"背景計算失敗"),null);
+    }
+  };
+  worker.onerror=function(){
+    var job=slot.job;
+    optPoolRemoveSlot(slot);
+    if(job) job.reject(new Error("背景計算失敗"));
+    if(!optWorkerState.slots.length)
       optWorkerState.failed=true;
-      optWorkerState.note="背景計算啟動失敗，已退回原本方式計算（切走可能變慢）。";
-      var pending=optWorkerState.pending;
-      optWorkerState.pending={};
-      Object.keys(pending).forEach(function(id){
-        pending[id].reject(new Error("背景計算失敗"));
+    optWorkerState.note=
+      "背景計算啟動失敗，已退回原本方式計算（切走可能變慢）。";
+    optPoolPump();
+  };
+  optWorkerState.slots.push(slot);
+  return slot;
+}
+function optPoolRemoveSlot(slot){
+  var i=optWorkerState.slots.indexOf(slot);
+  if(i>=0) optWorkerState.slots.splice(i,1);
+  slot.busy=false; slot.job=null;
+  try{ slot.worker.terminate(); }catch(e){}
+}
+function optPoolFinishJob(slot,job,err,result){
+  slot.busy=false; slot.job=null;
+  optWorkerState.lastJobAt=Date.now();
+  if(!err&&job.type==="eval"&&job.ctxKey){
+    if(slot.knownCtx!==job.ctxKey){
+      slot.knownCtx=job.ctxKey; slot.knownMasks={}; }
+    (job.maskKeys||[]).forEach(function(k){
+      slot.knownMasks[k]=true; });
+  }
+  if(err) job.reject(err); else job.resolve(result);
+  optPoolPump();
+  optPoolIdleSweep();
+}
+/* 閒置太久把多開的執行緒關掉還記憶體，留一個熱著；
+   下次尋優需要平行再開，結果不受影響 */
+function optPoolIdleSweep(){
+  if(optWorkerState.idleTimer) return;
+  optWorkerState.idleTimer=setTimeout(function(){
+    optWorkerState.idleTimer=null;
+    if(optWorkerState.queue.length) return;
+    if(optWorkerState.slots.some(function(x){ return x.busy; }))
+      return;
+    if(Date.now()-optWorkerState.lastJobAt<85000){
+      optPoolIdleSweep(); return; }
+    while(optWorkerState.slots.length>1)
+      optPoolRemoveSlot(
+        optWorkerState.slots[optWorkerState.slots.length-1]);
+  },90000);
+}
+function optPoolPump(){
+  while(optWorkerState.queue.length){
+    var job=optWorkerState.queue[0];
+    var idle=optWorkerState.slots.filter(function(x){
+      return !x.busy; });
+    var slot=null;
+    if(idle.length){
+      /* 優先派給已快取這組條件遮罩的執行緒，少重建 */
+      var bestScore=-1;
+      idle.forEach(function(x){
+        var score=0;
+        if(job.ctxKey&&x.knownCtx===job.ctxKey)
+          (job.maskKeys||[]).forEach(function(k){
+            if(x.knownMasks[k]) score++; });
+        if(score>bestScore){ bestScore=score; slot=x; }
       });
-      try{ worker.terminate(); }catch(e){}
-      if(optWorkerState.worker===worker)
-        optWorkerState.worker=null;
-    };
-    optWorkerState.worker=worker;
-    /* 新 Worker 沒有摘要快取：下次送出要重送摘要，
-       不然日曆股票挑法與股票名稱會跟主執行緒不同。 */
-    optWorkerState.summariesStamp=null;
-    return worker;
-  }catch(e){
-    optWorkerState.failed=true;
-    optWorkerState.note="背景計算啟動失敗，已退回原本方式計算（切走可能變慢）。";
-    return null;
+    }else if(optWorkerState.slots.length<optPoolMax()&&
+        (job.allowSpawn||!optWorkerState.slots.length)){
+      try{ slot=optPoolCreateSlot(); }
+      catch(e){
+        if(!optWorkerState.slots.length){
+          optWorkerState.failed=true;
+          optWorkerState.note=
+            "背景計算啟動失敗，已退回原本方式計算（切走可能變慢）。";
+        }
+        optWorkerState.queue.shift();
+        job.reject(new Error("背景計算失敗"));
+        continue;
+      }
+    }else break;
+    optWorkerState.queue.shift();
+    slot.busy=true; slot.job=job; job.slot=slot;
+    try{
+      var msg=job.buildMsg(slot);
+      msg.id=job.id;
+      slot.worker.postMessage(msg);
+    }catch(e){
+      slot.busy=false; slot.job=null;
+      job.reject(e);
+    }
   }
 }
-/* 尋優候選回測：優先背景 Worker，失敗退回主執行緒同口徑 */
-function runBacktestCoreOpt(opts,need){
-  var worker=opts.universe?ensureOptWorker():null;
-  if(!worker) return runBacktestCore(opts);
-  var id=++optWorkerState.seq;
-  var stamp=opts.maskStamp||optDbStamp();
-  var sendSummaries=optWorkerState.summariesStamp!==stamp;
-  if(sendSummaries) optWorkerState.summariesStamp=stamp;
+function optPoolSubmit(job){
+  job.id=++optWorkerState.seq;
   return new Promise(function(resolve,reject){
-    optWorkerState.pending[id]={resolve:resolve,reject:reject,
+    job.resolve=resolve; job.reject=reject;
+    optWorkerState.queue.push(job);
+    optPoolPump();
+  });
+}
+function optPoolTerminateAll(err){
+  var queued=optWorkerState.queue;
+  optWorkerState.queue=[];
+  queued.forEach(function(job){ job.reject(err); });
+  optWorkerState.slots.slice().forEach(function(slot){
+    var job=slot.job;
+    optPoolRemoveSlot(slot);
+    if(job) job.reject(err);
+  });
+  optWorkerState.prebuilt={};
+  optWorkerState.prebuiltOrder=[];
+}
+/* 這一組候選需要哪些條件遮罩（平行預建規劃用）：與正式
+   回測快路徑同一判定，不認識的條件／指定日期建倉不預建 */
+function optMaskPlanOf(opts,stamp){
+  var cfg=opts.cfg, uni=opts.universe;
+  if(!cfg||!uni||!uni.stocks||cfg.initialAtStart) return null;
+  if(!cfg.used.length&&!cfg.twoEntry) return null;
+  var conds=cfg.used.slice();
+  if(cfg.twoEntry)
+    conds.push({id:"mainEntry1"},{id:"mainEntry2"});
+  var keys=[], seen={};
+  for(var i=0;i<conds.length;i++){
+    if(isExitCondId(conds[i].id)) continue;
+    var key=optMaskKeyOf(cfg,conds[i]);
+    if(key==null) return null;
+    if(!seen[key]){ seen[key]=true;
+      keys.push({cond:conds[i],key:key}); }
+  }
+  if(!keys.length) return null;
+  var calStock=opts.calendarStock||uni.calendarStock;
+  if(!calStock||!calStock.dates) return null;
+  var calDates=calStock.dates;
+  var startInt=cfg.start?ymdIntFromStr(cfg.start):null;
+  var endInt=cfg.end?ymdIntFromStr(cfg.end):null;
+  var startIdx=0, endIdx=calDates.length-1;
+  while(startIdx<calDates.length&&startInt&&
+      calDates[startIdx]<startInt) startIdx++;
+  while(endIdx>=0&&endInt&&calDates[endIdx]>endInt) endIdx--;
+  var gridIdx=rebalanceIndices(calDates,cfg.rebalance,
+    Math.max(startIdx,Math.max(126,cfg.rankDays)),endIdx);
+  var stockCount=uni.stocks.filter(function(x){
+    return x&&x.symbol!=="0050"&&(!cfg.fourDigitOnly||
+      (/^[1-9]\d{3}$/.test(x.symbol)&&!/^91/.test(x.symbol)));
+  }).length;
+  return {ctxKey:optMaskCtxKeyOf(cfg,uni,calStock,calDates,stamp),
+    keys:keys,gridLen:gridIdx.length,stockCount:stockCount,
+    stamp:stamp};
+}
+function optExpectedCounts(){
+  return {price:(ui.priceDb&&ui.priceDb.count)||0,
+    chip:(ui.chip&&ui.chip.count)||0,
+    chipRows:(ui.chip&&ui.chip.totalRows>0)?1:0,
+    hist:(ui.hist&&ui.hist.count)||0,
+    histRev:(ui.hist&&ui.hist.revRows>0)?1:0,
+    extra:(ui.extra&&ui.extra.count)||0,
+    capital:(ui.capital&&ui.capital.count)||0,
+    director:(ui.director&&ui.director.count)||0,
+    dividend:(ui.dividend&&ui.dividend.count)||0,
+    cb:(ui.cb&&ui.cb.count)||0};
+}
+/* 平行預建新條件遮罩：缺的遮罩切段給多個背景執行緒同時
+   建、主執行緒合併，位元與單一執行緒建的完全相同，正式
+   回測注入快取重用。預建失敗不擋回測，退回原本自己建。 */
+function optPrebuildMasks(opts,need,plan){
+  var poolMax=optPoolMax();
+  if(poolMax<2||!plan||plan.stockCount<200)
+    return Promise.resolve();
+  var idle=optWorkerState.slots.filter(function(x){
+    return !x.busy; });
+  if(optWorkerState.queue.length||
+      optWorkerState.slots.some(function(x){ return x.busy; }))
+    return Promise.resolve();
+  var bestKnown={};
+  idle.forEach(function(x){
+    if(x.knownCtx!==plan.ctxKey) return;
+    var n=plan.keys.filter(function(k){
+      return x.knownMasks[k.key]; }).length;
+    if(n>Object.keys(bestKnown).length) bestKnown=x.knownMasks;
+  });
+  var missing=plan.keys.filter(function(k){
+    return !optWorkerState.prebuilt[plan.ctxKey+"|"+k.key]&&
+      !bestKnown[k.key]; });
+  if(!missing.length) return Promise.resolve();
+  if(opts.onProgress)
+    opts.onProgress("平行計算新條件遮罩（"+missing.length+
+      " 張條件、"+poolMax+" 個背景執行緒分段建，算過的"+
+      "條件之後每組共用）…",0.3);
+  var rangesPerMask=Math.max(1,
+    Math.min(poolMax,Math.floor(poolMax/missing.length)));
+  var gcd=function(a,b){ return b?gcd(b,a%b):a; };
+  var alignStep=8/gcd(plan.gridLen,8);
+  var chunk=Math.max(alignStep,Math.ceil(
+    plan.stockCount/rangesPerMask/alignStep)*alignStep);
+  var jobs=[];
+  missing.forEach(function(mk){
+    var parts=[];
+    for(var from=0;from<plan.stockCount;from+=chunk){
+      (function(from,to){
+        parts.push(optPoolSubmit({
+          type:"maskRange",allowSpawn:true,
+          ctxKey:plan.ctxKey,maskKeys:[mk.key],
+          onProgress:null,
+          buildMsg:function(slot){
+            var sendSummaries=
+              slot.summariesStamp!==plan.stamp;
+            if(sendSummaries)
+              slot.summariesStamp=plan.stamp;
+            return {type:"maskRange",cfg:cloneJSON(opts.cfg),
+              cond:cloneJSON(mk.cond),from:from,to:to,
+              stamp:plan.stamp,need:need||{},
+              expected:opts._testUniverse?null
+                :optExpectedCounts(),
+              summaries:sendSummaries
+                ?((ui.priceDb&&ui.priceDb.summaries)||null):null,
+              calendarSymbol:opts.calendarStock
+                ?opts.calendarStock.symbol:null,
+              universe:opts._testUniverse||null};
+          }}).then(function(seg){
+          seg.from=from; seg.to=to; return seg;
+        }));
+      })(from,Math.min(plan.stockCount,from+chunk));
+    }
+    jobs.push(Promise.all(parts).then(function(segs){
+      var cells=plan.stockCount*plan.gridLen;
+      var passBits=new Uint8Array(Math.ceil(cells/8));
+      var passCount=0, keyIdx=[], keyStop=[], keyDate=[];
+      segs.sort(function(a,b){ return a.from-b.from; });
+      for(var i=0;i<segs.length;i++){
+        var seg=segs[i];
+        if(!seg||seg.gridLen!==plan.gridLen||
+            seg.stockCount!==plan.stockCount||!seg.passBits)
+          throw new Error("遮罩分段對不上");
+        passBits.set(seg.passBits,
+          seg.from*plan.gridLen/8);
+        passCount+=seg.passCount||0;
+        if(seg.keySparse){
+          for(var j=0;j<seg.keySparse.idx.length;j++){
+            keyIdx.push(seg.keySparse.idx[j]);
+            keyStop.push(seg.keySparse.stop[j]);
+            keyDate.push(seg.keySparse.date[j]);
+          }
+        }
+      }
+      var mask={passBits:passBits,passCount:passCount};
+      if(mk.cond.id==="keyCandle")
+        mask.keySparse={idx:Int32Array.from(keyIdx),
+          stop:Float64Array.from(keyStop),
+          date:Int32Array.from(keyDate)};
+      var storeKey=plan.ctxKey+"|"+mk.key;
+      if(!optWorkerState.prebuilt[storeKey])
+        optWorkerState.prebuiltOrder.push(storeKey);
+      optWorkerState.prebuilt[storeKey]=mask;
+      while(optWorkerState.prebuiltOrder.length>96){
+        var oldKey=optWorkerState.prebuiltOrder.shift();
+        delete optWorkerState.prebuilt[oldKey];
+      }
+    }).catch(function(){ /* 預建失敗退回回測自己建 */ }));
+  });
+  return Promise.all(jobs).then(function(){ return null; });
+}
+/* 尋優候選回測：優先背景執行緒池，失敗退回主執行緒同口徑。
+   opts.parallelBatch＝這一回合候選已全部挑好、可平行跑；
+   單組候選先平行預建缺的條件遮罩再跑。 */
+function runBacktestCoreOpt(opts,need){
+  if(!opts.universe||!optPoolAvailable())
+    return runBacktestCore(opts);
+  var stamp=opts.maskStamp||optDbStamp();
+  var plan=null;
+  try{ plan=optMaskPlanOf(opts,stamp); }catch(e){ plan=null; }
+  var prep=(!opts.parallelBatch&&plan)
+    ?optPrebuildMasks(opts,need,plan)
+    :Promise.resolve();
+  var jobRef={};
+  return prep.then(function(){
+    var inject=[];
+    if(plan) plan.keys.forEach(function(k){
+      var mask=optWorkerState.prebuilt[plan.ctxKey+"|"+k.key];
+      if(mask) inject.push({key:k.key,passBits:mask.passBits,
+        passCount:mask.passCount,
+        keySparse:mask.keySparse||null});
+    });
+    var job={type:"eval",allowSpawn:!!opts.parallelBatch,
+      ctxKey:plan?plan.ctxKey:null,
+      maskKeys:plan?plan.keys.map(function(k){
+        return k.key; }):[],
       onProgress:opts.onProgress,
       onPartial:opts.onYearlyPartial||null,
-      onEquityPartial:opts.onEquityPartial||null};
-    try{
-      worker.postMessage({type:"eval",id:id,
-        cfg:cloneJSON(opts.cfg),
-        yearlyMillion:opts.yearlyMillion||null,
-        abortCagr:(opts.abortCagr!=null?opts.abortCagr:null),
-        freshGate:opts.freshGate||null,
-        maskStamp:stamp,stamp:stamp,need:need||{},
-        expected:{price:(ui.priceDb&&ui.priceDb.count)||0,
-          chip:(ui.chip&&ui.chip.count)||0,
-          chipRows:(ui.chip&&ui.chip.totalRows>0)?1:0,
-          hist:(ui.hist&&ui.hist.count)||0,
-          histRev:(ui.hist&&ui.hist.revRows>0)?1:0,
-          extra:(ui.extra&&ui.extra.count)||0,
-          capital:(ui.capital&&ui.capital.count)||0,
-          director:(ui.director&&ui.director.count)||0,
-          dividend:(ui.dividend&&ui.dividend.count)||0,
-          cb:(ui.cb&&ui.cb.count)||0},
-        summaries:sendSummaries
-          ?((ui.priceDb&&ui.priceDb.summaries)||null):null,
-        calendarSymbol:opts.calendarStock
-          ?opts.calendarStock.symbol:null});
-    }catch(e){
-      delete optWorkerState.pending[id];
-      reject(e);
-    }
+      onEquityPartial:opts.onEquityPartial||null,
+      buildMsg:function(slot){
+        var sendSummaries=slot.summariesStamp!==stamp;
+        if(sendSummaries) slot.summariesStamp=stamp;
+        return {type:"eval",cfg:cloneJSON(opts.cfg),
+          yearlyMillion:opts.yearlyMillion||null,
+          abortCagr:(opts.abortCagr!=null
+            ?opts.abortCagr:null),
+          freshGate:opts.freshGate||null,
+          maskStamp:stamp,stamp:stamp,need:need||{},
+          ctxKey:plan?plan.ctxKey:null,masks:inject,
+          expected:opts._testUniverse?null
+            :optExpectedCounts(),
+          summaries:sendSummaries
+            ?((ui.priceDb&&ui.priceDb.summaries)||null):null,
+          calendarSymbol:opts.calendarStock
+            ?opts.calendarStock.symbol:null,
+          universe:opts._testUniverse||null};
+      }};
+    jobRef.job=job;
+    return optPoolSubmit(job);
   }).catch(function(err){
     var msg=String((err&&err.message)||err||"");
+    if(msg==="使用者已停止") throw err;
     /* 背景基礎建設失敗（函式缺失／資料庫打不開／Worker
        錯誤）退回主執行緒重跑同一組；引擎本身的錯誤
        （期間太短等）照原樣回報，不重跑。 */
     if(/is not defined|背景計算|indexedDB|IndexedDB|Worker|postMessage|資料帶不到/i
         .test(msg)){
-      if(/資料帶不到/.test(msg)){
-        try{ if(optWorkerState.worker)
-          optWorkerState.worker.terminate(); }catch(e2){}
-        optWorkerState.worker=null;
-        optWorkerState.failed=false;
-        optWorkerState.summariesStamp=null;
-      }else optWorkerState.failed=true;
+      if(/資料帶不到/.test(msg)&&jobRef.job&&jobRef.job.slot)
+        optPoolRemoveSlot(jobRef.job.slot);
+      if(!optWorkerState.slots.length)
+        optWorkerState.failed=true;
       optWorkerState.note="背景計算沒跑起來，已退回原本方式計算（切走畫面可能變慢，結果一樣）。";
       toast(optWorkerState.note,5200);
       return runBacktestCore(opts);
@@ -28237,20 +28595,13 @@ function optWorkerSyntheticTest(){
       }};
   }
   return runBacktestCore(optsFor()).then(function(mainRes){
-    var worker=ensureOptWorker();
-    if(!worker) return {ok:false,reason:"worker-unavailable",
-      mainLast:mainRes.equity[mainRes.equity.length-1].value};
-    var id=++optWorkerState.seq;
-    return new Promise(function(resolve,reject){
-      optWorkerState.pending[id]={resolve:resolve,reject:reject,
-        onProgress:null};
-      worker.postMessage({type:"eval",id:id,
-        cfg:cloneJSON(cfg),abortCagr:null,
-        maskStamp:"synthetic-test",stamp:"synthetic-test",
-        need:{},summaries:null,calendarSymbol:"2330",
-        universe:{stocks:stocks,
-          calendarStock:bySymbol["2330"]}});
-    }).then(function(workerRes){
+    if(!optPoolAvailable())
+      return {ok:false,reason:"worker-unavailable",
+        mainLast:mainRes.equity[mainRes.equity.length-1].value};
+    var wOpts=optsFor();
+    wOpts._testUniverse={stocks:stocks,
+      calendarStock:bySymbol["2330"]};
+    return runBacktestCoreOpt(wOpts,{}).then(function(workerRes){
       var mainLast=mainRes.equity[mainRes.equity.length-1].value;
       var workerLast=workerRes.equity[
         workerRes.equity.length-1].value;
@@ -28266,6 +28617,161 @@ function optWorkerSyntheticTest(){
   });
 }
 window.__wproOptWorkerTest=optWorkerSyntheticTest;
+/* 合成測試（King 2026-12-26 版次 2026.12.26-29 尋優加速）：
+   AI 研究／AI 優化單利複利四條路徑，同一組合逐組跑與
+   平行跑（同回合候選平行、單組遮罩分段預建）淨值末端、
+   交易筆數、淨值雜湊必須逐項一致；附合成計時供對照，
+   不碰使用者策略與資料庫（合成宇宙直接帶入背景）。 */
+function optSpeedSyntheticTest(){
+  var dates=[],d=new Date(2015,0,1);
+  while(d<new Date(2027,0,1)){
+    if(d.getDay()!==0&&d.getDay()!==6)
+      dates.push(d.getFullYear()*10000+(d.getMonth()+1)*100+
+        d.getDate());
+    d.setDate(d.getDate()+1);
+  }
+  var seed=12345;
+  function rnd(){ seed=(seed*1103515245+12345)&0x7fffffff;
+    return seed/0x7fffffff; }
+  function mkStock(symbol,drift,vol){
+    var c=[],o=[],h=[],l=[],v=[],p=20+rnd()*180;
+    for(var i=0;i<dates.length;i++){
+      p*=Math.exp(drift/252+vol/Math.sqrt(252)*(rnd()*2-1));
+      if(p<3)p=3+rnd()*5;
+      c.push(p);o.push(p*0.998);h.push(p*1.012);
+      l.push(p*0.988);v.push(500000+rnd()*3000000);
+    }
+    var revYM=[],rev=[];
+    for(var y=2013;y<=2026;y++)for(var mo=1;mo<=12;mo++){
+      revYM.push(y*100+mo);
+      rev.push(1e8*(0.8+rnd()*0.6)*(1+drift*(y-2013)));
+    }
+    return {symbol:symbol,name:symbol,dates:dates.slice(),
+      c:c,o:o,h:h,l:l,v:v,
+      hist:{revYM:revYM,rev:rev}};
+  }
+  var stocks=[mkStock("0050",0.08,0.16)];
+  for(var si=0;si<260;si++)
+    stocks.push(mkStock(String(1101+si),
+      (rnd()-0.42)*0.35,0.28+rnd()*0.25));
+  var bySymbol={};
+  stocks.forEach(function(x){ bySymbol[x.symbol]=x; });
+  var uni={stocks:stocks,bySymbol:bySymbol,
+    calendarStock:bySymbol["0050"],_stamp:"speed-test"};
+  var st={params:Object.assign(defaultParams(),
+      {start:"2015-01-01",end:"2026-12-31",capital:1000000,
+       holdingsCount:10,rebalance:"monthly"}),
+    research:{conditions:[{id:"breakout"},
+      {id:"aboveQuarter"},{id:"volRatio"},{id:"revYoy"}],
+      chat:[]}};
+  function optsFor(params,extra,conds){
+    var cfg=btConfig(st,{conditions:conds||st.research.conditions,
+      params:Object.assign({},st.params,params||{})});
+    return Object.assign({cfg:cfg,
+      calendarStock:uni.calendarStock,
+      benchStock:bySymbol["0050"],universe:uni,
+      maskStamp:"speed-test",onProgress:function(){},
+      forEachStock:function(cb){
+        stocks.forEach(cb); return Promise.resolve(); },
+      getStock:function(sym){
+        return Promise.resolve(bySymbol[sym]||null); }},
+      extra||{});
+  }
+  function sum(r){
+    return {last:r.equity[r.equity.length-1].value,
+      trades:r.meta.tradesTotal,
+      hash:optHashText(JSON.stringify(r.trades)+"|"+
+        r.equity.map(function(e){
+          return e.date+":"+e.value; }).join("|"))};
+  }
+  function timed(fn){
+    var t0=Date.now();
+    return fn().then(function(r){
+      return {r:r,ms:Date.now()-t0}; });
+  }
+  var variants=[{breakoutDays:41},{breakoutDays:42},
+    {breakoutDays:43,maDays:71}];
+  var out={poolMax:optPoolMax()};
+  function seqRun(extra){
+    var acc=[];
+    var chain=Promise.resolve();
+    variants.forEach(function(v){
+      chain=chain.then(function(){
+        return runBacktestCore(optsFor(v,extra))
+          .then(function(r){ acc.push(sum(r)); });
+      });
+    });
+    return chain.then(function(){ return acc; });
+  }
+  function parRun(extra){
+    return Promise.all(variants.map(function(v){
+      return runBacktestCoreOpt(optsFor(v,Object.assign(
+        {parallelBatch:true,_testUniverse:uni},extra||{})),
+        {hist:true}).then(sum);
+    }));
+  }
+  return timed(function(){ return seqRun(null); })
+  .then(function(a){
+    out.compSeqMs=a.ms; out.compSeq=a.r;
+    return timed(function(){ return parRun(null); });
+  }).then(function(a){
+    out.compParMs=a.ms; out.compPar=a.r;
+    out.compEqual=JSON.stringify(out.compSeq)===
+      JSON.stringify(out.compPar);
+    return timed(function(){
+      return seqRun({yearlyMillion:"liteFresh"}); });
+  }).then(function(a){
+    out.freshSeqMs=a.ms; out.freshSeq=a.r;
+    return timed(function(){
+      return parRun({yearlyMillion:"liteFresh"}); });
+  }).then(function(a){
+    out.freshParMs=a.ms; out.freshPar=a.r;
+    out.freshEqual=JSON.stringify(out.freshSeq)===
+      JSON.stringify(out.freshPar);
+    var condsNew=st.research.conditions.concat(
+      [{id:"lowVol"},{id:"rsiStrong"}]);
+    return timed(function(){
+      return runBacktestCoreOpt(optsFor({},
+        {_testUniverse:uni},condsNew),{hist:true}).then(sum);
+    }).then(function(b){
+      out.researchCompPreMs=b.ms; out.researchCompPre=b.r;
+      return timed(function(){
+        return runBacktestCore(optsFor({},null,condsNew))
+          .then(sum);
+      });
+    }).then(function(b){
+      out.researchCompMainMs=b.ms;
+      out.researchCompEqual=
+        JSON.stringify(out.researchCompPre)===
+        JSON.stringify(b.r);
+      var condsNew2=st.research.conditions.concat(
+        [{id:"maCrossUp"},{id:"volEnough"}]);
+      return timed(function(){
+        return runBacktestCoreOpt(optsFor({},
+          {_testUniverse:uni,yearlyMillion:"liteFresh"},
+          condsNew2),{hist:true}).then(sum);
+      }).then(function(c){
+        out.researchFreshPreMs=c.ms;
+        out.researchFreshPre=c.r;
+        return timed(function(){
+          return runBacktestCore(optsFor({},
+            {yearlyMillion:"liteFresh"},condsNew2))
+            .then(sum);
+        });
+      }).then(function(c){
+        out.researchFreshMainMs=c.ms;
+        out.researchFreshEqual=
+          JSON.stringify(out.researchFreshPre)===
+          JSON.stringify(c.r);
+        out.ok=!!(out.compEqual&&out.freshEqual&&
+          out.researchCompEqual&&out.researchFreshEqual);
+        return out;
+      });
+    });
+  });
+}
+window.__wproOptSpeedTest=optSpeedSyntheticTest;
+
 /* 合成測試（King 2026-12-23 定版驗證）：報告套用年化
    29.7% 為主門檻、舊 KEEP 23.5% 低於套用直接清掉
    不顯示、橘線＝套用組
@@ -36067,7 +36573,8 @@ function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
      單利、再按第二顆跑複利，不可沿用單利結果冒充複利，
      反過來也一樣。 */
   var key=cfgSignature(cfg)+"|"+
-    (uni&&uni.stocks?optAuxFingerprint(uni.stocks):"")+
+    (uni&&uni.stocks?(uni._auxFp!=null?uni._auxFp
+      :(uni._auxFp=optAuxFingerprint(uni.stocks))):"")+
     (freshOnly?"|freshOnly3":"|compound");
   if(cache&&cache[key]) return Promise.resolve(cache[key]);
   return runBacktestCoreOpt({
@@ -36077,6 +36584,7 @@ function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
        複利主回測，複利等第二顆按鈕才跑，不同時跑 */
     yearlyMillion:freshOnly?"liteFresh":null,
     maskStamp:(uni&&uni._stamp)||optDbStamp(),
+    parallelBatch:!!(runOpts&&runOpts.parallelBatch),
     abortCagr:freshOnly?null
       :((runOpts&&runOpts.abortCagr!=null)?runOpts.abortCagr:null),
     /* 單利提前停（版次 -28）：只有候選呼叫帶 freshGate，
@@ -37608,21 +38116,25 @@ function runAutoOptLoop(st,rounds,opts){
   function compPartialHandler(label){
     if(!compMode) return null;
     return function(rows){
-      var liteRows=slimEquityRows(rows);
+      /* 背景已瘦身的逐年淨值直接用，不重瘦身少點 */
+      var liteRows=(rows&&rows.length<=361)?rows
+        :slimEquityRows(rows);
       if(!liteRows) return;
       session.trialPrevBestCagr=
-        (session.runBest&&session.runBest.metrics&&
+        session._seqRunBestCagr!=null
+        ?session._seqRunBestCagr
+        :((session.runBest&&session.runBest.metrics&&
          session.runBest.metrics.cagr!=null)
         ?session.runBest.metrics.cagr
         :(session.original&&session.original.metrics
-          ?session.original.metrics.cagr:null);
+          ?session.original.metrics.cagr:null));
       session.trialPrevThresholdCagr=
         session.thresholdCagr!=null
         ?session.thresholdCagr:null;
       session.liveTrial={label:label,metrics:null,
         equityLite:liteRows,incomplete:true,
         yearlyMillion:null};
-      if(!updateOptLiveDOM(st)) renderContent();
+      scheduleAutoOptLive(st,false);
     };
   }
   var prep=Promise.resolve();
@@ -37724,7 +38236,7 @@ function runAutoOptLoop(st,rounds,opts){
            session.liveTrial={label:"原版基準回測中",
              metrics:null,equityLite:null,incomplete:true,
              yearlyMillion:ym};
-           if(!updateOptLiveDOM(st)) renderContent(); },
+           scheduleAutoOptLive(st,false); },
          onEquityPartial:compPartialHandler("原版基準回測中"),
          onProgress:function(text){
           loop.loadDetail="原版基準"+(compMode?"複利":"單利")+"回測中："+text;
@@ -38118,62 +38630,53 @@ function runAutoOptLoop(st,rounds,opts){
               (picked.cat.name==="貝氏＋遺傳參數組合"?branchTop:
                (picked.cat.multi?3:1));
             var subResults=[], evaluated=[];
-            var candChain=Promise.resolve();
-            picked.candidates.forEach(function(candidate){
-              candChain=candChain.then(function(){
-                /* 按第二顆複利排隊：正在跑的這一組跑完就停，
-                   後面的候選不再開始（版次 -20） */
-                if(loop.stopRequested&&loop.compoundQueued)
-                  return null;
-                if(evaluated.length>=evalCap) return null;
-                if(entryCondCount(candidate.conditions)>MAX_CONDITIONS) return null;
-                if((candidate.params.holdingsCount||10)>cap) return null;
-                if(fixedParamsMismatch(candidate.params,
-                     restrictions.fixedParams))
-                  return null; /* 硬條件防線：不合交代條件不回測 */
-                var cfg=btConfig(st,{conditions:candidate.conditions,
-                  params:evalParams(candidate.params)});
-                var sig=cfgSignature(cfg);
-                if(tried[optHashText(sig)]) return null;
-                loop.progress=""+modeWord+"：第 "+roundNo+"／"+rounds+
-                  " 回合・"+picked.cat.name+"："+
-                  (picked.source==="gemini"?"Gemini 提案":"本機引擎")+
-                  "從「"+baseVersion.label+"」出發，正在回測「"+
-                  candidate.name+"」（整段驗證期）"+
-                  "，目標"+scoreWord+"超過紅框門檻 "+
-                  fmtPct(Math.max(bestBefore.metrics.cagr,
-                    session.thresholdCagr!=null
-                      ?session.thresholdCagr:-Infinity))+
-                  "…（可隨時停止，正在跑的這一回合會跑完才停）";
-                renderContent();
-                return runVariantOnUniverse(st,uni,candidate.conditions,
-                  evalParams(candidate.params),cache,
-                  candidate.params.end,
-                  {freshOnly:!compMode,
-                   /* 候選帶門檻提前停（版次 -28）；原版
-                      基準與上次最佳補跑不帶、跑完整段 */
-                   freshGate:compMode?null:freshGateOf(goal),
-                   onEquityPartial:compPartialHandler(
-                     "第 "+roundNo+" 回合・"+candidate.name),
-                   onYearlyPartial:function(ym){
-                     /* 淡紫線逐年即時長出來（版次 -16 同口徑） */
-                     session.trialPrevBestCagr=
-                       (session.runBest&&session.runBest.metrics&&
-                        session.runBest.metrics.cagr!=null)
-                       ?session.runBest.metrics.cagr
-                       :(session.original&&session.original.metrics
-                         ?session.original.metrics.cagr:null);
-                     session.trialPrevThresholdCagr=
-                       session.thresholdCagr!=null
-                       ?session.thresholdCagr:null;
-                     session.liveTrial={label:"第 "+roundNo+
-                       " 回合・"+candidate.name,
-                       metrics:null,equityLite:null,
-                       incomplete:true,
-                       yearlyMillion:ym};
-                     if(!updateOptLiveDOM(st)) renderContent();
-                   }}).then(function(res){
-                  if(session.cancelled) return null;
+            /* 平行波次（版次 2026.12.26-29 尋優加速，King
+               指定）：這一回合候選 proposeRound 已全部挑好，
+               同一波候選同時在多個背景執行緒跑，跑完照原本
+               順序套用結果（記憶、門檻、留版、紀錄與逐組
+               跑完全相同）；先跑完的組目前高／藍線即時更新，
+               不等整波。波次大小照原本 evalCap 口徑：成功
+               組數未滿才補下一波，候選集合與逐組跑相同。 */
+            session._seqRunBestCagr=
+              (session.runBest&&session.runBest.metrics&&
+               session.runBest.metrics.cagr!=null)
+              ?session.runBest.metrics.cagr:null;
+            var candQueue=picked.candidates.slice();
+            var seenSig={};
+            function noteImmediateBest(candidate,res){
+              if(session.cancelled||res.status!=="done"||
+                  !res.metrics||res.metrics.cagr==null||
+                  !isFinite(res.metrics.cagr)||
+                  gateViolationOf(res.metrics)) return;
+              var changed=false;
+              if(session.runHighCagr==null||
+                  res.metrics.cagr>session.runHighCagr){
+                session.runHighCagr=res.metrics.cagr;
+                changed=true; }
+              if((compMode||res.yearlyMillion)&&
+                  (!session.runBest||!session.runBest.metrics||
+                   session.runBest.metrics.cagr==null||
+                   res.metrics.cagr>
+                     session.runBest.metrics.cagr+1e-9)){
+                session.runBest={
+                  conditions:cloneCondList(candidate.conditions),
+                  params:Object.assign({},candidate.params),
+                  effectiveParams:res.effectiveParams||null,
+                  metaLite:res.metaLite||null,
+                  metrics:res.metrics,
+                  avgHoldDays:res.avgHoldDays,
+                  equityLite:res.equityLite,
+                  yearlyMillion:res.yearlyMillion||null,
+                  label:"第 "+roundNo+" 回合・"+
+                    candidate.name};
+                changed=true;
+                if(!compMode) recordAutoOptFreshBest(st,
+                  session.runBest,session.basisKey);
+              }
+              if(changed) scheduleAutoOptLive(st,true);
+            }
+            function applyCandidateResult(candidate,sig,res){
+                  if(session.cancelled) return;
                   var score=res.status==="done"
                     ?aiOptScore(res.metrics,res.avgHoldDays,goal):null;
                   var sub={name:candidate.name,status:res.status,
@@ -38224,7 +38727,8 @@ function runAutoOptLoop(st,rounds,opts){
                     label:"第 "+roundNo+" 回合・"+picked.cat.name+
                       "・"+candidate.name},
                     candidate._genome||null);
-                  save();
+                  /* 存檔改每波結束一次（版次 2026.12.26-29）：
+                     超過門檻留版下面立刻存，不遺失最佳 */
                   if(res.status==="done"){
                     evaluated.push({candidate:candidate,result:res,
                       score:score,sub:sub});
@@ -38242,10 +38746,12 @@ function runAutoOptLoop(st,rounds,opts){
                        藍線：回測中年化顏色（藍底／紅底）
                        跟之前比，跟更新後的自己比永遠
                        相等、出不來（King 2026-12-23 查修） */
+                    /* 回測中顏色跟這一組之前的最佳比：平行
+                       先跑完的組已即時換藍線，顏色判定照
+                       原本順序的影子最佳，不跟自己比 */
                     session.trialPrevBestCagr=
-                      (session.runBest&&session.runBest.metrics&&
-                       session.runBest.metrics.cagr!=null)
-                      ?session.runBest.metrics.cagr:null;
+                      session._seqRunBestCagr!=null
+                      ?session._seqRunBestCagr:null;
                     session.trialPrevThresholdCagr=
                       session.thresholdCagr!=null
                       ?session.thresholdCagr:null;
@@ -38272,6 +38778,14 @@ function runAutoOptLoop(st,rounds,opts){
                      高同步，不等超過紅框 KEEP 門檻；違反
                      交代硬門檻的組不當藍線。KEEP／套用
                      最佳版仍要超過紅框才換，與藍線分開。 */
+                  if(res.status==="done"&&res.metrics&&
+                     res.metrics.cagr!=null&&
+                     isFinite(res.metrics.cagr)&&
+                     (compMode||res.yearlyMillion)&&
+                     !gateViolationOf(res.metrics)&&
+                     (session._seqRunBestCagr==null||
+                      res.metrics.cagr>session._seqRunBestCagr))
+                    session._seqRunBestCagr=res.metrics.cagr;
                   if(res.status==="done"&&res.metrics&&
                      res.metrics.cagr!=null&&
                      isFinite(res.metrics.cagr)&&
@@ -38338,10 +38852,101 @@ function runAutoOptLoop(st,rounds,opts){
                       if(!compMode) recordAutoOptFreshBest(st,session.best,session.basisKey);
                     }
                   }
-                  renderContent();
+                  if(sub.keptNow){ save(); renderContent(); }
+                  else scheduleAutoOptLive(st,false);
+            }
+            function nextWave(){
+              /* 按第二顆複利排隊：正在跑的這一波跑完就停，
+                 後面的候選不再開始（版次 -20 口徑） */
+              if(session.cancelled||loop.stopRequested)
+                return Promise.resolve();
+              if(evaluated.length>=evalCap||!candQueue.length)
+                return Promise.resolve();
+              var wave=[];
+              while(candQueue.length&&
+                  wave.length<evalCap-evaluated.length){
+                var candidate=candQueue.shift();
+                if(entryCondCount(candidate.conditions)>
+                    MAX_CONDITIONS) continue;
+                if((candidate.params.holdingsCount||10)>cap)
+                  continue;
+                if(fixedParamsMismatch(candidate.params,
+                     restrictions.fixedParams))
+                  continue; /* 硬條件防線：不合交代條件不回測 */
+                var cfg=btConfig(st,{
+                  conditions:candidate.conditions,
+                  params:evalParams(candidate.params)});
+                var sig=cfgSignature(cfg);
+                if(tried[optHashText(sig)]||
+                    seenSig[optHashText(sig)]) continue;
+                seenSig[optHashText(sig)]=true;
+                wave.push({candidate:candidate,sig:sig});
+              }
+              if(!wave.length) return nextWave();
+              loop.progress=""+modeWord+"：第 "+roundNo+"／"+
+                rounds+" 回合・"+picked.cat.name+"："+
+                (picked.source==="gemini"?"Gemini 提案"
+                  :"本機引擎")+
+                "從「"+baseVersion.label+"」出發，正在回測「"+
+                wave.map(function(w){
+                  return w.candidate.name; }).join("、")+
+                "」"+(wave.length>1?"（"+wave.length+
+                  " 組平行跑）":"")+"（整段驗證期）"+
+                "，目標"+scoreWord+"超過紅框門檻 "+
+                fmtPct(Math.max(bestBefore.metrics.cagr,
+                  session.thresholdCagr!=null
+                    ?session.thresholdCagr:-Infinity))+
+                "…（可隨時停止，正在跑的這一回合會跑完才停）";
+              updateOptProgressDOM();
+              scheduleAutoOptLive(st,false);
+              return Promise.all(wave.map(function(w,wi){
+                var candidate=w.candidate;
+                return runVariantOnUniverse(st,uni,
+                  candidate.conditions,
+                  evalParams(candidate.params),cache,
+                  candidate.params.end,
+                  {freshOnly:!compMode,
+                   parallelBatch:wave.length>1,
+                   /* 候選帶門檻提前停（版次 -28）；原版
+                      基準與上次最佳補跑不帶、跑完整段 */
+                   freshGate:compMode?null:freshGateOf(goal),
+                   /* 紫線只跟這一波第一組走，不在幾組之間
+                      跳來跳去；其他組跑完目前高／藍線即時換 */
+                   onEquityPartial:wi===0
+                     ?compPartialHandler("第 "+roundNo+
+                       " 回合・"+candidate.name):null,
+                   onYearlyPartial:wi===0?function(ym){
+                     /* 淡紫線逐年即時長出來（版次 -16 同口徑） */
+                     session.trialPrevBestCagr=
+                       session._seqRunBestCagr!=null
+                       ?session._seqRunBestCagr
+                       :(session.original&&
+                         session.original.metrics
+                         ?session.original.metrics.cagr:null);
+                     session.trialPrevThresholdCagr=
+                       session.thresholdCagr!=null
+                       ?session.thresholdCagr:null;
+                     session.liveTrial={label:"第 "+roundNo+
+                       " 回合・"+candidate.name,
+                       metrics:null,equityLite:null,
+                       incomplete:true,
+                       yearlyMillion:ym};
+                     scheduleAutoOptLive(st,false);
+                   }:null}).then(function(res){
+                  noteImmediateBest(candidate,res);
+                  updateOptProgressDOM();
+                  return {w:w,res:res};
                 });
+              })).then(function(results){
+                results.forEach(function(r){
+                  applyCandidateResult(r.w.candidate,
+                    r.w.sig,r.res);
+                });
+                save();
+                return nextWave();
               });
-            });
+            }
+            var candChain=nextWave();
             return candChain.then(function(){
               session.completedRounds++; session.currentCategory=null;
               if(!evaluated.length){
@@ -38569,16 +39174,10 @@ function stopAutoOptLoop(){
       "），原策略未被自動覆蓋。可以重新開始，或套用最佳版。"
     :"已停止：還沒跑完原版基準，沒有最佳版可保留，"+
       "原策略未被改動。可以重新開始。";
-  if(typeof optWorkerState!=="undefined"&&optWorkerState.worker&&
-     Object.keys(optWorkerState.pending||{}).length){
-    var pend=optWorkerState.pending;
-    optWorkerState.pending={};
-    try{ optWorkerState.worker.terminate(); }catch(e){}
-    optWorkerState.worker=null;
-    optWorkerState.summariesStamp=null;
-    Object.keys(pend).forEach(function(id){
-      pend[id].reject(new Error("使用者已停止")); });
-  }
+  if(typeof optWorkerState!=="undefined"&&
+      (optWorkerState.queue.length||
+       optWorkerState.slots.some(function(x){ return x.busy; })))
+    optPoolTerminateAll(new Error("使用者已停止"));
   renderContent();
   toast("已停止自動優化");
   if((ui.optQueue||[]).length)
@@ -50082,13 +50681,17 @@ function invalidateSessionDataCaches(){
         noTradeSkip:0,aborted:0,benchLagAborted:0}};
   ui._optMissingKinds=[];
   if(typeof optWorkerState!=="undefined"&&optWorkerState){
-    optWorkerState.summariesStamp=null;
-    /* 沒有進行中計算才關 Worker 清它的宇宙快取；進行中
+    optWorkerState.prebuilt={};
+    optWorkerState.prebuiltOrder=[];
+    optWorkerState.slots.forEach(function(x){
+      x.summariesStamp=null; x.knownCtx=null;
+      x.knownMasks={}; });
+    /* 沒有進行中計算才關背景執行緒清它的宇宙快取；進行中
        不打斷這一組，下一組 stamp 改變會重載。 */
-    if(optWorkerState.worker&&
-       !Object.keys(optWorkerState.pending||{}).length){
-      try{ optWorkerState.worker.terminate(); }catch(e){}
-      optWorkerState.worker=null;
+    if(optWorkerState.slots.length&&
+       !optWorkerState.queue.length&&
+       !optWorkerState.slots.some(function(x){ return x.busy; })){
+      optPoolTerminateAll(new Error("資料已更新"));
       optWorkerState.failed=false;
     }
   }
@@ -59327,15 +59930,58 @@ function optScoreCfgFor(cfg){
   c1.needsHist=!!(cfg.rankByRevYoy||cfg.rankByRevYoy3m);
   return c1;
 }
+/* 遮罩快取鍵與快取建立（版次 2026.12.26-29 抽共用）：
+   正式回測、平行預建遮罩、主執行緒規劃分段都用同一把
+   鍵、同一份格線與股票清單，預建的遮罩才對得上快取；
+   鍵的組成與抽出前逐字相同，快取不因加速失效重建。 */
+function optMaskCtxKeyOf(cfg,uni,calStock,calDates,stamp){
+  return [stamp||"",calStock.symbol,calDates.length,
+    calDates[0],calDates[calDates.length-1],cfg.rebalance,
+    cfg.start,cfg.end,cfg.rankDays,cfg.minClose,
+    cfg.fourDigitOnly?1:0,cfg.liquidityDays,
+    uni._auxFp!=null?uni._auxFp
+      :(uni._auxFp=optAuxFingerprint(uni.stocks))].join("|");
+}
+function optMaskCacheEnsureCtx(cfg,uni,calStock,stamp){
+  var calDates=calStock.dates;
+  var startInt=cfg.start?ymdIntFromStr(cfg.start):null;
+  var endInt=cfg.end?ymdIntFromStr(cfg.end):null;
+  var startIdx=0, endIdx=calDates.length-1;
+  while(startIdx<calDates.length&&startInt&&
+      calDates[startIdx]<startInt) startIdx++;
+  while(endIdx>=0&&endInt&&calDates[endIdx]>endInt) endIdx--;
+  var ctxKey=optMaskCtxKeyOf(cfg,uni,calStock,calDates,stamp);
+  if(optMaskCache.ctxKey!==ctxKey){
+    var gridIdx=rebalanceIndices(calDates,cfg.rebalance,
+      Math.max(startIdx,Math.max(126,cfg.rankDays)),endIdx);
+    optMaskCache={ctxKey:ctxKey,gridIdx:gridIdx,
+      gridDates:gridIdx.map(function(i){ return calDates[i]; }),
+      stocks:uni.stocks.filter(function(x){
+        return x&&x.symbol!=="0050"&&(!cfg.fourDigitOnly||
+          (/^[1-9]\d{3}$/.test(x.symbol)&&!/^91/.test(x.symbol))); }),
+      masks:{},order:[],bytes:0,closeArr:null,validBits:null,
+      scoreArrs:{},liqArr:null,liqThresh:{},
+      peArr:null,momArr:null,momArrDays:null,rankThresh:{},
+      stats:optMaskCache.stats};
+  }
+  return optMaskCache;
+}
 /* 建一份遮罩／分數／流動性陣列：逐檔算 typed 訊號，
    直接寫進目標陣列對應段（2026.12.24-04 位元打包＋
    不複製）。主執行緒每約 50 毫秒讓出、手機畫面不凍住；
    背景 Worker 不需讓畫面，改每約 500 毫秒回報進度，
    不再頻繁中斷計算。回傳 Promise。 */
-function optBuildMaskArray(cfg1,kind,onProgress,label){
+function optBuildMaskArray(cfg1,kind,onProgress,label,range){
   var cache=optMaskCache, stocks=cache.stocks;
   var gridLen=cache.gridDates.length, total=stocks.length;
-  var cells=total*gridLen;
+  /* 分段建遮罩（版次 2026.12.26-29 尋優加速）：range 只算
+     [from,to) 這段股票，位元寫進段內偏移，合併後與整段
+     一次建的遮罩逐位元相同；分段不碰 close／valid 快取
+     （只算一段就存會讓其他段變 0），close 由完整建置補。 */
+  var from=range?Math.max(0,range.from||0):0;
+  var to=range?Math.min(total,range.to||total):total;
+  var partial=from>0||to<total;
+  var cells=(to-from)*gridLen;
   var passBits=(kind==="mask"||kind==="key")
     ?new Uint8Array(Math.ceil(cells/8)):null;
   var keyIdxArr=kind==="key"?[]:null;
@@ -59345,16 +59991,16 @@ function optBuildMaskArray(cfg1,kind,onProgress,label){
   var liq=kind==="liq"?new Float64Array(cells):null;
   var peArr=kind==="pe"?new Float64Array(cells):null;
   var momArr=kind==="mom"?new Float64Array(cells):null;
-  var needClose=!cache.closeArr;
+  var needClose=!partial&&!cache.closeArr;
   var closeArr=needClose?new Float64Array(cells):null;
   var validBits=needClose
     ?new Uint8Array(Math.ceil(cells/8)):null;
   var passCount=0;
   var yieldMs=(typeof document==="undefined")?500:50;
-  var idx=0, lastYield=Date.now();
+  var idx=from, lastYield=Date.now();
   function step(){
-    while(idx<total){
-      var stock=stocks[idx], base=idx*gridLen;
+    while(idx<to){
+      var stock=stocks[idx], base=(idx-from)*gridLen;
       var sig=stockSignalSeries(stock,cfg1,cache.gridDates,
         {typed:true,buffers:{
           passBits:passBits,passBase:base,
@@ -59369,13 +60015,13 @@ function optBuildMaskArray(cfg1,kind,onProgress,label){
       if(keyIdxArr&&sig.keyEntries){
         for(var ke=0;ke<sig.keyEntries.length;ke++){
           var ent=sig.keyEntries[ke];
-          keyIdxArr.push(base+ent[0]);
+          keyIdxArr.push(idx*gridLen+ent[0]);
           keyStopArr.push(ent[1]);
           keyDateArr.push(ent[2]);
         }
       }
       idx++;
-      if(idx<total&&Date.now()-lastYield>yieldMs){
+      if(idx<to&&Date.now()-lastYield>yieldMs){
         lastYield=Date.now();
         if(onProgress) onProgress(label+"（已算 "+fmtNum(idx)+"／"+
           fmtNum(total)+" 檔，算過的條件之後每組共用）",0.3);
@@ -59394,6 +60040,7 @@ function optBuildMaskArray(cfg1,kind,onProgress,label){
     if(kind==="score") return score;
     if(kind==="pe") return peArr;
     if(kind==="mom") return momArr;
+    if(kind==="close") return cache.closeArr;
     return liq;
   }
   return Promise.resolve().then(step);
@@ -59410,6 +60057,26 @@ function optMaskEnsure(cfg,cond,onProgress){
     var oi=cache.order.indexOf(key);
     if(oi>=0){ cache.order.splice(oi,1); cache.order.push(key); }
     return Promise.resolve(hit);
+  }
+  /* 平行預建注入（版次 2026.12.26-29）：同一組條件遮罩
+     已由其他背景執行緒分段建好、主執行緒合併後送進來，
+     位元與自己建的完全相同，直接進快取重用不重算。 */
+  var injected=(typeof optMaskInject!=="undefined"&&optMaskInject)
+    ?optMaskInject[(cache.ctxKey||"")+"|"+key]:null;
+  if(injected&&injected.passBits){
+    delete optMaskInject[(cache.ctxKey||"")+"|"+key];
+    injected.bytes=injected.passBits.byteLength+
+      (injected.keySparse?injected.keySparse.idx.byteLength+
+        injected.keySparse.stop.byteLength+
+        injected.keySparse.date.byteLength:0);
+    cache.masks[key]=injected; cache.order.push(key);
+    cache.bytes+=injected.bytes; cache.stats.hits++;
+    while(cache.bytes>96*1024*1024&&cache.order.length>1){
+      var oldKey2=cache.order.shift(), old2=cache.masks[oldKey2];
+      if(old2){ cache.bytes-=old2.bytes||0;
+        delete cache.masks[oldKey2]; }
+    }
+    return Promise.resolve(injected);
   }
   var kind=cond.id==="keyCandle"?"key":"mask";
   return optBuildMaskArray(optMaskCfgFor(cfg,cond),kind,onProgress,
@@ -60646,32 +61313,8 @@ function runBacktestCore(opts){
     (cfg.used.length||cfg.twoEntry)&&cfg.used.every(function(c){
       return optMaskKeyOf(cfg,c)!=null; });
   if(canFast){
-    var cache=optMaskCache;
-    var ctxKey=[opts.maskStamp||"",calStock.symbol,calDates.length,
-      calDates[0],calDates[calDates.length-1],cfg.rebalance,
-      cfg.start,cfg.end,cfg.rankDays,cfg.minClose,
-      cfg.fourDigitOnly?1:0,cfg.liquidityDays,
-      /* 這批股票實際帶了哪些資料庫也要進快取鍵：補載
-         歷史基本面／籌碼等之後，舊快取股票沒帶那些資料，
-         不重建就會把營收等條件遮罩全算成 0 通過。指紋
-         在全市場載入時算好共用（2026.12.24-04），不再
-         每組重掃全部股票 */
-      uni._auxFp!=null?uni._auxFp
-        :(uni._auxFp=optAuxFingerprint(uni.stocks))].join("|");
-    if(cache.ctxKey!==ctxKey){
-      var gridIdx=rebalanceIndices(calDates,cfg.rebalance,
-        Math.max(startIdx,Math.max(126,cfg.rankDays)),endIdx);
-      optMaskCache={ctxKey:ctxKey,gridIdx:gridIdx,
-        gridDates:gridIdx.map(function(i){ return calDates[i]; }),
-        stocks:uni.stocks.filter(function(s){
-          return s&&s.symbol!=="0050"&&(!cfg.fourDigitOnly||
-            (/^[1-9]\d{3}$/.test(s.symbol)&&!/^91/.test(s.symbol))); }),
-        masks:{},order:[],bytes:0,closeArr:null,validBits:null,
-        scoreArrs:{},liqArr:null,liqThresh:{},
-        peArr:null,momArr:null,momArrDays:null,rankThresh:{},
-        stats:cache.stats};
-      cache=optMaskCache;
-    }
+    var cache=optMaskCacheEnsureCtx(cfg,uni,calStock,
+      opts.maskStamp||"");
     var gridPos=cache.gridPos, gridOk=true;
     if(!gridPos){
       gridPos={};
@@ -60705,6 +61348,14 @@ function runBacktestCore(opts){
       chain2=chain2.then(function(){
         return optScoreEnsure(cfg,opts.onProgress)
           .then(function(a){ scoreArr=a; });
+      });
+      /* 遮罩全由平行預建注入、排序分數又是快取時，close／
+         valid 可能還沒建（版次 2026.12.26-29）：補建一次，
+         之後每組共用，交集讀到的收盤與有效位元不變。 */
+      chain2=chain2.then(function(){
+        if(cache.closeArr&&cache.validBits) return null;
+        return optBuildMaskArray(optScoreCfgFor(cfg),"close",
+          opts.onProgress,"計算全市場收盤與有效格線");
       });
       if(needLiq) chain2=chain2.then(function(){
         return optLiqEnsure(cfg,opts.onProgress); });
@@ -60756,29 +61407,56 @@ function runBacktestCore(opts){
         var keepN=cfg.rebalance==="daily"
           ?cfg.holdingsCount*2:cfg.holdingsCount;
         var eligibleCounts=rebIdxList.map(function(){ return 0; });
+        /* 交集位元掃描（版次 2026.12.26-29 尋優加速）：
+           先把有效格線與全部條件遮罩逐位元組 AND 成一份
+           通過位元（兩種進場＝有效且主要進場任一成立），
+           再只掃有通過的位元，不再每組把全市場×訊號日
+           每一格逐張遮罩查一遍。掃描順序仍是股票由前到
+           後、訊號日由早到晚，通過格、符合檔數、排序取
+           前幾名與逐格查完全相同。 */
+        var combBits=new Uint8Array(validBits.length);
+        combBits.set(validBits);
+        if(cfg.twoEntry){
+          var sb0=scenBits[0], sb1=scenBits[1];
+          for(var cb=0;cb<combBits.length;cb++)
+            combBits[cb]&=((sb0?sb0[cb]:0)|(sb1?sb1[cb]:0));
+        }else{
+          for(var mi2=0;mi2<checkBits.length;mi2++){
+            var bits2=checkBits[mi2];
+            for(var cb2=0;cb2<combBits.length;cb2++)
+              combBits[cb2]&=bits2[cb2];
+          }
+        }
+        var rebKOfGrid=new Int32Array(gridLen);
+        for(var rg=0;rg<gridLen;rg++) rebKOfGrid[rg]=-1;
+        gridKs.forEach(function(gk0,kk0){ rebKOfGrid[gk0]=kk0; });
         for(var s=0;s<cache.stocks.length;s++){
-          var stock=cache.stocks[s], base=s*gridLen;
+          var cellStart=s*gridLen, cellEnd=cellStart+gridLen;
+          var stock=cache.stocks[s];
           var sym=stock.symbol;
-          for(var kk=0;kk<gridKs.length;kk++){
-            var gk=gridKs[kk], i=base+gk;
-            if(!((validBits[i>>3]>>(i&7))&1)) continue;
+          for(var byteIdx=cellStart>>3;
+              byteIdx<=(cellEnd-1)>>3;byteIdx++){
+          var byteV=combBits[byteIdx];
+          if(byteIdx===(cellStart>>3)&&(cellStart&7))
+            byteV&=0xFF<<(cellStart&7);
+          if(byteIdx===((cellEnd-1)>>3)&&(cellEnd&7))
+            byteV&=0xFF>>(8-(cellEnd&7));
+          while(byteV){
+            var lowBit=byteV&-byteV;
+            var i=byteIdx*8+(31-Math.clz32(lowBit));
+            byteV&=byteV-1;
+            var gk=i-cellStart;
+            var kk=rebKOfGrid[gk];
+            if(kk<0) continue;
             var bonusPts=0, scenCode=0;
             if(cfg.twoEntry){
               var s1ok=scenBits[0]&&
                 ((scenBits[0][i>>3]>>(i&7))&1);
               var s2ok=scenBits[1]&&
                 ((scenBits[1][i>>3]>>(i&7))&1);
-              if(!s1ok&&!s2ok) continue;
               scenCode=s1ok&&s2ok?3:(s1ok?1:2);
               for(var bm=0;bm<bonusMaskList.length;bm++)
                 if((bonusMaskList[bm][i>>3]>>(i&7))&1) bonusPts++;
-            }else{
-              var passAll=true;
-              for(var mi=0;mi<checkBits.length;mi++){
-                if(!((checkBits[mi][i>>3]>>(i&7))&1)){
-                  passAll=false; break; }
-              }
-              if(!passAll) continue;
             }
             var liqVal=needLiq?liqArr[i]:null;
             if(cfg.twoEntry){
@@ -60846,6 +61524,7 @@ function runBacktestCore(opts){
             }
             list.splice(ins,0,cand);
             if(list.length>keepN) list.length=keepN;
+          }
           }
         }
         return finishWithCandidates(cands,cache.stocks.length,
@@ -65525,6 +66204,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+["2026.12.26-29","尋優加速：AI 研究／AI 優化單利複利四條路徑平行＋快取＋畫面降頻（King 2026-12-26 指定，先給 King 看、未推 GitHub）",
+    ["King 截圖問尋優速度能不能加快，指定四條路徑都改：重複計算只算一次、沒變的條件結果快取重用、尋優中畫面降低重畫頻率但進度與最佳即時更新、能平行就平行；數字、條件、挑最佳邏輯、固定條件全部不變。先找全部要改的地方算清、一次補齊，共八處，其他地方不動。一、背景計算改執行緒池：原本一個背景執行緒逐組排隊，改照電腦核心數開最多 4 個（手機上限 2 個避免記憶體爆掉），需要時才開、閒置 90 秒關掉多開的還記憶體；派工優先給已快取該組條件遮罩的執行緒。二、AI 優化單利／複利同回合候選平行：每回合已挑好的 3 組同時跑，跑完照原本順序套用（記憶、門檻、留版、回合紀錄與逐組跑相同），先跑完的目前高／藍線即時換、回測中顏色照原本順序判定不跟自己比，紫線只跟這一波第一組不跳來跳去；波次大小照原本成功組數上限，候選集合相同。三、AI 研究單利／複利單組新條件遮罩平行預建：條件組合逐組挑、挑法不變，缺的條件遮罩切段給多個背景執行緒同時建、合併後注入快取，位元與單一執行緒建的完全相同；預建失敗退回原本自己建，不擋回測。四、遮罩交集改位元掃描：先把有效格線與全部條件遮罩 AND 成通過位元、只掃通過的格子，掃描順序、符合檔數、排序取前幾名相同。五、重複計算只算一次：資料指紋每組重掃全市場改快取共用；紫線逐年淨值先在背景瘦身再傳，傳的點逐點相同。六、畫面降頻：參數優化以前每算完一年、每組候選整頁重畫，改只重畫尋優圖區、最多每 350 毫秒一次；進度文字即時更新，找到新最佳／目前高立刻重畫，超過門檻留版與回合結束仍整頁重畫。七、存檔批次：參數優化每組存檔改每波結束存一次，超過門檻留版立刻存，最佳不遺失。八、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-29。合成實跑驗證：四條路徑同一組合逐組跑與平行跑，淨值末端、交易筆數、淨值雜湊逐項一致（optSpeedSyntheticTest ok）；既有合成測試與上一版同結果。速度合成量測（1,200 檔合成全市場、月換股）：每組複利新遮罩約 0.4 秒、快取約 0.15 秒，單利新遮罩約 0.32 秒、快取約 0.06 秒；整頁重畫一次約 0.16 秒（測試機）。平行實際快多少看 King 電腦核心數：同回合 3 組平行，電腦多核心預估每回合時間少約五到六成，手機 2 個執行緒少約三到四成；AI 研究新條件遮罩分段建，預估該組少約三到四成，條件都已快取時主要靠畫面降頻與交集掃描。先給 King 看、未推 GitHub，King 真資料尚未驗證；第一次跑會多開背景執行緒各載入一次全市場資料，之後共用快取，跑越久越快。"]],
 ["2026.12.26-28","修 K 線圖不能左右平移：手機單指左右滑平移（King 2026-12-26 回報，先給 King 看、未推 GitHub）",
     ["King 回報 K 線圖不能左右平移。查明根源：個股抽屜 K 線的拖曳平移只接滑鼠，手機單指滑動只會移動十字查詢、不會平移；圖區又把觸摸全鎖住，上下也捲不動。先找全部要改的地方算清、一次補齊，共五處，其他地方不動。一、單指平移：手機／觸控筆單指左右滑超過一小段就平移 K 線看前後區間，滑鼠拖曳照舊；移動很小當點按，點一下固定查詢那一根照舊。二、上下滑捲動：圖區改上下滑照常捲動抽屜、左右滑平移，不再整塊鎖住。三、平移不中斷：平移重繪換掉圖元素或手指滑出圖外都照現有圖寬繼續算；雙指縮放放開一指後，剩下那指可直接接著平移。四、圖下說明與無障礙標籤改寫左右拖曳平移（手機單指左右滑）、上下滑捲動頁面。五、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-28。合成實跑驗證：手機單指左右滑視窗真的移動、點按仍查詢、雙指縮放照舊。先給 King 看、未推 GitHub，King 手機真資料尚未驗證；更新後開個股 K 線，單指左右滑就能看前後 K 線。"]],
 ["2026.12.26-27","修紅框已套用卻寫尚未套用：數字不同明說對帳不一致（King 2026-12-26 截圖回報，先給 King 看、未推 GitHub）",
