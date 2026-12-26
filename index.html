@@ -3057,7 +3057,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-32（King 回報跑更慢＋指定提前停止＋收盤判定＋查漏買：平行上限降到 2 個不擠記憶體，追不上最佳／多年零交易補不回提前停止不換最佳；全部進場收盤判定、盤中最高最低不算，確認K收盤大於關鍵K最高價照舊；回檔成立＋關鍵K收盤站上均線＋確認K成立就進候選，排名／持股滿／現金不足明說原因。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-32">2026.12.26-32</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.27-01（King 回報直接複利 +21.9% 套用後報告 +21.7% 差 0.2：查明報告漏算最後一個月已平倉獲利，修到尋優卡與報告同一組條件參數期間資金換股出場、套用後年化相等，四條套用路徑與舊卡再套用一起修。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.27-01">2026.12.27-01</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3091,7 +3091,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-32（King 回報跑更慢＋指定提前停止＋收盤判定＋查漏買：平行上限降到 2 個不擠記憶體，追不上最佳／多年零交易補不回提前停止不換最佳；全部進場收盤判定、盤中最高最低不算，確認K收盤大於關鍵K最高價照舊；回檔成立＋關鍵K收盤站上均線＋確認K成立就進候選，排名／持股滿／現金不足明說原因。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-32">2026.12.26-32</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.27-01（King 回報直接複利 +21.9% 套用後報告 +21.7% 差 0.2：查明報告漏算最後一個月已平倉獲利，修到尋優卡與報告同一組條件參數期間資金換股出場、套用後年化相等，四條套用路徑與舊卡再套用一起修。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.27-01">2026.12.27-01</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -6287,7 +6287,17 @@ function realizedEventsOf(st){
     var ev=[];
     Object.keys(agg.closedByKey).sort().forEach(function(k){
       var a=agg.closedByKey[k]||{};
-      ev.push({date:k+"-28",gain:a.gain||0,
+      /* 每月彙總只有月份、沒有逐筆賣出日：帶月份鍵，
+         期間判定照月份比（版次 2026.12.27-01，King
+         截圖直接複利卡 +21.9%、套用報告 +21.7% 根源）。
+         以前把每月事件假設成當月 28 日再照日期篩，
+         資料只到 12 月 23 日時，12 月已平倉損益整月
+         被當成期間外漏掉，報告年化比尋優卡低；尋優
+         照全部賣出損益加總、熱力圖也含 12 月，只有
+         報告大卡漏。照月份比：事件月份在期間月份
+         範圍內就計入，最後一個月不漏、第一個月不
+         誤列前期。 */
+      ev.push({date:k+"-28",month:k,gain:a.gain||0,
         count:a.count||0,missing:a.missing||0});
     });
     val={events:ev,capital:amountBasis(st).capital,source:"agg"};
@@ -6313,9 +6323,16 @@ function realizedMetricsOf(st,m){
   var base=realizedEventsOf(st);
   if(!base||!m) return null;
   var gain=0,prior=0,closed=0,missing=0;
+  var startMonth=(m.startDate||"").slice(0,7),
+    endMonth=(m.endDate||"").slice(0,7);
   base.events.forEach(function(e){
-    if(e.date<m.startDate){ if(e.gain!=null) prior+=e.gain; }
-    else if(e.date<=m.endDate){
+    /* 每月彙總事件照月份判定（見 realizedEventsOf）：
+       月份早於期間起月才算前期、晚於期間訖月才排除；
+       逐筆交易事件照實際賣出日判定，口徑不變。 */
+    var before=e.month?e.month<startMonth:e.date<m.startDate;
+    var after=e.month?e.month>endMonth:e.date>m.endDate;
+    if(before){ if(e.gain!=null) prior+=e.gain; }
+    else if(!after){
       if(e.gain!=null) gain+=e.gain;
       closed+=e.count||0; missing+=e.missing||0;
     }
@@ -8512,12 +8529,21 @@ function monthlyAggOfResult(result,params){
     var amts=monthlyTradeAmounts(tmp,
       computeMetrics(result.equity||[]));
     var closedByKey={}, closedCount=0;
-    amts.pairs.forEach(function(x){
-      if(!x.sellDate||!x.amountMonth) return;
-      var b=closedByKey[x.amountMonth]||
-        (closedByKey[x.amountMonth]={gain:0,count:0,missing:0});
+    /* 已平倉每月金額照引擎賣出紀錄的損益加總（版次
+       2026.12.27-01）：尋優卡年化是全部賣出損益合計
+       算的，報告每月彙總以前用配對重算損益（買價
+       四捨五入、固定股數重算），兩邊合計差一點點，
+       卡上與報告永遠差最後幾元、年化差在小數尾巴。
+       改照賣出月加總引擎損益，熱力圖、已平倉總收益、
+       報告大卡與尋優卡同一份加總；配對明細照舊顯示
+       每筆買賣配對，不受影響。 */
+    result.trades.forEach(function(t){
+      if(!t||t.side!=="sell"||!t.date) return;
+      var mk=String(t.date).slice(0,7);
+      var b=closedByKey[mk]||
+        (closedByKey[mk]={gain:0,count:0,missing:0});
       b.count++; closedCount++;
-      if(x.pnl!=null&&isFinite(x.pnl)) b.gain+=x.pnl;
+      if(t.pnl!=null&&isFinite(t.pnl)) b.gain+=t.pnl;
       else b.missing++;
     });
     Object.keys(closedByKey).forEach(function(k){
@@ -17523,7 +17549,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.26-32";
+var APP_VERSION="2026.12.27-01";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -20244,7 +20270,7 @@ function researchOf(st){
       if(c&&c.migratedPullback) delete c.migratedPullback;
       if(c&&c.migratedConfirmK) delete c.migratedConfirmK; });
   if(entryCondCount(st.research.conditions)>MAX_CONDITIONS)
-    st.research.conditions=capEntryConditions(st.research.conditions);
+    st.research.conditions=capEntryConditions(st.research.conditions,st.params);
   if(!Array.isArray(st.research.chat)) st.research.chat=[];
   var p=st.params, d=defaultParams();
   Object.keys(d).forEach(function(k){ if(p[k]==null) p[k]=d[k]; });
@@ -23569,6 +23595,7 @@ function loadUniverseForOptFresh(need,onProgress){
          數字會對不起來。摘要缺失才退回實際載入的股票。 */
       var calSymbol=pickCalendarSymbol(
         (ui.priceDb&&ui.priceDb.summaries)||{});
+      if(!calSymbol&&bySymbol["0050"]) calSymbol="0050";
       if(!calSymbol||!bySymbol[calSymbol]){
         var calPick=pickCalendarEntry(stocks.map(function(x){
           return {symbol:x.symbol,
@@ -24308,7 +24335,7 @@ function restoreAiOptKeep(st){
     return;
   }
   var r=researchOf(st);
-  var conds=capEntryConditions(cloneJSON(k.conditions));
+  var conds=capEntryConditions(cloneJSON(k.conditions),k.params);
   conds.forEach(function(c){ c.baseFixed=true; });
   r.conditions=conds;
   Object.assign(st.params,cloneJSON(k.params||{}));
@@ -27927,6 +27954,7 @@ function optWorkerBootstrap(){
         if(progress) progress("背景全市場 "+
           fmtNum(stocks.length)+" 檔載入完成，開始回測…");
         var calSymbol=pickCalendarSymbol(summaries||{});
+        if(!calSymbol&&bySymbol["0050"]) calSymbol="0050";
         if(!calSymbol||!bySymbol[calSymbol]){
           var calPick=pickCalendarEntry(stocks.map(function(x){
             return {symbol:x.symbol,
@@ -31127,7 +31155,7 @@ function monthlyAggSyntheticTest(){
     trades.push({date:fmt(buyMs),symbol:sym,name:sym,side:"buy",
       qty:1000,price:50,pnl:null,entryQty:1000});
     trades.push({date:fmt(sellMs),symbol:sym,name:sym,side:"sell",
-      qty:1000,price:51,pnl:1000,buyDate:fmt(buyMs),buyPrice:50,
+      qty:1000,price:51,pnl:710.145,buyDate:fmt(buyMs),buyPrice:50,
       entryQty:1000});
   }
   trades.sort(function(a,b){ return a.date<b.date?1:-1; });
@@ -31176,6 +31204,115 @@ function monthlyAggSyntheticTest(){
     aggClosedCount:agg?agg.closedCount:null}};
 }
 window.__wproMonthlyAggTest=monthlyAggSyntheticTest;
+/* 合成測試（King 2026-12-26 截圖：直接複利卡 +21.9%
+   已套用、報告重跑 +21.7% 差 0.2，版次 2026.12.27-01）：
+   資料只到 12 月 23 日、12 月有已平倉獲利時，報告
+   已實現年化必須含 12 月那筆、與尋優卡同一數字；
+   每月彙總照引擎賣出損益加總；四條套用路徑來源卡
+   套用後更新成報告數字；兩種進場條件上限照卡上
+   參數判。 */
+function applyReconSyntheticTest(){
+  var checks={};
+  var equity=[{date:"2015-01-01",value:1000000,bench:100},
+    {date:"2026-12-23",value:9000000,bench:400}];
+  var trades=[
+    {date:"2020-06-01",symbol:"2330",name:"台積電",side:"buy",
+      qty:1000,price:300,pnl:null,entryQty:1000},
+    {date:"2020-07-01",symbol:"2330",name:"台積電",side:"sell",
+      qty:1000,price:500,pnl:198000.55,buyDate:"2020-06-01",
+      buyPrice:300,entryQty:1000},
+    {date:"2026-12-01",symbol:"2317",name:"鴻海",side:"buy",
+      qty:1000,price:200,pnl:null,entryQty:1000},
+    {date:"2026-12-22",symbol:"2317",name:"鴻海",side:"sell",
+      qty:1000,price:365,pnl:163000.25,buyDate:"2026-12-01",
+      buyPrice:200,entryQty:1000}];
+  var params=Object.assign(defaultParams(),{
+    start:"2015-01-01",end:"",capital:1000000,
+    holdingsCount:5,rebalance:"daily",rebalanceLocked:true});
+  var result={trades:trades,holdings:[],equity:equity,
+    meta:{capital:1000000,periodStart:"2015-01-01",
+      periodEnd:"2026-12-23",tradesTotal:trades.length,
+      universeCount:2948,calendarSymbol:"2330"}};
+  var optM=applyRealizedFromTrades(computeMetrics(equity),
+    trades,1000000);
+  var agg=monthlyAggOfResult(result,params);
+  checks.aggDecIncluded=!!agg&&agg.closedByKey["2026-12"]&&
+    Math.abs(agg.closedByKey["2026-12"].gain-163000.25)<0.01&&
+    agg.closedCount===2;
+  var st={id:"apply-recon-test",name:"對帳測試",params:params,
+    research:{conditions:[{id:"revMom"}],chat:[]},
+    equity:equity,trades:trades,holdings:[],
+    backtestMeta:Object.assign({},result.meta,
+      {monthlyAgg:agg,tradesStored:trades.length})};
+  var repM=applyRealizedMetrics(st,computeMetrics(equity));
+  checks.reportEqualsCard=!!repM&&!!optM&&
+    Math.abs(repM.cagr-optM.cagr)<1e-9&&
+    Math.abs(repM.realizedGain-optM.realizedGain)<0.01;
+  /* 第一個月平倉不誤列前期：期間 1 月 29 日開始、
+     1 月賣出獲利照樣計入本期已實現 */
+  var eq2=[{date:"2015-01-29",value:1000000,bench:100},
+    {date:"2026-12-23",value:2000000,bench:400}];
+  var st2={id:"apply-recon-test2",name:"對帳測試2",
+    params:Object.assign({},params,{start:"2015-01-29"}),
+    research:{conditions:[{id:"revMom"}],chat:[]},
+    equity:eq2,trades:trades,holdings:[],
+    backtestMeta:Object.assign({},result.meta,
+      {periodStart:"2015-01-29",monthlyAgg:{v:2,
+        capital:1000000,tradesTotal:trades.length,
+        monthsList:["2015-01"],
+        closedByKey:{"2015-01":{gain:50000,count:1,
+          missing:0}}}})};
+  var rep2=applyRealizedMetrics(st2,computeMetrics(eq2));
+  checks.firstMonthIncluded=!!rep2&&
+    Math.abs(rep2.realizedGain-50000)<0.01&&
+    Math.abs(rep2.realized.denom-1000000)<0.01;
+  /* 四條套用路徑來源卡更新成報告數字 */
+  var row={conditions:[{id:"revMom"}],
+    metrics:{cagr:0.219,sharpe:1,maxDD:-0.2}};
+  var res={rows:[row]};
+  updateAppliedSourceCard(st,{sourceMetrics:{cagr:0.219},
+    applyMeta:{kind:"ai-row",idx:0,resultsRef:res}});
+  checks.aiRowCardUpdated=Math.abs(row.metrics.cagr-
+    repM.cagr)<1e-9;
+  st.aiOptKeep={conditions:[{id:"revMom"}],
+    metrics:{cagr:0.219,sharpe:1,maxDD:-0.2}};
+  updateAppliedSourceCard(st,{sourceMetrics:{cagr:0.219},
+    applyMeta:{kind:"ai-keep"}});
+  checks.keepCardUpdated=Math.abs(st.aiOptKeep.metrics.cagr-
+    repM.cagr)<1e-9&&st.aiOptKeep.dataStamp===optDbStamp();
+  st.aiOptRunHigh={conditions:[{id:"revMom"}],
+    metrics:{cagr:0.219,sharpe:1,maxDD:-0.2}};
+  updateAppliedSourceCard(st,{sourceMetrics:{cagr:0.219},
+    applyMeta:{kind:"ai-runhigh"}});
+  checks.runHighCardUpdated=
+    Math.abs(st.aiOptRunHigh.metrics.cagr-repM.cagr)<1e-9;
+  var ver={conditions:[{id:"revMom"}],
+    metrics:{cagr:0.219,sharpe:1,maxDD:-0.2}};
+  updateAppliedSourceCard(st,{sourceMetrics:{cagr:0.219},
+    versionRef:ver});
+  checks.versionCardUpdated=Math.abs(ver.metrics.cagr-
+    repM.cagr)<1e-9&&!!ver.metaLite&&
+    ver.metaLite.periodEnd==="2026-12-23";
+  /* 兩種進場上限照卡上參數：加分 9 張只留 8 張，
+     出場全部保留 */
+  var bonusIds=["revMom","cbExpand","trustBuy","breakout",
+    "momentum","near52","volRatio","maBull","rsiStrong"];
+  var conds9=bonusIds.map(function(id){ return {id:id}; })
+    .concat([{id:"exNetCap"},{id:"exTrailing"}]);
+  var capped=capEntryConditions(cloneJSON(conds9),
+    Object.assign({},params,{entryMode:"twoBonus"}));
+  checks.twoEntryCap=capped.filter(function(c){
+      return !isExitCondId(c.id); }).length===8&&
+    capped.filter(function(c){
+      return isExitCondId(c.id); }).length===2;
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]; });
+  return {ok:ok,checks:checks,
+    cardCagr:optM?optM.cagr:null,
+    reportCagr:repM?repM.cagr:null,
+    reportGain:repM?repM.realizedGain:null};
+}
+window.__wproApplyReconTest=applyReconSyntheticTest;
 /* 合成測試（King 2026-12-24 版次 -14：現金檢查與交易
    明細口徑一致）：重現截圖矛盾——等權重實際買進小額
    股數、現金檢查通過，明細卻照整張 1,000 股重算成
@@ -31624,7 +31761,7 @@ function fullTradesSyntheticTest(){
     trades.push({date:fmt(buyMs),symbol:sym,name:sym,side:"buy",
       qty:1000,price:50,pnl:null,entryQty:1000});
     trades.push({date:fmt(sellMs),symbol:sym,name:sym,side:"sell",
-      qty:1000,price:51,pnl:1000,buyDate:fmt(buyMs),buyPrice:50,
+      qty:1000,price:51,pnl:710.145,buyDate:fmt(buyMs),buyPrice:50,
       entryQty:1000});
   }
   trades.sort(function(a,b){ return a.date<b.date?1:-1; });
@@ -40086,19 +40223,24 @@ function applyAutoOptBestInner(mode){
     target=newStrategy(uniqueStrategyName(session.strategyName+" 最佳版"));
     target.params=Object.assign({},bestParams,
       {yearlyMode:orig.params.yearlyMode});
-    target.research={conditions:cloneCondList(session.best.conditions),
+    target.research={conditions:capEntryConditions(
+        cloneCondList(session.best.conditions),bestParams),
       chat:[],goal:JSON.parse(JSON.stringify(goalOf(orig)))};
     target.source="AI 自動優化最佳版（"+session.best.label+
       "）另存自「"+orig.name+"」";
     state.strategies.push(target);
   }else{
     target=orig;
-    researchOf(target).conditions=cloneCondList(session.best.conditions);
+    researchOf(target).conditions=capEntryConditions(
+      cloneCondList(session.best.conditions),bestParams);
     target.params=Object.assign({},bestParams,
       {yearlyMode:rebBeforeBest.yearlyMode});
     preserveActualOnApply(target,rebBeforeBest);
   }
-  enforceRebalanceLock(target.params,rebBeforeBest);
+  /* 換股照卡上（版次 2026.12.27-01，與其他套用路徑
+     同一口徑）：以前套用後再拿套用前鎖定改掉卡上
+     換股方式，報告重跑不是最佳版那一組、年化對不上。
+     鎖定只管尋優進行中 AI 不可跳掉，按下套用照卡上。 */
   goalOf(target).rebalance=target.params.rebalance;
   target.code=generatedCode(target);
   target.updatedAt=Date.now();
@@ -50495,11 +50637,17 @@ function bindResearch(st){
           label:"編號 "+(idx+1)+"・"+row.group+"・"+row.name,
           group:row.group,name:row.name};
       }
-      if(entryCondCount(entry.conditions)>MAX_CONDITIONS)
+      if(entryCondCountMode(entry.conditions,entry.params)>
+          MAX_CONDITIONS)
         toast("進場條件超過 "+MAX_CONDITIONS+" 個，只保留前 "+
           MAX_CONDITIONS+" 個進場條件套用（停損停利全部保留）");
       applyVersionOneClick({strategyId:st.id,
-        conditions:capEntryConditions(entry.conditions),
+        /* 照卡上參數判個數（版次 2026.12.27-01）：
+           兩種進場模式主要進場算 2 個、加分共用上限，
+           不帶參數會用舊口徑截條件，套用的不是卡上
+           那一組 */
+        conditions:capEntryConditions(entry.conditions,
+          entry.params),
         params:entry.params,fullParams:!!entry.fullParams,
         sourceMetrics:entry.metrics,sourceMeta:entry.metaLite,
         sourceSplitDate:entry.sourceSplitDate||null,
@@ -50523,7 +50671,8 @@ function bindResearch(st){
             toast("這一組已不在目前工作階段，請重跑尋優後再帶回");
             return;
           }
-          var conds2=capEntryConditions(cloneJSON(row2.conditions));
+          var conds2=capEntryConditions(cloneJSON(row2.conditions),
+            row2.effectiveParams||row2.params||{});
           conds2.forEach(function(c){ c.baseFixed=true; });
           r.conditions=conds2;
           Object.assign(st.params,cloneJSON(
@@ -50560,7 +50709,8 @@ function bindResearch(st){
          這一組全部標固定基礎，你再加的條件按優化時也一起固定，
          AI 只能再組合其他條件、不可拿掉這些。照登記內容
          帶回，不靠編號去目前結果找（同套用對帳查修）。 */
-      var conds=capEntryConditions(cloneJSON(row.conditions));
+      var conds=capEntryConditions(cloneJSON(row.conditions),
+        row.effectiveParams||row.params||{});
       conds.forEach(function(c){ c.baseFixed=true; });
       r.conditions=conds;
       Object.assign(st.params,cloneJSON(
@@ -62474,6 +62624,9 @@ function versionApplyBtnHTML(strategyId,version,label,source,text,clsName,opts){
     sourceMetrics:version.metrics?cloneJSON(version.metrics):null,
     sourceMeta:version.metaLite?cloneJSON(version.metaLite):null,
     sourceSplitDate:srcSplitDate,sourceSplit:srcSplitDate,
+    /* 來源版本物件參照：套用重跑完成後卡上數字更新
+       成報告數字（版次 2026.12.27-01） */
+    versionRef:version,
     label:label||"",source:source||"",applyKey:key};
   var srcSt=null;
   state.strategies.forEach(function(x){ if(x.id===strategyId) srcSt=x; });
@@ -62650,6 +62803,63 @@ function applyReconText(st,entry){
     "不同（資料更新／條件未納入／期間不同），不要把"+
     "兩個數字當同一口徑比。"};
 }
+/* 套用重跑完成後，來源卡數字更新成報告重跑數字
+   （版次 2026.12.27-01，四條套用路徑同一口徑）：
+   以前只有兩張複利卡會更新，候選列／KEEP／目前
+   最高／登記表版本套用後卡上還留尋優當下年化，
+   資料在尋優後更新過，卡上與報告就各寫一個 %、
+   再套用一次也對不上。對帳差異已先由 applyReconText
+   在研究對話明說，不藏；更新後卡上就是報告這一組
+   用目前資料真跑的數字。實際策略報告是短期間，
+   不覆蓋尋優長期間卡值。單利卡照單利平均更新，
+   不拿複利年化混比。 */
+function updateAppliedSourceCard(st,entry){
+  if(!st||st.isActual||!entry||!entry.sourceMetrics) return;
+  var src=entry.sourceMetrics, meta=st.backtestMeta||{};
+  var newCagr=null, cm=null;
+  if(src.freshScore){
+    var ymR=meta.yearlyMillion;
+    newCagr=freshScoreOfYearly(ymR);
+    if(newCagr==null||!isFinite(newCagr)) return;
+  }else{
+    cm=applyRealizedMetrics(st,computeMetrics(st.equity));
+    if(!cm||cm.cagr==null||!isFinite(cm.cagr)) return;
+    newCagr=cm.cagr;
+  }
+  var metaLite={periodStart:meta.periodStart||null,
+    periodEnd:meta.periodEnd||null,
+    universeCount:meta.universeCount||null,
+    calendarSymbol:meta.calendarSymbol||null,
+    tradesTotal:meta.tradesTotal||0,
+    used:(meta.used||[]).slice(),
+    skipped:(meta.skipped||[]).slice(),
+    dataStamp:optDbStamp(),
+    dataLast:(ui.priceDb&&ui.priceDb.last)||null};
+  function upd(obj){
+    if(!obj||!obj.metrics) return;
+    obj.metrics.cagr=newCagr;
+    if(cm){
+      obj.metrics.sharpe=cm.sharpe;
+      obj.metrics.maxDD=cm.maxDD;
+      if(cm.benchCagr!=null) obj.metrics.benchCagr=cm.benchCagr;
+      if(cm.total!=null) obj.metrics.total=cm.total;
+      obj.metrics.startDate=cm.startDate;
+      obj.metrics.endDate=cm.endDate;
+    }
+    obj.metaLite=cloneJSON(metaLite);
+    obj.dataLast=metaLite.dataLast;
+    obj.dataStamp=metaLite.dataStamp;
+    if(meta.tradesTotal!=null) obj.tradesTotal=meta.tradesTotal;
+    if(meta.avgHoldDays!=null) obj.avgHoldDays=meta.avgHoldDays;
+  }
+  var meta2=entry.applyMeta||{};
+  if(meta2.kind==="ai-row"&&meta2.resultsRef&&
+      meta2.resultsRef.rows&&meta2.idx!=null)
+    upd(meta2.resultsRef.rows[meta2.idx]);
+  else if(meta2.kind==="ai-keep") upd(st.aiOptKeep);
+  else if(meta2.kind==="ai-runhigh") upd(st.aiOptRunHigh);
+  if(entry.versionRef) upd(entry.versionRef);
+}
 function applyVersionOneClick(entry){
   try{ applyVersionOneClickInner(entry); }
   catch(e){
@@ -62699,43 +62909,50 @@ function applyVersionOneClickInner(entry){
   if(entry.fullParams)
     st.params=Object.assign({},entryParams,
       {yearlyMode:rebBefore.yearlyMode});
+  else if(entryParams.capital>0&&entryParams.holdingsCount>0&&
+      entryParams.rebalance&&("start" in entryParams))
+    /* 舊卡（版次 2026.12.27-01）：改版前存的 KEEP／
+       目前最高／登記表最佳版沒標 fullParams，但存的
+       本來就是整組候選參數（資金／持股／換股／期間
+       都在）。以前照合併套用，卡上沒存到的欄位被
+       現在條件格殘留值補上（進場模式、主要進場參數、
+       排序、出場模型），舊卡再套用一次報告跑的不是
+       卡上那一組、年化對不上。整組候選參數照整組
+       換上，缺的欄位用預設值、不拿現在條件格的值；
+       只有欄位不齊的局部參數才照舊合併。 */
+    st.params=Object.assign(defaultParams(),entryParams,
+      {yearlyMode:rebBefore.yearlyMode});
   else Object.assign(st.params,entryParams);
   /* 實際策略尋優用長期間跑，套用只換條件與參數，實際
      開始日／結束日／資金保留，報告照實際開始日重跑，
      不被尋優長期間蓋成 2015 年開始。 */
   preserveActualOnApply(st,rebBefore);
-  /* 一鍵套用舊版／AI 版不可跳掉已鎖定的換股方式（獨立條件）；
-     自己試一版明選的換股方式才改並鎖定。例外：AI 優化
-     「依單利最佳跑複利」卡的換股方式來自報告套用組、
-     AI 沒有改它，卡上年化是照那個換股方式跑的，套用
-     照卡上跑，不可被條件格鎖定改掉，否則報告重跑的
-     不是卡上那一組，% 對不起來（King 2026-12-26 截圖
-     卡上 +14.0%、報告 +11.8%）。 */
+  /* 換股方式照卡上套用（版次 2026.12.27-01，四條
+     套用路徑同一口徑）：尋優候選列、KEEP、目前
+     跑出最高、登記表版本，卡上年化都是照卡上登記
+     的換股方式跑的；套用時若被現在條件格的鎖定
+     改掉，報告重跑就不是卡上那一組、年化永遠對
+     不上（King 2026-12-26 截圖卡上 +14.0%、報告
+     +11.8% 就是這條，先前只給兩張複利卡例外，
+     其他路徑還會被改）。鎖定換股的定版不變：尋優
+     進行中 AI 不可跳掉鎖定的換股方式；按下套用是
+     使用者選定這一組，換股照卡上、鎖定狀態照卡上
+     登記，套用後條件格與報告同一種換股。 */
   var isAutoOptCompound=!!(entry.source&&
     entry.source.indexOf("依單利最佳跑複利一鍵套用")===0);
-  /* 條件組合複利卡同一口徑（King 2026-12-26 截圖
-     卡上 +15.0%、報告 +14.3%）：上一版換股照卡上
-     只給 AI 優化複利卡，這張卡套用仍被條件格鎖定
-     改掉換股方式，報告重跑不是卡上那一組。兩張
-     複利卡都照卡上換股方式套用。 */
   var isComboCompound=!!(entry.source&&
     entry.source.indexOf("依單利組合跑複利一鍵套用")===0);
-  var isCompoundCard=isAutoOptCompound||isComboCompound;
   var rebNote="";
   if(entry.explicitRebalance&&entry.params&&entry.params.rebalance){
     setRebalanceExplicit(st.params,entry.params.rebalance);
-  }else if(!isCompoundCard&&rebalanceLockedOf(rebBefore)&&
-     entry.params&&entry.params.rebalance&&
+  }else if(entry.params&&entry.params.rebalance&&
      entry.params.rebalance!==rebBefore.rebalance){
-    enforceRebalanceLock(st.params,rebBefore);
-    rebNote="換股方式已鎖定為「"+freqSwap(rebBefore.rebalance)+
-      "」（獨立條件），這一版原本的「"+freqSwap(entry.params.rebalance)+
-      "」沒有套用，重新回測用鎖定的換股方式。";
-  }else if(isCompoundCard&&entry.params&&
-     entry.params.rebalance&&
-     entry.params.rebalance!==rebBefore.rebalance){
+    st.params.rebalance=entry.params.rebalance;
+    if(entry.params.rebalanceLocked!=null)
+      st.params.rebalanceLocked=!!entry.params.rebalanceLocked;
     rebNote="換股方式照卡上的「"+freqSwap(entry.params.rebalance)+
-      "」套用，卡上年化是照這個換股方式跑的，報告重跑"+
+      "」套用（套用前條件格是「"+freqSwap(rebBefore.rebalance)+
+      "」），卡上年化是照卡上換股方式跑的，報告重跑"+
       "用同一種，% 才對得起來。";
   }
   goalOf(st).rebalance=st.params.rebalance;
@@ -62806,6 +63023,9 @@ function applyVersionOneClickInner(entry){
           cc.at=new Date().toISOString();
         }
       }
+      /* 候選列／KEEP／目前最高／登記表版本來源卡
+         同步更新成報告重跑數字（版次 2026.12.27-01） */
+      updateAppliedSourceCard(st,entry);
       if(ui.applyStatus){
         ui.applyStatus.phase="done";
         if(recon) ui.applyStatus.msg=recon.text;
@@ -67049,6 +67269,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+["2026.12.27-01","修直接複利 +21.9% 套用後報告變 +21.7%：報告漏算最後一個月已平倉獲利，修到卡上與報告年化相等（King 2026-12-26 截圖回報，先給 King 看、未推 GitHub）",
+    ["King 截圖：紅框直接複利 +21.9% 已套用，報告重跑 +21.7%，差 0.2 個百分點，說跑出來不能套用。查明根源：不是尋優算錯，是報告少算。每月彙總進報告年化時，以前把每個月的已平倉獲利假裝發生在該月 28 日再跟淨值起訖日比，資料只到 12 月 23 日，12 月整月已平倉獲利就被當成期間外丟掉，報告年化被低估；尋優卡照全部賣出損益加總有算到 12 月，熱力圖也有算到，只有報告大卡漏掉。期間第一個月同理可能被誤列前期。先找全部要改的地方算清、一次補齊，共十五處，其他地方不動。一、每月彙總事件帶月份標記。二、報告已實現改照月份比起訖，最後一個月與第一個月都正確計入。三、每月彙總改照引擎賣出損益加總，不再照配對平均買價重算，熱力圖、已平倉合計、報告大卡、尋優卡同一總額。四、舊卡沒有完整參數標記但參數是完整候選組時，照卡上整組換上，不再混入目前條件格殘留值。五、套用換股方式一律照卡上，條件格鎖定不同換股不再改掉卡上那組，研究對話明說照卡上換股套用；鎖定只管尋優進行中 AI 不可跳掉。六、AI 優化最佳版套用同樣照卡上換股、條件上限照卡上參數判。七、候選列套用條件上限照卡上參數判，兩種進場主要進場算 2 個。八、策略讀入條件上限照策略參數判。九、回到 KEEP 條件上限照 KEEP 參數判。十、帶回條件格兩處條件上限照該組參數判。十一、套用重跑完成後來源卡數字更新成報告重跑數字，候選列、KEEP、目前最高、登記表版本四條路徑同一口徑，資料更新過再套用舊卡，卡上就等於報告，不再各寫一個 %；對帳差異先在研究對話明說不藏，實際策略短期間不覆蓋尋優長期間卡值，單利卡照單利平均更新不混比。十二、登記表套用登記來源版本，套用後可更新卡上數字。十三、日曆股票摘要缺失時尋優主執行緒與背景執行緒都先用 0050，與報告同一挑法。十四、新增合成測試：資料到 12 月 23 日含 12 月平倉獲利時報告年化等於卡上年化、第一個月不誤列前期、四條路徑來源卡更新、兩種進場上限；每月彙總兩個舊合成測試損益改含成本淨額與引擎一致。十五、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.27-01。合成實跑驗證：截圖同型條件（兩種主要進場、營收月增、CB 擴廠、投信買超、關鍵K確認K出場、單筆最多賠、移動停利、持股 5 檔、逐日訊號、整張、100 萬）300 檔合成資料到 2026-12-23，快路徑與報告路徑交易完全一致，修前報告少算 12 月獲利、修後報告年化與尋優卡年化完全相等；四條套用路徑實跑舊卡、換股不同、再套用一次，報告年化都等於卡上、來源卡同步更新。先給 King 看、未推 GitHub，King 真資料尚未驗證；更新後把那張 +21.9% 卡再套用一次，報告應變成 +21.9% 並與卡上相等。"]],
 ["2026.12.26-32","修跑更慢＋提前停止＋全部進場收盤判定＋查漏買：回檔成立＋關鍵K收盤站上均線＋確認K收盤大於關鍵K最高價就進候選，沒買明說原因（King 2026-12-26 回報＋定版，先給 King 看、未推 GitHub）",
     ["King 回報怎麼跑更慢了，補充加速規則：前面報酬率已經很差、後面不用跑了，前面都沒有符合條件、後面也不用跑了；又定版全部進場條件收盤價判定、盤中最高最低不算，關鍵K一定是收盤價站上均線，確認K照舊看確認K收盤價大於關鍵K最高價，出場停損停利盤中觸發照舊不要改；再發現很多前面有回檔、關鍵K站上均線、確認K也超過關鍵K高點卻沒有買，要求嚴守回檔成立＋關鍵K收盤站上均線＋確認K收盤過關鍵K高點就進候選買進、不可漏，排名持股現金擋下明說原因。查明變慢根源：-29 平行開到 4 個背景執行緒，每個都各載一份全市場資料（2,948 檔逐日價格）各建一份遮罩快取，記憶體互相擠反而更慢；AI 研究預建遮罩還會為了分段新開執行緒各載一份資料，載入成本比省下的多；AI 優化複利候選根本沒帶追不上門檻，提前停沒啟動、每組跑完整段。查明漏買根源：回檔跌幅以前綁在收盤跌破回檔均線那一段，強勢股從最高收盤價跌夠了、收盤還在回檔均線上方就找不到回檔段；趨勢中只看確認日，關鍵K當天趨勢成立、確認日剛好翻掉就漏；逐日遞補名單只留持股檔數 2 倍，前面已持有／太貴／剛出場時後面有空位也買不到；確認K成立但持股滿或現金不足就直接作廢，窗口內隔日有空位也不再買。先找全部要改的地方算清、一次補齊，共十九處，其他地方不動。一、平行上限電腦 2 個、手機 1 個，平行還在、記憶體少一半以上。二、預建遮罩只有已熱機執行緒夠 2 個才分段，沒熱機讓正式回測自己建進快取，不重複載資料。三、單利提前停止：已算完整年度加上剩下每年都賺 +100%，平均最高也追不上目前最佳／門檻就停，後面年份不跑。四、複利提前停止：已跑滿 1 年、剩至少 1 年，剩餘期間每年翻倍也追不上門檻期末淨值就停，不必等落後 0050 一半。五、前面完整年度全零買進／複利零買進，照同上界補不回就停，原因寫零交易。六、AI 研究單利候選帶目前最佳、複利照有效門檻，提前停止標無效、不換最佳、不進快取。七、AI 優化同波候選帶這一波開始時合格最佳／門檻快照，單利複利都帶（複利以前漏帶這次補上），違反門檻的組不當目標不誤殺。八、背景執行緒同步帶目標、判定函式與新遞補／沒買原因函式，主執行緒與背景同一口徑。九、圖例三處（AI 研究、AI 優化單利、AI 優化複利）紫線寫提前停止原因、平均／年化標提前停止、不紅底不藍底。十、學習值封頂在上界下方，試過記錄不重跑。十一、回檔跌幅與連跌改看關鍵K前 60 個交易日最高收盤到之後最低收盤，不要求收盤一定要跌破回檔均線才算回檔；跌破均線天數／跌到均線下幅度照舊看均線下那段，舊段之後收盤已回到段前高點就不拿舊段湊新訊號。兩種主要進場與舊回檔檢查／突破均線確認K／關鍵K進場同一修法。十二、趨勢中收盤判定：直接進場看進場日，等確認K時關鍵K當天或確認日成立都算，不因確認日剛好翻掉漏買；兩種主要進場與舊趨勢中卡同一修法。十三、全部進場條件收盤判定寫清：站上均線／EMA、突破均線、關鍵K、趨勢中、回檔檢查、兩種主要進場、確認K、突破高點、接近高點、股價強勢、均線／EMA多頭排列，白話規則、條件說明、參數標籤、回測定義、進場理由同步寫收盤價與盤中最高最低不算；關鍵K最高價門檻照舊，確認K收盤價大於關鍵K最高價才進場；出場停損停利盤中觸發照舊不改。十四、逐日遞補候選池由持股檔數 2 倍加深到 4 倍加 20 名，前面已持有／太貴現金不足／當日剛出場／時損暫停時，後面買得起就遞補。十五、確認K成立但持股已滿、現金不足或當日剛出場擋下不直接作廢，窗口內隔日收盤仍大於訊號K最高價就再試買。十六、沒買原因明說：排名在後面、持股已滿、現金不足、確認K等待占空位、確認K窗口內沒確認、當日剛出場不買回、時損／最長持有等訊號重置，報告假設列出候選日次與最近例子，逐年單利彙總同一口徑。十七、舊遮罩／評估快取失效：主要進場、回檔檢查、突破均線確認K、關鍵K、趨勢中簽章與遮罩鍵加新記號，舊漏買結果不沿用，更新後重跑報告與尋優才算新規則。十八、合成實跑驗證：單利追不上停、追得上照跑完、零交易停、複利需年化超過 +100% 停、追得上不停、最佳不變、圖例寫原因、平行上限不超過 2 個；回檔沒跌破回檔均線也會買、盤中站上收盤跌回不買且隔日收盤站上關鍵K再確認會買、趨勢關鍵K當天成立確認日翻掉會買、前面太貴後面遞補會買、確認K被現金擋下隔日再買、沒買原因明說、快慢路徑交易一致、出場照舊。十九、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-32。先給 King 看、未推 GitHub，King 真資料尚未驗證；更新後重跑報告與尋優，舊報告／舊尋優數字是舊漏買口徑、不可當新規則結果。"]],
 ["2026.12.26-31","修尋優圖例字被擋住：右欄加寬裝下最長標籤（King 2026-12-26 截圖回報，先給 King 看、未推 GitHub）",
