@@ -3029,7 +3029,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-03（新增突破均線進場：前面下跌、第一根站上均線才買，天數預設 20 填數字固定空白交 AI；附加四條打勾才看，勾了沒填交 AI、勾了填數字固定。熱門範本區加上升趨勢與回檔再突破兩個範本一按帶入條件格。含 -02 修紅框卡一鍵套用。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-03">2026.12.26-03</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-04（修 AI 優化沒抓到報告條件：優化改依報告套用中的條件組跑、頁面列出依據、舊卡標明舊結果。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-04">2026.12.26-04</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3063,7 +3063,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-03（新增突破均線進場：前面下跌、第一根站上均線才買，天數預設 20 填數字固定空白交 AI；附加四條打勾才看，勾了沒填交 AI、勾了填數字固定。熱門範本區加上升趨勢與回檔再突破兩個範本一按帶入條件格。含 -02 修紅框卡一鍵套用。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-03">2026.12.26-03</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-04（修 AI 優化沒抓到報告條件：優化改依報告套用中的條件組跑、頁面列出依據、舊卡標明舊結果。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-04">2026.12.26-04</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -4212,15 +4212,84 @@ function recordAiOptFreshBest(st,row){
    第一顆「單利優化」以單利平均挑出的最佳參數另外留住，
    與條件組合的單利最佳、複利 KEEP 分開不混比；第二顆
    「依單利最佳跑複利」照這一組參數真跑複利。 */
+/* AI 優化依據（King 2026-12-26 定版：以報告那組為準）：
+   AI 優化頁「單利優化／依單利最佳跑複利」只依報告套用中
+   的條件組（appliedSnapshot，套用回測當下登記的條件與
+   參數）跑，不抓條件格還沒套用的那組。以前抓條件格，
+   報告是突破均線跌到均線下≥10%、條件格改成≥3%加附加
+   勾選與 8% 停損、優化卡又是更舊的一組，三處對不起來
+   還看不出依據。沒有報告套用組就擋下明說，先套用出
+   報告再優化，不拿條件格冒充報告那組。舊單利最佳／
+   舊複利卡若不是依目前報告那組跑的，標明舊結果、
+   不當目前依據的單利最佳使用。 */
+function reportBasisOf(st){
+  var snap=st&&st.appliedSnapshot;
+  if(!snap||!Array.isArray(snap.conditions)||
+     !snap.conditions.length) return null;
+  var conds=cloneCondList(snap.conditions);
+  var params=cloneJSON(snap.params||{});
+  var text=appliedCondsText(conds,params);
+  return {conditions:conds,params:params,key:text,text:text};
+}
+function condIdSetText(conds){
+  return (conds||[]).map(function(c){ return c.id; })
+    .sort().join(",");
+}
+/* 這一組紀錄是不是依目前報告那組跑的：新紀錄帶 basisKey
+   直接比；舊紀錄沒帶，條件與參數文字要與報告套用組
+   完全相同才算目前結果——同條件但門檻不同（例如報告
+   跌到均線下≥10%、舊結果≥3%）無法確認是依報告那組
+   跑的，一律標舊結果、不當複利來源（King 2026-12-26
+   以報告那組為準）。沒帶參數的舊呼叫退回比條件組。 */
+function basisStaleOf(st,conds,basisKey,params){
+  var basis=reportBasisOf(st);
+  if(!basis) return true;
+  if(basisKey) return basisKey!==basis.key;
+  if(params) return appliedCondsText(conds,params)!==
+    basis.text;
+  return condIdSetText(conds)!==
+    condIdSetText(basis.conditions);
+}
+function autoOptBasisHTML(st){
+  var basis=reportBasisOf(st);
+  var draft=researchOf(st).conditions;
+  var draftText=appliedCondsText(draft,st.params);
+  var box='style="background:#fff;border:1px solid #b9d2f5;'+
+    'border-radius:12px;padding:12px 14px;font-size:14px;'+
+    'line-height:1.75;margin:0 0 14px;text-align:left"';
+  if(!basis)
+    return '<div role="alert" '+box+'><b>這次優化依據：'+
+      '報告套用中的條件組</b>（以報告那組為準）。目前報告'+
+      '還沒有套用的條件組，按「單利優化」會擋下明說、不會'+
+      '拿條件格還沒套用的那組來跑。先到「AI 研究」選好'+
+      '條件、按套用回測出報告，再回來優化。<br>條件格'+
+      '目前（還沒套用）：'+esc(draftText)+'。</div>';
+  var draftDiff=draftText!==basis.text;
+  return '<div '+box+'><b>這次優化依據：報告套用中的'+
+    '條件組</b>（以報告那組為準，不是條件格還沒套用的'+
+    '那組）<br>條件：'+esc(basis.text)+'。<br>'+
+    esc(fixedBlankSummaryText(basis.conditions,
+      basis.params))+
+    (draftDiff
+      ?'<br><b>條件格目前是另一組，還沒套用，不會拿來'+
+       '優化：</b>'+esc(draftText)+'。要改優化依據，先把'+
+       '條件格那組套用到報告（套用回測），再回來按'+
+       '「單利優化」。'
+      :'<br>條件格與報告套用組相同。')+'</div>';
+}
 function autoOptFreshBestOf(st){
   var k=st&&st.autoOptFreshBest;
   if(!(k&&Array.isArray(k.conditions)&&k.conditions.length&&
     k.freshAvg!=null&&isFinite(k.freshAvg))) return null;
   if(freshGateViolation({worstYearRet:k.worstYearRet,
       maxDD:k.maxDD},goalOf(st))) return null;
+  /* 不是依目前報告那組跑的舊單利最佳不留用：不可當
+     「依單利最佳跑複利」的來源冒充目前報告的優化結果 */
+  if(basisStaleOf(st,k.conditions,k.basisKey,k.params))
+    return null;
   return k;
 }
-function recordAutoOptFreshBest(st,version){
+function recordAutoOptFreshBest(st,version,basisKey){
   if(!st||!version||!version.metrics||
      version.metrics.cagr==null||
      !isFinite(version.metrics.cagr)) return null;
@@ -4241,6 +4310,7 @@ function recordAutoOptFreshBest(st,version){
     avgHoldDays:version.avgHoldDays!=null
       ?version.avgHoldDays:null,
     label:version.label||"單利優化最佳",
+    basisKey:basisKey||null,
     dataLast:(ui.priceDb&&ui.priceDb.last)||null,
     dataStamp:optDbStamp(),at:Date.now()};
   try{ save(); }catch(e){}
@@ -16688,7 +16758,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.26-03";
+var APP_VERSION="2026.12.26-04";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -18126,16 +18196,15 @@ function aiHTML(st){
   var loop=ui.autoOptLoop, session=loop.session, goal=goalOf(st);
   var busy=loop.running||(ui.aiOpt.running||ui.aiOpt.autoGoal)||ui.btRunning||
     ui.fixedSignal.running;
-  var conds=researchOf(st).conditions;
   var roundsOpts=[10,30,50,100,300];
   if(roundsOpts.indexOf(loop.rounds||10)<0) roundsOpts.push(loop.rounds);
   var hero='<section class="opt-hero" aria-label="讓 AI 自動優化">'+
     '<div class="opt-hero-head"><h2>讓 AI 自動優化</h2>'+
     '<button type="button" class="opt-intro-toggle" id="optIntroToggle" aria-expanded="'+(!!ui.optIntroOpen)+'">'+(ui.optIntroOpen?"收摺說明 ▾":"展開說明 ▸")+'</button></div>'+
+    autoOptBasisHTML(st)+
     (ui.optIntroOpen?
-    '<p class="opt-lead"><b>這一頁跑的是條件下的參數排列組合</b>（不是條件組合優化）：AI 連續做 '+(loop.rounds||10)+' 回合，條件整組固定不增不減，先按第一顆<b>「單利優化」</b>：AI 用<b>貝氏＋遺傳混合引擎</b>挑參數組合逐回合只跑逐年單利（每年起始本金重來）、以完整年度單利平均挑最佳，<b>不跑複利、圖上只有單利曲線、複利曲線先隱藏</b>；確定參數後再按第二顆<b>「依單利最佳跑複利」</b>，才照單利最佳參數真跑複利看年化，不套用、不改報告。貝氏推測記住過去每組參數的單利平均好壞、遺傳演化把單利好的組合交叉變異，另留少量隨機探索；你輸入固定的參數不改，持股／出場／換股維持原本設定。每次按都配對沒試過的新參數組合，以上次最佳單利平均為門檻，高於它才留下成為新最佳。最佳版鎖定後跑驗證期對照，進行中上方即時走勢圖會跟著更新。尋優計算在背景執行，切到其他分頁或切 App 照原本速度跑；手機鎖屏後系統仍可能暫停、無法保證鎖屏全速，保持螢幕亮（可關）可避免鎖屏暫停。進度已保存不遺失；關掉頁面或重新整理就停止，再按接續沒試過的組合；可隨時按停止。條件組合優化（原條件固定、和其他條件組合優化）在「AI 研究」上方那一區；研究對話按「以這組為固定基礎，直接做 AI 優化」連的是那邊，就在 AI 研究原地開始，不會跳來這一頁。</p>'+
-    '<p class="opt-sub">目前策略「'+esc(st.name)+'」'+
-    (conds.length?'，條件：'+esc(conds.map(function(c){return condLabel(c,p);}).join("、"))+'。'+esc(fixedBlankSummaryText(conds,p)):'，條件格目前是空的；若已在研究方向寫了條件，先到「AI 研究」研究目標按「儲存研究目標」解析填入，或選條件（例如「突破高點」）再開始。')+'</p>'
+    '<p class="opt-lead"><b>這一頁依報告套用中的條件組跑參數排列組合</b>（以報告那組為準，不是條件格還沒套用的那組；也不是條件組合優化）：AI 連續做 '+(loop.rounds||10)+' 回合，條件整組固定不增不減，先按第一顆<b>「單利優化」</b>：AI 用<b>貝氏＋遺傳混合引擎</b>挑參數組合逐回合只跑逐年單利（每年起始本金重來）、以完整年度單利平均挑最佳，<b>不跑複利、圖上只有單利曲線、複利曲線先隱藏</b>；確定參數後再按第二顆<b>「依單利最佳跑複利」</b>，才照單利最佳參數真跑複利看年化，不套用、不改報告。貝氏推測記住過去每組參數的單利平均好壞、遺傳演化把單利好的組合交叉變異，另留少量隨機探索；你輸入固定的參數不改，持股／出場／換股維持原本設定。每次按都配對沒試過的新參數組合，以上次最佳單利平均為門檻，高於它才留下成為新最佳。最佳版鎖定後跑驗證期對照，進行中上方即時走勢圖會跟著更新。尋優計算在背景執行，切到其他分頁或切 App 照原本速度跑；手機鎖屏後系統仍可能暫停、無法保證鎖屏全速，保持螢幕亮（可關）可避免鎖屏暫停。進度已保存不遺失；關掉頁面或重新整理就停止，再按接續沒試過的組合；可隨時按停止。條件組合優化（原條件固定、和其他條件組合優化）在「AI 研究」上方那一區；研究對話按「以這組為固定基礎，直接做 AI 優化」連的是那邊，就在 AI 研究原地開始，不會跳來這一頁。</p>'+
+    '<p class="opt-sub">目前策略「'+esc(st.name)+'」，優化依據就是上方列的報告套用組；條件格改了還沒套用，不會影響這一頁，要改依據先套用到報告。</p>'
     :"")+
     '<div class="opt-instruct-label">每回合交代 AI（選填・研究目標）</div>'+
     '<div class="opt-instruct">'+
@@ -18184,7 +18253,7 @@ function aiHTML(st){
     '<div class="opt-branch" style="margin-top:4px"><button type="button" class="opt-link" id="optRulesToggle" aria-expanded="'+(!!ui.optRulesOpen)+'">執行規則 '+(ui.optRulesOpen?"▾":"▸")+'</button>'+
     (ui.optRulesOpen
       ?'<div class="opt-rules-body"><ul>'+
-        '<li>條件整組固定：自動優化不增減條件，只用貝氏＋遺傳混合引擎挑條件下的參數組合（可同時換多個參數）；你輸入固定的參數不改，持股／出場／換股維持原本設定。套用最佳版後整組條件與參數寫回策略；要改條件本身，自己在「AI 研究」條件格調整（那邊的「條件組合優化」才是條件組合優化）。</li>'+
+        '<li>條件整組固定、以報告那組為準：自動優化只依報告套用中的條件組跑，不抓條件格還沒套用的那組；不增減條件，只用貝氏＋遺傳混合引擎挑條件下的參數組合（可同時換多個參數）；報告那組裡你輸入固定的參數不改，持股／出場／換股維持報告套用組的設定。套用最佳版後整組條件與參數寫回策略；要改優化依據，先在「AI 研究」條件格調整並套用到報告，再回來優化（那邊的「條件組合優化」才是照條件格做條件組合優化）。不是依目前報告那組跑的舊單利最佳／舊複利卡會標明舊結果，不當目前依據使用。</li>'+
         '<li>「每回合交代 AI」寫的條件會真的加進回測：留空由 AI 自己挑方向，寫了先解析成硬條件（欄位下方即時預覽，確認有套上再按開始），原版基準與每一組候選都先套上、AI 不可拿掉或改掉，套用最佳版寫入進階參數。例如「單筆最多賠8%」＝停損 8%＋含成本淨賠上限 8%（盤中觸發出場，跳空跌停開盤除外）、「停利15%」「移動停利20%」「持股20檔」「每週換股」「最多持有180天」「跌破季線出場」「突破30日」「營收年增&gt;20%」「加營收年增」「不要量比區間」；「回撤不能超過30%」「勝率至少50%」是留版門檻，過不了的候選單利平均再高也不留；「單利平均至少20%」沒達到會明說未達標。解析不出來的句子會明說沒解析、不假裝有套。</li>'+
         '<li>接著以目前策略為原版真回測當基準，再連續跑 '+(loop.rounds||10)+' 回合（可選 10／30／50／100／300 回合）。條件整組固定不增不減，AI 只挑每個條件底下的參數（天數、月數、門檻等空白參數）組合：本機引擎是貝氏＋遺傳混合（貝氏依過去每組單利平均分成好／差兩群推測哪些檔位像好組合，遺傳把好組合交叉、變異到相鄰檔位，少量隨機探索；歷史不足 6 組先探索與變異累積，之後每 8 組約貝氏 4、遺傳 3、探索 1）；選 Gemini 且有金鑰時由 Gemini 提案參數組合、結果一樣記進歷史，每回合 '+(loop.branchTop||3)+' 組（上方「調整」可改組數）。績效由本機引擎真跑，不由 Gemini 編。</li>'+
         '<li>試過的參數組合與單利平均會記住（單利分數與複利年化分開保存、不混用）（跟著策略存檔保存，上限 600 組），是貝氏推測與遺傳族群的依據；每次按單利優化都配對沒試過的新參數組合，不會每次都一樣，回合紀錄標明來源（貝氏推測／遺傳演化／隨機探索／Gemini 提案）；每一回合都以上次最佳版為基礎，單利平均高於目前最佳才留下成為新最佳並存為下次基礎，沒高於就捨棄並明說。綜合評分（夏普／最大回撤／平均持有）只作參考顯示。</li>'+
@@ -27458,6 +27527,8 @@ function singleFirstSyntheticTest(){
   /* 一鍵套用（版次 -18）：登記快照照卡上條件參數 */
   var stT={id:"synthetic-single-first",name:"合成",
     params:{capital:1000000},
+    appliedSnapshot:{conditions:[{id:"breakout"}],
+      params:{capital:1000000}},
     research:{conditions:[{id:"breakout"}],chat:[]}};
   var btn=versionApplyBtnHTML(stT.id,
     {conditions:[{id:"breakout"},{id:"revYoy"}],
@@ -27481,6 +27552,7 @@ function singleFirstSyntheticTest(){
       params:{capital:1000000,holdingsCount:13},
       metrics:{cagr:0.293,freshScore:true},
       label:"單利最佳合成"}};
+  ui.autoOptLoop.session.basisKey=reportBasisOf(stT).key;
   var src=autoOptCompoundSource(stT);
   ui.autoOptLoop.session=oldSession;
   checks.compoundSourceIsFreshBest=!!src&&
@@ -32568,6 +32640,9 @@ function compoundCardApplySyntheticTest(){
     periodEnd:"2026-12-23",at:Date.now()};
   st.aiOptCompoundCheck=cloneJSON(card);
   st.autoOptCompoundCheck=cloneJSON(card);
+  /* AI 優化複利卡依報告那組跑才不是舊結果（2026-12-26） */
+  st.appliedSnapshot={conditions:cloneJSON(conds),
+    params:cloneJSON(params)};
   state.strategies.push(st);
   var oldQ=ui.aiOpt.compoundQueued,
       oldR=ui.aiOpt.compoundRunning,
@@ -32624,6 +32699,125 @@ function compoundCardApplySyntheticTest(){
 }
 window.__wproCompoundCardApplyTest=
   compoundCardApplySyntheticTest;
+
+/* 合成測試（King 2026-12-26 截圖：報告是突破均線那組、
+   條件格改了還沒套用、AI 優化卡又是舊條件組，King 定版
+   以報告那組為準）：重現三處對不起來型態驗證——優化
+   起點抓報告套用組不抓條件格、頁面列出依據並明說條件
+   格那組不會拿來跑、舊複利卡標明舊結果、舊單利最佳
+   不當複利來源、新最佳依報告組登記不被舊高分擋住、
+   沒有報告套用組擋下明說不拿條件格冒充。 */
+function reportBasisSyntheticTest(){
+  var checks={};
+  var params=Object.assign({},defaultParams(),
+    {holdingsCount:9});
+  var snapParams=Object.assign({},defaultParams(),
+    {holdingsCount:5,rebalance:"daily",
+     rebalanceLocked:true});
+  var st={id:"report-basis-test",name:"報告依據測試",
+    params:params,
+    research:{conditions:[{id:"breakout"},{id:"revYoy"}],
+      chat:[]},
+    appliedSnapshot:{conditions:[{id:"breakout"}],
+      params:snapParams}};
+  var basis=reportBasisOf(st);
+  checks.basisIsReportGroup=!!basis&&
+    basis.conditions.length===1&&
+    basis.conditions[0].id==="breakout"&&
+    basis.params.holdingsCount===5;
+  var basisHtml=autoOptBasisHTML(st);
+  checks.basisListed=basisHtml.indexOf(
+      "這次優化依據：報告套用中的條件組")>=0&&
+    basisHtml.indexOf("條件格目前是另一組")>=0&&
+    basisHtml.indexOf("不會拿來優化")>=0;
+  st.autoOptCompoundCheck={conditions:[{id:"maAbove"},
+      {id:"revYoy"}],params:params,freshAvg:0.259,
+    label:"第32回合・舊條件組",compoundCagr:0.20,
+    sharpe:1.33,maxDD:-0.167,benchCagr:0.147,
+    avgHoldDays:6,tradesTotal:1355,at:Date.now()};
+  state.strategies.push(st);
+  var oldSession=ui.autoOptLoop.session,
+      oldNote=ui.autoOptLoop.note,
+      oldPriceDb=ui.priceDb,
+      oldRunning=ui.autoOptLoop.running,
+      oldCompoundRunning=ui.autoOptLoop.compoundRunning,
+      oldCompoundQueued=ui.autoOptLoop.compoundQueued;
+  ui.autoOptLoop.compoundRunning=false;
+  ui.autoOptLoop.compoundQueued=false;
+  var cardHtml="";
+  try{ cardHtml=autoOptCompoundCheckHTML(st); }catch(e){}
+  checks.oldCardMarked=cardHtml.indexOf("這是舊結果")>=0&&
+    cardHtml.indexOf("年化報酬（舊結果）")>=0&&
+    cardHtml.indexOf("一鍵套用這一組舊結果並回測")>=0;
+  st.autoOptFreshBest={conditions:[{id:"maAbove"}],
+    params:params,freshAvg:0.259,sharpe:1.33,
+    maxDD:-0.167,worstYearRet:0,avgHoldDays:6,
+    label:"舊單利最佳",at:Date.now()};
+  ui.autoOptLoop.session=null;
+  checks.oldFreshBestNotUsed=
+    autoOptFreshBestOf(st)===null&&
+    autoOptCompoundSource(st)===null;
+  /* 同條件、參數不同（報告突破20日、舊結果突破30日）
+     無法確認依報告那組跑，一樣標舊結果不留用 */
+  st.autoOptFreshBest={conditions:[{id:"breakout"}],
+    params:Object.assign({},snapParams,{breakoutDays:30}),
+    freshAvg:0.30,sharpe:1.4,maxDD:-0.15,
+    worstYearRet:0,avgHoldDays:6,
+    label:"同條件不同參數舊最佳",at:Date.now()};
+  checks.sameCondDiffParamsStale=
+    basisStaleOf(st,[{id:"breakout"}],null,
+      st.autoOptFreshBest.params)===true&&
+    autoOptFreshBestOf(st)===null&&
+    autoOptCompoundSource(st)===null;
+  var rec=recordAutoOptFreshBest(st,
+    {conditions:[{id:"breakout"}],params:snapParams,
+     metrics:{cagr:0.10,sharpe:1,maxDD:-0.10,
+       worstYearRet:0},avgHoldDays:10,
+     label:"依報告組單利最佳"},basis.key);
+  checks.newBestRecordedDespiteOldHigher=!!rec&&
+    rec.freshAvg===0.10&&rec.basisKey===basis.key&&
+    !!autoOptFreshBestOf(st);
+  ui.priceDb={count:0};
+  ui.autoOptLoop.running=false;
+  return runAutoOptLoop(st,10,{instruction:"",
+    model:"local",branchTop:3}).then(function(){
+    var session=ui.autoOptLoop.session;
+    checks.runStartsFromReportGroup=!!session&&
+      session.strategyId===st.id&&
+      session.baseConds.length===1&&
+      session.baseConds[0].id==="breakout"&&
+      session.basisKey===basis.key&&
+      /尚未匯入股價資料庫/.test(session.error||"");
+    var st2={id:"report-basis-none",name:"無報告組測試",
+      params:Object.assign({},defaultParams()),
+      research:{conditions:[{id:"breakout"}],chat:[]}};
+    ui.autoOptLoop.session=null;
+    ui.autoOptLoop.note="";
+    return runAutoOptLoop(st2,10,{instruction:"",
+      model:"local",branchTop:3}).then(function(){
+      checks.noReportGroupBlocked=
+        ui.autoOptLoop.session===null&&
+        /報告還沒有套用的條件組/.test(
+          ui.autoOptLoop.note||"")&&
+        /不拿條件格/.test(ui.autoOptLoop.note||"");
+    });
+  }).then(function(){
+    ui.autoOptLoop.session=oldSession;
+    ui.autoOptLoop.note=oldNote;
+    ui.autoOptLoop.running=oldRunning;
+    ui.autoOptLoop.compoundRunning=oldCompoundRunning;
+    ui.autoOptLoop.compoundQueued=oldCompoundQueued;
+    ui.priceDb=oldPriceDb;
+    state.strategies=state.strategies.filter(function(x){
+      return x!==st; });
+    renderContent();
+    var ok=Object.keys(checks).every(function(k){
+      return checks[k]===true; });
+    return {ok:ok,checks:checks,evidence:{
+      basisText:basis?basis.text:null}};
+  });
+}
+window.__wproReportBasisTest=reportBasisSyntheticTest;
 
 function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var cfg=btConfig(st,{conditions:conditions,params:params});
@@ -33816,8 +34010,25 @@ function runAutoOptLoop(st,rounds,opts){
     loop.unparsedConfirmText="";
   /* 固定基礎流程（King 定版）：選完不用先套用，直接把該組
      條件與參數帶進來當原版基準；策略本身不被覆蓋，優化完
-     由 King 自己選套用最佳版才寫入。 */
-  var baseParamsIn=opts.baseParams||null;
+     由 King 自己選套用最佳版才寫入。
+     沒有指定固定基礎時（King 2026-12-26 定版）：AI 優化
+     以報告那組為準，基準條件與參數都抓報告套用組
+     （appliedSnapshot），不抓條件格還沒套用的那組；
+     報告還沒有套用組就擋下明說，不拿條件格冒充。 */
+  var reportBasis=opts.baseConditions?null:reportBasisOf(st);
+  if(!opts.baseConditions&&!reportBasis){
+    loop.note="沒有開始：AI 優化以報告套用中的條件組為準，"+
+      "目前報告還沒有套用的條件組，所以不拿條件格還沒套用"+
+      "的那組來跑。先到「AI 研究」選好條件、按套用回測出"+
+      "報告，再回來按「單利優化」；條件格目前是："+
+      appliedCondsText(researchOf(st).conditions,st.params)+"。";
+    toast("沒有開始：報告還沒有套用的條件組，先套用出報告再優化",5200);
+    renderContent();
+    scrollOptLiveIntoView();
+    return Promise.resolve();
+  }
+  var baseParamsIn=opts.baseParams||
+    (reportBasis?reportBasis.params:null);
   if(opts.onlyDirection==="換股頻率"&&
      rebalanceLockedOf(baseParamsIn||st.params)){
     toast("換股方式已鎖定為「"+freqSwap((baseParamsIn||st.params).rebalance)+
@@ -33839,7 +34050,11 @@ function runAutoOptLoop(st,rounds,opts){
   if(restrictions.mode){ goal.autoOptMode=restrictions.mode; goal.scoring=restrictions.mode; }
   var origConds=opts.baseConditions
     ?cloneCondList(opts.baseConditions)
-    :cloneCondList(researchOf(st).conditions);
+    :cloneCondList(reportBasis.conditions);
+  if(reportBasis) restrictions.notes.push(
+    "這次優化依據是報告套用中的條件組（以報告那組為準）："+
+    reportBasis.text+"。條件格還沒套用的那組不會拿來跑，"+
+    "要改依據先套用到報告再回來優化");
   /* 交代欄加減條件真的進基準：加的條件每一組候選都含、
      拿掉的條件尋優不再用；條件數字寫進條件值。 */
   if(restrictions.removeConds&&restrictions.removeConds.length)
@@ -33968,8 +34183,10 @@ function runAutoOptLoop(st,rounds,opts){
     constraintChanged:constraintChanged,
     runNo:null,prevBestCagr:null,bestFromMemory:false,
     triedBefore:bucket.tried.length,
-    baseConds:opts.baseFixedFlow?cloneCondList(origConds):null,
-    baseParams:opts.baseFixedFlow?Object.assign({},origParams):null,
+    baseConds:cloneCondList(origConds),
+    baseParams:Object.assign({},origParams),
+    basisKey:reportBasis?reportBasis.key:null,
+    basisText:reportBasis?reportBasis.text:null,
     restrictions:restrictions,
     geminiActive:model==="gemini"&&!!getGeminiKey(),
     geminiFallback:model==="gemini"&&!getGeminiKey()?"尚未填金鑰":"",
@@ -34031,8 +34248,8 @@ function runAutoOptLoop(st,rounds,opts){
     return autoOptBlocked("單利優化沒有開始："+splitErr);
   }
   if(!origConds.length){
-    session.error="目前條件格是空的，無法真跑自動優化。若已在研究方向寫了條件，先到「AI 研究」研究目標按「儲存研究目標」解析填入，或選條件（例如「突破高點」）再按開始。";
-    return autoOptBlocked("單利優化沒有開始：目前條件格是空的，先選條件再按");
+    session.error="報告套用組的條件是空的（或交代欄把條件全拿掉了），無法真跑自動優化。先到「AI 研究」選條件、套用回測出報告，再回來按開始。";
+    return autoOptBlocked("單利優化沒有開始：報告套用組沒有條件，先套用出報告再按");
   }
   if(!ui.priceDb||!ui.priceDb.count){
     session.error="尚未匯入股價資料庫，自動優化無法真跑，不會假裝有結果。先匯入股價資料庫（fetch_finmind_price_v1.js 下載後匯入 wpro_股價資料庫_XX.json）再開始。";
@@ -34256,7 +34473,7 @@ function runAutoOptLoop(st,rounds,opts){
           yearlyMillion:base.yearlyMillion||null,
           status:"done",
           label:"原版"},{t:"p",v:baseGenomeV});
-        recordAutoOptFreshBest(st,session.original);
+        recordAutoOptFreshBest(st,session.original,session.basisKey);
         if(prevBest&&(baseGateV||
             prevBestCagr>base.metrics.cagr+1e-9)){
           session.best={conditions:prevBest.conditions,
@@ -34750,7 +34967,7 @@ function runAutoOptLoop(st,rounds,opts){
                     if(session.runHighCagr==null||
                        res.metrics.cagr>session.runHighCagr)
                       session.runHighCagr=res.metrics.cagr;
-                    recordAutoOptFreshBest(st,session.runBest);
+                    recordAutoOptFreshBest(st,session.runBest,session.basisKey);
                   }
                   /* 單利最佳留住（版次 -20）：超過紅框單利
                      門檻立刻換單利最佳並更新門檻，不寫複利
@@ -34790,7 +35007,7 @@ function runAutoOptLoop(st,rounds,opts){
                       session.thresholdLabel="這次最佳版";
                       session.keptCount++;
                       sub.keptNow=true;
-                      recordAutoOptFreshBest(st,session.best);
+                      recordAutoOptFreshBest(st,session.best,session.basisKey);
                     }
                   }
                   renderContent();
@@ -35048,19 +35265,26 @@ function autoOptCompoundSource(st){
   /* 違反門檻的原版不冒充單利最佳（版次 2026.12.25-14）：
      候選全被擋下時 runBest 停在原版，它自己也不合格就
      不拿它跑複利假裝是最佳，沒有合格組回 null 明說 */
+  /* 以報告那組為準（King 2026-12-26）：不是依目前報告
+     套用組跑出的舊單利最佳，不當複利來源冒充 */
   if(session&&session.strategyId===st.id&&session.runBest&&
      session.runBest.metrics&&
      session.runBest.metrics.cagr!=null&&
+     !basisStaleOf(st,session.runBest.conditions,
+       session.basisKey,session.runBest.effectiveParams||
+       session.runBest.params)&&
      !freshGateViolation(session.runBest.metrics,
        session.goal||goalOf(st)))
     return {conditions:cloneJSON(session.runBest.conditions),
       params:cloneJSON(session.runBest.effectiveParams||
         session.runBest.params||{}),
       freshAvg:session.runBest.metrics.cagr,
+      basisKey:session.basisKey||null,
       label:session.runBest.label||"單利優化最佳"};
   var fb=autoOptFreshBestOf(st);
   if(fb) return {conditions:cloneJSON(fb.conditions),
     params:cloneJSON(fb.params||{}),freshAvg:fb.freshAvg,
+    basisKey:fb.basisKey||null,
     label:fb.label||"單利優化最佳"};
   return null;
 }
@@ -35088,7 +35312,13 @@ function runAutoOptCompoundCheck(st){
   loop.compoundQueued=false;
   var src=autoOptCompoundSource(st);
   if(!src){
-    loop.note="還沒有合格的單利優化結果：先按第一顆「單利優化」跑出單利最佳參數，再按「依單利最佳跑複利」看那一組的複利年化。若剛跑完但候選全被你輸入的最差年／回撤門檻擋下、原版也不合格，就沒有單利最佳可跑複利，不拿原版冒充；先放寬門檻（最差年下限填負數或空白不限制）再跑單利。";
+    var staleBest=st.autoOptFreshBest&&
+      basisStaleOf(st,st.autoOptFreshBest.conditions,
+        st.autoOptFreshBest.basisKey,
+        st.autoOptFreshBest.params);
+    loop.note=(staleBest
+      ?"還沒有依目前報告那組跑出的單利最佳：留著的那組單利最佳是舊結果（不是依目前報告套用條件跑的），不拿它跑複利冒充。先按第一顆「單利優化」依報告那組跑出單利最佳，再按「依單利最佳跑複利」。"
+      :"還沒有合格的單利優化結果：先按第一顆「單利優化」依報告套用組跑出單利最佳參數，再按「依單利最佳跑複利」看那一組的複利年化。若剛跑完但候選全被你輸入的最差年／回撤門檻擋下、原版也不合格，就沒有單利最佳可跑複利，不拿原版冒充；先放寬門檻（最差年下限填負數或空白不限制）再跑單利。");
     renderContent();
     toast("先按「單利優化」跑出單利最佳，再跑複利");
     return Promise.resolve(); }
@@ -35118,6 +35348,7 @@ function runAutoOptCompoundCheck(st){
       st.autoOptCompoundCheck={
         conditions:src.conditions,params:params,
         freshAvg:src.freshAvg,label:src.label,
+        basisKey:src.basisKey||null,
         compoundCagr:r.metrics.cagr,sharpe:r.metrics.sharpe,
         maxDD:r.metrics.maxDD,benchCagr:r.metrics.benchCagr,
         avgHoldDays:r.avgHoldDays,
@@ -35199,8 +35430,26 @@ function autoOptCompoundCheckHTML(st){
     return "";
   var conds=(c.conditions||[]).map(function(x){
     return condLabel(x,c.params||{}); }).join("、");
+  /* 舊卡標明（King 2026-12-26）：不是依目前報告那組
+     跑的複利卡是舊結果，不可看起來像目前報告的優化 */
+  var basisNow=reportBasisOf(st);
+  var staleCard=basisStaleOf(st,c.conditions,c.basisKey,
+    c.params);
+  var staleHTML=staleCard
+    ?'<div role="alert" style="flex:1 1 100%;background:#fdf6e9;'+
+     'border:1px solid #f0d9a8;border-radius:12px;'+
+     'padding:12px 14px;color:#5c4a1f;font-size:14.5px;'+
+     'line-height:1.75"><b>⚠ 這是舊結果：</b>這一組不是依'+
+     '目前報告套用條件跑的，不要當成目前報告的優化結果。'+
+     (basisNow
+       ?'報告現在套用的是：'+esc(basisNow.text)+'。'
+       :'目前報告還沒有套用的條件組。')+
+     '要依報告那組跑，先按「單利優化」，跑完再按'+
+     '「依單利最佳跑複利」，新卡會換掉這一張。</div>'
+    :"";
   return '<div class="best-cagr-card" aria-label="依單利最佳跑複利結果" style="margin-top:10px">'+
-    '<div class="best-return-col"><div class="bc-label">依單利最佳跑複利・年化報酬</div>'+
+    staleHTML+
+    '<div class="best-return-col"><div class="bc-label">依單利最佳跑複利・年化報酬'+(staleCard?"（舊結果）":"")+'</div>'+
     '<div class="bc-num num '+cls(c.compoundCagr)+'">'+
     fmtPct(c.compoundCagr)+'</div>'+
     '<div class="bc-compare"><span>單利平均 '+
@@ -35234,7 +35483,8 @@ function autoOptCompoundCheckHTML(st){
       c.label||"單利優化最佳",
       "依單利最佳跑複利一鍵套用（複利年化 "+
         fmtPct(c.compoundCagr)+"）",
-      "一鍵套用這一組並回測","bc-apply")+'</div></div>';
+      staleCard?"一鍵套用這一組舊結果並回測（會換掉報告條件）"
+        :"一鍵套用這一組並回測","bc-apply")+'</div></div>';
 }
 function autoOptCompoundBtnHTML(busy){
   var loop=ui.autoOptLoop;
@@ -37214,10 +37464,11 @@ function autoOptCardsHTML(st){
   /* 單利字卡（版次 -20）：門檻與報告都用單利平均，
      複利 KEEP／報告複利年化不參與混比 */
   var appliedFresh=appliedFreshAvgOf(st);
-  var applied=appliedFresh!=null
+  var basisCard=reportBasisOf(st);
+  var applied=(appliedFresh!=null&&basisCard)
     ?{cagr:appliedFresh,
-      conditions:researchOf(st).conditions,
-      params:st.params,
+      conditions:basisCard.conditions,
+      params:basisCard.params,
       metrics:{cagr:appliedFresh,freshScore:true},
       avgHoldDays:null}:null;
   var keepNow=null;
@@ -37560,9 +37811,9 @@ function autoOptCardHTML(st){
   return '<section class="auto-opt-card auto-opt" aria-label="讓 AI 自動優化">'+
     '<div class="auto-opt-head"><div>'+
     '<div class="auto-opt-title">'+sparkle+'讓 AI 自動優化</div>'+
-    '<p class="auto-opt-desc"><b>這一區跑的是條件下的參數排列組合</b>（和上方條件組合優化是兩種）：AI 連續做 '+(loop.rounds||10)+' 回合，條件整組固定不增不減，'+(loop.model==="gemini"?"Gemini 每回合看前回合結果、提案條件下的參數組合":"本機貝氏＋遺傳混合引擎挑條件下的參數組合（貝氏依歷史單利平均好壞推測、遺傳把好組合交叉變異）")+'，先按第一顆「單利優化」只跑逐年單利、以單利平均挑最佳參數，複利曲線先隱藏、不跑也不畫；確定參數後再按第二顆「依單利最佳跑複利」才跑複利看年化。每次按都配對沒試過的新參數組合，單利平均高於上次最佳才留下成為新最佳；每一回合都跑整段驗證期，進行中即時走勢圖會跟著更新，明細在下方紀錄。隨時可以停止；尋優計算在背景執行，切分頁或切 App 照原本速度跑，鎖屏仍可能被系統暫停，保持螢幕亮（可關）可避免；進度不遺失，關掉頁面就停止；無金鑰或額度用完自動退回本機引擎並明說。交代文字與模型在「AI 優化」頁籤總覽設定，這裡也能直接開始；優化完按「一鍵套用最佳版並回測」直接代入跑回測跳報告。</p>'+
-    '<p class="auto-opt-desc"><b>參數規則：</b>空白不輸入的條件參數交給 AI 尋優；有輸入的是固定因子，AI 不可改變。'+
-    esc(fixedBlankSummaryText(researchOf(st).conditions,st.params))+'</p>'+
+    '<p class="auto-opt-desc"><b>這一區依報告套用中的條件組跑參數排列組合</b>（以報告那組為準，不是上方條件格還沒套用的那組；和上方條件組合優化是兩種）：AI 連續做 '+(loop.rounds||10)+' 回合，條件整組固定不增不減，'+(loop.model==="gemini"?"Gemini 每回合看前回合結果、提案條件下的參數組合":"本機貝氏＋遺傳混合引擎挑條件下的參數組合（貝氏依歷史單利平均好壞推測、遺傳把好組合交叉變異）")+'，先按第一顆「單利優化」只跑逐年單利、以單利平均挑最佳參數，複利曲線先隱藏、不跑也不畫；確定參數後再按第二顆「依單利最佳跑複利」才跑複利看年化。每次按都配對沒試過的新參數組合，單利平均高於上次最佳才留下成為新最佳；每一回合都跑整段驗證期，進行中即時走勢圖會跟著更新，明細在下方紀錄。隨時可以停止；尋優計算在背景執行，切分頁或切 App 照原本速度跑，鎖屏仍可能被系統暫停，保持螢幕亮（可關）可避免；進度不遺失，關掉頁面就停止；無金鑰或額度用完自動退回本機引擎並明說。交代文字與模型在「AI 優化」頁籤總覽設定，這裡也能直接開始；優化完按「一鍵套用最佳版並回測」直接代入跑回測跳報告。</p>'+
+    '<p class="auto-opt-desc"><b>參數規則：</b>空白不輸入的條件參數交給 AI 尋優；有輸入的是固定因子，AI 不可改變。</p>'+
+    autoOptBasisHTML(st)+
     '</div>'+
     (loop.running
       ?'<button type="button" class="auto-opt-start" id="startAutoOpt" aria-disabled="true">單利優化進行中…</button>'+
@@ -38063,7 +38314,9 @@ function optQueueSummary(){
    全部整合進樹，另加 AI 依策略生成的方向問句（Gemini，無金鑰
    用本機依條件生成），生成問句的研究按鈕一樣加入同一佇列。 */
 function localTreeQuestions(st){
-  var conds=researchOf(st).conditions, p=st.params;
+  var basisQ=reportBasisOf(st);
+  var conds=basisQ?basisQ.conditions:researchOf(st).conditions,
+    p=basisQ?basisQ.params:st.params;
   var ids=conds.map(function(c){return c.id;});
   function has(){ for(var i=0;i<arguments.length;i++)
     if(ids.indexOf(arguments[i])>=0) return true; return false; }
@@ -38542,8 +38795,10 @@ function optBestHTML(st){
   if(keepCard&&aiOptKeepFloor(st,session?session.split:null)!=null&&
      !(session&&fixedParamsMismatch(keepCard.params,
        session.fixedParams))){
+    var basisThr=reportBasisOf(st);
     var baseCondsThr=(session&&session.original)
-      ?session.original.conditions:researchOf(st).conditions;
+      ?session.original.conditions
+      :(basisThr?basisThr.conditions:[]);
     var baseIdsThr={};
     (baseCondsThr||[]).forEach(function(c){ baseIdsThr[c.id]=true; });
     if(keepCard.conditions.length===(baseCondsThr||[]).length&&
@@ -38587,7 +38842,20 @@ function optBestHTML(st){
           keepNowOpt.params||{})===
           ui._autoOptThrCondsText))
     ?aiOptKeepCardHTML(st):"";
-  return cardsHTML+keepCardHTML+
+  var staleSessionHTML=(session&&
+      session.strategyId===st.id&&session.original&&
+      basisStaleOf(st,session.original.conditions,
+        session.basisKey,session.original.params))
+    ?'<div role="alert" style="background:#fdf6e9;'+
+     'border:1px solid #f0d9a8;border-radius:12px;'+
+     'padding:12px 14px;color:#5c4a1f;font-size:14.5px;'+
+     'line-height:1.75;margin-bottom:14px"><b>⚠ 下方是舊'+
+     '結果：</b>那一輪優化不是依目前報告套用條件跑的，'+
+     '不要當成目前報告的優化結果。報告現在套用的是：'+
+     esc((reportBasisOf(st)||{}).text||"（還沒有套用組）")+
+     '。按「單利優化」會依報告那組重新跑。</div>'
+    :"";
+  return staleSessionHTML+cardsHTML+keepCardHTML+
     '<section class="fin-best-wrap" aria-label="目前最好">'+
     '<div class="fin-best-head"><h3>目前最好</h3>'+
     '<button type="button" class="opt-link" id="optViewAll">看全部 '+experiments+' 次實驗 ›</button></div>'+
@@ -38607,7 +38875,9 @@ function optBestHTML(st){
     '<span class="fin-threshold-note">跑出來的'+(freshBestCard?'單利平均':'年化')+'要<b>超過紅框</b>才換最佳版，沒超過就不換；'+(freshBestCard?'淡藍線是這次最佳，淡紫線高於淡藍線就換淡藍線，複利按第二顆才跑。':'藍線是這次最佳，紫線高於藍線就換藍線。')+'</span>'+
     (thrIsBest?""
       :'<span class="fin-small-nums">下方條件與參數是目前最佳版（套用組）這一組；藍線是這次尋優最高，兩者分開。</span>')+
-    bestVersionDetailHTML(best,researchOf(st).conditions,st.params)+
+    bestVersionDetailHTML(best,
+      (reportBasisOf(st)||{}).conditions||[],
+      (reportBasisOf(st)||{}).params||st.params)+
     (bestImproved&&!inUse
       ?'<div class="best-version-note">這一組尚未套用：報告與交易紀錄仍是先前結果（所以還看得到舊的單筆損益）；按下方「一鍵套用最佳版並回測」後，報告才會換成這一組，停損與單筆淨賠上限也照上方參數重跑。</div>'
       :(inUse?'<div class="best-version-note">這一組已套用，報告與交易紀錄就是照上方條件與參數回測的結果。</div>':""))+
@@ -39873,10 +40143,19 @@ function optDialogHTML(st){
 /* ---------- 問 AI（檢查的版本） ---------- */
 function optContextText(st){
   var session=ui.autoOptLoop.session;
-  var conds=researchOf(st).conditions;
+  var basisCtx=reportBasisOf(st);
+  var conds=basisCtx?basisCtx.conditions
+    :researchOf(st).conditions;
+  var pCtx=basisCtx?basisCtx.params:st.params;
   var lines=["策略：「"+st.name+"」",
-    "目前條件："+(conds.map(function(c){return condLabel(c,st.params);}).join("、")||"（無）"),
-    "目前參數：持股 "+st.params.holdingsCount+" 檔、"+freqSwap(st.params.rebalance)+"、"+exitModeLabel(st.params,conds)+"、突破天數 "+(st.params.breakoutDays||20)+" 日"];
+    (basisCtx?"報告套用條件（AI 優化依據，以報告那組為準）："
+      :"目前條件（報告還沒有套用組）：")+
+      (conds.map(function(c){return condLabel(c,pCtx);}).join("、")||"（無）"),
+    "目前參數：持股 "+pCtx.holdingsCount+" 檔、"+freqSwap(pCtx.rebalance)+"、"+exitModeLabel(pCtx,conds)+"、突破天數 "+(pCtx.breakoutDays||20)+" 日"];
+  if(basisCtx&&appliedCondsText(researchOf(st).conditions,
+       st.params)!==basisCtx.text)
+    lines.push("條件格目前是另一組還沒套用，不會拿來優化："+
+      appliedCondsText(researchOf(st).conditions,st.params));
   if(session&&session.original){
     lines.push("全部驗證期（整段期間，不分段）：選版用整段驗證期，下方原版／最佳版／回合數字全部是驗證期；"+
       "訊號只用當天以前資料、不偷看未來。同一段驗證期反覆挑版屬探索性。");
@@ -59489,6 +59768,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+  ["修 AI 優化沒抓到報告條件，以報告那組為準（版次 2026.12.26-04）","2026年12月26日",[
+    "King 截圖查明三處對不起來：報告套用的是突破均線進場（20日均線、跌到均線下≥10%）加均線出場（跌破5日均線），條件格改成跌到均線下≥3%加附加勾選與單筆最多賠8%還沒套用，AI 優化頁 +20.0% 卡又是更舊的條件組，頁面也沒列依據無法核對。根源：AI 優化頁「單利優化」以前抓條件格還沒套用的那組當起點，舊單利最佳與舊複利卡存下來後不跟報告條件對照，換了報告條件還照樣顯示。King 定版以報告那組為準。先找全部要改的地方算清、一次補齊：共 10 處。一、單利優化（含研究方向佇列）起點條件與參數改抓報告套用組（套用回測當下登記的條件與參數），條件格還沒套用的不會拿來跑；報告還沒有套用組就擋下明說、先套用出報告再優化，不拿條件格冒充。二、AI 優化頁上方常駐列出「這次優化依據：報告套用中的條件組」全部條件、固定／空白參數，條件格是另一組時明說還沒套用、不會拿來優化、要改依據先套用到報告；AI 研究「讓 AI 自動優化」區同一份依據清單，說明與執行規則文字同步。三、舊複利卡不是依目前報告那組跑的就標明「這是舊結果」、年化標舊結果、套用鈕寫明會換掉報告條件，並寫報告現在套用的是哪一組與重跑方法。四、舊單利最佳不是依目前報告那組跑的不當「依單利最佳跑複利」來源，擋下明說是舊結果；新單利最佳登記帶依據標記，不被舊高分擋住登記。五、尋優圖報告那條線與「目前最好」的條件文字改抓報告套用組，舊一輪工作階段不是依目前報告跑的在上方標明舊結果。六、研究方向問題與問 AI 的內容改依報告套用組生成，條件格另一組時明說。AI 研究「條件組合優化」照條件格跑不動。七、合成測試重現截圖型態實跑驗證：報告組與條件格不同時優化起點是報告組、依據清單列明、舊卡標舊結果、舊單利最佳不留用、新最佳照登記、沒有報告組擋下明說。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-04，先給 King 看、未推 GitHub，King 本機真資料待確認。"]],
   ["新增突破均線進場條件＋上升趨勢範本（版次 2026.12.26-03）","2026年12月26日",[
     "King 同意新增突破均線進場：前面下跌、後面第一根站上 20 日均線要買進；天數可以自己填，填數字固定、空白交給 AI 尋優。附加設定全部都要並改打勾定版：前面從高點跌至少 %、前面連續下跌至少天、回檔跌破均線至少天、回檔跌到均線下面至少 %，每一條前面加勾選框，沒勾就不看，勾了沒填數字交給 AI 尋優挑，勾了填了數字就是固定該數字、AI 不可改。另同意做上升趨勢範本與回檔再突破範本兩個範本加在熱門範本區。先找全部要改的地方算清、一次補齊。一、熱門／動能頁籤新增「突破均線進場」條件卡：昨天收盤在 N 日均線下面（或剛好等於）、今天收盤第一次站上 N 日均線，當天收盤買進；已站上好幾天不追，跌回均線下再站上才有新訊號；均線含當天收盤、用分割連續收盤算，逐日檢查訊號。二、天數預設 20 日，展開手動輸入參數填天數＝固定因子 AI 不可改，空白交給 AI 尋優挑天數（參數排列組合與條件組合都可調）。三、附加四條在手動輸入參數每一條前面打勾：『前面從高點跌至少 %』算法是突破前 60 個交易日的最高收盤價跌到昨天收盤至少填的 %；『前面連續下跌至少天』算法是突破前 60 個交易日裡曾連續下跌（收盤一天比一天低）至少填的天數；『回檔跌破均線至少天』算法是突破前連續收盤在均線下面（或等於）至少填的天數、昨天往前數；『回檔跌到均線下面至少 %』算法是這次回檔在均線下期間收盤最深跌到當天均線下面至少填的 %。沒勾不看，勾了沒填數字交 AI 尋優挑（灰字目前值是尋優起點），勾了填數字固定，AI 不可改勾選也不可自己加上沒勾的條；勾了立刻存，數字按套用參數。四、條件名稱只寫有勾的（例：突破均線進場（20日均線・前面從高點跌≥15%・回檔跌破均線≥5天）），回測定義、進場理由（第一根站上20日均線）、產生程式碼、固定條件說明、參數摘要都照同一算法白話寫清。五、AI 研究本機解析認得『突破20日均線進場，前面從高點跌至少15%，連續下跌至少5天，回檔跌破均線至少7天，跌到均線下面至少3%』，寫到哪條勾哪條、寫了數字固定、只寫條目沒寫數字勾了交 AI，不會誤認成突破高點或站上均線；Gemini 說明也寫明不可改勾選。六、改天數、勾選或附加數字不沿用舊回測結果（快取簽章與條件遮罩鍵加新參數，舊組合簽章不變、已試不重置）；匯出分享帶勾選與數字。七、熱門頁籤加熱門範本區「上升趨勢範本」（King 更正定義：上升趨勢一定要回檔破 MA、然後再次突破 MA 才進場，不是收盤站上均線就買）：一按把條件帶進條件格（均線多頭排列勾 5日>20日、20日>60日，天數 5／20／60，加突破均線進場 20 日均線、回檔跌破後第一根再次站上才買，附加勾回檔跌破均線至少天沒填數字交 AI 尋優挑回檔天數，加突破 20 日高點，加近 60 日漲幅前 50% 全市場排名並白話標明），只換進場條件、停損停利保留，範本只是帶入供 King 調整，不直接套用報告、不改持股，數字照範本固定、清空欄位交 AI。八、合成測試真跑引擎：100 元平盤後連跌到 50 元再漲站上 20 日均線，買在第一根站上那天、停利賣出後已站上多日不追買（站上均線會再買對照）、前面跌幅 30% 過 50% 擋、連跌 10 天過 60 天擋、回檔跌破 30 天過 250 天擋、跌到均線下 10% 過 30% 擋、勾了沒填數字照 AI 起點看、全沒勾參數殘留也不看、名稱／空白清單／解析一起驗；範本測試驗帶入四條件含突破均線回檔再突破、停損停利保留、報告持股不動。九、熱門範本區再加第二個「回檔再突破範本」與上升趨勢範本分開：有回檔（%／天數／跌破均線）然後又站上均線加成交量再買進，一按帶入突破均線進場 20 日（回檔後第一根再次站上）＋成交量放大（前 20 日均量 1.5 倍），回檔附加四條先勾好供 King 選要看哪一條（沒勾不看、有勾沒填交 AI、有勾填數字固定），一樣只帶進條件格、不套用報告不改持股；合成測試驗帶入兩條件、附加四條勾好交 AI、停損停利保留。含 -02 修單利最佳紅框卡一鍵套用。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-03，先給 King 看、未推 GitHub，King 本機真資料待確認。"]],
   ["修單利最佳紅框卡沒有一鍵套用回測（版次 2026.12.26-02）","2026年12月26日",[
