@@ -3052,7 +3052,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-23（King 指定：圖標題清乾淨，單利圖／複利圖分開寫、標題下說明收短；數字與算法不動。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-23">2026.12.26-23</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-24（King 手機截圖回報跑不了：實際策略尋優改用長期間直接跑、套用保留實際開始日與資金。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-24">2026.12.26-24</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3086,7 +3086,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-23（King 指定：圖標題清乾淨，單利圖／複利圖分開寫、標題下說明收短；數字與算法不動。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-23">2026.12.26-23</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-24（King 手機截圖回報跑不了：實際策略尋優改用長期間直接跑、套用保留實際開始日與資金。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-24">2026.12.26-24</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -17490,7 +17490,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.26-23";
+var APP_VERSION="2026.12.26-24";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -24469,6 +24469,14 @@ function runAiOptimization(st,direction,opts){
         var detail="這一趟已跑 "+goal.roundsDone+" 輪、"+
           triedCountText()+"，跑出年化 0 組"+
           aiOptNoBestText(res)+"。"+
+          "尋優期間 "+fmtFullDate(bp.start||"")+" 至 "+
+          (bp.end?fmtFullDate(bp.end):"資料最新日")+
+          "；這台股價資料庫 "+
+          fmtNum((ui.priceDb&&ui.priceDb.count)||0)+" 檔"+
+          ((ui.priceDb&&ui.priceDb.first&&ui.priceDb.last)
+            ?"，日期 "+fmtFullDate(intToDateStr(ui.priceDb.first))+
+             " 至 "+fmtFullDate(intToDateStr(ui.priceDb.last))
+            :"，日期範圍讀不到")+"。"+
           (baseRow2&&baseRow2.note
             ?"基準版診斷："+baseRow2.note:"");
         setOptBlockedShort(st,effInfo||{
@@ -24641,19 +24649,60 @@ function runAiOptimization(st,direction,opts){
    會跳過／無交易、算不出年化，跑了也不是有效尋優，不可
    讓 King 以為在有效尋優。開始前先擋下明說，引導切回
    原模擬策略用它的長期間尋優，或到研究目標改長期間。 */
-function optShortPeriodInfo(st,start,end){
-/* 版次 -37 查修「實際策略白跑 99 輪全跳過」：舊守門只看
-   研究目標期間，實際策略的研究目標起始日若還留著原模擬
-   策略的長期間（或結束日填未來日期），天數被灌大就放行，
-   實際有效期間只有建倉那幾天，每組都跳過／無交易。
-   改算有效期間：實際策略起始日以實際開始日
-   （params.start）為準取較晚者；結束日不可超過股價資料
-   最新日與今天，未來日期不算天數。 */
-var s=start?parseDate(start):null;
-if(st&&st.isActual&&st.params&&st.params.start){
-  var actualStart=parseDate(st.params.start);
-  if(actualStart&&(!s||actualStart>s)) s=actualStart;
+/* 手機跑不了查修（King 2026-12-26 截圖，版次 -24）：
+   實際策略「實際我的回測1」在手機按尋優，每組都被跳過、
+   原因寫回測期間太短需要 126 個交易日暖身。根源是開始
+   投資時研究目標起始日被改成實際開始日，尋優照那個短
+   期間跑；守門只擋 14 天內，超過 14 天、不到約 20 個
+   交易日持有期的期間就放行白跑一輪全跳過。修法：實際
+   策略尋優改用長期間（2015-01-01 起整段驗證期）直接在
+   這支跑，不用切回原模擬策略；實際開始日與資金只管
+   報告／持股，套用尋優結果時保留不被長期間蓋掉。 */
+function optPeriodForRun(st,start,end){
+  var out={start:start||"",end:end||"",actualLong:false};
+  if(!st||!st.isActual) return out;
+  var s=start?parseDate(start):null;
+  var dbLast=(ui.priceDb&&ui.priceDb.last)
+    ?parseDate(intToDateStr(ui.priceDb.last)):null;
+  var e=end?parseDate(end):(dbLast||new Date());
+  if(dbLast&&e>dbLast) e=dbLast;
+  var days=(s&&e)?Math.round((e-s)/86400000):null;
+  if(!s||days==null||days<365){
+    out.start="2015-01-01";
+    out.end=(end&&end>"2016-01-01")?end:"";
+    out.actualLong=true;
+  }
+  return out;
 }
+function optActualLongNote(st,period){
+  if(!period||!period.actualLong) return "";
+  return "這是實際策略，實際開始日"+
+    (st.params&&st.params.start
+      ?" "+fmtFullDate(st.params.start):"")+
+    "到現在太短、算不出有效年化，尋優改用長期間 "+
+    fmtFullDate(period.start)+" 起整段驗證期直接在這支跑，"+
+    "不用切回原模擬策略；實際開始日與資金不動，套用後"+
+    "報告照實際開始日重跑。";
+}
+function preserveActualOnApply(st,before){
+  if(!st||!st.isActual||!before) return;
+  st.params.start=before.start||"";
+  st.params.end=before.end||"";
+  if(before.capital>0) st.params.capital=before.capital;
+  st.params.yearlyMode="comp";
+  st.params.yearlyCapital=st.params.capital>0
+    ?Math.round(st.params.capital):1000000;
+}
+function optShortPeriodInfo(st,start,end){
+/* 守門照引擎實際要跑的期間算：先把實際策略短期間轉成
+   長期間再判斷，AI 研究與 AI 優化兩個入口傳入原本短
+   期間也不會被擋（King 手機截圖查修）；轉換後期間不到
+   35 天，暖身後持有期不到約 20 個交易日，每組都會被
+   跳過，開始前擋下明說，不白跑。結束日不可超過股價
+   資料最新日與今天，未來日期不算天數。 */
+var runPeriod=optPeriodForRun(st,start,end);
+start=runPeriod.start; end=runPeriod.end;
+var s=start?parseDate(start):null;
 var dbLast=(ui.priceDb&&ui.priceDb.last)
   ?parseDate(intToDateStr(ui.priceDb.last)):null;
 var e=end?parseDate(end):(dbLast||new Date());
@@ -24663,7 +24712,7 @@ today=new Date(today.getFullYear(),today.getMonth(),today.getDate());
 if(e>today) e=today;
 if(!s||!e) return null;
 var days=Math.round((e-s)/86400000);
-if(days>=14) return null;
+if(days>=35) return null;
 return {start:dateStr(s),end:dateStr(e),days:Math.max(days,0)};
 }
 function aiOptOriginStrategy(st){
@@ -25125,8 +25174,14 @@ function runAiOptimizationOnce(st,direction,opts){
      記憶格有 freshScore 後綴、複利沿用原複利記憶格，
      兩邊已試組合與最佳分開不混比。 */
   baseParams.yearlyMode=freshMode?"fresh":"comp";
+  var optPeriod=optPeriodForRun(st,
+    goal.start||baseParams.start||"",
+    goal.end||baseParams.end||"");
+  if(optPeriod.actualLong)
+    goal=Object.assign({},goal,{start:optPeriod.start,
+      end:optPeriod.end});
   baseParams=Object.assign({},baseParams,{
-    start:goal.start||baseParams.start||"", end:goal.end||baseParams.end||"",
+    start:optPeriod.start, end:optPeriod.end,
     capital:goal.capital||baseParams.capital,
     feeRate:goal.feeRate, feeDiscount:goal.feeDiscount,
     taxRate:goal.taxRate, slippage:goal.slippage });
@@ -25367,12 +25422,13 @@ function runAiOptimizationOnce(st,direction,opts){
   ui.aiOpt.running=true;
   ui.aiOpt.blockedShort=null;
   ui.aiOpt.noteKind="";
-  ui.aiOpt.note=continuing
+  ui.aiOpt.note=(optActualLongNote(st,optPeriod)
+      ?optActualLongNote(st,optPeriod)+" ":"")+(continuing
     ?"同一趟條件尋優接續中：上一輪 24 組已跑完，自動接著跑第 "+
      opts._roundNo+" 輪新組合找最高報酬"+
      "（試過的不重跑）；全市場資料只載入一次，不重新載入，"+
      "線圖累積一直跑、不關閉。"
-    :"";
+    :"");
   var newResults={direction:baseFixedFlow
       ?"固定基礎條件組合優化（研究對話選完那組，不用先套用）"
       :(direction||"（用目前條件）"),
@@ -25967,6 +26023,15 @@ function runAiOptimizationOnce(st,direction,opts){
          但挑組合的基礎跟著目前最高往上找；再按一次重新
          定原本水準（那時 KEEP 已是新最高）。 */
       var keepFloor=freshMode?null:aiOptKeepFloor(st,split);
+      /* 實際策略長期間尋優：舊 KEEP 若是短期間跑的，年化
+         與長期間不可比，不拿來當門檻擋新組合。 */
+      if(keepFloor!=null&&optPeriod.actualLong){
+        var keepNow2=aiOptKeepOf(st);
+        if(keepNow2&&keepNow2.params&&
+           keepNow2.params.start&&
+           keepNow2.params.start>baseParams.start)
+          keepFloor=null;
+      }
       /* 舊 KEEP 沒含這次交代的硬條件（例如單筆最多賠 8%）
          時，年化不可比：不拿舊年化當最低要求擋新條件的
          組合，找到符合交代條件的更好組合就更新 KEEP。 */
@@ -25978,7 +26043,11 @@ function runAiOptimizationOnce(st,direction,opts){
          統一）：超過套用年化才替換 KEEP／套用；舊 KEEP
          年化低於或等於套用值直接清掉不顯示。 */
       var appliedInfo=freshMode?null:reportAppliedInfo(st);
-      var appliedCagr=appliedInfo?appliedInfo.cagr:null;
+      /* 實際策略報告年化是實際開始日後短期間，與長期間
+         尋優年化不同期間不可混比，不當門檻；門檻照基準版
+         長期間年化與 KEEP。 */
+      var appliedCagr=(appliedInfo&&!optPeriod.actualLong)
+        ?appliedInfo.cagr:null;
       if(keepFloor!=null&&appliedCagr!=null&&
          keepFloor<=appliedCagr+1e-9)
         keepFloor=null;
@@ -36927,11 +36996,17 @@ function runAutoOptLoop(st,rounds,opts){
     "下的參數組合（你輸入固定的參數不改），"+
     "持股／出場維持原本設定");
   var cap=goal.holdingsCap||30;
+  var optPeriod2=optPeriodForRun(st,
+    goal.start||(baseParamsIn||st.params).start||"",
+    goal.end||(baseParamsIn||st.params).end||"");
+  if(optPeriod2.actualLong){
+    goal.start=optPeriod2.start; goal.end=optPeriod2.end;
+  }
   var origParams=Object.assign({},baseParamsIn||st.params,{
     /* 單利優化（版次 -20）：每一組只跑逐年單利 */
     yearlyMode:compMode?"comp":"fresh",
-    start:goal.start||(baseParamsIn||st.params).start||"",
-    end:goal.end||(baseParamsIn||st.params).end||"",
+    start:optPeriod2.start,
+    end:optPeriod2.end,
     capital:goal.capital||(baseParamsIn||st.params).capital||1000000,
     feeRate:goal.feeRate,feeDiscount:goal.feeDiscount,
     taxRate:goal.taxRate,slippage:goal.slippage});
@@ -38225,7 +38300,10 @@ function runAutoOptCompoundCheck(st){
   loop.note="正在依單利最佳參數真跑複利…";
   renderContent();
   var need=optNeedForConditions(src.conditions);
-  var params=Object.assign({},src.params,{yearlyMode:"comp"});
+  var compPeriod=optPeriodForRun(st,src.params&&src.params.start,
+    src.params&&src.params.end);
+  var params=Object.assign({},src.params,{yearlyMode:"comp",
+    start:compPeriod.start,end:compPeriod.end});
   return loadUniverseForOpt(need,function(msg){
     loop.note="依單利最佳跑複利："+msg;
     if(!updateOptProgressDOM()) renderContent();
@@ -38618,6 +38696,7 @@ function applyAutoOptBestInner(mode){
     researchOf(target).conditions=cloneCondList(session.best.conditions);
     target.params=Object.assign({},bestParams,
       {yearlyMode:rebBeforeBest.yearlyMode});
+    preserveActualOnApply(target,rebBeforeBest);
   }
   enforceRebalanceLock(target.params,rebBeforeBest);
   goalOf(target).rebalance=target.params.rebalance;
@@ -44262,9 +44341,12 @@ function optMemoryStatusHTML(st){
       });
       enforceFixedEffective(baseConds,baseParams);
     }
+    var memPeriod=optPeriodForRun(st,
+      goal.start||baseParams.start||"",
+      goal.end||baseParams.end||"");
     baseParams=Object.assign({},baseParams,{
-      start:goal.start||baseParams.start||"",
-      end:goal.end||baseParams.end||"",
+      start:memPeriod.start,
+      end:memPeriod.end,
       capital:goal.capital||baseParams.capital,
       feeRate:goal.feeRate,feeDiscount:goal.feeDiscount,
       taxRate:goal.taxRate,slippage:goal.slippage});
@@ -45247,7 +45329,10 @@ function runAiOptCompoundCheck(st){
   ui.aiOpt.note="正在依單利組合最佳那一組條件真跑複利…";
   ui.aiOpt.noteKind=""; renderContent();
   var need=optNeedForConditions(src.conditions);
-  var params=Object.assign({},src.params,{yearlyMode:"comp"});
+  var compPeriod2=optPeriodForRun(st,src.params&&src.params.start,
+    src.params&&src.params.end);
+  var params=Object.assign({},src.params,{yearlyMode:"comp",
+    start:compPeriod2.start,end:compPeriod2.end});
   return loadUniverseForOpt(need,function(msg){
     ui.aiOpt.note="依單利組合跑複利："+msg;
     if(!updateOptProgressDOM()) renderContent();
@@ -60594,6 +60679,10 @@ function applyVersionOneClickInner(entry){
     st.params=Object.assign({},entryParams,
       {yearlyMode:rebBefore.yearlyMode});
   else Object.assign(st.params,entryParams);
+  /* 實際策略尋優用長期間跑，套用只換條件與參數，實際
+     開始日／結束日／資金保留，報告照實際開始日重跑，
+     不被尋優長期間蓋成 2015 年開始。 */
+  preserveActualOnApply(st,rebBefore);
   /* 一鍵套用舊版／AI 版不可跳掉已鎖定的換股方式（獨立條件）；
      自己試一版明選的換股方式才改並鎖定。例外：AI 優化
      「依單利最佳跑複利」卡的換股方式來自報告套用組、
@@ -64929,6 +65018,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+["2026.12.26-24","修手機實際策略尋優跑不了：改用長期間直接跑（King 2026-12-26 手機截圖回報，先給 King 看、未推 GitHub）",
+    ["King 手機截圖：實際策略「實際我的回測1」按尋優，跑出年化 0 組、跳過 25 組，原因寫回測期間太短或資料不足、需要至少約 126 個交易日暖身，手機跑不了。查明根源：開始投資時研究目標起始日被改成實際開始日，尋優照那個短期間跑，暖身加持有期不夠，每組都被跳過；守門只擋 14 天內，超過 14 天又不到約 20 個交易日的期間就放行白跑。先找全部要改的地方算清、一次補齊，共八處，其他地方不動。一、AI 研究條件組合優化：實際策略期間不到一年改用 2015-01-01 起整段驗證期直接在這支跑，不用切回原模擬策略，畫面明說實際開始日與資金不動。二、AI 優化參數優化同一改法，依單利跑複利兩張卡也照長期間跑，舊短期間最佳不會再被跳過。三、門檻分期間：實際報告短期間年化與舊短期間 KEEP 不拿來擋長期間尋優，門檻照基準版長期間年化。四、套用保留實際設定：兩條套用路徑只換條件與參數，實際開始日、結束日、資金保留，報告照實際開始日重跑，不被尋優長期間蓋成 2015 年開始。五、期間守門照引擎實際需求改 35 天，非實際策略期間太短開始前就擋下明說，不白跑一輪。六、尋優記憶狀態照長期間算，已試組合與最佳對得上這次尋優。七、全跳過診斷補寫尋優期間與這台股價資料庫檔數、日期範圍，手機資料沒同步完整看得出來。八、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-24。合成實跑驗證：重現截圖型態（實際開始日距資料最新日約三週）尋優期間改 2015 年起、守門放行、套用後實際開始日與資金不變；非實際策略 20 天期間開始前擋下。先給 King 看、未推 GitHub，King 手機真資料尚未驗證；更新後在手機同一支實際策略再按直接複利組合就會用長期間跑。"]],
 ["2026.12.26-23","圖標題清乾淨：單利圖／複利圖分開寫（King 2026-12-26 指定，先給 King 看、未推 GitHub）",
     ["King 問為什麼有兩個圖、是不是一個跑單利一個跑複利，指定把標題清乾淨一點。先找全部要改的地方算清、一次補齊，共五處，其他地方不動。一、尋優圖標題：AI 研究條件組合與 AI 優化參數優化全部改單利圖／複利圖放最前面（例：單利圖（條件組合）、複利圖（參數優化・進行中）），拿掉即時走勢圖與本次結果字樣；尚未開始與指到這張圖的按鈕、提示改寫尋優圖；依單利最佳的複利卡圖改複利圖（依單利最佳）。二、圖標題下說明收成一行：單利寫期間・每年重置・逐年報酬平均（不是年化），複利寫期間・整段年化（未滿1年為累計），紅框門檻只留門檻值與超過才換最佳／KEEP，紅線淨值還沒補到的警告保留。三、每月交易損益改名每月平倉損益，熱力圖上方長說明收短成每月一格＝該月平倉金額（萬元，不累計）、全年＝12 個月加總＋該年報酬、點月份格看明細，換算列不是真跑單利、不可跟單利圖比的警告保留。四、每月獲利格子標題旁與下方說明收短，換算列警告保留。五、逐年回測標題改逐年回測（單利／複利），每年重新金額與複利滾存寫在標題旁照舊。數字、算法、圖例與顏色全部不動，不用重跑回測；版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-23。先給 King 看、未推 GitHub，King 本機真資料尚未驗證。"]],
 ["2026.12.26-22","熱力圖不要累計，單利、複利都改每月平倉（King 2026-12-26 更正定版，先給 King 看、未推 GitHub）",
