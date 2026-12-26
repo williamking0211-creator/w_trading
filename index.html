@@ -3043,7 +3043,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-11（上升趨勢範本改前面多頭趨勢＋回檔、後面站上MA直接進場或確認K進場二選一，回檔多少與站上多少MA空白交AI跑或自填固定，兩個範本可同時使用、點了都變藍色、再點一次取消。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-11">2026.12.26-11</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-12（修尋優跑出 +12.5%、套用到報告變 +10.4%：回檔檢查遮罩帶同組站上均線條件一起算，尋優與報告同一組選股；熱力圖複利列舊紀錄不再合併、與已平倉總收益同源，套用不帶逐年算法。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-12">2026.12.26-12</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3077,7 +3077,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-11（上升趨勢範本改前面多頭趨勢＋回檔、後面站上MA直接進場或確認K進場二選一，回檔多少與站上多少MA空白交AI跑或自填固定，兩個範本可同時使用、點了都變藍色、再點一次取消。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-11">2026.12.26-11</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-12（修尋優跑出 +12.5%、套用到報告變 +10.4%：回檔檢查遮罩帶同組站上均線條件一起算，尋優與報告同一組選股；熱力圖複利列舊紀錄不再合併、與已平倉總收益同源，套用不帶逐年算法。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-12">2026.12.26-12</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -6209,7 +6209,11 @@ function realizedEventsOf(st){
     if(hit&&hit.key===key) return hit.val;
   }
   var val=null;
-  if(aggOk&&(truncated||!(st.trades&&st.trades.length))){
+  /* 大卡已實現與每月／熱力圖同源（版次 -12）：有完整
+     monthlyAgg 就照它算，與下方已平倉總收益同一份加總；
+     以前大卡用交易紀錄重新配對、總收益用 monthlyAgg，
+     兩處算法不同就對不起來。 */
+  if(aggOk){
     var ev=[];
     Object.keys(agg.closedByKey).sort().forEach(function(k){
       var a=agg.closedByKey[k]||{};
@@ -8474,7 +8478,13 @@ function yearlySigOf(st,params){
   var conds=((st&&st.research&&st.research.conditions)||[])
     .map(function(c){
       return {id:c.id,value:c.value,fixed:c.fixed||null}; });
-  var txt=JSON.stringify({c:conds,p:p}),h=5381;
+  /* 簽章帶版次與資料戳（版次 -12）：以前只看條件參數，
+     資料更新或引擎修正後，舊的單利／複利逐年列還會
+     合併進新報告，熱力圖複利加總與主回測明細不同一份
+     （376.1 萬對 343.0 萬）。版次或資料變了就不合併舊列。 */
+  var txt=JSON.stringify({c:conds,p:p,
+    v:(typeof APP_VERSION!=="undefined"?APP_VERSION:""),
+    d:(typeof optDbStamp==="function"?optDbStamp():"")}),h=5381;
   for(var i=0;i<txt.length;i++)
     h=((h<<5)+h+txt.charCodeAt(i))>>>0;
   return "y"+h.toString(36)+"_"+txt.length;
@@ -9098,6 +9108,20 @@ function monthlyHTML(st,m){
       ?mcTwo.fresh.slice():null;
     var compVals=(mcTwo&&Array.isArray(mcTwo.comp))
       ?mcTwo.comp.slice():null;
+    /* 熱力圖複利列對帳（版次 -12）：主回測本金就是每年
+       起始本金時，複利列必須與主回測每月已平倉同一份；
+       舊紀錄合併進來的複利列若與主回測該年加總對不起來，
+       就是不同一次回測的舊列，改照主回測顯示，不讓
+       熱力圖複利加總與已平倉總收益差一截還看不出來。 */
+    if(compVals&&showTwoGroups&&mainScaleTwo===1){
+      var compSumY=0,mainSumY=0,compAnyY=false;
+      compVals.forEach(function(v){
+        if(v!=null){ compSumY+=v; compAnyY=true; } });
+      mainVals.forEach(function(v){
+        if(v!=null) mainSumY+=v; });
+      if(compAnyY&&Math.abs(compSumY-mainSumY)>1)
+        compVals=null;
+    }
     var compStart=compStartByYear[y]!=null
       ?compStartByYear[y]:capTwo;
     if(compVals&&ymRow&&ymRow.compStart>0)
@@ -17247,7 +17271,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.26-11";
+var APP_VERSION="2026.12.26-12";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -26021,6 +26045,14 @@ function cfgSignature(cfg){
          "-"+(cfg.maCrossBelowPct||0)));
   if(cfg.ids&&cfg.ids.indexOf("maKeyConfirmEntry")>=0)
     sigExtra.push("mkc"+cfg.maKeyDays+"-"+cfg.maKeyWindowDays);
+  if(cfg.ids&&cfg.ids.indexOf("maPullback")>=0&&
+     (cfg.ids.indexOf("maCrossUp")>=0||
+      cfg.ids.indexOf("maKeyConfirmEntry")>=0||
+      cfg.ids.indexOf("keyCandle")>=0))
+    /* 版次 -12 修回檔遮罩上下文：舊版這類組合的尋優
+       結果是錯的選股算的，簽章加記號讓已試記憶與
+       評估快取不沿用舊數字、重跑才算數 */
+    sigExtra.push("pbctx2");
   if(cfg.ids&&cfg.ids.indexOf("trendIn")>=0)
     sigExtra.push("tri"+cfg.trendMaDays+"-"+cfg.trendLongDays+
       "-"+cfg.trendRiseDays);
@@ -27194,7 +27226,7 @@ function buildOptWorkerCode(){
     "realizedYearlyMillion","yearlyMillionSummary","slimYearlyMillion","pickCalendarEntry",
     "pickCalendarSymbol","optMaskStats","optAuxFingerprint","optAttachCounts",
     "priceUniverseMin",
-    "optMaskKeyOf",
+    "optPullbackCompanions","optMaskKeyOf",
     "optMaskCfgFor","optScoreKeyOf","optScoreCfgFor",
     "optBuildMaskArray","optMaskEnsure","optScoreEnsure",
     "optLiqEnsure","optLiqThresholds","optPeEnsure","optMomEnsure",
@@ -54459,31 +54491,41 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
       }
       if(!mkFound) pass=false;
     }
-    if(pass&&has.maPullback){
+    if(has.maPullback&&(pass||
+        cfg._maskOnlyId==="maPullback")){
       /* 回檔檢查順序（King 2026-12-26 定版）：先回檔、
          再重新站上均線進場。回檔段一定要結束在重新
          站上均線那天之前：直接進場看突破前一天結束
          的那段，等確認K看關鍵K前一天結束的那段，
          不會先站上均線才回頭拿站上之後的回檔來湊。
          全沒勾不通過，四條照勾選把關（沒勾＝0 不看）。 */
-      if(!cfg.maCrossChecks||!pbEnd) pass=false;
+      /* 遮罩單算回檔（版次 -12 修 12.5% 變 10.4%）：
+         尋優快路徑以前把回檔檢查單獨算遮罩、再與站上
+         均線／確認K遮罩交集，回檔段結束點沒有照同組
+         條件（關鍵K前一天）算，選股與報告逐檔真跑
+         不同一組，套用後年化就變。現在遮罩帶同組站上
+         均線條件一起算回檔段，遮罩本身只回報回檔
+         過不過（_maskOnlyId），交集才與報告同一組。 */
+      var pbOk=true;
+      if(!cfg.maCrossChecks||!pbEnd) pbOk=false;
       else{
         var pbBefore=has.maCrossUp?ptr-1
           :(mkFoundIdx>=0?mkFoundIdx-1
           :(foundKeyIdx>=0?foundKeyIdx-1:ptr));
         var pbE=pbBefore>=0?pbEnd[pbBefore]:-1;
-        if(pbE<0) pass=false;
+        if(pbE<0) pbOk=false;
         else{
           if(cfg.maCrossDropPct>0&&
-             pbDrop[pbE]<cfg.maCrossDropPct) pass=false;
-          if(pass&&cfg.maCrossDownDays>0&&
-             pbDown[pbE]<cfg.maCrossDownDays) pass=false;
-          if(pass&&cfg.maCrossBelowDays>0&&
-             pbRun[pbE]<cfg.maCrossBelowDays) pass=false;
-          if(pass&&cfg.maCrossBelowPct>0&&
-             pbDeep[pbE]<cfg.maCrossBelowPct) pass=false;
+             pbDrop[pbE]<cfg.maCrossDropPct) pbOk=false;
+          if(pbOk&&cfg.maCrossDownDays>0&&
+             pbDown[pbE]<cfg.maCrossDownDays) pbOk=false;
+          if(pbOk&&cfg.maCrossBelowDays>0&&
+             pbRun[pbE]<cfg.maCrossBelowDays) pbOk=false;
+          if(pbOk&&cfg.maCrossBelowPct>0&&
+             pbDeep[pbE]<cfg.maCrossBelowPct) pbOk=false;
         }
       }
+      pass=(cfg._maskOnlyId==="maPullback")?pbOk:(pass&&pbOk);
     }
     if(pass&&cfg.minClose&&!(rawC[ptr]>cfg.minClose)) pass=false;
     if(pass&&has.trendIn){
@@ -56168,16 +56210,44 @@ var OPT_MASK_FIELDS={
   exSwing:[],exAtr:[],exAtrTrail:[],exChandelier:[],
   exBollinger:[],exRsiExit:[],exMacd:[],exTurtle:[],
   exSar:[],exSr:[],exAdam:[]};
+/* 回檔檢查遮罩的同組條件（版次 -12）：回檔段結束點
+   看同組有沒有突破均線進場／突破均線確認K進場／
+   關鍵K進場，遮罩鍵與遮罩設定都要帶進去，不然
+   交集選股與報告逐檔真跑不同一組。 */
+function optPullbackCompanions(cfg){
+  var ids=(cfg&&cfg.ids)||[];
+  return ["maCrossUp","maKeyConfirmEntry","keyCandle"]
+    .filter(function(id){ return ids.indexOf(id)>=0; });
+}
 function optMaskKeyOf(cfg,cond){
   var fields=OPT_MASK_FIELDS[cond.id];
   if(!fields) return null; /* 不認識的條件不走快路徑 */
   var parts=[cond.id,cond.value==null?"":cond.value];
   fields.forEach(function(f){ parts.push(cfg[f]); });
+  if(cond.id==="maPullback"){
+    var comp=optPullbackCompanions(cfg);
+    parts.push("pbctx2:"+comp.join(","));
+    if(comp.indexOf("maCrossUp")>=0) parts.push(cfg.maCrossDays);
+    if(comp.indexOf("maKeyConfirmEntry")>=0)
+      parts.push(cfg.maKeyDays,cfg.maKeyWindowDays);
+    if(comp.indexOf("keyCandle")>=0)
+      parts.push(cfg.keyMaDays,cfg.keyWindowDays);
+  }
   return parts.join("|");
 }
 function optMaskCfgFor(cfg,cond){
   var c1=Object.assign({},cfg);
   c1.ids=[cond.id]; c1.used=[cond];
+  c1._maskOnlyId=null;
+  if(cond.id==="maPullback"){
+    var comp2=optPullbackCompanions(cfg);
+    if(comp2.length){
+      c1.ids=[cond.id].concat(comp2);
+      c1.used=[cond].concat(comp2.map(function(id){
+        return {id:id}; }));
+      c1._maskOnlyId="maPullback";
+    }
+  }
   c1.needsChip=["foreignBuy","trustBuy","instBuy"].indexOf(cond.id)>=0;
   c1.needsHist=["revYoy","revMom","revNewHigh","revStreak",
     "epsGrowth","lowPE","peRankLow","yield","lowPB","roe",
@@ -57889,7 +57959,14 @@ function applyVersionOneClick(entry){
   researchOf(st).conditions=
     capEntryConditions(cloneCondList(entry.conditions));
   var rebBefore=Object.assign({},st.params);
-  Object.assign(st.params,entry.params);
+  /* 逐年算法（單利／複利）是尋優按鈕的模式、不是這一組
+     的條件參數（版次 -12）：複利卡套用以前把 yearlyMode
+     ="comp" 寫進策略，報告逐年只跑複利、熱力圖單利列
+     變比例換算（單複 % 一模一樣），與真跑單利對不起來。
+     套用不帶逐年算法，保留策略原本設定。 */
+  var entryParams=Object.assign({},entry.params);
+  delete entryParams.yearlyMode;
+  Object.assign(st.params,entryParams);
   /* 一鍵套用舊版／AI 版不可跳掉已鎖定的換股方式（獨立條件）；
      自己試一版明選的換股方式才改並鎖定 */
   var rebNote="";
@@ -62157,6 +62234,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+["2026.12.26-12","修尋優 +12.5% 套用到報告變 +10.4%、熱力圖單複利與已平倉總收益對不起來（King 2026-12-26 回報，先給 King 看、未推 GitHub）",
+    ["King 截圖：依單利組合跑複利卡 +12.5%、已實現 +3,119,446 元，按套用後報告變 +10.4%、已實現 +2,283,426 元；熱力圖全年加總單利約 +197.4 萬、複利約 +376.1 萬，已平倉總收益單利 +1,974,400 元、複利 +3,429,837 元，四處對不起來。先找全部要改的地方算清、一次補齊，共六處。一、根源在尋優快路徑選股與報告不同一組：回檔檢查的回檔段要結束在重新站上均線那天之前（確認K看關鍵K前一天），報告逐檔真跑照同組條件算，尋優卻把回檔檢查單獨算遮罩再與突破均線確認K進場遮罩交集，回檔段結束點算錯，選到的股票與交易不同，卡上 12.5% 是錯的選股跑的、報告 10.4% 才是那組條件真跑。修法：回檔遮罩帶同組的突破均線進場／突破均線確認K進場／關鍵K進場一起算回檔段，遮罩只回報回檔過不過，遮罩鍵也帶同組條件與參數，背景 Worker 同步。二、這類組合舊的已試記憶與評估快取是錯數字，簽章加 pbctx2 記號，不沿用、重跑才算數；舊卡數字不會自動變對，要重跑單利組合／依單利組合跑複利再套用。三、套用不帶逐年算法：複利卡以前把 yearlyMode=comp 寫進策略，報告逐年只跑複利、熱力圖單利列變比例換算（單複 % 一模一樣），現在套用保留策略原本逐年設定。四、熱力圖複利列舊紀錄合併：逐年簽章以前只看條件參數，資料更新或引擎修正後舊複利列還合併進新報告，所以熱力圖複利加總 376.1 萬與主回測已平倉總收益 343.0 萬差約 33 萬；簽章改帶版次與資料戳，熱力圖複利列與主回測該年加總對不起來時改照主回測每月已平倉顯示，複利全年加總＝複利總收益。五、報告大卡已實現改與每月加總同源（完整 monthlyAgg），大卡、熱力圖複利列、已平倉複利總收益同一份加總，不再一處重新配對、一處照彙總。六、單利 197.4 萬本身沒錯：每年重置 100 萬逐年真跑再加總，與單利總收益一致，但與複利連續滾存不同口徑、不可混比；複利總收益與大卡重跑後應同一數字。合成實跑驗證：King 那一組條件（趨勢中＋回檔檢查＋突破均線確認K進場＋跌破均線確認K出場＋單筆最多賠 8%＋移動停利）每週／每日／每月／每季四種換股，快路徑與報告路徑年化、已實現、交易筆數完全一致；回檔＋突破均線、回檔＋關鍵K、回檔＋多個站上條件、回檔單獨、確認K單獨也全部一致。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-12，先給 King 看、未推 GitHub；King 本機真資料要重跑尋優與套用才驗證得到新數字。其他地方不動。"]],
 ["2026.12.26-11","上升趨勢範本改前面條件＋後面進場二選一，兩個範本可同時使用、點了都變藍色（King 2026-12-26 定版，先給 King 看、未推 GitHub）",
     ["King 再說一次上升趨勢範本：點了要變藍色才知道有沒有點；改成多頭趨勢、然後有回檔（回檔多少可自填或是 AI 跑）、然後又站上多少 MA（可自填或是 AI 跑）進場，前面是條件、後面進場分站上 MA 直接進場或是確認K（過高點）進場。先找全部要改的地方算清、一次補齊。一、範本組成改掉：前面條件＝趨勢中（多頭趨勢）＋回檔檢查（勾「前面從高點跌至少 %」，回檔多少空白交 AI 跑、填數字固定；連跌天數／跌破均線天數／跌到均線下面 % 想看在手動輸入參數再勾）；後面進場二選一，兩顆按鈕「上升趨勢範本・站上MA直接進場」（突破均線進場，第一根重新站上均線直接買）與「上升趨勢範本・確認K進場」（突破均線確認K進場，第一根站上均線是關鍵K先不買、確認K收盤過關鍵K高點才買），站上多少 MA 與確認根數一樣空白交 AI 跑、填數字固定。舊範本的均線多頭排列、突破 20 日高點、近 60 日漲幅前 50% 都拿掉，不再跟突破均線放在一起讓人誤會重複。二、兩個範本可以同時使用：上升趨勢範本與回檔再突破範本同時點選，兩顆都藍底白字加「✓ 已點選」，條件一起帶入、共用的回檔檢查與站上 MA 進場只帶一份，不互相蓋掉，自己選的條件與填好的固定數字也不蓋掉；再點一次取消該範本、另一個範本的條件保留，上升趨勢直接進場與確認K進場二選一互換。確認K版與回檔再突破同時用時進場照確認K，取消上升趨勢後回檔再突破回到站上 MA 直接進場。三、只帶進條件格供調整、換掉目前進場條件、停損停利保留，不直接套用報告、不改持股，試跑滿意才套用，照舊。四、合成測試實跑驗證：直接進場版帶趨勢中＋回檔檢查＋突破均線進場、確認K版帶趨勢中＋回檔檢查＋突破均線確認K進場，回檔多少與站上多少 MA 都是空白交 AI、沒有固定，不帶突破高點與近 60 日漲幅，兩個範本同時點都變藍、條件一起帶入不重複不蓋掉，再點一次只取消該範本、另一個保留，確認K版同時用與取消後回到直接進場一起驗，停損停利保留、報告持股不動。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-11，先給 King 看、未推 GitHub，King 本機真資料待確認。其他地方不動。"]],
 ["2026.12.26-10","換股未鎖定加進去跑＋空白參數進組合尋優＋回檔再站上四種用法（King 2026-12-26 定版，先給 King 看、未推 GitHub）",
