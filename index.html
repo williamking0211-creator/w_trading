@@ -3043,7 +3043,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-13（兩種進場＋加分條件：趨勢回檔進場與趨勢上升中小回檔進場任一種成立就買，回檔大小與站上MA可自填或交AI、確認K可選，加分由使用者自己掛、兩種共用、符合加分排序在前不擋進場，重複只留一張；修AI優化最佳版一鍵套用按了沒反應。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-13">2026.12.26-13</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-14（修兩種進場模式 AI 組合組數勾選不見：主要進場 2 種算 2 個，沒掛加分也自動勾 2組帶入，不再寫上面還沒有進場條件。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-14">2026.12.26-14</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3077,7 +3077,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-13（兩種進場＋加分條件：趨勢回檔進場與趨勢上升中小回檔進場任一種成立就買，回檔大小與站上MA可自填或交AI、確認K可選，加分由使用者自己掛、兩種共用、符合加分排序在前不擋進場，重複只留一張；修AI優化最佳版一鍵套用按了沒反應。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-13">2026.12.26-13</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-14（修兩種進場模式 AI 組合組數勾選不見：主要進場 2 種算 2 個，沒掛加分也自動勾 2組帶入，不再寫上面還沒有進場條件。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-14">2026.12.26-14</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -17323,7 +17323,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.26-13";
+var APP_VERSION="2026.12.26-14";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -22669,7 +22669,8 @@ function optPairCandidates(opts){
         "把固定個數調低、改回不固定，或匯入更多資料庫後再按";
     else if(exhaustedKind==="noslot")
       exhaustedReason="原本固定進場條件已有 "+
-        entryCondCount(original.conditions)+
+        entryCondCountMode(original.conditions,
+          original.params)+
         " 個，達你設的 AI 組合上限 "+maxCondsCap+
         " 個，且停損停利候選池也沒有可加入的出場條件，"+
         "沒有新組合可加（你選的固定條件不可拿掉，所以"+
@@ -24983,7 +24984,7 @@ function runAiOptimizationOnce(st,direction,opts){
   var continuingEarly=!!(ui.aiOpt.autoGoal&&opts._roundNo>1&&
     ui.aiOpt.results&&ui.aiOpt.results.rows&&
     ui.aiOpt.results.rows.length);
-  if(!baseConds.length){
+  if(!baseConds.length&&!twoEntryModeOf(baseParams)){
     ui.aiOpt.blockedShort=null;
     ui.aiOpt.note="尋優沒有開始：還沒有基準條件，先在上方選條件，再按「開始條件組合優化」；方向欄寫波段／趨勢／籌碼等只引導挑組合，不用先套用任何一版。";
     ui.aiOpt.noteKind="blocked";
@@ -25011,15 +25012,19 @@ function runAiOptimizationOnce(st,direction,opts){
       "尋優沒有開始：先勾 AI 組合組數（1組～10組）再按");
     return Promise.resolve();
   }
-  if(aiMaxCap<entryCondCount(baseConds)){
+  var baseEntryN=entryCondCountMode(baseConds,baseParams);
+  if(aiMaxCap<baseEntryN){
     ui.aiOpt.blockedShort=null;
     ui.aiOpt.note="尋優沒有開始：你勾的 AI 組合最大組數是 "+
       aiMaxCap+"組，但目前基準已有 "+
-      entryCondCount(baseConds)+
-      " 個進場條件，AI 不可拿掉你選的條件，所以沒有合法組合可跑。把組數勾到至少 "+
-      entryCondCount(baseConds)+
+      baseEntryN+
+      " 個進場條件"+(twoEntryModeOf(baseParams)
+        ?"（主要進場 2 種算 2 個、加分 "+
+          entryCondCount(baseConds)+" 個）":"")+
+      "，AI 不可拿掉你選的條件，所以沒有合法組合可跑。把組數勾到至少 "+
+      baseEntryN+
       "組，或自己先拿掉 "+
-      (entryCondCount(baseConds)-aiMaxCap)+
+      (baseEntryN-aiMaxCap)+
       " 個進場條件，再按開始。停損停利不占組數，不用拿掉。上面進場條件個數一改變，下面組數會重新自動帶入新個數。";
     ui.aiOpt.noteKind="blocked";
     if(!continuingEarly) ui.aiOpt.results=null;
@@ -25856,8 +25861,10 @@ function runAiOptimizationOnce(st,direction,opts){
               {ids:[],y:(baseRow.status==="done"&&
                 baseRow.metrics)?baseRow.metrics.cagr:null}],
             allowedFn:function(cand){
-              /* 組數上限只算進場條件，停損停利不占 */
-              if(entryCondCount(cand.conditions)>
+              /* 組數上限只算進場條件，停損停利不占；
+                 兩種進場主要進場算 2 個（版次 -14） */
+              if(entryCondCountMode(cand.conditions,
+                   baseParams)>
                  Math.min(MAX_CONDITIONS,aiMaxCondsOf(goal)))
                 return false;
               if(exitFixedN!=null&&
@@ -33361,6 +33368,36 @@ function comboAutoSyncSyntheticTest(){
   syncComboCountsFromConditions(st);
   checks.zeroEntryBlank=aiMaxCondsOf(goal)===null&&
     exitFixedCountOf(goal)===1;
+  /* 版次 2026.12.26-14 King 截圖重現：兩種進場開啟、
+     沒掛加分、停損停利 3 個，舊紀錄少算成進場 0 個
+     組數全空白；主要進場算 2 個後自動勾 2組帶回來，
+     面板明說主要進場 2 種，掛 1 個加分變勾 3組。 */
+  var st2={id:"t-combo-two",name:"合成兩種進場組數",
+    isActual:false,holdings:[],trades:[],equity:[],
+    params:Object.assign(defaultParams(),
+      {entryMode:"twoBonus"}),
+    research:{conditions:[{id:"exNetCap"},
+      {id:"exMaKeyConfirm"},{id:"exTrailing"}],
+      chat:[],goal:Object.assign(defaultGoal(),
+        {aiMaxCondChecks:[],aiMaxConds:null,
+         comboAutoEntryN:0,comboAutoExitN:3,
+         exitFixedMode:"fixed",exitFixedCount:3})}};
+  var goal2=goalOf(st2);
+  checks.twoEntryBringBack=
+    syncComboCountsFromConditions(st2)===true&&
+    goal2.aiMaxCondChecks.join(",")==="2"&&
+    aiMaxCondsOf(goal2)===2&&
+    exitFixedCountOf(goal2)===3;
+  var html2=aiOptPanelHTML(st2);
+  checks.twoEntryPanel=
+    html2.indexOf('data-ai-max-check="2" checked')>=0&&
+    html2.indexOf("主要進場 2 種＋加分 0 個")>=0&&
+    html2.indexOf("上面還沒有進場條件")<0&&
+    html2.indexOf("自動勾 <b>2組</b>帶入")>=0;
+  st2.research.conditions.push({id:"maBull"});
+  checks.twoEntryBonusResync=
+    syncComboCountsFromConditions(st2)===true&&
+    goal2.aiMaxCondChecks.join(",")==="3";
   var ok=Object.keys(checks).every(function(k){
     return checks[k]; });
   return {ok:ok,checks:checks,evidence:{
@@ -44166,7 +44203,13 @@ function exitFixedLabel(goal,conds){
 function syncComboCountsFromConditions(st){
   if(!st) return false;
   var conds=researchOf(st).conditions;
-  var entryN=entryCondCount(conds);
+  /* 兩種進場模式主要進場算 2 個（版次 2026.12.26-14
+     King 截圖「這裡本來有的怎麼不見了」）：主要進場
+     不在條件清單裡，以前只算加分項，沒掛加分就變
+     0 個、組數勾選全部消失還寫上面還沒有進場條件。
+     照 entryCondCountMode 算，舊紀錄 comboAutoEntryN
+     是少算的舊個數，跟新個數不同會自動重新帶入。 */
+  var entryN=entryCondCountMode(conds,st.params);
   var exitN=exitCondsOf(conds).length;
   var goal=goalOf(st), changed=false;
   if(goal.comboAutoEntryN!==entryN){
@@ -44365,7 +44408,13 @@ function aiOptPanelHTML(st){
      面板每次畫之前先對個數，進場／停損停利個數變了
      才重新帶入那一項，自己改的設定在個數沒變時不動。 */
   syncComboCountsFromConditions(st);
-  var entryN0=entryCondCount(researchOf(st).conditions);
+  var entryN0=entryCondCountMode(
+    researchOf(st).conditions,st.params);
+  var entryWord0=twoEntryModeOf(st.params)
+    ?('主要進場 2 種＋加分 '+
+      entryCondCount(researchOf(st).conditions)+
+      ' 個、共 <b>'+entryN0+' 個</b>')
+    :('上面進場條件目前 <b>'+entryN0+' 個</b>');
   var ao=ui.aiOpt||{};
   var res=ao.results;
   var running=ao.running||!!ao.autoGoal;
@@ -44408,8 +44457,8 @@ function aiOptPanelHTML(st){
        var cap=aiMaxCondsOf(goalOf(st));
        if(cap==null) return entryN0===0
          ?'上面還沒有進場條件：先在上方選進場條件，<b>上面有幾個，這裡就自動勾幾組帶入</b>（例如上面 3 個就自動勾 <b>3組</b>），不用自己勾。'
-         :'你把組數全部取消了，目前<b>還沒勾組數</b>，按尋優不會跑、不會偷用別的上限。上面進場條件目前 <b>'+entryN0+' 個</b>，個數一改變這裡會重新自動勾 <b>'+Math.min(10,entryN0)+'組</b>帶入；也可以自己先勾你要的組數，再按下方「單利組合」或「直接複利組合」。';
-       return '上面進場條件目前 <b>'+entryN0+' 個</b>，'+
+         :'你把組數全部取消了，目前<b>還沒勾組數</b>，按尋優不會跑、不會偷用別的上限。'+entryWord0+'，個數一改變這裡會重新自動勾 <b>'+Math.min(10,entryN0)+'組</b>帶入；也可以自己先勾你要的組數，再按下方「單利組合」或「直接複利組合」。';
+       return entryWord0+'，'+
          (cap===Math.min(10,entryN0)
            ?'這裡已自動勾 <b>'+cap+'組</b>帶入'
            :'你自己改成最大 <b>'+cap+'組</b>（上面個數一改變，會重新自動帶入新個數）')+
@@ -44916,8 +44965,8 @@ function runExitModelCompare(st){
             return !isExitCondId(cid)&&
               !baseConds.some(function(c){ return c.id===cid; });
           });
-          if(entryCondCount(baseConds)+entryAdd.length>
-             MAX_CONDITIONS){
+          if(entryCondCountMode(baseConds,st.params)+
+             entryAdd.length>MAX_CONDITIONS){
             rows.push({id:rd.id,name:rd.name,status:"skipped",
               note:"進場條件已選滿 "+MAX_CONDITIONS+
                 " 個，這列要加進場卡（關鍵K突破進場／確認K進場）會超過上限（不默默拿掉你固定的條件；出場條件獨立選不受限）。先拿掉一個進場條件再比。"});
@@ -45067,7 +45116,8 @@ function applyExitModel(st,id,compareLabel){
   var entryAdd=cids.filter(function(cid){
     return !isExitCondId(cid)&&
       !baseConds.some(function(c){ return c.id===cid; }); });
-  if(entryCondCount(baseConds)+entryAdd.length>MAX_CONDITIONS){
+  if(entryCondCountMode(baseConds,st.params)+
+     entryAdd.length>MAX_CONDITIONS){
     toast("進場條件已選滿 "+MAX_CONDITIONS+
       " 個，這列要加進場卡（關鍵K突破進場／確認K進場）會超過上限（不默默拿掉你固定的條件；出場條件獨立選不受限）。先拿掉一個進場條件再套用。",5200);
     return;
@@ -63811,6 +63861,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+["2026.12.26-14","修兩種進場模式 AI 組合組數勾選不見（King 2026-12-26 截圖回報，先給 King 看、未推 GitHub）",
+    ["King 截圖：AI 組合組數 1組～10組全部空白、下面寫「上面還沒有進場條件」，停利停損固定 3 個還在，問本來有的怎麼不見了。查明是上一版兩種進場的漏算：主要進場一趨勢回檔、主要進場二趨勢上升中小回檔不在條件清單裡，組數自動帶入只算加分項，沒掛加分就變 0 個，原本自動勾的組數被清掉。先找全部要改的地方算清、一次補齊，共七處：一、組數自動帶入改主要進場算 2 個加加分個數，沒掛加分自動勾 2組、掛幾個加分就多幾組，舊紀錄少算的個數會自動重新帶入，不用自己勾。二、面板說明改寫主要進場 2 種＋加分幾個共幾個，不再寫上面還沒有進場條件。三、尋優開始前組數小於進場個數的擋下檢查與說明照同口徑算，主要進場算 2 個。四、候選組合組數上限檢查照同口徑，AI 加加分不可超過勾的組數。五、沒有空位可加的說明個數照同口徑。六、出場模型比較與套用的進場上限檢查照同口徑。七、兩種進場沒掛加分、沒選出場也算有基準條件，不擋尋優。合成實跑驗證：重現截圖狀態（兩種進場、加分 0 個、停損停利 3 個、舊紀錄組數全空白）自動勾回 2組、面板明說主要進場 2 種，掛 1 個加分變勾 3組。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-14，先給 King 看、未推 GitHub；King 本機真資料待確認。其他地方不動。"]],
 ["2026.12.26-13","兩種進場＋加分條件、字卡整理、修一鍵套用沒反應（King 2026-12-26 指定與回報，先給 King 看、未推 GitHub）",
     ["King 指定：目前只能有一種進場狀況，要改成兩種，主要進場一趨勢回檔進場、主要進場二趨勢上升中小回檔進場，任一種成立就買；回檔大小可自填或交 AI 區分大回檔與小回檔，站上 MA 可自填或交 AI，確認 K 可選；兩種都可以掛加分項，加分項由使用者自己選要掛哪些，掛上的符合加分排序在前、沒掛的不看、不擋進場；重複的刪掉只留一張；進出場字卡整理分清楚、名字白話。同日回報 AI 優化最佳版「一鍵套用最佳版並回測」按了沒反應（單利平均 +37.5%、最佳版未套用），查修所有一鍵套用入口。先找全部要改的地方算清、一次補齊。一、兩種主要進場：狀況一趨勢回檔進場＝趨勢中＋大回檔（前面從高點跌至少大門檻，預設 10%）＋站上 MA；狀況二趨勢上升中小回檔進場＝趨勢中＋小回檔（跌至少小門檻預設 3%、但不到大門檻，同一段回檔只歸一種不重複算）＋站上 MA。回檔大小、回檔看哪條均線、趨勢均線、站上幾日均線、確認窗口都可自己填數字固定或空白交 AI 尋優（AI 挑的小門檻也要小於大門檻）；每種可選站上均線直接進場或等確認K收盤過關鍵K高點進場；回檔四條勾選每種各自選、至少勾一條。參數在手動輸入參數最上面兩區改。二、加分項自己掛：下方進場條件點選加入的就是加分項，兩種進場共用同一份清單，符合一張加 1 分、分數高排序在前先買、同分照原本排序，沒掛的不看、加分沒符合不擋進場；跨市場排名加分（流動性／本益比排名／漲幅排名）照全市場門檻計分、不符合不擋。主要進場 2 種加加分最多共 10 個。三、字卡整理：條件格前兩格是兩種主要進場、後面是加分項、出場條件下方獨立列；趨勢中／回檔檢查／突破均線進場／突破均線確認K進場已併入兩種主要進場，條件庫標明已併入、不在加分區重複出現；重複卡只留一張、只算一次分；條件庫與參數面板每張標明主要進場／加分條件／出場條件。開啟兩種進場時舊卡參數與固定數字搬進主要進場區、其他已選變加分，再點一次取消還原舊卡回到全部同時成立；舊策略沒開啟不受影響。四、引擎與尋優同一口徑：報告逐檔真跑與尋優快路徑遮罩都照兩種任一成立＋加分計分選股排序，同一組、同一分數、同一排序；AI 新加的進場條件只當加分、不可把已併入卡加回重複、不可改主要進場固定數字與確認K選擇；進場理由寫明哪一種成立、回檔約跌多少、加分幾分、哪些加分符合／沒符合不擋；報告白話規則、回測定義、產生程式碼、固定／空白說明同步。五、修一鍵套用沒反應：查明最佳版卡在下方、確認框渲染在上方紅框卡，按下後確認框出現在畫面外就像沒反應，且按鈕逐顆綁定在畫面重繪時可能遺失點擊。改成確認框就地出現在按的那張卡、按下立刻提示；全部一鍵套用入口（最佳版／先前最佳版／研究方向最佳版／確認框覆蓋／另存／只套用／取消）改文件委派只綁一次，重繪換掉按鈕也收得到；被擋原因留在畫面明說不只跳提示；忙碌排隊狀態與取消排隊照舊顯示，套用後照卡上條件參數換入、自動回測對帳跳報告。六、合成實跑驗證：大回檔只成立狀況一、小回檔只成立狀況二、沒回檔不買、加分沒符合不擋、加分多排序在前、確認K等下一根才買、重複只留一張、固定數字 AI 不改、空白交 AI、快路徑與報告路徑交易一致、出場停損照舊、範本開關遷移還原、一鍵套用確認框就地出現。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-13，先給 King 看、未推 GitHub；King 本機真資料尚未驗證，舊尋優卡數字要重跑才算新口徑。其他地方不動。"]],
 ["2026.12.26-12","修尋優 +12.5% 套用到報告變 +10.4%、熱力圖單複利與已平倉總收益對不起來（King 2026-12-26 回報，先給 King 看、未推 GitHub）",
