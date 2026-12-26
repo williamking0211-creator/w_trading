@@ -1743,7 +1743,7 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 .sp-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;margin-top:10px;color:var(--muted)}
 .sp-legend b{font-weight:700}
 .sp-chart{width:100%;height:auto;display:block;margin-top:4px}
-.sp-chart-wrap{position:relative;touch-action:none;cursor:grab;border-radius:8px;user-select:none;-webkit-user-select:none}
+.sp-chart-wrap{position:relative;touch-action:pan-y;cursor:grab;border-radius:8px;user-select:none;-webkit-user-select:none}
 .sp-chart-wrap:active{cursor:grabbing}
 .sp-tf-row{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-top:10px}
 .sp-tf-row .ema-label{font-size:12.5px;font-weight:700;color:var(--muted)}
@@ -3052,7 +3052,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-27（King 截圖回報：紅框 +15.1%、報告 +14.4%，按鈕已套用、卡上卻寫尚未套用。已套用但數字不同明說對帳不一致、給再套用一次重跑，差距照顯示值相減。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-27">2026.12.26-27</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-28（King 回報 K 線圖不能左右平移：手機單指左右滑改平移 K 線，上下滑捲動頁面，點一下查詢。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-28">2026.12.26-28</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3086,7 +3086,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-27（King 截圖回報：紅框 +15.1%、報告 +14.4%，按鈕已套用、卡上卻寫尚未套用。已套用但數字不同明說對帳不一致、給再套用一次重跑，差距照顯示值相減。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-27">2026.12.26-27</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.26-28（King 回報 K 線圖不能左右平移：手機單指左右滑改平移 K 線，上下滑捲動頁面，點一下查詢。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.26-28">2026.12.26-28</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -13789,7 +13789,11 @@ function ensureStockPanel(){
     }
   });
   /* 互動 K 線：移動／觸摸十字查詢、滾輪與雙指放大縮小、
-     滑鼠拖曳平移、雙擊回預設區間、方向鍵查詢、＋／－縮放 */
+     左右拖曳平移（滑鼠與手機單指都可，King 2026-12-26
+     回報 K 線圖不能左右平移：先前平移只接滑鼠，手機單指
+     只會查詢不會平移）、雙擊回預設區間、方向鍵查詢、
+     ＋／－縮放。上下滑照常捲動抽屜（touch-action:pan-y），
+     左右滑平移 K 線，點一下固定查詢那一根。 */
   function spPointerQuery(e){
     var wrap=e.target.closest?e.target.closest(".sp-chart-wrap"):null;
     if(!wrap||!stockPanelState.chart) return;
@@ -13835,9 +13839,10 @@ function ensureStockPanel(){
       spDrag=null;
       return;
     }
-    if(e.pointerType==="mouse"&&e.button===0){
+    if(e.pointerType!=="mouse"||e.button===0){
       var ch=stockPanelState.chart;
-      spDrag={x:e.clientX,from:ch.viewFrom,to:ch.viewTo,moved:false};
+      spDrag={id:e.pointerId,x:e.clientX,y:e.clientY,
+        from:ch.viewFrom,to:ch.viewTo,moved:false};
     }
     spPointerQuery(e);
   });
@@ -13856,12 +13861,22 @@ function ensureStockPanel(){
       }
       return;
     }
-    if(spDrag&&wrap&&stockPanelState.chart&&(e.buttons&1)){
-      var ch=stockPanelState.chart, rect=wrap.getBoundingClientRect();
-      if(rect.width){
-        var dxBars=Math.round((spDrag.x-e.clientX)/rect.width*ch.W/ch.step)*(ch.chunk||1);
-        if(dxBars!==0){
-          spDrag.moved=true;
+    if(spDrag&&e.pointerId===spDrag.id&&stockPanelState.chart){
+      /* 平移重繪會換掉圖元素、手指也可能滑出圖外，wrap
+         找不到時照面板裡現有的圖算寬度，平移不中斷 */
+      var pw=wrap||panel.querySelector(".sp-chart-wrap");
+      var ch=stockPanelState.chart;
+      var rect=pw?pw.getBoundingClientRect():null;
+      if(rect&&rect.width){
+        var dxPx=e.clientX-spDrag.x;
+        /* 移動不到 8px 當點按查詢，超過才開始左右平移 */
+        if(spDrag.moved||Math.abs(dxPx)>=8){
+          if(!spDrag.moved){
+            spDrag.moved=true;
+            stockPanelState.queryPinned=false;
+            stockPanelState.queryIdx=null;
+          }
+          var dxBars=Math.round(-dxPx/rect.width*ch.W/ch.step)*(ch.chunk||1);
           spSetView(spDrag.from+dxBars,spDrag.to+dxBars);
           return;
         }
@@ -13873,8 +13888,15 @@ function ensureStockPanel(){
   });
   function spPointerEnd(e){
     delete spPointers[e.pointerId];
-    if(Object.keys(spPointers).length<2) spPinchDist=0;
-    if(!Object.keys(spPointers).length) spDrag=null;
+    var left=Object.keys(spPointers);
+    if(left.length<2) spPinchDist=0;
+    if(!left.length) spDrag=null;
+    else if(left.length===1&&stockPanelState.chart){
+      /* 雙指縮放放開一指後，剩下那指可直接接著左右平移 */
+      var p=spPointers[left[0]], ch=stockPanelState.chart;
+      spDrag={id:+left[0],x:p.x,y:p.y,
+        from:ch.viewFrom,to:ch.viewTo,moved:false};
+    }
   }
   panel.addEventListener("pointerup",spPointerEnd);
   panel.addEventListener("pointercancel",spPointerEnd);
@@ -15321,11 +15343,11 @@ function spPriceSectionHTML(price){
   return priceRow+spChartTabsHTML()+
     spTradeHeadHTML(focus,lastC,lastDateStr)+spTfRowHTML()+emaRow+vegasRow+
     '<div class="sp-chart-wrap" tabindex="0" role="img" '+
-    'aria-label="互動 K 線查詢區，移動滑鼠或觸摸查詢，滾輪或雙指放大縮小，拖曳平移，左右方向鍵逐根移動">'+
+    'aria-label="互動 K 線查詢區，點一下查詢，左右拖曳平移，滾輪或雙指放大縮小，左右方向鍵逐根移動">'+
     svg+"</div>"+
     '<div class="sp-readout num" aria-live="polite">'+
     spReadoutHTML(bars[bars.length-1])+
-    '<br><span style="color:var(--faint)">座標：橫軸是日期（左舊右新），右側縱軸是股價（元），下方柱子是成交量。移動或觸摸查詢；滾輪／雙指放大縮小，滑鼠拖曳平移，雙擊回預設；點上方按鈕開關 EMA 與 VEGAS 通道。</span></div>'+
+    '<br><span style="color:var(--faint)">座標：橫軸是日期（左舊右新），右側縱軸是股價（元），下方柱子是成交量。點一下查詢那一根；左右拖曳平移看前後 K 線（手機單指左右滑），上下滑捲動頁面；滾輪／雙指放大縮小，雙擊回預設；點上方按鈕開關 EMA 與 VEGAS 通道。</span></div>'+
     zoomRow+
     '<div class="sp-range" role="group" aria-label="K 線區間">'+
     ranges.map(function(r){
@@ -17490,7 +17512,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.26-27";
+var APP_VERSION="2026.12.26-28";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -65503,6 +65525,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+["2026.12.26-28","修 K 線圖不能左右平移：手機單指左右滑平移（King 2026-12-26 回報，先給 King 看、未推 GitHub）",
+    ["King 回報 K 線圖不能左右平移。查明根源：個股抽屜 K 線的拖曳平移只接滑鼠，手機單指滑動只會移動十字查詢、不會平移；圖區又把觸摸全鎖住，上下也捲不動。先找全部要改的地方算清、一次補齊，共五處，其他地方不動。一、單指平移：手機／觸控筆單指左右滑超過一小段就平移 K 線看前後區間，滑鼠拖曳照舊；移動很小當點按，點一下固定查詢那一根照舊。二、上下滑捲動：圖區改上下滑照常捲動抽屜、左右滑平移，不再整塊鎖住。三、平移不中斷：平移重繪換掉圖元素或手指滑出圖外都照現有圖寬繼續算；雙指縮放放開一指後，剩下那指可直接接著平移。四、圖下說明與無障礙標籤改寫左右拖曳平移（手機單指左右滑）、上下滑捲動頁面。五、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-28。合成實跑驗證：手機單指左右滑視窗真的移動、點按仍查詢、雙指縮放照舊。先給 King 看、未推 GitHub，King 手機真資料尚未驗證；更新後開個股 K 線，單指左右滑就能看前後 K 線。"]],
 ["2026.12.26-27","修紅框已套用卻寫尚未套用：數字不同明說對帳不一致（King 2026-12-26 截圖回報，先給 King 看、未推 GitHub）",
     ["King 截圖（20:45，未命名策略 3）：報告套用年化 +14.4%、紅框目前最高 +15.1%，差距寫比報告高 0.6 個百分點，卡上寫尚未套用時報告仍是先前結果、要不要套用由你決定，下方按鈕卻是「✓ 已套用這一組」鎖死。查明：這一組已經套用過，套用後報告重跑年化 +14.4% 與尋優當下 +15.1% 不同（對帳不一致），卡片只看套用狀態、沒看數字對不對得上，所以同一張卡自己矛盾；差距 0.6 是用未四捨五入原始值相減，畫面 15.1−14.4 應是 0.7。先找全部要改的地方算清、一次補齊，共十一處，其他地方不動。一、差距照畫面顯示的四捨五入值相減，顯示多少差多少。二、共用已套用判定：條件與報告套用組相同就是已套用，數字相同明說報告就是這一組，數字不同明說已套用但對帳不一致、差幾個百分點、原因看研究對話對帳訊息，給「再套用一次並重跑回測」按鈕不鎖死。三、AI 研究紅框卡：說明、報告差距旁文字、橘線說明與按鈕照判定改，不再寫尚未套用／要不要套用由你決定。四、藍框目前最高比較卡同一判定，不再寫差距 0。五、AI 優化紅框卡同一判定。六、KEEP 卡同一判定，標題改已套用但對帳不一致。七、試跑結果卡同一判定，標題改已套用／已套用但對帳不一致。八、套用按鈕（尋優列、一鍵套用版）對帳不一致時可再按重跑，不被已套用狀態鎖死。九、四條套用路徑帶完整有效參數整組換上（尋優列、KEEP、目前最高留存、登記表），KEEP 改存完整有效參數，不再跟條件格殘留值合併跑出不是卡上那一組。十、合成實跑驗證：重現截圖型態（報告 +14.4%、紅框 +15.1%、同一組條件）驗卡上寫已套用但對帳不一致、差距 0.7 個百分點、再套用按鈕可按、不再出現尚未套用；連同門檻、比較卡、單利藍卡一起驗。十一、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.26-27。先給 King 看、未推 GitHub，King 手機真資料尚未驗證；更新後看同一張紅框卡，會明說已套用但對帳不一致，按再套用一次並重跑回測用目前資料照卡上條件與參數重跑。"]],
 ["2026.12.26-26","修按單利回測出複利圖：按哪種出哪種圖（King 2026-12-26 回報，先給 King 看、未推 GitHub）",
