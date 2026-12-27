@@ -3113,7 +3113,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-06（修單利／複利尋優圖沒跑出來、不到一秒就停：只選兩模式沒掛加分時整組被誤判缺資料跳過，改照兩模式真跑，舊已試作廢重跑，全跳過也畫套用線。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-06">2026.12.28-06</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-07（修尋優已提早停下49組全跳過：只選兩模式的判斷全部補齊、舊已試作廢重跑；刪除舊結果整段長文字。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-07">2026.12.28-07</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3147,7 +3147,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-06（修單利／複利尋優圖沒跑出來、不到一秒就停：只選兩模式沒掛加分時整組被誤判缺資料跳過，改照兩模式真跑，舊已試作廢重跑，全跳過也畫套用線。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-06">2026.12.28-06</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-07（修尋優已提早停下49組全跳過：只選兩模式的判斷全部補齊、舊已試作廢重跑；刪除舊結果整段長文字。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-07">2026.12.28-07</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -12051,7 +12051,8 @@ function maybeAutoUpdateActual(reason){
     if(!(meta.actualStartOnly||
         (meta.initialAtStart&&meta.periodEnd&&meta.periodEnd<latest)))
       return false;
-    return researchOf(st).conditions.length>0;
+    return hasSelectedEntry(researchOf(st).conditions,
+      st.params);
   });
   if(!targets.length) return false;
   var target=targets.filter(function(st){
@@ -12099,7 +12100,8 @@ function maybeAutoUpdateStaleReport(reason){
   var meta=st.backtestMeta;
   if(!meta||!meta.periodEnd||meta.periodEnd>=latest) return false;
   if(st.params&&st.params.end&&st.params.end<latest) return false;
-  if(!researchOf(st).conditions.length) return false;
+  if(!hasSelectedEntry(researchOf(st).conditions,
+      st.params)) return false;
   if(!ui.staleAutoTried) ui.staleAutoTried={};
   var key=st.id+"|"+latest+"|"+(ui.priceDb.updatedAt||"");
   if(ui.staleAutoTried[key]) return false;
@@ -17757,7 +17759,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.28-06";
+var APP_VERSION="2026.12.28-07";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -25918,7 +25920,7 @@ function runAiOptimizationOnce(st,direction,opts){
      有掛加分的基礎舊紀錄照舊不重置。 */
   if(twoEntryModeOf(baseParams)&&
      entryCondCount(baseConds)===0)
-    memKey=optHashText(memKey+"|twoEntryRun1");
+    memKey=optHashText(memKey+"|twoEntryRun2");
   var bucket=optMemoryBucket(st,memKey,true);
   var triedSet=optMemoryTriedSet(bucket);
   var prevBest=optMemoryBestVersion(bucket,baseConds,baseParams,goal);
@@ -26021,11 +26023,22 @@ function runAiOptimizationOnce(st,direction,opts){
   function sigFn(cand){
     var cfg=btConfig(st,{conditions:cand.conditions,
       params:evalParams(cand.params)});
+    /* 已刪卡／已併入主要進場的卡在 btConfig 整理時拿掉，
+       不可拿整理前清單長度比，否則候選全被當不可跑丟掉；
+       照整理後清單判，兩模式開啟時空清單也算可跑。 */
     return {sig:cfgSignature(cfg),
-      usedOk:cfg.used.length===cand.conditions.length&&
-        !cfg.skipped.length};
+      usedOk:!cfg.skipped.length&&
+        cfg.used.length===cfg.conditions.length&&
+        hasSelectedEntry(cfg.conditions,cfg.params)};
   }
   function evalRow(v,isBase){
+    /* 兩模式是 King 選的固定基礎，候選參數若把開關弄丟，
+       照基礎拉回，不可整組被當沒條件跳過（King 截圖
+       49 組全跳過、括號裡是空的）。 */
+    if(twoEntryModeOf(baseParams)&&v.params&&
+       v.params.entryMode!=="twoBonus")
+      v.params=Object.assign({},v.params,
+        {entryMode:"twoBonus"});
     var cfg=btConfig(st,{conditions:v.conditions,
       params:evalParams(v.params)});
     var row={group:v.group,name:v.name,conditions:v.conditions,
@@ -26059,9 +26072,12 @@ function runAiOptimizationOnce(st,direction,opts){
        cfg.skipped.length){
       row._running=false;
       row.status="skipped"; row.invalid=true;
-      row.note="整組跳過：有條件缺資料，不少跑條件冒充完整組合（"+
-        cfg.skipped.map(function(x){
-          return condLabel(x.cond,v.params)+"："+x.reason; }).join("；")+"）";
+      row.note=cfg.skipped.length
+        ?"整組跳過：有條件缺資料，不少跑條件冒充完整組合（"+
+          cfg.skipped.map(function(x){
+            return condLabel(x.cond,v.params)+"："+x.reason;
+          }).join("；")+"）"
+        :"整組跳過：這一組沒有進場條件（兩種進場模式也沒開啟），不假裝有跑";
       return Promise.resolve(row);
     }
     /* 評估快取鍵含實際帶到檔數：資料修好帶到更多檔，
@@ -36432,11 +36448,16 @@ function twoEntryOptSelectedSyntheticTest(){
   ui.tab=prevTab;
   var slot={conditions:[],params:twoP,
     metrics:{cagr:9,sharpe:1,maxDD:-0.1},freshAvg:9};
-  checks.keepHighBest=!!aiOptKeepOf({aiOptKeep:slot})&&
-    !!aiOptRunHighOf({aiOptRunHigh:slot})&&
-    !!aiOptFreshRunHighOf({aiOptFreshRunHigh:slot})&&
-    !!aiOptFreshBestOf({aiOptFreshBest:slot,
-      research:{goal:defaultGoal()}});
+  var slotSt={params:twoP,
+    research:{conditions:[],chat:[],goal:defaultGoal()}};
+  checks.keepHighBest=
+    !!aiOptKeepOf(Object.assign({aiOptKeep:slot},slotSt))&&
+    !!aiOptRunHighOf(Object.assign(
+      {aiOptRunHigh:slot},slotSt))&&
+    !!aiOptFreshRunHighOf(Object.assign(
+      {aiOptFreshRunHigh:slot},slotSt))&&
+    !!aiOptFreshBestOf(Object.assign(
+      {aiOptFreshBest:slot},slotSt));
   checks.reportBasis=!!reportBasisOf({appliedSnapshot:{
     conditions:[],params:twoP}});
   var applied=appliedStateInfo(
@@ -36485,6 +36506,173 @@ function twoEntryOptSelectedSyntheticTest(){
 }
 window.__wproTwoEntryOptSelectedTest=
   twoEntryOptSelectedSyntheticTest;
+
+/* 合成測試（King 2026-12-28 尋優 49 組全跳過＋AI 優化
+   單利／複利沒在跑）：只選兩模式、沒掛加分、停損停利
+   固定 0 的情境，條件組合尋優與 AI 優化單利／直接
+   複利都要真的跑出候選、跳過 0 組；真的沒條件時跳過
+   原因明說沒有進場條件、不出現空括號；沒匯入股價庫
+   時各入口走到尚未匯入，不可說還沒有選條件。合成
+   股票與宇宙直接帶入，不碰 King 的策略與資料庫，
+   跑完還原畫面狀態並移除測試策略。 */
+function twoEntrySkipSyntheticTest(){
+  var checks={}, evidence={};
+  var dates=[], d=new Date(2015,0,5);
+  while(d<=new Date(2026,11,23)){
+    if(d.getDay()!==0&&d.getDay()!==6)
+      dates.push(d.getFullYear()*10000+(d.getMonth()+1)*100+
+        d.getDate());
+    d.setDate(d.getDate()+1);
+  }
+  function mkStock(symbol,base,growth,amp,phase){
+    var c=[],o=[],h=[],l=[],v=[];
+    dates.forEach(function(dt,i){
+      var price=base*Math.pow(1+growth,i/252)*
+        (1+amp*Math.sin(i/31+phase));
+      if(price<2) price=2;
+      c.push(price); o.push(price*0.999); h.push(price*1.012);
+      l.push(price*0.988); v.push(2000000+i*1000);
+    });
+    return {symbol:symbol,name:symbol,dates:dates.slice(),
+      c:c,o:o,h:h,l:l,v:v};
+  }
+  var stocks=[mkStock("0050",80,0.08,0.06,0),
+    mkStock("1111",50,0.18,0.13,2),
+    mkStock("2222",120,0.12,0.10,4)];
+  var bySymbol={};
+  stocks.forEach(function(x){ bySymbol[x.symbol]=x; });
+  var uni={stocks:stocks,bySymbol:bySymbol,
+    calendarStock:bySymbol["0050"],_missingKinds:[],
+    _stamp:"two-entry-skip-test"};
+  var twoP=Object.assign(defaultParams(),
+    {entryMode:"twoBonus",mainFixed:{},rebalance:"daily",
+     rebalanceLocked:true,holdingsCount:5,
+     start:"2015-01-01",end:"",capital:1000000});
+  var goal=Object.assign(defaultGoal(),
+    {aiMaxCondChecks:[2],aiMaxConds:2,
+     exitFixedMode:"fixed",exitFixedCount:0,
+     comboAutoEntryN:2,comboAutoExitN:0});
+  var st={id:"two-entry-skip-test",name:"未命名策略",
+    params:Object.assign({},twoP),
+    research:{conditions:[],chat:[],goal:goal},
+    appliedSnapshot:{conditions:[],
+      params:JSON.parse(JSON.stringify(twoP))},
+    equity:[],backtestMeta:null};
+  var prev={priceDb:ui.priceDb,
+    loadUniverse:loadUniverseForOpt,
+    aiResults:ui.aiOpt.results,aiNote:ui.aiOpt.note,
+    exitCompare:ui.exitCompare,
+    session:ui.autoOptLoop.session,
+    loopNote:ui.autoOptLoop.note};
+  state.strategies.push(st);
+  function stubDb(){
+    ui.priceDb={count:2948,basis:"raw",first:20150105,
+      last:20261223,summaries:{}};
+    loadUniverseForOpt=function(){
+      return Promise.resolve(uni); };
+  }
+  stubDb();
+  if(typeof optWorkerState!=="undefined")
+    optWorkerState.failed=true;
+  function cleanup(){
+    loadUniverseForOpt=prev.loadUniverse;
+    ui.priceDb=prev.priceDb;
+    ui.aiOpt.results=prev.aiResults;
+    ui.aiOpt.note=prev.aiNote;
+    ui.exitCompare=prev.exitCompare;
+    ui.autoOptLoop.session=prev.session;
+    ui.autoOptLoop.note=prev.loopNote;
+    ui.autoOptLoop.running=false;
+    var ix=state.strategies.indexOf(st);
+    if(ix>=0) state.strategies.splice(ix,1);
+    save(); renderContent();
+  }
+  return runVariantOnUniverse(st,uni,[],twoP,{},"",{})
+  .then(function(r){
+    checks.variantTwoEntryRuns=r.status!=="skipped";
+    evidence.variantStatus=r.status;
+    evidence.variantNote=String(r.note||"").slice(0,80);
+    return runVariantOnUniverse(st,uni,[],
+      defaultParams(),{},"",{});
+  }).then(function(r){
+    checks.variantNoEntryHonest=r.status==="skipped"&&
+      String(r.note||"").indexOf("沒有進場條件")>=0&&
+      String(r.note||"").indexOf("（）")<0;
+    evidence.noEntryNote=String(r.note||"").slice(0,80);
+    stubDb();
+    return runAiOptimization(st,"",
+      {scoreMode:"fresh",singleRound:true});
+  }).then(function(){
+    var rows=(ui.aiOpt.results&&ui.aiOpt.results.rows)||[];
+    var skipped=rows.filter(function(r){
+      return r.status==="skipped"; }).length;
+    var done=rows.filter(function(r){
+      return r.status==="done"; }).length;
+    checks.comboOptRuns=rows.length>=4&&skipped===0&&done>=1;
+    evidence.comboRows=rows.length;
+    evidence.comboSkipped=skipped;
+    evidence.comboDone=done;
+    evidence.comboStatuses=rows.map(function(r){
+      return r.status; }).join(",");
+    evidence.comboNote=String(ui.aiOpt.note||"")
+      .slice(0,160);
+    stubDb();
+    return runAutoOptLoop(st,1,{instruction:"",
+      model:"local",branchTop:3});
+  }).then(function(){
+    var s1=ui.autoOptLoop.session||{};
+    checks.autoOptFreshRuns=(s1.doneGroups||0)>=2&&
+      (s1.completedRounds||0)>=1&&
+      (s1.runHighCagr!=null||!!s1.liveTrial);
+    evidence.freshDoneGroups=s1.doneGroups||0;
+    evidence.freshRounds=s1.completedRounds||0;
+    evidence.freshRunHigh=s1.runHighCagr;
+    evidence.freshError=String(s1.error||"").slice(0,80);
+    stubDb();
+    return runAutoOptLoop(st,1,{instruction:"",
+      model:"local",branchTop:3,scoreMode:"comp"});
+  }).then(function(){
+    var s2=ui.autoOptLoop.session||{};
+    checks.autoOptCompRuns=(s2.doneGroups||0)>=2&&
+      (s2.completedRounds||0)>=1&&
+      (s2.runHighCagr!=null||!!s2.liveTrial);
+    evidence.compDoneGroups=s2.doneGroups||0;
+    evidence.compRounds=s2.completedRounds||0;
+    evidence.compRunHigh=s2.runHighCagr;
+    evidence.compError=String(s2.error||"").slice(0,80);
+    ui.priceDb={count:0,status:"empty",summaries:{}};
+    return runAutoOptLoop(st,1,{instruction:"",
+      model:"local",branchTop:3});
+  }).then(function(){
+    var s3=ui.autoOptLoop.session||{};
+    var msg=String(s3.error||"")+" "+
+      String(ui.autoOptLoop.note||"");
+    checks.autoOptGuardNoDb=
+      msg.indexOf("尚未匯入股價資料庫")>=0&&
+      msg.indexOf("沒有條件")<0;
+    return runBacktestFlow(st,{manual:true,trialOnly:true});
+  }).then(function(html){
+    checks.backtestGuardNoDb=
+      String(html||"").indexOf("尚未匯入股價資料庫")>=0&&
+      String(html||"").indexOf("還沒有選條件")<0;
+    return runExitModelCompare(st);
+  }).then(function(){
+    var msg=String((ui.exitCompare&&
+      ui.exitCompare.error)||"");
+    checks.exitCompareGuardNoDb=
+      msg.indexOf("尚未匯入股價資料庫")>=0&&
+      msg.indexOf("尚未選條件")<0;
+    cleanup();
+    var ok=Object.keys(checks).every(function(k){
+      return checks[k]; });
+    return {ok:ok,checks:checks,evidence:evidence};
+  }).catch(function(e){
+    cleanup();
+    return {ok:false,checks:checks,evidence:evidence,
+      error:String((e&&e.stack)||e).slice(0,600)};
+  });
+}
+window.__wproTwoEntrySkipTest=twoEntrySkipSyntheticTest;
 
 /* 合成測試（King 2026-12-28 技術面只留兩張）：
    動能改名技術面、只留 RSI 強勢與量比區間，其他
@@ -38131,7 +38319,11 @@ function reportBasisSyntheticTest(){
   ui.autoOptLoop.compoundQueued=false;
   var cardHtml="";
   try{ cardHtml=autoOptCompoundCheckHTML(st); }catch(e){}
-  checks.oldCardMarked=cardHtml.indexOf("這是舊結果")>=0&&
+  /* 舊結果整段長文字已刪除（King 2026-12-28「這些
+     不要了」）：只留標題與套用鈕的短標記，不再整段
+     列報告現在套用的是哪一組。 */
+  checks.oldCardMarked=cardHtml.indexOf("這是舊結果")<0&&
+    cardHtml.indexOf("報告現在套用的是")<0&&
     cardHtml.indexOf("年化報酬（舊結果）")>=0&&
     cardHtml.indexOf("一鍵套用這一組舊結果並回測")>=0;
   st.autoOptFreshBest={conditions:[{id:"maAbove"}],
@@ -38212,7 +38404,9 @@ function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
     var reasons=cfg.skipped.map(function(x){
       return condLabel(x.cond,params)+"："+x.reason; }).join("；");
     return Promise.resolve({status:"skipped",cfg:cfg,metrics:null,
-      avgHoldDays:null,note:"無法真跑（條件缺資料）："+reasons});
+      avgHoldDays:null,note:reasons
+        ?"無法真跑（條件缺資料）："+reasons
+        :"無法真跑：這一組沒有進場條件（兩種進場模式也沒開啟），不假裝有跑"});
   }
   /* 評估快取鍵含實際帶到檔數：資料補齊後舊無交易結果
      不沿用（與 AI 研究 evalRow 同一口徑，全部入口一致） */
@@ -39516,9 +39710,14 @@ function runAutoOptLoop(st,rounds,opts){
      調參數），本機引擎與 Gemini 提案都經 optCandidateAllowed
      擋下；「條件增減」方向只能加新條件，或拿掉 AI 後來加的 */
   restrictions.lockedCondIds=origConds.map(function(c){ return c.id; });
-  if(origConds.length) restrictions.notes.push(
-    "原本條件整組固定、不可增減（"+origConds.map(function(c){
-      return condLabel(c,baseParamsIn||st.params); }).join("、")+
+  if(hasSelectedEntry(origConds,baseParamsIn||st.params))
+    restrictions.notes.push(
+    "原本條件整組固定、不可增減（"+
+    (twoEntryModeOf(baseParamsIn||st.params)
+      ?["大回檔進場模式","上升趨勢進場模式"]:[])
+    .concat(origConds.map(function(c){
+      return condLabel(c,baseParamsIn||st.params); }))
+    .join("、")+
     "）：AI 只用貝氏＋遺傳混合引擎挑條件下的參數組合，你輸入固定的參數不改");
   if(opts.baseFixedFlow) restrictions.notes.push(
     "固定基礎流程：這組是 King 選完直接帶進來的固定基礎"+
@@ -39609,7 +39808,7 @@ function runAutoOptLoop(st,rounds,opts){
   /* 同條件組合：只選兩模式舊已試是誤跳過登記，換一格重跑 */
   if(twoEntryModeOf(origParams)&&
      entryCondCount(origConds)===0)
-    memKey=optHashText(memKey+"|twoEntryRun1");
+    memKey=optHashText(memKey+"|twoEntryRun2");
   var bucket=optMemoryBucket(st,memKey,true);
   var prevBest=null,prevBestCagr=null;
   var session={strategyId:st.id,strategyName:st.name,
@@ -39650,11 +39849,11 @@ function runAutoOptLoop(st,rounds,opts){
         :"這次有交代方向限制，本機引擎在研究方向的候選池逐回合真回測比對（單獨研究方向維持方向候選池；無方向限制的參數組合與 AI 研究條件組合用貝氏＋遺傳混合引擎挑）；交代文字解析成方向限制。尋優計算在背景執行，切到其他分頁或切 App 照原本速度跑；手機鎖屏後系統仍可能暫停，保持螢幕亮（可關）可避免。進度已保存不遺失；關掉頁面或重新整理就停止，再按接續沒試過的組合。"))+
       " 原本條件固定："+fixedBlankSummaryText(origConds,origParams)+
       (paramMode
-        ?"原本 "+origConds.length+" 個條件整組固定不增不減，AI 只用"+
+        ?"原本 "+entryCondCountMode(origConds,origParams)+" 個條件整組固定不增不減，AI 只用"+
          "貝氏＋遺傳混合引擎挑條件下的參數組合（可同時換多個參數），"+
          "不改持股／出場／換股；試過的參數組合會記住不重跑，"+
          ""+scoreWord+"高於上次最佳才算新最佳。"
-        :"你原本選的 "+origConds.length+" 個條件是固定條件，AI 不可拿掉；"+
+        :"你原本選的 "+entryCondCountMode(origConds,origParams)+" 個條件是固定條件，AI 不可拿掉；"+
          "AI 只能加新條件，或拿掉 AI 後來加的條件。")+
       (opts.baseFixedFlow
         ?"這次是固定基礎流程：該組條件不用先套用就直接當基準，"+
@@ -39694,7 +39893,10 @@ function runAutoOptLoop(st,rounds,opts){
     session.error=splitErr;
     return autoOptBlocked(""+modeWord+"沒有開始："+splitErr);
   }
-  if(!origConds.length){
+  /* 只選兩模式、沒掛加分時條件清單是空的，但兩模式
+     就是已選進場（King 2026-12-28 尋優全跳過查修），
+     不可擋下說報告套用組沒有條件。 */
+  if(!hasSelectedEntry(origConds,origParams)){
     session.error="報告套用組的條件是空的（或交代欄把條件全拿掉了），無法真跑自動優化。先到「AI 研究」選條件、套用回測出報告，再回來按開始。";
     return autoOptBlocked(""+modeWord+"沒有開始：報告套用組沒有條件，先套用出報告再按");
   }
@@ -40104,8 +40306,9 @@ function runAutoOptLoop(st,rounds,opts){
               var cfg=btConfig(st,{conditions:cand.conditions,
                 params:evalParams(cand.params)});
               return {sig:cfgSignature(cfg),
-                usedOk:cfg.used.length===cand.conditions.length&&
-                  !cfg.skipped.length};
+                usedOk:!cfg.skipped.length&&
+                  cfg.used.length===cfg.conditions.length&&
+                  hasSelectedEntry(cfg.conditions,cfg.params)};
             },
             allowedFn:function(cand){
               return optCandidateAllowed(cand,baseVersion,
@@ -41139,18 +41342,10 @@ function autoOptCompoundCheckHTML(st){
           ?st.backtestMeta.avgHoldDays:c.avgHoldDays)});
     }
   }
-  var staleHTML=staleCard
-    ?'<div role="alert" style="flex:1 1 100%;background:#fdf6e9;'+
-     'border:1px solid #f0d9a8;border-radius:12px;'+
-     'padding:12px 14px;color:#5c4a1f;font-size:14.5px;'+
-     'line-height:1.75"><b>⚠ 這是舊結果：</b>這一組不是依'+
-     '目前報告套用條件跑的，不要當成目前報告的優化結果。'+
-     (basisNow
-       ?'報告現在套用的是：'+esc(basisNow.text)+'。'
-       :'目前報告還沒有套用的條件組。')+
-     '要依報告那組跑，先按「單利優化」，跑完再按'+
-     '「依單利最佳跑複利」，新卡會換掉這一張。</div>'
-    :"";
+  /* 舊結果整段長文字刪除（King 2026-12-28「這些不要
+     了」）：不再整段列報告現在套用的是哪一組，只留
+     卡片標題與套用鈕上的短標記。 */
+  var staleHTML="";
   return '<div class="best-cagr-card" aria-label="依單利最佳跑複利結果" style="margin-top:10px">'+
     staleHTML+
     '<div class="best-return-col"><div class="bc-label">依單利最佳跑複利・年化報酬'+(staleCard?"（舊結果）":"")+'</div>'+
@@ -45104,19 +45299,9 @@ function optBestHTML(st){
           keepNowOpt.params||{})===
           ui._autoOptThrCondsText))
     ?aiOptKeepCardHTML(st):"";
-  var staleSessionHTML=(session&&
-      session.strategyId===st.id&&session.original&&
-      basisStaleOf(st,session.original.conditions,
-        session.basisKey,session.original.params))
-    ?'<div role="alert" style="background:#fdf6e9;'+
-     'border:1px solid #f0d9a8;border-radius:12px;'+
-     'padding:12px 14px;color:#5c4a1f;font-size:14.5px;'+
-     'line-height:1.75;margin-bottom:14px"><b>⚠ 下方是舊'+
-     '結果：</b>那一輪優化不是依目前報告套用條件跑的，'+
-     '不要當成目前報告的優化結果。報告現在套用的是：'+
-     esc((reportBasisOf(st)||{}).text||"（還沒有套用組）")+
-     '。按「單利優化」會依報告那組重新跑。</div>'
-    :"";
+  /* 舊結果整段長文字刪除（King 2026-12-28「這些不要
+     了」）：同複利卡，不再整段列報告套用組。 */
+  var staleSessionHTML="";
   return staleSessionHTML+cardsHTML+keepCardHTML+
     '<section class="fin-best-wrap" aria-label="目前最好">'+
     '<div class="fin-best-head"><h3>目前最好</h3>'+
@@ -47035,7 +47220,7 @@ function generateQuickOptions(st,manual){
   var sys="你是台股量化策略研究助理，一律繁體中文（只容許 RSI、ROE 兩個英文縮寫）。"+
     "依目前策略生成快捷選項指令，只能回傳 JSON 陣列，不要其他文字，不要編造績效。";
   var user="策略「"+st.name+"」，目前條件："+
-    (r.conditions.length?r.conditions.map(function(c){return condLabel(c,p);}).join("、"):"（尚未選條件）")+
+    (hasSelectedEntry(r.conditions,p)?appliedCondsText(r.conditions,p):"（尚未選條件）")+
     "。目前參數：持股 "+p.holdingsCount+" 檔、"+freqSwap(p.rebalance)+
     "、停損 "+p.stopLoss+"%、移動停利 "+(p.trailingStop||0)+"%"+
     (p.exitBelowQuarter?"、跌破"+(p.exitMaDays||60)+"日均線出場":"、無跌破均線出場")+
@@ -48859,7 +49044,8 @@ function runExitModelCompare(st){
     renderContent();
     return Promise.resolve();
   }
-  if(!conds.length) return fail("尚未選條件，先選條件再比較出場條件。");
+  if(!hasSelectedEntry(conds,st.params))
+    return fail("尚未選條件，先選條件再比較出場條件。");
   /* 全部驗證期：出場模型比較跑整段驗證期，不分段 */
   if(snapshotCondsIn(conds).length)
     return fail(snapshotCondBlockText(conds,st.params));
@@ -50888,10 +51074,12 @@ function localReplyHTML(st,text){
   if(parsed.action==="create"){
     if(hasWork) applyParsed(st,parsed);
     var r=researchOf(st);
-    if(!r.conditions.length){
+    if(!hasSelectedEntry(r.conditions,st.params)){
       return '<p>還沒有選條件，先點上方條件或打一句指令，例如「RSI強勢 營收年增&gt;20%」，再建立新策略。</p>';
     }
-    var name=r.conditions.map(condLabel).join("＋");
+    var name=r.conditions.length
+      ?r.conditions.map(condLabel).join("＋")
+      :"兩種進場模式";
     var ns=newStrategy(name);
     ns.params=JSON.parse(JSON.stringify(st.params));
     ns.research={conditions:JSON.parse(JSON.stringify(r.conditions)),chat:[]};
@@ -65536,14 +65724,18 @@ function runBacktestFlow(st,opts){
     return Promise.resolve('<p><b>這次沒有跑：有條件缺資料，整組擋下。</b>'+
       '不少跑條件冒充完整組合，報告與條件格沒有被改動。</p>'+
       skippedNoteHTML(split.skipped,st.params));
-  if(!r.conditions.length){
+  /* 只選兩模式、沒掛加分時清單是空的，但兩模式就是
+     已選進場，試跑／套用回測照兩模式真跑，不可說還
+     沒有選條件（King 2026-12-28 尋優全跳過查修）。 */
+  if(!hasSelectedEntry(r.conditions,st.params)){
     var goalRes0=applyGoalDirection(st);
-    if(r.conditions.length) split=splitConditions(r.conditions);
+    if(hasSelectedEntry(r.conditions,st.params))
+      split=splitConditions(r.conditions);
     else return Promise.resolve(goalRes0
       ?goalDirectionMsgHTML(st,goalRes0)
       :'<p>還沒有選條件。先在研究方向寫下條件按儲存，或點上方條件（例如「RSI 強勢」），再跑回測。</p>');
   }
-  if(!split.used.length)
+  if(!split.used.length&&!twoEntryModeOf(st.params))
     return Promise.resolve('<p>目前選的條件沒有一個能進回測引擎，所以這次沒有跑，也不會拿既有淨值冒充新條件績效。</p>'+
       skippedNoteHTML(split.skipped,st.params)+
       '<p>基本面快照條件請看 AI 研究下方「最新選股清單」；要跑回測，先加一個股價／量能條件（RSI 強勢、量比區間、低波動），或匯入歷史基本面資料庫（營收年增／月增、低本益比、高殖利率、ROE 高）／籌碼資料庫（外資買超／法人買超）／補充資料庫（毛利率、負債比、自由現金流、融資減少、大戶持股增加）／股本與董監只有最新快照、無歷史日期，歷史回測整組擋下／現金股利（現金股利調高）後再跑。</p>'+
@@ -68238,7 +68430,7 @@ function schedFormHTML(){
   var opts=state.strategies.map(function(st){
     var conds=researchOf(st).conditions;
     var split=splitConditions(conds);
-    var note=!conds.length?"（尚未選條件）":(split.used.length?"（"+conds.map(condLabel).join("、")+"）":"（條件無法進回測，見 AI 研究說明）");
+    var note=!hasSelectedEntry(conds,st.params)?"（尚未選條件）":(twoEntryModeOf(st.params)?"（兩種進場模式）":(split.used.length?"（"+conds.map(condLabel).join("、")+"）":"（條件無法進回測，見 AI 研究說明）"));
     return '<option value="'+st.id+'"'+(f.strategyId===st.id?" selected":"")+'>'+
       esc(st.name)+" "+esc(note)+"</option>";
   }).join("");
@@ -68284,7 +68476,7 @@ function schedCardHTML(s){
     '" data-sort-status="'+(s.enabled?0:1)+'"><div class="sched-head"><div style="min-width:0">'+
     '<div class="sched-name">'+esc(st?st.name:(s.strategyName||"（策略已刪除）"))+'</div>'+
     '<div class="sched-sub">'+esc(schedFreqLabel(s))+
-    (conds.length?"・"+esc(conds.map(condLabel).join("、")):"・尚未選條件")+'</div></div>'+
+    (hasSelectedEntry(conds,st?st.params:null)?"・"+esc(appliedCondsText(conds,st.params)):"・尚未選條件")+'</div></div>'+
     '<span class="tag-row" style="margin-left:auto">'+
     (due?'<span class="tag untested">已到期</span>':"")+
     '<span class="status-badge '+(s.enabled?"ok":"local")+'">'+(s.enabled?"啟用中":"已停用")+'</span></span>'+
@@ -69061,6 +69253,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+["2026.12.28-07","修尋優 49 組全跳過提早停下、AI 優化單利／複利沒在跑，刪舊結果長文字（King 2026-12-28 三張截圖，先給 King 看、未推 GitHub）",
+    ["King 截圖：尋優已提早停下，跑 2 輪累計已試 49 組、跑出年化 0 組、跳過 49 組，基準版跳過原因寫整組跳過有條件缺資料、括號裡是空的；AI 優化頁單利和複利也沒有在跑，複利圖只有原版橘線與 0050、回測中紫線沒出來、目前高是 —；舊結果黃色長文字整段不要了。先找全部同類地方算清、一次補齊，其他地方不動。一、全面盤點只看條件清單長度、沒認大回檔＋上升趨勢兩模式的地方：實際策略與一般策略報告自動更新、AI 優化原本條件說明與擋下、試跑／套用回測、出場模型比較、排程顯示、對話建立新策略、快捷選項目前條件文字，全部改用統一判斷，只選兩模式也算已選進場。二、條件組合優化與 AI 優化參數候選的可用判斷改照整理後條件判斷，已刪卡或已併入主要進場的卡不再讓候選整批被丟掉；候選參數若弄丟兩模式開關，照基礎拉回再跑。三、跳過原因誠實分流：真的缺資料才列缺資料條件，只是沒有進場條件就明說，不再出現空括號。四、舊已試作廢：只選兩模式沒掛加分的基礎換一格尋優記憶，條件組合與 AI 優化兩邊都換，King 已登記的 49 組誤跳過不沿用、重新真跑。五、AI 優化單利與直接複利同入口一起修：報告套用組只選兩模式、條件清單為空也可進參數優化，單利與複利都照兩模式真跑候選。六、舊結果整段黃色長文字刪除（複利卡與 AI 優化頁兩處），只留卡片標題舊結果短標記與套用鈕提醒，避免誤套用。七、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-07。先給 King 看、未推 GitHub，King 本機真資料尚未驗證；更新後再按尋優或 AI 優化單利／複利，應重新真跑、不沿用 49 組誤跳過。"]],
 ["2026.12.28-06","修單利／複利尋優圖沒跑出來、不到一秒就停（King 2026-12-28 兩張截圖，先給 King 看、未推 GitHub）",
     ["King 截圖單利組合與直接複利組合都一樣：圖沒跑出來、不到一秒就停，單利圖／複利圖只剩文字卡，寫目前還沒有任何一組跑出單利平均／年化（跑出結果 0 組、跳過 1 組），基準版被跳過原因寫整組跳過有條件缺資料、括號裡是空的，累計已試 48／69 組、剩 0 種可試。查明根源：大回檔＋上升趨勢兩模式是參數開關、不在條件清單裡，只選兩模式沒掛加分與出場時可用條件清單是空的，尋優入口把空清單當缺資料整組跳過，所以回測根本沒跑、圖當然出不來；被跳過的組還登記已試，掃描就說全部試完、不到一秒停。先找全部同類地方算清、一次補齊，共七處，其他地方不動。一、條件組合優化 evalRow：兩模式開啟時空清單照兩模式真跑，單利與直接複利同一入口一起修。二、共用 runVariantOnUniverse 同一判斷：AI 優化參數優化、依單利跑複利、KEEP 補跑紅線只選兩模式也真跑。三、上次最佳還原與擋下原因：空清單但兩模式開啟的最佳版照還原，不再當沒有條件。四、舊已試作廢：只選兩模式沒掛加分的基礎換一格尋優記憶，舊版誤跳過登記的已試不沿用、重新真跑（有掛加分的基礎舊紀錄不重置）；條件組合與 AI 優化兩邊都換。五、條件組合單利圖／複利圖：跑完但全跳過／無交易也畫報告套用淡橘／深橘線加警告，不只剩文字卡。六、AI 優化單利圖／複利圖同樣全跳過畫套用線。七、合成測試補兩模式真跑判定、全跳過圖有曲線與淡橘線、上次最佳還原。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-06。先給 King 看、未推 GitHub，King 本機真資料尚未驗證；更新後再按單利組合或直接複利組合，基準版會真跑、圖會出來，舊已試那幾十組會重新真跑不算試完。"]],
 ["2026.12.28-05","修條件組合優化判斷抓不到兩模式：只選大回檔＋上升趨勢兩模式、沒掛加分項也算已選條件，按以目前整組為固定基礎自動優化不再說還沒有選條件（King 2026-12-28 截圖，先給 King 看、未推 GitHub）",
