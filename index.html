@@ -3113,7 +3113,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-05（修條件組合優化判斷：只選大回檔＋上升趨勢兩模式、沒掛加分項也算已選條件，不再說還沒有選條件。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-05">2026.12.28-05</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-06（修單利／複利尋優圖沒跑出來、不到一秒就停：只選兩模式沒掛加分時整組被誤判缺資料跳過，改照兩模式真跑，舊已試作廢重跑，全跳過也畫套用線。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-06">2026.12.28-06</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3147,7 +3147,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-05（修條件組合優化判斷：只選大回檔＋上升趨勢兩模式、沒掛加分項也算已選條件，不再說還沒有選條件。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-05">2026.12.28-05</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-06（修單利／複利尋優圖沒跑出來、不到一秒就停：只選兩模式沒掛加分時整組被誤判缺資料跳過，改照兩模式真跑，舊已試作廢重跑，全跳過也畫套用線。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-06">2026.12.28-06</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -17757,7 +17757,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.28-05";
+var APP_VERSION="2026.12.28-06";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -22422,7 +22422,8 @@ function optMemoryBestRejectReason(bucket,baseConds,baseParams,goal){
   if(!bucket||!bucket.best||!bucket.best.metrics||
      bucket.best.metrics.cagr==null) return "";
   var best=bucket.best;
-  if(!Array.isArray(best.conditions)||!best.conditions.length)
+  if(!Array.isArray(best.conditions)||
+     !hasSelectedEntry(best.conditions,best.params))
     return "紀錄裡的最佳版沒有條件，無法當基礎";
   if(entryCondCount(best.conditions)>MAX_CONDITIONS)
     return "紀錄裡的最佳版有 "+entryCondCount(best.conditions)+
@@ -22452,7 +22453,8 @@ function optMemoryBestVersion(bucket,baseConds,baseParams,goal){
   if(!bucket||!bucket.best||!bucket.best.metrics||
      bucket.best.metrics.cagr==null) return null;
   var best=bucket.best;
-  if(!Array.isArray(best.conditions)||!best.conditions.length||
+  if(!Array.isArray(best.conditions)||
+     !hasSelectedEntry(best.conditions,best.params)||
      entryCondCount(best.conditions)>MAX_CONDITIONS) return null;
   var conds=cloneCondList(best.conditions);
   var params=Object.assign({},best.params,{
@@ -25909,6 +25911,14 @@ function runAiOptimizationOnce(st,direction,opts){
      不固定維持原記憶格，不無故重置。 */
   if(exitFixedN!=null)
     memKey=optHashText(memKey+"|exitFixed:"+exitFixedN);
+  /* 舊已試作廢（King 2026-12-28 截圖累計已試 48 組、
+     剩 0 種可試）：只選兩模式沒掛加分時，舊版每一組
+     都被誤判缺資料跳過卻登記已試，修好後不換記憶格
+     就永遠不重跑、圖還是出不來。只給這種基礎換一格，
+     有掛加分的基礎舊紀錄照舊不重置。 */
+  if(twoEntryModeOf(baseParams)&&
+     entryCondCount(baseConds)===0)
+    memKey=optHashText(memKey+"|twoEntryRun1");
   var bucket=optMemoryBucket(st,memKey,true);
   var triedSet=optMemoryTriedSet(bucket);
   var prevBest=optMemoryBestVersion(bucket,baseConds,baseParams,goal);
@@ -26042,7 +26052,11 @@ function runAiOptimizationOnce(st,direction,opts){
       ui.aiOpt.results.rows.filter(function(r){
         return !r.fromMemory; }).length;
     row.sourceSplitDate=ALL_VALIDATION_SOURCE;
-    if(!cfg.used.length||cfg.skipped.length){
+    /* 兩模式在參數不在條件清單（King 2026-12-28 截圖
+       圖沒跑出來）：只選兩模式、沒掛加分與出場時 used
+       是空的，不可當缺資料整組跳過，照兩模式真跑。 */
+    if((!cfg.used.length&&!cfg.twoEntry)||
+       cfg.skipped.length){
       row._running=false;
       row.status="skipped"; row.invalid=true;
       row.note="整組跳過：有條件缺資料，不少跑條件冒充完整組合（"+
@@ -36432,6 +36446,31 @@ function twoEntryOptSelectedSyntheticTest(){
     {conditions:[],params:twoP,metrics:{cagr:0.2}},
     "合成兩模式","合成測試").indexOf(
       "data-version-apply")>=0;
+  /* 圖沒跑出來（King 2026-12-28 截圖）：只選兩模式
+     used 空不可整組跳過；全跳過跑完圖框也要畫套用
+     淡橘線，不只剩文字卡；上次最佳空清單兩模式還原。 */
+  var cfgTwo=btConfig(base,{conditions:[],params:twoP});
+  checks.cfgTwoEntryRun=!!cfgTwo.twoEntry&&
+    cfgTwo.used.length===0&&cfgTwo.skipped.length===0;
+  var ymRows=[]; for(var yy=2015;yy<=2026;yy++)
+    ymRows.push({year:yy,ret:0.1,full:true,
+      endDate:yy+"-12-31",benchRet:0.05});
+  base.backtestMeta={yearlyMillion:{capital:1000000,
+    rows:ymRows}};
+  var chartSkip=aiOptLiveChartHTML(base,
+    {scoreMode:"fresh",baseParams:base.params,
+     rows:[{status:"skipped"}]},false);
+  checks.chartAllSkippedDraws=
+    chartSkip.indexOf("<svg")>=0&&
+    chartSkip.indexOf("淡橘線")>=0&&
+    chartSkip.indexOf("目前還沒有任何一組跑出單利平均")>=0;
+  var prevTwo=optMemoryBestVersion(
+    {best:{conditions:[],params:twoP,
+      metrics:{cagr:0.2,sharpe:1,maxDD:-0.1},
+      yearlyMillion:{capital:1000000,rows:ymRows}}},
+    [],twoP,defaultGoal());
+  checks.prevBestTwoEntry=!!prevTwo&&
+    prevTwo.metrics.cagr===0.2;
   var html=researchHTML(base);
   checks.htmlSelected=html.indexOf(
       "已選主要進場 2 種")>=0&&
@@ -38167,7 +38206,9 @@ window.__wproReportBasisTest=reportBasisSyntheticTest;
 
 function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var cfg=btConfig(st,{conditions:conditions,params:params});
-  if(!cfg.used.length||cfg.skipped.length){
+  /* 同條件組合 evalRow：只選兩模式 used 空也真跑 */
+  if((!cfg.used.length&&!cfg.twoEntry)||
+     cfg.skipped.length){
     var reasons=cfg.skipped.map(function(x){
       return condLabel(x.cond,params)+"："+x.reason; }).join("；");
     return Promise.resolve({status:"skipped",cfg:cfg,metrics:null,
@@ -39565,6 +39606,10 @@ function runAutoOptLoop(st,rounds,opts){
     memKey=optHashText(memKey+"|fx|"+
       JSON.stringify(restrictions.fixedParams||{})+"|"+
       (restrictions.maxDDCap||"")+"|"+(restrictions.minWinRate||""));
+  /* 同條件組合：只選兩模式舊已試是誤跳過登記，換一格重跑 */
+  if(twoEntryModeOf(origParams)&&
+     entryCondCount(origConds)===0)
+    memKey=optHashText(memKey+"|twoEntryRun1");
   var bucket=optMemoryBucket(st,memKey,true);
   var prevBest=null,prevBestCagr=null;
   var session={strategyId:st.id,strategyName:st.name,
@@ -42171,7 +42216,7 @@ function autoOptCompLiveChartHTML(st,session){
     return (v&&v.metrics&&v.metrics.cagr!=null&&
       isFinite(v.metrics.cagr))?v.metrics.cagr:null; }
   if(session.error) return "";
-  var appliedRows=(!orig&&loop.running&&st.equity&&
+  var appliedRows=(!orig&&st.equity&&
       st.equity.length>=2)
     ?slimEquityRows(withRealizedRows(st,st.equity)):null;
   /* 座標期間照完整段（原版／最佳／報告套用），回測中
@@ -42296,9 +42341,13 @@ function autoOptCompLiveChartHTML(st,session){
        '單利曲線不畫；深紫線是回測中那一組，每算完一年'+
        '就多一段、即時更新（同單利紫線），跑完整段年化'+
        '高於深藍線就換目前最佳，超過紅框才換最佳。'
-      :'原版基準回測中：先畫報告套用組深橘複利線與 0050，'+
-       '深紫線每算完一年就多一段、即時更新；原版跑完'+
-       '補上深藍最佳線，之後每一組回測中都照樣逐年畫紫線。')+
+      :(loop.running
+        ?'原版基準回測中：先畫報告套用組深橘複利線與 0050，'+
+         '深紫線每算完一年就多一段、即時更新；原版跑完'+
+         '補上深藍最佳線，之後每一組回測中都照樣逐年畫紫線。'
+        :'這一趟沒有跑出可畫的候選複利曲線，先畫報告套用組'+
+         '深橘線與 0050；原因寫在上方說明，放寬條件或匯入'+
+         '缺的資料庫後再按尋優，深藍最佳與深紫回測中會補上。'))+
     '</p>';
 }
 function autoOptLiveChartHTML(){
@@ -42385,8 +42434,9 @@ function autoOptLiveChartHTML(){
       thrKind==="base"
         ?"淡紅線：門檻／原版・每年 100 萬"
         :"淡橘線：原版・每年 100 萬");
-  }else if(appliedYearly&&loop.running){
-    /* 第一組未跑完：先畫套用組淡橘線 */
+  }else if(appliedYearly){
+    /* 第一組未跑完／跑完全跳過：先畫套用組淡橘線，
+       圖框不只剩文字（King 2026-12-28 同條件組合） */
     pushYearly(appliedYearly,YM_COLORS.applied.light,
       "baseYearly","淡橘線：原版・每年 100 萬");
   }
@@ -42511,7 +42561,11 @@ function autoOptLiveChartHTML(){
       :"")+'）。只跑單利、圖上只有單利曲線，'+
     '複利曲線先隱藏、不跑也不畫；淡紫線高於淡藍線就換'+
     '目前最佳，超過紅框單利門檻才換單利最佳。'+
-    '確定參數後按「依單利最佳跑複利」才跑複利。</p>'+
+    '確定參數後按「依單利最佳跑複利」才跑複利。'+
+    (!orig&&!loop.running
+      ?'這一趟沒有跑出可畫的候選單利曲線，先畫報告套用組'+
+       '淡橘線；原因寫在上方說明，放寬條件或匯入缺的資料庫'+
+       '後再按尋優，淡藍最佳與淡紫回測中會補上。':"")+'</p>'+
     ((trialBlockedInfo&&trialAvg!=null&&best&&best.metrics&&
        best.metrics.cagr!=null&&
        trialAvg>best.metrics.cagr+1e-9)
@@ -42706,12 +42760,22 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
       else if(row.status==="notrade") nN++;
       else if(row.status==="skipped") sN++;
     });
+    var allSkip=(dN===0&&(nN+sN)>0)
+      ?'<p class="live-note" role="alert"><b>目前還沒有任何一組跑出'+(freshRes?"單利平均":"年化")+
+       '（跑出結果 0 組・無交易 '+nN+' 組・跳過 '+sN+' 組），'+
+       '這不是有效尋優。</b>常見原因是尋優期間太短（實際策略'+
+       '只有建倉那幾天）或條件太嚴／缺資料。請切回原模擬策略'+
+       '用它的長期間尋優，或到「研究目標」把回測期間改成長期間、'+
+       '放寬條件後再按；原因逐組寫在結果列。</p>'
+      :"";
     /* 第一組還沒跑完先畫曲線（King 2026-12-24 版次 -16：
        跑一分多鐘沒曲線圖）：報告套用單利橘線本來就有、
        回測中紫線逐年算完一年出現一點，不等第一組整組
        跑完才有圖；還沒算到第一年就先畫橘線並明說紫線
-       逐年出現。 */
-    if(running&&freshRes){
+       逐年出現。跑完但全跳過／無交易也照畫套用橘線
+       （King 2026-12-28 圖沒跑出來）：圖框不可只剩
+       文字卡，警告照寫、橘線照畫。 */
+    if(freshRes){
       var earlySpecs=[],earlyBase=null;
       var appliedYm=(st.backtestMeta&&
         st.backtestMeta.yearlyMillion)||null;
@@ -42750,27 +42814,34 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
               res.baseParams.start)||earlyBase[0].date,
             value:1,bench:null},earlyBase[0]];
         var earlyChart=liveEquityChartHTML(
-          '單利圖（條件組合・進行中）',"",earlySpecs,
+          '單利圖（條件組合'+(running?'・進行中':'')+'）',
+          "",earlySpecs,
           earlyBase,'（驗證期）'+
             fmtFullDate(earlyBase[0].date)+' 至 '+
             fmtFullDate(earlyBase[earlyBase.length-1].date),
-          true,null,
+          running,null,
           {cagr:null,
            trialCagr:runRow?partialAvgOf(runRow):null,
            prevBestCagr:null,prevThrCagr:null},
           res,true);
-        if(earlyChart) return earlyChart+
-          '<p class="small" style="margin:8px 0 0" role="status">'+
-          '第一組回測中：淡紫線每算完一年就多一點、即時更新'+
-          (runRow?'（已算 '+partialRowsOf(runRow).length+
-            ' 年）':'（還在選股／算第一年）')+
-          '；淡橘線是報告套用組單利。第一組跑完補上淡藍最佳線，'+
-          '之後每一組回測中都照樣逐年畫紫線。</p>';
+        if(earlyChart) return earlyChart+(running
+          ?'<p class="small" style="margin:8px 0 0" role="status">'+
+           '第一組回測中：淡紫線每算完一年就多一點、即時更新'+
+           (runRow?'（已算 '+partialRowsOf(runRow).length+
+             ' 年）':'（還在選股／算第一年）')+
+           '；淡橘線是報告套用組單利。第一組跑完補上淡藍最佳線，'+
+           '之後每一組回測中都照樣逐年畫紫線。</p>'
+          :allSkip+
+           '<p class="small" style="margin:8px 0 0" role="status">'+
+           '這一趟沒有跑出可畫的候選單利曲線，先畫報告套用組'+
+           '淡橘線；放寬條件或匯入缺的資料庫後再按尋優，'+
+           '淡藍最佳與淡紫回測中會補上。</p>');
       }
     }
     /* 直接複利第一組還沒跑完同單利呈現（版次 -19）：
-       深橘報告套用＋灰 0050 先畫，深紫每算完一年多一段 */
-    if(running&&!freshRes){
+       深橘報告套用＋灰 0050 先畫，深紫每算完一年多一段；
+       跑完全跳過也照畫，不只剩文字卡（同單利）。 */
+    if(!freshRes){
       var runRowC=null;
       rows.forEach(function(row){
         if(row._running&&partialEquityOf(row)) runRowC=row; });
@@ -42801,33 +42872,31 @@ function aiOptLiveChartHTML(st,res,running,noProgressId){
             "高於深藍才立刻換。",
           cagr:partialEquityCagr(partialC)});
         var earlyChartC=liveEquityChartHTML(
-          '複利圖（條件組合・進行中）',"",earlySpecsC,
+          '複利圖（條件組合'+(running?'・進行中':'')+'）',
+          "",earlySpecsC,
           earlyBaseC,'（驗證期）'+
             fmtFullDate(earlyBaseC[0].date)+' 至 '+
             fmtFullDate(earlyBaseC[earlyBaseC.length-1].date),
-          true,null,
+          running,null,
           {cagr:null,
            trialCagr:partialC?partialEquityCagr(partialC):null,
            prevBestCagr:null,prevThrCagr:null},
           res,"comp");
-        if(earlyChartC) return earlyChartC+
-          '<p class="small" style="margin:8px 0 0" role="status">'+
-          '第一組回測中：深紫線每算完一年就多一段、即時更新'+
-          (partialC?'（已算至 '+
-            fmtFullDate(partialC[partialC.length-1].date)+
-            '）':'（還在選股／算第一年）')+
-          '；深橘線是報告套用組複利。第一組跑完補上深藍最佳線，'+
-          '之後每一組回測中都照樣逐年畫紫線。</p>';
+        if(earlyChartC) return earlyChartC+(running
+          ?'<p class="small" style="margin:8px 0 0" role="status">'+
+           '第一組回測中：深紫線每算完一年就多一段、即時更新'+
+           (partialC?'（已算至 '+
+             fmtFullDate(partialC[partialC.length-1].date)+
+             '）':'（還在選股／算第一年）')+
+           '；深橘線是報告套用組複利。第一組跑完補上深藍最佳線，'+
+           '之後每一組回測中都照樣逐年畫紫線。</p>'
+          :allSkip+
+           '<p class="small" style="margin:8px 0 0" role="status">'+
+           '這一趟沒有跑出可畫的候選複利曲線，先畫報告套用組'+
+           '深橘線與 0050；放寬條件或匯入缺的資料庫後再按尋優，'+
+           '深藍最佳與深紫回測中會補上。</p>');
       }
     }
-    var allSkip=(dN===0&&(nN+sN)>0)
-      ?'<p class="live-note" role="alert"><b>目前還沒有任何一組跑出'+(freshRes?"單利平均":"年化")+
-       '（跑出結果 0 組・無交易 '+nN+' 組・跳過 '+sN+' 組），'+
-       '這不是有效尋優。</b>常見原因是尋優期間太短（實際策略'+
-       '只有建倉那幾天）或條件太嚴／缺資料。請切回原模擬策略'+
-       '用它的長期間尋優，或到「研究目標」把回測期間改成長期間、'+
-       '放寬條件後再按；原因逐組寫在結果列。</p>'
-      :"";
     return '<div class="opt-live-chart" aria-label="尋優圖">'+
       '<h4>'+(freshRes?'單利圖':'複利圖')+'（條件組合'+(running?'・進行中':'')+'）</h4>'+
       allSkip+
@@ -68992,6 +69061,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+["2026.12.28-06","修單利／複利尋優圖沒跑出來、不到一秒就停（King 2026-12-28 兩張截圖，先給 King 看、未推 GitHub）",
+    ["King 截圖單利組合與直接複利組合都一樣：圖沒跑出來、不到一秒就停，單利圖／複利圖只剩文字卡，寫目前還沒有任何一組跑出單利平均／年化（跑出結果 0 組、跳過 1 組），基準版被跳過原因寫整組跳過有條件缺資料、括號裡是空的，累計已試 48／69 組、剩 0 種可試。查明根源：大回檔＋上升趨勢兩模式是參數開關、不在條件清單裡，只選兩模式沒掛加分與出場時可用條件清單是空的，尋優入口把空清單當缺資料整組跳過，所以回測根本沒跑、圖當然出不來；被跳過的組還登記已試，掃描就說全部試完、不到一秒停。先找全部同類地方算清、一次補齊，共七處，其他地方不動。一、條件組合優化 evalRow：兩模式開啟時空清單照兩模式真跑，單利與直接複利同一入口一起修。二、共用 runVariantOnUniverse 同一判斷：AI 優化參數優化、依單利跑複利、KEEP 補跑紅線只選兩模式也真跑。三、上次最佳還原與擋下原因：空清單但兩模式開啟的最佳版照還原，不再當沒有條件。四、舊已試作廢：只選兩模式沒掛加分的基礎換一格尋優記憶，舊版誤跳過登記的已試不沿用、重新真跑（有掛加分的基礎舊紀錄不重置）；條件組合與 AI 優化兩邊都換。五、條件組合單利圖／複利圖：跑完但全跳過／無交易也畫報告套用淡橘／深橘線加警告，不只剩文字卡。六、AI 優化單利圖／複利圖同樣全跳過畫套用線。七、合成測試補兩模式真跑判定、全跳過圖有曲線與淡橘線、上次最佳還原。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-06。先給 King 看、未推 GitHub，King 本機真資料尚未驗證；更新後再按單利組合或直接複利組合，基準版會真跑、圖會出來，舊已試那幾十組會重新真跑不算試完。"]],
 ["2026.12.28-05","修條件組合優化判斷抓不到兩模式：只選大回檔＋上升趨勢兩模式、沒掛加分項也算已選條件，按以目前整組為固定基礎自動優化不再說還沒有選條件（King 2026-12-28 截圖，先給 King 看、未推 GitHub）",
     ["King 截圖兩模式已選打勾、上方已顯示，下方卻跳還沒有選條件。查明根源：兩種進場模式是參數開關、不在條件清單裡，只選兩模式沒掛加分項時清單是空的，條件組合優化入口只看清單長度就擋下。先找全部同類判斷算清、一次補齊，共十三處，其他地方不動。一、新增統一判斷 hasSelectedEntry：清單有條件或兩模式開啟都算已選。二、固定基礎入口 startBaseOptFlow 照統一判斷放行，兩模式當固定基礎進條件組合優化（尋優本體原本就認兩模式）。三、繼續優化兩條分支與尋優本體繼續基礎判斷照統一判斷，兩模式基礎不被換成目前條件格。四、尋優記憶狀態、單利最佳、KEEP、目前最高、單利目前最高、報告套用依據、已套用判定、一鍵套用按鈕照統一判斷，只剩兩模式的那一組結果不再被當沒選條件清掉或藏起來。五、研究頁參數規則與星圖已選字照兩模式顯示主要進場 2 種、星圖亮星照兩模式算 2 個，不再寫尚未選條件或已選 0 個。六、合成測試新增兩模式已選專屬測試實跑：統一判斷、固定基礎入口放行（未匯入股價庫時明說缺資料、不說沒選條件）、尋優本體放行、繼續優化、KEEP／目前最高／單利最佳／報告依據／已套用判定／一鍵套用按鈕、研究頁顯示。版次徽章桌機／手機、APP_VERSION與更新紀錄同步2026.12.28-05。先給King看、未推GitHub，King本機真資料尚未驗證；只修判斷、回測與尋優算法不動，更新後只選兩模式就能直接按條件組合優化。"]],
 ["2026.12.28-04","AI研究字卡板面照圖二表格重新設計：大回檔進場模式1-5列、上升趨勢進場模式1-6列各自獨立同時存在、條件互不干擾，停損在右欄，停損／停利獨立成區（King 2026-12-28 圖一邏輯圖二界面，先給 King 看、未推 GitHub）",
