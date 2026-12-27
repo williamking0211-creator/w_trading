@@ -3113,7 +3113,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-04（AI研究字卡板面照圖二表格重排：大回檔進場模式與上升趨勢進場模式各自獨立同時存在、條件互不干擾，停損停利獨立成區。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-04">2026.12.28-04</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-05（修條件組合優化判斷：只選大回檔＋上升趨勢兩模式、沒掛加分項也算已選條件，不再說還沒有選條件。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-05">2026.12.28-05</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3147,7 +3147,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-04（AI研究字卡板面照圖二表格重排：大回檔進場模式與上升趨勢進場模式各自獨立同時存在、條件互不干擾，停損停利獨立成區。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-04">2026.12.28-04</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-05（修條件組合優化判斷：只選大回檔＋上升趨勢兩模式、沒掛加分項也算已選條件，不再說還沒有選條件。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-05">2026.12.28-05</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -4262,7 +4262,8 @@ function syncFreshGateInputs(st){
 }
 function aiOptFreshBestOf(st){
   var k=st&&st.aiOptFreshBest;
-  if(!(k&&Array.isArray(k.conditions)&&k.conditions.length&&
+  if(!(k&&Array.isArray(k.conditions)&&
+    hasSelectedEntry(k.conditions,k.params)&&
     k.freshAvg!=null&&isFinite(k.freshAvg))) return null;
   /* 舊單利最佳違反現在輸入的最差年／回撤門檻就不留用 */
   if(freshGateViolation({worstYearRet:k.worstYearRet,
@@ -4313,7 +4314,8 @@ function recordAiOptFreshBest(st,row){
 function reportBasisOf(st){
   var snap=st&&st.appliedSnapshot;
   if(!snap||!Array.isArray(snap.conditions)||
-     !snap.conditions.length) return null;
+     !hasSelectedEntry(snap.conditions,snap.params))
+    return null;
   var conds=cloneCondList(snap.conditions);
   var params=cloneJSON(snap.params||{});
   var text=appliedCondsText(conds,params);
@@ -4367,7 +4369,8 @@ function autoOptBasisHTML(st){
 }
 function autoOptFreshBestOf(st){
   var k=st&&st.autoOptFreshBest;
-  if(!(k&&Array.isArray(k.conditions)&&k.conditions.length&&
+  if(!(k&&Array.isArray(k.conditions)&&
+    hasSelectedEntry(k.conditions,k.params)&&
     k.freshAvg!=null&&isFinite(k.freshAvg))) return null;
   if(freshGateViolation({worstYearRet:k.worstYearRet,
       maxDD:k.maxDD},goalOf(st))) return null;
@@ -17754,7 +17757,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.28-04";
+var APP_VERSION="2026.12.28-05";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -19386,6 +19389,14 @@ var MAIN_ABSORBED_IDS=["trendIn","maPullback",
   "maCrossUp","maKeyConfirmEntry"];
 function twoEntryModeOf(params){
   return !!(params&&params.entryMode==="twoBonus");
+}
+/* 已選進場判斷統一（King 2026-12-28 截圖：兩模式已選
+   打勾、上方已顯示，下方卻說還沒有選條件）：兩種進場
+   模式是 params.entryMode 開關、不在條件清單裡，只選
+   兩模式、沒掛加分項時清單是空的；凡是判「有沒有選
+   條件」的地方都要把兩模式算進去，不可只看清單長度。 */
+function hasSelectedEntry(conds,params){
+  return !!((conds&&conds.length)||twoEntryModeOf(params));
 }
 function isMainAbsorbedId(id){
   return MAIN_ABSORBED_IDS.indexOf(id)>=0;
@@ -21721,9 +21732,12 @@ function skyProject(lon,lat,angle,tilt){
   return {x:150+128*Math.cos(la)*Math.sin(lon+angle),
     y:150+128*Math.sin(la),depth:depth};
 }
-function skySVG(conditions){
+function skySVG(conditions,params){
   conditions=conditions||[];
-  var n=conditions.length;
+  /* 兩模式算 2 個已選條件（King 2026-12-28）：只選
+     兩模式時星圖也要有亮星群，不可寫已選 0 個。 */
+  var twoMode=twoEntryModeOf(params);
+  var n=conditions.length+(twoMode?2:0);
   var seed=7;
   function rnd(){ seed=(seed*16807)%2147483647; return seed/2147483647; }
   function star(lon,lat,r,o,fill,phase,extraCls,condId){
@@ -21748,7 +21762,8 @@ function skySVG(conditions){
   var blue="",glow="";
   if(n>0){
     var ids=conditions.map(function(c){return String(c&&c.id||"");})
-      .filter(Boolean).sort();
+      .filter(Boolean)
+      .concat(twoMode?["mainEntry1","mainEntry2"]:[]).sort();
     var centers=ids.map(function(id){
       var c=skyCondCenter(id); c.id=id; return c; });
     var sinSum=0,cosSum=0,latSum=0;
@@ -24019,7 +24034,8 @@ function aiOptBestCagr(res){
    清掉不顯示（King 2026-12-23），不分口徑。 */
 function aiOptKeepOf(st){
   var k=st&&st.aiOptKeep;
-  if(!(k&&Array.isArray(k.conditions)&&k.conditions.length&&
+  if(!(k&&Array.isArray(k.conditions)&&
+    hasSelectedEntry(k.conditions,k.params)&&
     k.metrics&&k.metrics.cagr!=null&&isFinite(k.metrics.cagr)))
     return null;
   /* 低於或等於報告套用年化的 KEEP 直接清掉不顯示
@@ -24251,7 +24267,8 @@ function setAiOptKeep(st,row,info){
    整理後還在；違反交代硬門檻（gated）的組不算、不留。 */
 function aiOptRunHighOf(st){
   var k=st&&st.aiOptRunHigh;
-  if(!(k&&Array.isArray(k.conditions)&&k.conditions.length&&
+  if(!(k&&Array.isArray(k.conditions)&&
+    hasSelectedEntry(k.conditions,k.params)&&
     k.metrics&&k.metrics.cagr!=null&&isFinite(k.metrics.cagr)))
     return null;
   return k;
@@ -24263,7 +24280,8 @@ function aiOptRunHighOf(st){
    最差年／回撤門檻就不留用，與單利最佳同一判定。 */
 function aiOptFreshRunHighOf(st){
   var k=st&&st.aiOptFreshRunHigh;
-  if(!(k&&Array.isArray(k.conditions)&&k.conditions.length&&
+  if(!(k&&Array.isArray(k.conditions)&&
+    hasSelectedEntry(k.conditions,k.params)&&
     k.metrics&&k.metrics.cagr!=null&&isFinite(k.metrics.cagr)))
     return null;
   if(freshGateViolation(k.metrics,goalOf(st))) return null;
@@ -24346,7 +24364,8 @@ function runHighDiffInfo(runCagr,applied){
    ＝報告單利平均），沒給就用報告年化。 */
 function appliedStateInfo(applied,conditions,params,
     cardCagr,cmpCagr){
-  if(!applied||!conditions||!conditions.length) return null;
+  if(!applied||!hasSelectedEntry(conditions,params))
+    return null;
   if(appliedCondsText(conditions,params||{})!==
      appliedCondsText(applied.conditions,applied.params||{}))
     return null;
@@ -25606,7 +25625,9 @@ function runAiOptimizationOnce(st,direction,opts){
      什麼），優化記憶分格不變，試過的組合與歷史最佳都接得上；
      方向只引導挑組合，不換基準。 */
   var continueBase=!baseFixedFlow&&
-    !!(opts.continueConditions&&opts.continueConditions.length);
+    !!(opts.continueConditions&&
+    hasSelectedEntry(opts.continueConditions,
+      opts.continueParams));
   if(!baseFixedFlow&&!continueBase){
     ui.aiOpt.direction=direction; ui.baseOptInline=null; }
   if(continueBase) ui.aiOpt.direction=direction;
@@ -36346,6 +36367,86 @@ function mainMethodsSyntheticTest(){
 }
 window.__wproMainMethodsTest=mainMethodsSyntheticTest;
 
+/* 合成測試（King 2026-12-28 截圖）：只選大回檔＋上升
+   趨勢兩模式、沒掛加分項，條件清單是空的，但兩模式
+   就是已選進場；條件組合優化入口、尋優本體、繼續
+   優化、KEEP／目前最高／單利最佳／報告依據／已套用
+   判定／一鍵套用按鈕與研究頁顯示都要認得，不可說
+   還沒有選條件。未匯入股價庫時入口要明說缺資料，
+   證明已通過選條件判斷、不是被擋在門口。 */
+function twoEntryOptSelectedSyntheticTest(){
+  var checks={};
+  var twoP=Object.assign(defaultParams(),
+    {entryMode:"twoBonus",mainFixed:{}});
+  checks.helper=hasSelectedEntry([],twoP)&&
+    !hasSelectedEntry([],defaultParams())&&
+    hasSelectedEntry([{id:"rsiStrong"}],defaultParams());
+  var base=JSON.parse(JSON.stringify(active()||{}));
+  base.params=Object.assign(defaultParams(),base.params||{},
+    {entryMode:"twoBonus",mainFixed:{}});
+  base.research=base.research||{};
+  base.research.conditions=[];
+  base.research.chat=base.research.chat||[];
+  base.research.goal=Object.assign(defaultGoal(),
+    base.research.goal||{},
+    {aiMaxCondChecks:[2,3],exitFixedMode:"free"});
+  var prevDb=ui.priceDb, prevAnchor=ui.baseOptInline,
+    prevNote=ui.aiOpt.note, prevResults=ui.aiOpt.results,
+    prevTab=ui.tab;
+  ui.priceDb=null; ui.baseOptInline=null;
+  startBaseOptFlow(base,[],base.params,{source:"current"});
+  checks.baseOptEntryPass=!!(ui.baseOptInline&&
+    ui.baseOptInline.phase==="error"&&
+    ui.baseOptInline.errorHTML.indexOf(
+      "尚未匯入股價資料庫")>=0&&
+    ui.baseOptInline.fixedText.indexOf("大回檔")>=0);
+  ui.baseOptInline=null;
+  continueAiOptimization(base,{rows:[{name:"合成"}],
+    baseFixedFlow:true,baseConds:[],baseParams:base.params,
+    scoreMode:"fresh"});
+  checks.continuePass=!!(ui.baseOptInline&&
+    ui.baseOptInline.errorHTML.indexOf(
+      "尚未匯入股價資料庫")>=0);
+  ui.baseOptInline=null;
+  runAiOptimization(base,"",{baseConditions:[],
+    baseParams:base.params,scoreMode:"fresh"});
+  checks.optBodyPass=String(ui.aiOpt.note||"").indexOf(
+      "尚未匯入股價資料庫")>=0&&
+    String(ui.aiOpt.note||"").indexOf("還沒有基準條件")<0;
+  ui.priceDb=prevDb; ui.baseOptInline=prevAnchor;
+  ui.aiOpt.note=prevNote; ui.aiOpt.results=prevResults;
+  ui.tab=prevTab;
+  var slot={conditions:[],params:twoP,
+    metrics:{cagr:9,sharpe:1,maxDD:-0.1},freshAvg:9};
+  checks.keepHighBest=!!aiOptKeepOf({aiOptKeep:slot})&&
+    !!aiOptRunHighOf({aiOptRunHigh:slot})&&
+    !!aiOptFreshRunHighOf({aiOptFreshRunHigh:slot})&&
+    !!aiOptFreshBestOf({aiOptFreshBest:slot,
+      research:{goal:defaultGoal()}});
+  checks.reportBasis=!!reportBasisOf({appliedSnapshot:{
+    conditions:[],params:twoP}});
+  var applied=appliedStateInfo(
+    {conditions:[],params:twoP,cagr:0.2},[],twoP,0.2);
+  checks.appliedState=!!(applied&&applied.match);
+  checks.applyBtn=versionApplyBtnHTML(base.id,
+    {conditions:[],params:twoP,metrics:{cagr:0.2}},
+    "合成兩模式","合成測試").indexOf(
+      "data-version-apply")>=0;
+  var html=researchHTML(base);
+  checks.htmlSelected=html.indexOf(
+      "已選主要進場 2 種")>=0&&
+    html.indexOf("已選 2 個條件的亮星群")>=0&&
+    html.indexOf("尚未選條件・白星為全市場")<0&&
+    html.indexOf("尚未選條件。</div>")<0;
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]; });
+  return {ok:ok,checks:checks,evidence:{
+    fixedText:ui.baseOptInline?ui.baseOptInline.fixedText:null,
+    note:String(ui.aiOpt.note||"").slice(0,80)}};
+}
+window.__wproTwoEntryOptSelectedTest=
+  twoEntryOptSelectedSyntheticTest;
+
 /* 合成測試（King 2026-12-28 技術面只留兩張）：
    動能改名技術面、只留 RSI 強勢與量比區間，其他
    14 張刪除；舊策略／最愛／解析／AI 候選池／兩種
@@ -46976,7 +47077,7 @@ function optMemoryStatusHTML(st){
       baseConds=cloneCondList(researchOf(st).conditions);
       baseParams=Object.assign({},st.params);
     }
-    if(!baseConds.length) return "";
+    if(!hasSelectedEntry(baseConds,baseParams)) return "";
     if(!baseFixedFlow&&rebalanceLockedOf(st.params)){
       baseParams.rebalance=st.params.rebalance;
       baseParams.rebalanceLocked=true;
@@ -49841,7 +49942,7 @@ function researchHTML(st){
      折在星圖下方，要用到再打開，不擠星圖頁版面。
      已有策略範例（King 指定）放在整頁最下面，研究對話之後。 */
   var builderExtra='<div class="cond-support-line"><b>參數規則：</b>進場條件／出場條件只選條件、參數空白不輸入，AI 自動優化會找最適參數；有輸入的參數是固定因子，AI 尋優不可改變。'+
-    (r.conditions.length?esc(fixedBlankSummaryText(r.conditions,p)):"尚未選條件。")+'</div>'+
+    ((twoMode||r.conditions.length)?esc(fixedBlankSummaryText(r.conditions,p)):"尚未選條件。")+'</div>'+
     supportLine+paramChipsHTML(st)+
     '<div class="builder-sub" style="margin-top:12px">'+
       '<button type="button" class="btn" id="runBacktestBtn"'+(ui.btRunning||ui.autoOptLoop.running?" disabled":"")+'>先試跑這一組（不套用）</button>'+
@@ -49851,10 +49952,10 @@ function researchHTML(st){
   return '<section class="research-hero">'+
     '<div class="idea-panel"><h2>從哪個想法開始？</h2>'+
     '<p>這片星空是台股市場。挑條件，畫出你的星座；條件越多，亮星越往一處聚集。</p>'+
-    '<div class="sky">'+skySVG(r.conditions)+
+    '<div class="sky">'+skySVG(r.conditions,p)+
     '<span class="sky-drag-hint">↔ 拖曳轉動</span></div>'+
     '<div class="foot"><span>⇄ 台股市場</span><span class="sky-count">'+
-    (r.conditions.length?'已選'+condCountText(r.conditions)+'・亮星 '+skyLitCount(r.conditions.length)+' 顆':'尚未選條件・白星為全市場')+
+    ((twoMode||r.conditions.length)?'已選'+condCountText(r.conditions,p)+'・亮星 '+skyLitCount(r.conditions.length+(twoMode?2:0))+' 顆':'尚未選條件・白星為全市場')+
     '</span></div></div>'+
     '<div class="builder">'+
       '<div class="slots-card"><div class="slots" aria-label="已選進場條件（最多 '+MAX_CONDITIONS+' 個，目前 '+entrySlots.length+'/'+MAX_CONDITIONS+'，點已選條件改參數；出場條件在下方獨立列，不占名額）">'+slots+'</div>'+
@@ -64225,7 +64326,8 @@ function appliedCondsText(conds,params){
      "（無條件）");
 }
 function versionApplyBtnHTML(strategyId,version,label,source,text,clsName,opts){
-  if(!version||!version.conditions||!version.conditions.length)
+  if(!version||!hasSelectedEntry(version.conditions,
+      version.effectiveParams||version.params))
     return "";
   if(!ui.versionApply) ui.versionApply={};
   var key=versionApplyKey(strategyId,version,label);
@@ -65017,9 +65119,13 @@ document.addEventListener("click",function(e){
    字卡正下方，跑完自動展開，看完可以收摺起來。 */
 function startBaseOptFlow(st,conds,params,anchorOpts){
   if(optIsBusy()){ optBusyFeedback(); return; }
-  if(!conds||!conds.length){
+  /* 只選大回檔＋上升趨勢兩模式、沒掛加分項時條件清單
+     是空的，但兩模式就是已選進場（King 2026-12-28
+     截圖），不可擋下說還沒有選條件。 */
+  if(!hasSelectedEntry(conds,params)){
     toast("還沒有選條件，先選條件再以該組做條件組合優化"); return;
   }
+  conds=conds||[];
   var fixed=fixBaseConditions(cloneJSON(conds),cloneJSON(params||{}));
   var items=condDiffListHTML([],{},fixed.conditions,fixed.params);
   /* 錨點：記住是從哪張字卡／哪顆按鈕按的，狀況與結果就
@@ -65160,18 +65266,20 @@ function continueAiOptimization(st,res){
   /* 繼續優化照這一趟口徑接續（版次 -29）：直接複利跑出
      的結果按繼續優化還是直接複利，不偷換回單利。 */
   var contMode=res.scoreMode==="comp"?"comp":"fresh";
-  if(res.baseFixedFlow&&res.baseConds&&res.baseConds.length){
+  if(res.baseFixedFlow&&
+     hasSelectedEntry(res.baseConds,res.baseParams)){
     var a=ui.baseOptInline;
     var anchorOpts=(a&&a.strategyId===st.id&&a.resultsRef===res)
       ?{source:a.source,trialId:a.trialId,msgTs:a.msgTs}
       :{source:"current"};
     anchorOpts.scoreMode=contMode;
-    startBaseOptFlow(st,res.baseConds,res.baseParams,anchorOpts);
+    startBaseOptFlow(st,res.baseConds||[],res.baseParams,
+      anchorOpts);
     return;
   }
-  if(res.baseConds&&res.baseConds.length){
+  if(hasSelectedEntry(res.baseConds,res.baseParams)){
     runAiOptimization(st,direction,{
-      continueConditions:res.baseConds,
+      continueConditions:res.baseConds||[],
       continueParams:res.baseParams,
       scoreMode:contMode});
     return;
@@ -68884,6 +68992,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+["2026.12.28-05","修條件組合優化判斷抓不到兩模式：只選大回檔＋上升趨勢兩模式、沒掛加分項也算已選條件，按以目前整組為固定基礎自動優化不再說還沒有選條件（King 2026-12-28 截圖，先給 King 看、未推 GitHub）",
+    ["King 截圖兩模式已選打勾、上方已顯示，下方卻跳還沒有選條件。查明根源：兩種進場模式是參數開關、不在條件清單裡，只選兩模式沒掛加分項時清單是空的，條件組合優化入口只看清單長度就擋下。先找全部同類判斷算清、一次補齊，共十三處，其他地方不動。一、新增統一判斷 hasSelectedEntry：清單有條件或兩模式開啟都算已選。二、固定基礎入口 startBaseOptFlow 照統一判斷放行，兩模式當固定基礎進條件組合優化（尋優本體原本就認兩模式）。三、繼續優化兩條分支與尋優本體繼續基礎判斷照統一判斷，兩模式基礎不被換成目前條件格。四、尋優記憶狀態、單利最佳、KEEP、目前最高、單利目前最高、報告套用依據、已套用判定、一鍵套用按鈕照統一判斷，只剩兩模式的那一組結果不再被當沒選條件清掉或藏起來。五、研究頁參數規則與星圖已選字照兩模式顯示主要進場 2 種、星圖亮星照兩模式算 2 個，不再寫尚未選條件或已選 0 個。六、合成測試新增兩模式已選專屬測試實跑：統一判斷、固定基礎入口放行（未匯入股價庫時明說缺資料、不說沒選條件）、尋優本體放行、繼續優化、KEEP／目前最高／單利最佳／報告依據／已套用判定／一鍵套用按鈕、研究頁顯示。版次徽章桌機／手機、APP_VERSION與更新紀錄同步2026.12.28-05。先給King看、未推GitHub，King本機真資料尚未驗證；只修判斷、回測與尋優算法不動，更新後只選兩模式就能直接按條件組合優化。"]],
 ["2026.12.28-04","AI研究字卡板面照圖二表格重新設計：大回檔進場模式1-5列、上升趨勢進場模式1-6列各自獨立同時存在、條件互不干擾，停損在右欄，停損／停利獨立成區（King 2026-12-28 圖一邏輯圖二界面，先給 King 看、未推 GitHub）",
     ["King 給圖一邏輯、圖二操作界面，指定大回檔進場模式和上升趨勢進場模式各自獨立、都要同時存在、條件互不干擾，重新設計AI研究字卡板面。先找全部要改的地方算清、一次補齊，其他地方不動。一、板面照圖二：大回檔進場模式1大回檔%（%自訂／AI選）、2回檔後K棒影線倍數（倍數自訂／AI選，右欄停損影線低點-%自訂／全交給AI訂）、3跌下來後有沒有要用突破買進（要／不要／AI選，右欄前低-%／該根K棒低-%）、後面第一根由下往上突破EMA收盤在EMA之上就稱為關鍵K、4關鍵K收盤價站上EMA（EMA自訂／EMA AI選）、5站上EMA後（直接進場／確認K進場／AI二擇一進場，右欄關鍵K低點-%）。上升趨勢進場模式1一定要在上升趨勢中均在長均之上短均在中均之上（長均／中均／短均自訂、AI訂）、2小回檔%、3影線倍數、4突破買進、5關鍵K收盤價站上多少EMA、6站上EMA後，右欄停損同大回檔。停損／停利獨立成區在兩模式下方：若EMA未超過買進價停損方式固定停損%與買進K棒低點%各固定自訂%／AI選%、方式AI二擇一；停利若EMA超過買進價依EMA線操作跌破多少EMA（EMA自訂／EMA AI選）、跌破EMA後直接平倉／確認K平倉／AI二擇一平倉。填數字自訂固定、空白AI選，三選一選了固定AI不可改，手機列內換行不橫捲。二、獨立化引擎與尋優：拿掉小回檔上限（舊版小回檔跌到大回檔門檻就被擋住只歸大回檔），大回檔%與小回檔%各看各的、小回檔%可以大於大回檔%、同一段兩種都成立就兩種都算；尋優不再要求小門檻小於大門檻；開啟兩種模式不再把大回檔的EMA天數與確認K選擇複製給上升趨勢、也不依大回檔%改小回檔%；回檔%列永遠看、舊勾選列刪除、舊存檔勾選0讀入改回兩種都判定。三、名稱與文字同步：大回檔進場模式／上升趨勢進場模式（字卡、已選格、白話規則、報告、產生程式碼、Gemini說明、訊號理由），簽章與遮罩換記號舊尋優結果不沿用。四、合成測試新增獨立性真跑（回檔16%在小回檔%12大於大回檔%10時兩種都成立、大改20上升趨勢照樣成立、開啟不複製）與圖二板面檢查（列名、三選一、每個參數欄只出現一次、停損停利區在下方、無舊勾選），相關舊測試照新口徑更新。版次徽章桌機／手機、APP_VERSION與更新紀錄同步2026.12.28-04。先給King看、未推GitHub，King本機真資料尚未驗證；獨立化後舊報告與舊尋優數字要重跑才是新口徑。"]],
 ["2026.12.28-03","回檔後站上幾日EMA與關鍵K站上幾日EMA重複，合併只留一個EMA天數，引擎尋優同步；進場方法二改三種選擇空白交AI尋優／要用／不要用；刪除回檔四項只留跌幅%（King 2026-12-28 截圖，先給 King 看、未推 GitHub）",
