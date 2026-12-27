@@ -3057,7 +3057,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.27-02（King 截圖指定刪除 AI 自動優化頁「這次優化依據：報告套用中的條件組…」整段長文字，只刪畫面這段，優化依據邏輯照舊以報告套用組為準，其他不動。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.27-02">2026.12.27-02</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.27-03（King 定版跌破均線確認K出場改收盤突破關鍵K高點失效、窗口拿掉：跌破MA那根關鍵K取高低點，後續收盤跌破低點出場、收盤突破高點失效續漲。只改這張出場卡，其他不動。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.27-03">2026.12.27-03</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3091,7 +3091,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.27-02（King 截圖指定刪除 AI 自動優化頁「這次優化依據：報告套用中的條件組…」整段長文字，只刪畫面這段，優化依據邏輯照舊以報告套用組為準，其他不動。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.27-02">2026.12.27-02</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.27-03（King 定版跌破均線確認K出場改收盤突破關鍵K高點失效、窗口拿掉：跌破MA那根關鍵K取高低點，後續收盤跌破低點出場、收盤突破高點失效續漲。只改這張出場卡，其他不動。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.27-03">2026.12.27-03</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -4486,10 +4486,11 @@ function defaultParams(){
     exTrailInitStop:8, exTrailArm:18, exTrailStop:20,
     exTimeDays:20, exTimeReturn:0,
     /* 跌破均線確認K出場（King 2026-12-26 另外新增，原均線
-       出場不動）：第一根跌破均線那根是關鍵K，之後幾根之內
-       （天數自己填、填數字固定、空白交 AI）確認K收盤跌破
-       關鍵K低點才出場。預設 5 日均線、5 根內。 */
-    exMaKeyDays:5, exMaKeyWindowDays:5,
+       出場不動；2026-12-27 改定版）：第一根收盤跌破均線
+       那根是關鍵K、取高低點，後續收盤跌破關鍵K低點出場、
+       收盤突破關鍵K高點關鍵K失效續漲，沒有窗口天數。
+       預設 5 日均線。 */
+    exMaKeyDays:5,
     exPartialStop:8, exNetCapPct:8,
     exMaBullShort:5, exMaBullMid:20, exMaBullLong:60,
     exMaBullChecks:3,
@@ -4943,6 +4944,10 @@ var COND_CLEANUP_EXIT_IDS={exFixed:1,exBreakeven:1,exTrailing:1,
 function migrateCondCleanup(conds,params){
   if(!Array.isArray(conds)) return conds;
   var p=(params&&typeof params==="object")?params:{};
+  /* 跌破均線確認K出場窗口已拿掉（King 2026-12-27 定版：
+     收盤突破關鍵K高點失效）：舊存檔窗口參數平順清掉，
+     不報錯、不再顯示，均線天數原樣保留 */
+  delete p.exMaKeyWindowDays;
   function num(v,def){ return (v!=null&&isFinite(+v))?+v:def; }
   function cloneCond(c){
     var o=Object.assign({},c||{});
@@ -4982,6 +4987,9 @@ function migrateCondCleanup(conds,params){
   conds.forEach(function(raw){
     if(!raw||typeof raw.id!=="string") return;
     var c=cloneCond(raw);
+    if(c.fixed&&c.fixed.exMaKeyWindowDays!=null){
+      delete c.fixed.exMaKeyWindowDays;
+      if(!Object.keys(c.fixed).length) delete c.fixed; }
     if(c.id==="quality"||c.id==="smallCap") return;
     if(c.id==="sortRevYoy"||c.id==="sortRevYoy3m"){
       /* 排序改排序列：平均版優先（與舊版同時選平均優先一致） */
@@ -17549,7 +17557,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.27-02";
+var APP_VERSION="2026.12.27-03";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -19507,7 +19515,7 @@ var CONDITIONS=[
  {id:"exFixed", name:"固定停損停利", cats:["停損停利"], desc:"漲到停利%賣、跌到停損%賣；停利自己填，例停損8%、停利16%就是風報比2倍（原風報比模式併入這張）", icon:"M12 3v18M5 8h14M5 16h14"},
  {id:"exBreakeven", name:"保本移動", cats:["停損停利"], desc:"出場條件：先用初始停損保護；收盤漲到進場價 +5% 後（參數可調），停損移到買進價，之後盤中跌到買進價就出場、跳空開盤低於買進價以開盤價出場。啟動看已確認收盤，不用同一根 K 的高低點猜先後。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M4 18l6-6 4 3 6-8M4 21h16"},
  {id:"exTrailing", name:"移動停利", cats:["停損停利"], desc:"出場條件：先用初始停損保護；漲到 +18% 後啟動（參數可調），之後自持有期收盤高點回跌 20% 出場。啟動前靠初始停損，不是一進場就用移動停利。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 19l6-8 4 4 5-9M14 6h4v4"},
- {id:"exMaKeyConfirm", name:"跌破均線確認K出場", cats:["停損停利"], desc:"跌破均線確認K出場：第一根收盤跌破均線是關鍵K、不出場，後面幾根內確認K收盤跌破關鍵K低點才出場；均線天數與確認幾根自己填，空白交AI", icon:"M4 4v8M4 16v4M12 4v8M12 16v4M20 4v14M3 10h18"},
+ {id:"exMaKeyConfirm", name:"跌破均線確認K出場", cats:["停損停利"], desc:"跌破均線確認K出場：第一根收盤跌破均線是關鍵K、取高低點，先不出場；後續收盤跌破關鍵K低點才出場，收盤突破關鍵K高點關鍵K失效續漲，沒有窗口；均線天數自己填，空白交AI", icon:"M4 4v8M4 16v4M12 4v8M12 16v4M20 4v14M3 10h18"},
  {id:"exMaBull", name:"均線排列出場", cats:["停損停利"], desc:"打勾決定跌破哪幾條就出場，沒勾的不看；只勾「收盤跌破短均線」就是原均線出場（例短均線5日）；天數空白交AI、填數字固定", icon:"M3 6l6 5M3 10l7 4M3 14l8 3"},
  {id:"exEmaBull", name:"EMA排列出場", cats:["停損停利"], desc:"出場條件（進場「EMA多頭排列」的出場版，一樣的勾選方式；與「均線排列出場」分開選、原均線不動）：短EMA < 中EMA、中EMA < 長EMA、收盤跌破短／中／長EMA，五個可勾，勾哪個、勾的全部符合才出場，只勾一個就只看那一個（預設勾前兩個＝EMA空頭排列 5／20／60 日，三個天數都是參數可調、與進場天數分開設定；EMA 以前 N 根簡單平均當種子、之後指數平滑，與 K 線圖 EMA 同算法）。收盤判定、收盤價出場。展開下方「手動輸入參數」勾選，AI 尋優只調天數、不改勾選。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 6l6 5M3 10l7 4M3 14l8 3"},
  {id:"exTimeStop", name:"時間停損", cats:["停損停利"], desc:"出場條件：持有達 20 天且報酬低於 0% 出場（天數與報酬門檻可調；日曆天、買進當天算第 1 天；出場後須等訊號重置才可再進場）。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M12 21a9 9 0 110-18 9 9 0 010 18zM12 7v5l3 3"},
@@ -20677,8 +20685,7 @@ var COND_PARAMS={
   exTrailing:[{key:"exTrailInitStop",label:"初始停損（%）",def:8,min:0.5,max:50,step:0.5,store:"params"},
            {key:"exTrailArm",label:"啟動漲幅（%）",def:18,min:0,max:200,step:1,store:"params"},
            {key:"exTrailStop",label:"高點回跌（%）",def:20,min:0.5,max:80,step:0.5,store:"params"}],
-  exMaKeyConfirm:[{key:"exMaKeyDays",label:"關鍵K均線天數（日）",def:5,min:2,max:250,step:1,store:"params"},
-           {key:"exMaKeyWindowDays",label:"確認窗口（根，幾根之內自己填）",def:5,min:1,max:250,step:1,store:"params"}],
+  exMaKeyConfirm:[{key:"exMaKeyDays",label:"關鍵K均線天數（日）",def:5,min:2,max:250,step:1,store:"params"}],
   exMaBull:[{key:"exMaBullShort",label:"短均線（日）",def:5,min:2,max:60,step:1,store:"params"},
            {key:"exMaBullMid",label:"中均線（日）",def:20,min:5,max:120,step:1,store:"params"},
            {key:"exMaBullLong",label:"長均線（日）",def:60,min:10,max:250,step:1,store:"params"}],
@@ -20794,7 +20801,7 @@ function condParamSummary(c,params){
           vals.emaBullMid,vals.emaBullLong).join("、");
     }
     case "maKeyConfirmEntry": return "收盤站上"+vals.maKeyDays+"日均線關鍵K・"+vals.maKeyWindowDays+"根內確認K收盤大於關鍵K最高價";
-    case "exMaKeyConfirm": return "跌破"+vals.exMaKeyDays+"日均線關鍵K・"+vals.exMaKeyWindowDays+"根內確認K破低";
+    case "exMaKeyConfirm": return "跌破"+vals.exMaKeyDays+"日均線關鍵K・破低出場、破高失效";
     case "confirmKEntry": return vals.confirmWindowDays+"根確認";
     case "exMaBull": {
       var exMask=exMaBullChecksOf(params);
@@ -21221,7 +21228,7 @@ var PARAM_OPT_CATEGORY={
   maCrossDownDays:"均線天數",maCrossBelowDays:"均線天數",
   maCrossBelowPct:"均線天數",
   maKeyDays:"均線天數",maKeyWindowDays:"均線天數",
-  exMaKeyDays:"均線天數",exMaKeyWindowDays:"均線天數",
+  exMaKeyDays:"均線天數",
   maBullShort:"均線天數",maBullMid:"均線天數",maBullLong:"均線天數",
   exMaBullShort:"均線天數",exMaBullMid:"均線天數",exMaBullLong:"均線天數",
   emaBullShort:"均線天數",emaBullMid:"均線天數",emaBullLong:"均線天數",
@@ -22989,7 +22996,7 @@ var OPT_PARAM_VALUE_POOLS={
   maCrossDropPct:[5,10,15,20,30],maCrossDownDays:[2,3,5,10],
   maCrossBelowDays:[2,3,5,10,20],maCrossBelowPct:[1,2,3,5,8,10],
   maKeyDays:[5,10,20,30,60,120],maKeyWindowDays:[1,2,3,5,10,20],
-  exMaKeyDays:[3,5,10,20,60],exMaKeyWindowDays:[1,2,3,5,10,20],
+  exMaKeyDays:[3,5,10,20,60],
   trendMaDays:[5,10,20,30],trendLongDays:[30,60,120,250],
   trendRiseDays:[1,3,5,10,20],
   maBullShort:[3,5,10],maBullMid:[10,20,30],maBullLong:[30,60,120],
@@ -26841,7 +26848,9 @@ function cfgSignature(cfg){
   if(sigObj.exit3&&cfg.exitSet&&cfg.exitSet.atrTrail)
     sigObj.exit3.push(cfg.atrTrailDays,cfg.atrTrailMultiple);
   if(sigObj.exit3&&cfg.exitSet&&cfg.exitSet.maKeyConfirmExit)
-    sigObj.exit3.push(cfg.exMaKeyDays,cfg.exMaKeyWindowDays);
+    /* 窗口拿掉改破高失效（2026-12-27）：換記號讓舊窗口
+       口徑的已試記憶與舊結果不沿用 */
+    sigObj.exit3.push(cfg.exMaKeyDays,"exkBreakHighInvalid");
   if(sigObj.exit3&&cfg.exitSet&&cfg.exitSet.maBullExit)
     sigObj.exit3.push(cfg.exMaBullShort,cfg.exMaBullMid,
       cfg.exMaBullLong,cfg.exMaBullChecks);
@@ -27096,10 +27105,6 @@ function autoOptCandidates(category,best,goal,attempt){
         if(d!==(params.exMaKeyDays||5))
           list.push(cand("跌破均線確認K出場均線改為 "+d+" 日",null,
             {exMaKeyDays:d})); });
-      [1,2,3,10,20,5].forEach(function(d){
-        if(d!==(params.exMaKeyWindowDays||5))
-          list.push(cand("跌破均線確認K出場窗口改為 "+d+" 根",null,
-            {exMaKeyWindowDays:d})); });
       return list;
     });
     if(has("trendIn")) builders.push(function(){
@@ -35382,8 +35387,7 @@ async function rebalanceUnlockedPullbackSyntheticTest(){
         cand.params.maCrossBelowPct+"|"+
         cand.params.maCrossDays+"|"+
         cand.params.stopLossNetCap+"|"+
-        cand.params.exMaKeyDays+"|"+
-        cand.params.exMaKeyWindowDays,usedOk:true}; }},
+        cand.params.exMaKeyDays,usedOk:true}; }},
       extra||{}));
   }
   var shotConds=[{id:"maCrossUp",fixed:{maCrossDays:20}},
@@ -35393,7 +35397,7 @@ async function rebalanceUnlockedPullbackSyntheticTest(){
     capital:1000000,rebalance:"monthly",
     rebalanceLocked:false,maCrossDays:20,pullbackMaDays:20,
     maCrossChecks:8,maCrossBelowPct:3,stopLossNetCap:8,
-    exMaKeyDays:5,exMaKeyWindowDays:5});
+    exMaKeyDays:5});
   var g=gen(shotConds,shotParams);
   var rebs={};
   g.candidates.forEach(function(c){ rebs[c.params.rebalance]=1; });
@@ -35423,8 +35427,7 @@ async function rebalanceUnlockedPullbackSyntheticTest(){
     {id:"maPullback",fixed:{pullbackMaDays:20,
       maCrossBelowPct:3}},
     {id:"exNetCap",fixed:{stopLossNetCap:8}},
-    {id:"exMaKeyConfirm",fixed:{exMaKeyDays:5,
-      exMaKeyWindowDays:5}}];
+    {id:"exMaKeyConfirm",fixed:{exMaKeyDays:5}}];
   var gf=gen(fixedConds,shotParams);
   checks.allFixedOnlyRebalance=gf.candidates.length>0&&
     gf.candidates.every(function(c){
@@ -35598,19 +35601,24 @@ async function rebalanceUnlockedPullbackSyntheticTest(){
 window.__wproRebalancePullbackTest=
   rebalanceUnlockedPullbackSyntheticTest;
 /* 合成測試（King 2026-12-26 另外新增兩張卡，原突破均線／
-   均線出場不動）：進場「突破均線確認K進場」第一根站上
-   均線是關鍵K，幾根之內確認K收盤大於關鍵K高點才進場；
-   出場「跌破均線確認K出場」第一根跌破均線是關鍵K，幾根
-   之內確認K收盤跌破關鍵K低點才出場；確認窗口天數自己
-   填、填數字固定、空白交 AI。路徑（5 日均線手算）：100
-   平盤後連跌到 80，82 第一根站上 5 日均線＝關鍵K（高點
-   82.164），81、81、81 都沒確認，83 在第 4 根確認進場；
-   之後漲到 93 平盤，90 第一根跌破 5 日均線＝關鍵K（低點
-   89.82），90、90 沒確認，89 在第 3 根確認出場。真跑
-   引擎驗：窗口 5 買在確認K那天（不是關鍵K那天）、窗口
-   3 不買、窗口 5 賣在確認K那天、窗口 2 不賣、原均線
-   出場較早賣（對照）、名稱／空白清單／解析／簽章／卡片
-   位置。只用合成資料。 */
+   均線出場不動；出場 2026-12-27 改定版）：進場「突破均線
+   確認K進場」第一根站上均線是關鍵K，幾根之內確認K收盤
+   大於關鍵K高點才進場；出場「跌破均線確認K出場」第一根
+   收盤跌破均線是關鍵K、取高低點，後續收盤跌破關鍵K低點
+   才出場，收盤突破關鍵K高點關鍵K失效續漲，沒有窗口。
+   路徑（5 日均線手算）：100 平盤後連跌到 80，82 第一根
+   站上 5 日均線＝關鍵K（高點 82.164），81、81、81 都沒
+   確認，83 在第 4 根確認進場；之後漲到 93 平盤，90 第一
+   根跌破 5 日均線＝關鍵K（高點 90.18、低點 89.82），
+   90、90 沒確認，89 在第 3 根確認出場。真跑引擎驗：進場
+   窗口 5 買在確認K那天（不是關鍵K那天）、進場窗口 3
+   不買、出場賣在確認K那天、舊存檔出場窗口 2 平順忽略
+   照樣賣、原均線出場較早賣（對照），三情境：收盤 91
+   突破關鍵K高點失效後再收 89 破低不出場、平盤 90 拖到
+   關鍵K後第 30 根才收 89 破低照樣出場、一直收在均線下
+   緩跌 20 根後收 89.5 破低出場；另驗名稱／空白清單／
+   解析舊寫法／簽章／舊存檔窗口清掉／卡片位置。只用
+   合成資料。 */
 function maKeyConfirmSyntheticTest(){
   var dates=[],d=new Date(2018,0,1);
   while(d<new Date(2020,0,1)){
@@ -35697,6 +35705,30 @@ function maKeyConfirmSyntheticTest(){
   return run(entry.concat([{id:"exMaExit"}]),
       {maKeyDays:5,maKeyWindowDays:5,exMaDays:5},
       "makey-test-maexit").then(function(rMaExit){
+  return run(entry.concat([{id:"exMaKeyConfirm",
+      fixed:{exMaKeyDays:5}}]),
+      {maKeyDays:5,maKeyWindowDays:5,exMaKeyDays:5},
+      "makey-test-exit-invalid",function(i){
+        if(i<=190) return path(i);
+        if(i===191) return 91;   /* 收盤破關鍵K高點失效 */
+        return 89;               /* 之後破低不出場 */
+      }).then(function(rInvalid){
+  return run(entry.concat([{id:"exMaKeyConfirm",
+      fixed:{exMaKeyDays:5}}]),
+      {maKeyDays:5,maKeyWindowDays:5,exMaKeyDays:5},
+      "makey-test-exit-long",function(i){
+        if(i<=190) return path(i);
+        if(i<220) return 90;     /* 高低點之間拖很久 */
+        return 89;               /* 第30根破低出場 */
+      }).then(function(rLong){
+  return run(entry.concat([{id:"exMaKeyConfirm",
+      fixed:{exMaKeyDays:5}}]),
+      {maKeyDays:5,maKeyWindowDays:5,exMaKeyDays:5},
+      "makey-test-exit-below",function(i){
+        if(i<=190) return path(i);
+        if(i<210) return 90-(i-190)*0.005; /* 一直MA下緩跌 */
+        return 89.5;             /* 破低出場 */
+      }).then(function(rBelow){
     var checks={};
     var buys=tradesOf(rBoth,"buy"), sells=tradesOf(rBoth,"sell");
     checks.buysOnConfirmDay=buys.length===1&&
@@ -35704,26 +35736,41 @@ function maKeyConfirmSyntheticTest(){
       buys[0].date!==intToDateStr(dates[170]);
     checks.entryReason=!!buys[0]&&
       String(buys[0].entryReason||"")
-        .indexOf("確認K收盤突破關鍵K高點")>=0;
+        .indexOf("確認K收盤大於關鍵K最高價")>=0;
     checks.sellsOnConfirmDay=sells.length===1&&
       sells[0].date===intToDateStr(dates[193])&&
       sells[0].date!==intToDateStr(dates[190]);
     checks.exitReason=!!sells[0]&&
       String(sells[0].reason||"")
-        .indexOf("確認K跌破關鍵K低點出場")>=0;
+        .indexOf("確認K跌破關鍵K低點出場")>=0&&
+      String(sells[0].reason||"")
+        .indexOf("收盤破高失效")>=0;
     checks.entryWindow3Blocks=tradesOf(rWin3,"buy").length===0;
-    checks.exitWindow2Blocks=
+    /* 舊存檔出場窗口 2 平順忽略：照新規則第 3 根破低出場 */
+    var oldWinSells=tradesOf(rExitWin2,"sell");
+    checks.oldWindowIgnored=
       tradesOf(rExitWin2,"buy").length===1&&
-      tradesOf(rExitWin2,"sell").length===0;
+      oldWinSells.length===1&&
+      oldWinSells[0].date===intToDateStr(dates[193]);
+    checks.breakHighInvalidNoSell=
+      tradesOf(rInvalid,"buy").length===1&&
+      tradesOf(rInvalid,"sell").length===0;
+    var longSells=tradesOf(rLong,"sell");
+    checks.longAfterBreakLowSells=longSells.length===1&&
+      longSells[0].date===intToDateStr(dates[220]);
+    var belowSells=tradesOf(rBelow,"sell");
+    checks.alwaysBelowMaBreakLowSells=
+      belowSells.length===1&&
+      belowSells[0].date===intToDateStr(dates[210]);
     var maSells=tradesOf(rMaExit,"sell");
     checks.originalMaExitEarlier=maSells.length===1&&
       maSells[0].date===intToDateStr(dates[190]);
     checks.entryLabel=
       condLabel({id:"maKeyConfirmEntry"},defaultParams())
-        ==="突破均線確認K進場（站上20日均線關鍵K・5根內確認K破高）";
+        ==="突破均線確認K進場（收盤站上20日均線關鍵K・5根內確認K收盤大於關鍵K最高價）";
     checks.exitLabel=
       condLabel({id:"exMaKeyConfirm"},defaultParams())
-        ==="跌破均線確認K出場（跌破5日均線關鍵K・5根內確認K破低）";
+        ==="跌破均線確認K出場（跌破5日均線關鍵K・破低出場、破高失效）";
     var blankKeys=condBlankEntries(
       [{id:"maKeyConfirmEntry"},{id:"exMaKeyConfirm"}],
       defaultParams()).map(function(e){ return e.key; });
@@ -35731,7 +35778,7 @@ function maKeyConfirmSyntheticTest(){
       blankKeys.indexOf("maKeyDays")>=0&&
       blankKeys.indexOf("maKeyWindowDays")>=0&&
       blankKeys.indexOf("exMaKeyDays")>=0&&
-      blankKeys.indexOf("exMaKeyWindowDays")>=0;
+      blankKeys.indexOf("exMaKeyWindowDays")<0;
     var parsed=parseCommand(
       "突破均線確認K進場，20日均線，5根內確認；"+
       "跌破均線確認K出場，5日均線，3根內確認");
@@ -35743,7 +35790,8 @@ function maKeyConfirmSyntheticTest(){
       pe.fixed&&pe.fixed.maKeyDays===20&&
       pe.fixed.maKeyWindowDays===5&&
       px.fixed&&px.fixed.exMaKeyDays===5&&
-      px.fixed.exMaKeyWindowDays===3&&
+      px.fixed.exMaKeyWindowDays==null&&
+      parsed.params.exMaKeyWindowDays==null&&
       !parsed.conds.some(function(c){
         return c.id==="keyCandle"||c.id==="maCrossUp"||
           c.id==="confirmKEntry"||c.id==="exConfirmKStop"; })&&
@@ -35755,9 +35803,18 @@ function maKeyConfirmSyntheticTest(){
       condById("exMaKeyConfirm").cats[0]==="停損停利"&&
       isExitCondId("exMaKeyConfirm")&&
       !isExitCondId("maKeyConfirmEntry");
-    checks.sigDiffersWhenWindowChanges=
-      cfgSignature(rBoth.cfg)!==cfgSignature(rExitWin2.cfg)&&
+    checks.sigIgnoresOldExitWindow=
+      cfgSignature(rBoth.cfg)===cfgSignature(rExitWin2.cfg)&&
       cfgSignature(rBoth.cfg)!==cfgSignature(rWin3.cfg);
+    var migParams={exMaKeyDays:60,exMaKeyWindowDays:3};
+    var migConds=migrateCondCleanup(
+      [{id:"exMaKeyConfirm",
+        fixed:{exMaKeyDays:60,exMaKeyWindowDays:3}}],migParams);
+    checks.oldSaveWindowCleared=
+      migParams.exMaKeyWindowDays==null&&
+      migParams.exMaKeyDays===60&&
+      migConds[0].fixed.exMaKeyDays===60&&
+      migConds[0].fixed.exMaKeyWindowDays==null;
     checks.maskKeyDiffers=
       optMaskKeyOf(rBoth.cfg,{id:"maKeyConfirmEntry"})!==
       optMaskKeyOf(rWin3.cfg,{id:"maKeyConfirmEntry"});
@@ -35766,9 +35823,12 @@ function maKeyConfirmSyntheticTest(){
     return {ok:ok,checks:checks,evidence:{
       buy:buys[0]||null,sell:sells[0]||null,
       win3Buys:tradesOf(rWin3,"buy").length,
-      exitWin2Sells:tradesOf(rExitWin2,"sell").length,
+      oldWinSells:oldWinSells.length,
+      invalidSells:tradesOf(rInvalid,"sell").length,
+      longSell:longSells[0]||null,
+      belowSell:belowSells[0]||null,
       maExitSell:maSells[0]||null}};
-  }); }); }); });
+  }); }); }); }); }); }); });
 }
 window.__wproMaKeyConfirmTest=maKeyConfirmSyntheticTest;
 
@@ -37729,7 +37789,7 @@ var OPT_PARAM_RANGES={
   maCrossDownDays:[1,120],maCrossBelowDays:[1,250],
   maCrossBelowPct:[0,95],
   maKeyDays:[2,250],maKeyWindowDays:[1,250],
-  exMaKeyDays:[2,250],exMaKeyWindowDays:[1,250],
+  exMaKeyDays:[2,250],
   trendMaDays:[2,250],trendLongDays:[5,504],trendRiseDays:[1,60],
   sortRevMonths:[2,12],
   maBullShort:[2,60],maBullMid:[5,120],maBullLong:[10,250],exMaBullShort:[2,60],exMaBullMid:[5,120],exMaBullLong:[10,250],
@@ -37768,7 +37828,7 @@ var OPT_PARAM_RANGES={
   grossMarginMin:[0,90],growthRateMin:[-50,200],minClose:[0,1000]
 };
 var OPT_INT_PARAMS={holdingsCount:1,momentumMonths:1,breakoutDays:1,maDays:1,maCrossDays:1,pullbackMaDays:1,maCrossDownDays:1,maCrossBelowDays:1,
-  maKeyDays:1,maKeyWindowDays:1,exMaKeyDays:1,exMaKeyWindowDays:1,
+  maKeyDays:1,maKeyWindowDays:1,exMaKeyDays:1,
   trendMaDays:1,trendLongDays:1,trendRiseDays:1,sortRevMonths:1,
   maBullShort:1,maBullMid:1,maBullLong:1,
   exMaBullShort:1,exMaBullMid:1,exMaBullLong:1,
@@ -37791,7 +37851,6 @@ var OPT_PARAM_CONDITIONS={
   maKeyDays:["maKeyConfirmEntry"],
   maKeyWindowDays:["maKeyConfirmEntry"],
   exMaKeyDays:["exMaKeyConfirm"],
-  exMaKeyWindowDays:["exMaKeyConfirm"],
   trendMaDays:["trendIn"],trendLongDays:["trendIn"],
   trendRiseDays:["trendIn"],
   maBullShort:["maBull"],maBullMid:["maBull"],maBullLong:["maBull"],
@@ -42329,7 +42388,7 @@ function autoOptParamRows(version){
       (p.maKeyWindowDays||5)+" 根內確認K收盤大於關鍵K最高價",
       has("maKeyConfirmEntry")],
     ["跌破均線確認K出場",(p.exMaKeyDays||5)+" 日均線關鍵K・"+
-      (p.exMaKeyWindowDays||5)+" 根內確認K收盤跌破關鍵K最低價",
+      "收盤跌破關鍵K低點出場、收盤突破關鍵K高點失效",
       has("exMaKeyConfirm")],
     ["趨勢中均線／長均線／上升天數",(p.trendMaDays||20)+"／"+
       (p.trendLongDays||60)+" 日／比 "+(p.trendRiseDays||5)+" 天前上升",
@@ -47543,8 +47602,8 @@ function exitModelDefs(){
      desc:"先用初始停損保護；漲到 +18% 後啟動（參數可調），之後自持有期收盤高點回跌 20% 出場。啟動前靠初始停損，不是一進場就用移動停利。",
      params:[P("stopLoss","初始停損","%"),P("trailingArm","啟動漲幅","%"),P("trailingStop","高點回跌","%")]},
     {id:"maKeyConfirmExit",name:"跌破均線確認K出場",
-     desc:"持有期間收盤第一次跌破均線那根 K 叫關鍵K（預設 5 日均線，昨天收盤在均線上面或等於、今天收盤跌到均線下面），先不出場；之後幾根之內（確認窗口天數自己填，預設 5 根，填數字固定、空白交給 AI 尋優）確認K收盤價跌破關鍵K最低價才以確認K收盤價出場，窗口內沒有確認就不出場。關鍵K要在買進當天或之後形成才算。原「均線出場」（收盤跌破均線就出場）不動，兩張分開選。",
-     params:[P("exMaKeyDays","關鍵K均線","日"),P("exMaKeyWindowDays","確認窗口","根")]},
+     desc:"持有期間收盤第一次跌破均線那根 K 叫關鍵K（預設 5 日均線，昨天收盤在均線上面或等於、今天收盤跌到均線下面），取關鍵K高低點，先不出場；後續收盤跌破關鍵K低點才以確認K收盤價出場，收盤突破關鍵K高點代表還會續漲、此關鍵K失效，沒有幾根之內的窗口限制。關鍵K要在買進當天或之後形成才算。原「均線出場」（收盤跌破均線就出場）不動，兩張分開選。",
+     params:[P("exMaKeyDays","關鍵K均線","日")]},
     {id:"maBullExit",name:"均線排列出場",
      desc:"進場「均線多頭排列」的出場版，一樣的勾選方式：短均線 < 中均線、中均線 < 長均線、收盤跌破短／中／長均線，五個可勾，勾哪個、勾的全部符合才出場，只勾一個就只看那一個（預設勾前兩個＝空頭排列 5／20／60 日，天數可調、與進場天數分開）。收盤判定、收盤價出場，勾選在條件清單下方「手動輸入參數」調整，AI 只調天數不改勾選。；只勾「收盤跌破短均線」就是原均線出場（例短均線 5 日）。",
      params:[P("exMaBullShort","短均線","日"),P("exMaBullMid","中均線","日"),P("exMaBullLong","長均線","日")]},
@@ -49012,8 +49071,10 @@ function parseCommand(raw){
      所以一般停損／停利／跌破均線出場先清掉，避免多一層出場。 */
   /* 突破／跌破均線確認K（King 2026-12-26 另外新增兩張卡）：
      寫「突破均線確認K進場」認進場卡、「跌破均線確認K出場」
-     認出場卡，均線天數與確認窗口（幾根之內）寫了固定、沒寫
-     空白交 AI。寫了新卡名稱就不走舊關鍵K突破（那個帶停損與
+     認出場卡，進場均線天數與確認窗口（幾根之內）寫了固定、
+     沒寫空白交 AI；出場只有均線天數，窗口已拿掉（2026-12-27
+     定版收盤突破關鍵K高點失效），舊寫法多寫幾根內確認平順
+     忽略。寫了新卡名稱就不走舊關鍵K突破（那個帶停損與
      沿均線出場）、不走突破均線進場、不走確認K進場／模式，
      也不疊加舊跌破均線出場。 */
   var maKeyEntry=/突破均線確認\s*[kK]|均線關鍵\s*[kK]確認[^。；]{0,12}進場/.test(t);
@@ -49045,9 +49106,7 @@ function parseCommand(raw){
         if(dayM){ out.params.exMaKeyDays=parseFloat(dayM[1]);
           markFixed("exMaKeyConfirm","exMaKeyDays",
             out.params.exMaKeyDays); }
-        if(winM){ out.params.exMaKeyWindowDays=parseFloat(winM[1]);
-          markFixed("exMaKeyConfirm","exMaKeyWindowDays",
-            out.params.exMaKeyWindowDays); }
+        /* 出場窗口已拿掉：舊寫法寫幾根內確認平順忽略 */
       }
     });
   }
@@ -49477,7 +49536,7 @@ function helpHTML(){
     '<li>量比0.8到2（避開爆量與量縮）</li>'+
     '<li>20檔 每月換股 資金300萬（每訊號依買賣單位買進，用起始本金現金池）</li>'+
     '<li>突破20日均線進場（只管第一根收盤站上均線就買，盤中站上收盤跌回不算）／回檔檢查（看前面有沒有回檔，可寫前面從最高收盤價跌至少15%、連續下跌至少5天、回檔收盤跌破均線至少7天、收盤跌到均線下面至少3%，寫到哪條勾哪條）——兩個分開選，要回檔才買就一起選，不要回檔只選突破均線；回檔檢查也可配確認K</li>'+
-    '<li>突破均線確認K進場（可寫 20日均線、5根內確認：關鍵K收盤站上均線，幾根之內確認K收盤大於關鍵K最高價才進場，天數自己填）／跌破均線確認K出場（可寫 5日均線、5根內確認：第一根跌破均線是關鍵K，幾根之內確認K收盤跌破關鍵K低點才出場）</li>'+
+    '<li>突破均線確認K進場（可寫 20日均線、5根內確認：關鍵K收盤站上均線，幾根之內確認K收盤大於關鍵K最高價才進場，天數自己填）／跌破均線確認K出場（可寫 5日均線：第一根收盤跌破均線是關鍵K取高低點，後續收盤跌破關鍵K低點才出場，收盤突破關鍵K高點關鍵K失效續漲，沒有窗口）</li>'+
     '<li>低本益比／ROE高／外資買超／投信買超／站上均線（可寫站上20日線）／均線多頭排列／EMA多頭排列（寫站上EMA也可）／確認K進場（出場版寫確認K停損出場，兩張一起寫確認K模式）／均線排列出場／EMA排列出場／RSI強勢（可寫 RSI 7日）／營收創新高／獲利成長</li>'+
     '<li>毛利率高／毛利率提升／營業利益率高／負債比低／自由現金流為正／融資減少／大戶持股增加／大型股／董監持股高（需先匯入補充／股本／董監資料庫）</li>'+
     '<li>營業利益成長／稅後淨利成長／趨勢中（上升趨勢中才進場，可與回檔檢查一起選）／雙均線（併入均線多頭排列）／流動性門檻（可寫流動性前50%，嚴寬同一張）／依營收年增排序／依平均營收年增排序（可寫近6月，排序不占進場名額）／跌破均線出場（併入均線排列出場，可寫跌破20日均線出場）／風報比2倍（併入固定停損停利）／成交量放大（併入量比區間）</li>'+
@@ -49542,7 +49601,7 @@ function generatedCode(st){
     '    "EMA排列出場天數": ['+(p.exEmaBullShort||5)+', '+(p.exEmaBullMid||20)+', '+(p.exEmaBullLong||60)+'], "EMA排列出場勾選": "'+exEmaBullChecksText(p,p.exEmaBullShort||5,p.exEmaBullMid||20,p.exEmaBullLong||60)+'",  # 勾哪個、全部符合才出場，只勾一個就只看那一個；勾選由使用者固定，AI 只調天數不改勾選',
     '    "確認K確認窗口": '+(p.confirmWindowDays||1)+',  # 確認K進場只管進場等待：訊號K後窗口內收盤站上訊號K最高價才進場；確認K停損出場只管訊號K低點停損與跌破均線出場，兩張一起選就是原確認K模式',
     '    "突破均線確認K進場均線": '+(p.maKeyDays||20)+', "突破均線確認K窗口": '+(p.maKeyWindowDays||5)+',  # 關鍵K收盤站上均線，窗口幾根之內確認K收盤大於關鍵K最高價才進場；天數自己填、填數字固定、空白交 AI',
-    '    "跌破均線確認K出場均線": '+(p.exMaKeyDays||5)+', "跌破均線確認K窗口": '+(p.exMaKeyWindowDays||5)+',  # 第一根跌破均線是關鍵K，窗口幾根之內確認K收盤跌破關鍵K低點才出場；關鍵K要在買進當天或之後形成',
+    '    "跌破均線確認K出場均線": '+(p.exMaKeyDays||5)+',  # 第一根收盤跌破均線是關鍵K取高低點，後續收盤跌破關鍵K低點才出場、收盤突破關鍵K高點失效續漲，沒有窗口；關鍵K要在買進當天或之後形成',
     '    "RSI天數": '+(p.rsiDays||14)+', "RSI門檻": '+(p.rsiMin||60)+',',
     '    "跌破均線出場": '+(p.exitBelowQuarter?"True":"False")+', "出場均線天數": '+(p.exitMaDays||60)+',' ,
     '    "選股順序": "'+originalSortLabel(r.conditions,p)+'",  # 原本順序：排序列選依營收年增／依平均營收年增（不占進場名額）或依漲幅',
@@ -49886,7 +49945,7 @@ function callGemini(userText,st){
     "一律用繁體中文回覆，台股慣例紅漲綠跌。回答要具體、白話，說明條件背後原理與風險；"+
     "不要編造回測績效、不要假裝能連線下單或看到即時行情、不要索取或假設使用者的真實持股與帳戶資料。"+
     "W Pro 資料狀態："+priceDbStatusText()+"；"+fundStatusText()+"；"+histStatusText()+"；"+chipStatusText()+"；"+extraStatusText()+"；"+capitalStatusText()+"；"+directorStatusText()+"；"+dividendStatusText()+"。"+
-    "回測引擎可真跑（股價庫）：關鍵K已拆成兩張：關鍵K突破進場 keyCandle（收盤首次站上keyMaDays日均線那根為關鍵K，之後keyWindowDays日內收盤突破關鍵K最高價進場，只管進場）＋關鍵K停損出場 exKeyCandleStop（停損價＝關鍵K最低價下keyStopBelowPct%、沿keyExitMaDays日均線收盤跌破出場）；使用者寫完整關鍵K規則時兩張一起給，只寫進場只給 keyCandle，只寫停損出場只給 exKeyCandleStop、突破高點（天數是參數breakoutDays，預設20，不要寫死20日）、股價強勢、突破高點（天數填252就是創區間新高）、接近高點、站上均線（maDays）、突破均線進場 maCrossUp（只管以均線進場：昨天收盤在 maCrossDays 日均線下或等於、今天收盤第一次站上才買，天數預設20）、回檔檢查 maPullback（獨立條件，專門看前面有沒有回檔：最近一次跌破 pullbackMaDays 日均線那段回檔，四條用打勾 maCrossChecks（1=前面從高點跌% maCrossDropPct、2=前面連續下跌天 maCrossDownDays、4=回檔跌破均線天 maCrossBelowDays、8=回檔跌到均線下面% maCrossBelowPct）：沒勾不看，勾了沒填數字才交你尋優挑，勾了填數字固定；你不可改勾選、不可自己加上沒勾的條，全沒勾不通過；要回檔才買把 maPullback 和 maCrossUp 或 maKeyConfirmEntry 一起選，不要回檔就不要選 maPullback）、突破均線確認K進場 maKeyConfirmEntry（第一根站上 maKeyDays 日均線那根是關鍵K，maKeyWindowDays 根之內確認K收盤大於關鍵K高點才進場，天數自己填、填數字固定、空白才交你尋優；只管進場、不設停損出場，與關鍵K突破 keyCandle、確認K進場 confirmKEntry、突破均線進場 maCrossUp 是不同條件不要混）、跌破均線確認K出場 exMaKeyConfirm（出場條件卡：第一根跌破 exMaKeyDays 日均線那根是關鍵K，exMaKeyWindowDays 根之內確認K收盤跌破關鍵K低點才出場，關鍵K要在買進當天或之後形成；與均線排列出場 exMaBull 不同（均線出場已併入 exMaBull 只勾收盤跌破短均線））、均線多頭排列（使用者用勾選決定要符合哪幾條：短>中、中>長、收盤站上短／中／長均線，勾哪個就要哪個；勾選是使用者固定設定，你不可改勾選、只能在天數空白時調 maBullShort／maBullMid／maBullLong 天數）、均線排列出場 exMaBull（進場均線多頭排列的出場版、一樣的勾選：短<中、中<長、收盤跌破短／中／長均線，勾哪個全部符合才出場；勾選是使用者固定設定，你不可改勾選、只能在天數空白時調 exMaBullShort／exMaBullMid／exMaBullLong 天數）、EMA多頭排列 emaBull（EMA 指數移動平均版、一樣的勾選：短EMA>中EMA、中EMA>長EMA、收盤站上短／中／長EMA，勾哪個就要哪個；與均線多頭排列是兩個條件、不要混；勾選是使用者固定設定，你不可改勾選、只能在天數空白時調 emaBullShort／emaBullMid／emaBullLong 天數）、EMA排列出場 exEmaBull（進場 EMA 多頭排列的出場版、一樣的勾選：短EMA<中EMA、中EMA<長EMA、收盤跌破短／中／長EMA，勾哪個全部符合才出場；勾選是使用者固定設定，你不可改勾選、只能在天數空白時調 exEmaBullShort／exEmaBullMid／exEmaBullLong 天數）、確認K進場 confirmKEntry（其他條件通過那根是訊號K，confirmWindowDays 根內收盤站上訊號K最高價才進場，只管進場）＋確認K停損出場 exConfirmKStop（訊號K低點停損與跌破均線出場，只管出場；兩張一起選就是原確認K模式）、趨勢中 trendIn（上升趨勢中才進場：收盤站在趨勢均線 trendMaDays 上、趨勢均線在長均線 trendLongDays 上且比 trendRiseDays 天前上升；與回檔檢查 maPullback 獨立、可一起選：趨勢中＋有回檔才買）、RSI強勢（rsiDays/rsiMin）、量比區間、低波動、成交量足夠；籌碼資料庫已匯入時，外資/投信/法人買超也可真跑；歷史基本面資料庫（FinMind）已匯入時，營收年增/月增/創新高/連續成長（月數是參數，次月11日後才可用）、獲利成長、低本益比/高殖利率/低股價淨值比（訊號日當日或之前最近估值）、ROE高（近四季稅後淨利/最新權益，公布日季底+45天/年報+90天估計）也可真跑，依公布日防偷看未來。"+
+    "回測引擎可真跑（股價庫）：關鍵K已拆成兩張：關鍵K突破進場 keyCandle（收盤首次站上keyMaDays日均線那根為關鍵K，之後keyWindowDays日內收盤突破關鍵K最高價進場，只管進場）＋關鍵K停損出場 exKeyCandleStop（停損價＝關鍵K最低價下keyStopBelowPct%、沿keyExitMaDays日均線收盤跌破出場）；使用者寫完整關鍵K規則時兩張一起給，只寫進場只給 keyCandle，只寫停損出場只給 exKeyCandleStop、突破高點（天數是參數breakoutDays，預設20，不要寫死20日）、股價強勢、突破高點（天數填252就是創區間新高）、接近高點、站上均線（maDays）、突破均線進場 maCrossUp（只管以均線進場：昨天收盤在 maCrossDays 日均線下或等於、今天收盤第一次站上才買，天數預設20）、回檔檢查 maPullback（獨立條件，專門看前面有沒有回檔：最近一次跌破 pullbackMaDays 日均線那段回檔，四條用打勾 maCrossChecks（1=前面從高點跌% maCrossDropPct、2=前面連續下跌天 maCrossDownDays、4=回檔跌破均線天 maCrossBelowDays、8=回檔跌到均線下面% maCrossBelowPct）：沒勾不看，勾了沒填數字才交你尋優挑，勾了填數字固定；你不可改勾選、不可自己加上沒勾的條，全沒勾不通過；要回檔才買把 maPullback 和 maCrossUp 或 maKeyConfirmEntry 一起選，不要回檔就不要選 maPullback）、突破均線確認K進場 maKeyConfirmEntry（第一根站上 maKeyDays 日均線那根是關鍵K，maKeyWindowDays 根之內確認K收盤大於關鍵K高點才進場，天數自己填、填數字固定、空白才交你尋優；只管進場、不設停損出場，與關鍵K突破 keyCandle、確認K進場 confirmKEntry、突破均線進場 maCrossUp 是不同條件不要混）、跌破均線確認K出場 exMaKeyConfirm（出場條件卡：第一根收盤跌破 exMaKeyDays 日均線那根是關鍵K取高低點，後續收盤跌破關鍵K低點才出場、收盤突破關鍵K高點關鍵K失效續漲，沒有窗口參數不要給窗口，關鍵K要在買進當天或之後形成；與均線排列出場 exMaBull 不同（均線出場已併入 exMaBull 只勾收盤跌破短均線））、均線多頭排列（使用者用勾選決定要符合哪幾條：短>中、中>長、收盤站上短／中／長均線，勾哪個就要哪個；勾選是使用者固定設定，你不可改勾選、只能在天數空白時調 maBullShort／maBullMid／maBullLong 天數）、均線排列出場 exMaBull（進場均線多頭排列的出場版、一樣的勾選：短<中、中<長、收盤跌破短／中／長均線，勾哪個全部符合才出場；勾選是使用者固定設定，你不可改勾選、只能在天數空白時調 exMaBullShort／exMaBullMid／exMaBullLong 天數）、EMA多頭排列 emaBull（EMA 指數移動平均版、一樣的勾選：短EMA>中EMA、中EMA>長EMA、收盤站上短／中／長EMA，勾哪個就要哪個；與均線多頭排列是兩個條件、不要混；勾選是使用者固定設定，你不可改勾選、只能在天數空白時調 emaBullShort／emaBullMid／emaBullLong 天數）、EMA排列出場 exEmaBull（進場 EMA 多頭排列的出場版、一樣的勾選：短EMA<中EMA、中EMA<長EMA、收盤跌破短／中／長EMA，勾哪個全部符合才出場；勾選是使用者固定設定，你不可改勾選、只能在天數空白時調 exEmaBullShort／exEmaBullMid／exEmaBullLong 天數）、確認K進場 confirmKEntry（其他條件通過那根是訊號K，confirmWindowDays 根內收盤站上訊號K最高價才進場，只管進場）＋確認K停損出場 exConfirmKStop（訊號K低點停損與跌破均線出場，只管出場；兩張一起選就是原確認K模式）、趨勢中 trendIn（上升趨勢中才進場：收盤站在趨勢均線 trendMaDays 上、趨勢均線在長均線 trendLongDays 上且比 trendRiseDays 天前上升；與回檔檢查 maPullback 獨立、可一起選：趨勢中＋有回檔才買）、RSI強勢（rsiDays/rsiMin）、量比區間、低波動、成交量足夠；籌碼資料庫已匯入時，外資/投信/法人買超也可真跑；歷史基本面資料庫（FinMind）已匯入時，營收年增/月增/創新高/連續成長（月數是參數，次月11日後才可用）、獲利成長、低本益比/高殖利率/低股價淨值比（訊號日當日或之前最近估值）、ROE高（近四季稅後淨利/最新權益，公布日季底+45天/年報+90天估計）也可真跑，依公布日防偷看未來。"+
     "補充資料庫已匯入時，毛利率高（最近一季毛利率30%以上）/毛利率提升（比前一季高）/營業利益率高（15%以上）/負債比低（不到50%）/自由現金流為正（營運現金流減資本支出絕對值）也可真跑，財報依公布期限估可用日（第1季5/15、第2季8/14、第3季11/14、第4季次年3/31）防偷看未來；融資減少/大戶持股增加與20個交易日前比較，大戶以外資持股比例近似、非集保大戶分級，必須標明近似。股本資料庫已匯入時，大型股（市值近似500億元以上）可真跑，市值近似=實收資本額/10×股價，是股本快照回推歷史、增資期間有誤差，必須標明近似。董監持股已匯入且解析得到持股股數、並已匯入股本換算比例時，董監持股高（10%以上）可真跑，但它是匯入當下快照、無歷史日期、全期間套用同一比例，有前視限制，必須提醒；董監資料已匯入但未解析得到持股股數或未匯入股本時，必須明說未納入回測，不可用假數字。"+
     "未匯入對應資料庫時，相關條件回測未納入，必須明說需先匯入哪個資料庫（基本面快照只有最新一期、無歷史，只能做最新選股清單，不可拿快照值回測過去）；現金股利資料庫已匯入時，現金股利調高（今年已公告合計高於去年全年、依公告日判斷、最近公告 400 天內）可真跑；品質分數高已移除（尚無資料來源），不可提案、不可假裝已算；獲利品質改用 ROE高／毛利率高／營業利益率高。使用者要求跑回測時 action 用 backtest，系統會真跑並回報。"+
     "另有新條件：營業利益成長（最近一季營業利益比去年同季成長，可帶門檻如>10%，需補充資料庫，未匯入明說未納入）、稅後淨利成長（需歷史基本面）、趨勢中 trendIn 與回檔檢查 maPullback（進場條件，股價庫可跑）、雙均線已併入均線多頭排列 maBull（勾收盤站上中均線＋站上長均線）、成交量放大已併入量比區間 volRatio（上限0不限）、創區間新高已併入突破高點 breakout（天數252）、流動性門檻只有 liquidityTop50 一張（value為前百分之幾、嚴寬同一張）、排序在排序列（params.sortMode 空字串依漲幅／revYoy依營收年增／revYoy3m依近sortRevMonths月平均營收年增，不占進場名額）、風報比已併入固定停損停利 exFixed、跌破均線出場已併入均線排列出場 exMaBull 只勾收盤跌破短均線。兩版預設：成長股波段正式版（流動性門檻前70%、收盤>10元、營收年增>20%、稅後淨利成長>0、站上均線60日、排序列依平均營收年增近3月取前20檔、每訊號買1,000股、每月換股、無停損）與未命名1最佳候選（四碼普通股、流動性門檻前50%、營業利益成長>0、均線多頭排列（雙均線勾選）、排序列依營收年增、均線排列出場只勾跌破短均線）。生成流程：描述想法讓AI生成/把想法整理成規則→研究目標面板（可控因子：研究方向、目標年化、可接受回撤、持股上限、成本滑價等，也是自動優化邊界）→查資料欄位→第一版回測→條件組合優化（AI研究：原本條件固定、把其他條件以不同子集加進來，給方向不用先套用、方向只引導挑組合，找到比原本更高的組合就顯示出來並KEEP住，不停下來、繼續跑找最高報酬組合，使用者隨時可終止尋優（沒套用也留著，停下後再按尋優以目前最高年化為最低要求接續，後面都沒有更高的可按「回到KEEP住的這一組」回到那一組；同期0050只作對照）；AI優化頁「讓AI自動優化」是條件下參數排列組合：條件整組固定不增減、只重組條件底下的空白參數，固定因子與持股／出場／換股不改；兩者挑組合都用貝氏＋遺傳混合引擎：貝氏推測依過去每組單利平均好壞推測、遺傳演化把好組合交叉變異、少量隨機探索，試過的組合與年化都記住不重跑，單利平均高於上次最佳才留下）→四指標（年化/夏普/最大回撤/平均持有）對照、最穩版本一鍵套用。不要自己編組合績效。"+
@@ -50021,7 +50080,7 @@ function applyGeminiJSON(st,obj,userText){
     emaBullShort:[2,60],emaBullMid:[5,120],emaBullLong:[10,250],
     exEmaBullShort:[2,60],exEmaBullMid:[5,120],exEmaBullLong:[10,250],
     confirmWindowDays:[1,5],maKeyDays:[2,250],maKeyWindowDays:[1,250],
-    exMaKeyDays:[2,250],exMaKeyWindowDays:[1,250],
+    exMaKeyDays:[2,250],
     rsiDays:[3,60],rsiMin:[30,90],nearHighDays:[20,504],nearHighPct:[50,100],
     volRatioDays:[3,120],volEnoughDays:[3,120],volEnoughMin:[0,20000000],
     lowVolDays:[10,250],lowVolMaxPct:[5,100],liquidityDays:[5,250],
@@ -57004,7 +57063,6 @@ function btConfig(st,overrides){
       ?Math.min(200,Math.max(0,+p.exTrailArm)):18,
     exTrailStop:num(p.exTrailStop,20,0.5,80,false),
     exMaKeyDays:num(p.exMaKeyDays,5,2,250,true),
-    exMaKeyWindowDays:num(p.exMaKeyWindowDays,5,1,250,true),
     exTimeDays:num(p.exTimeDays,20,1,3650,true),
     exTimeReturn:(p.exTimeReturn!=null&&isFinite(+p.exTimeReturn))
       ?Math.min(500,Math.max(-90,+p.exTimeReturn)):0,
@@ -57398,7 +57456,7 @@ function btDefinitions(cfg){
          引擎照這組觸發價真出場，交易紀錄出場理由
          寫得出是哪張卡觸發。 */
       if(cid==="exMaKeyConfirm")
-        defs.push("跌破均線確認K出場本次回測實際套用：持有期間收盤第一次跌破 "+cfg.exMaKeyDays+" 日均線那根 K 為關鍵K（前一交易日收盤在均線上面或等於、當日收盤跌到均線下面，均線含當日收盤），先不出場；之後 "+cfg.exMaKeyWindowDays+" 根之內（確認窗口天數自己填，填數字固定、空白交 AI 尋優），確認K收盤價跌破關鍵K最低價才以確認K收盤價出場；窗口內沒有確認就不出場，等下次站回均線上再跌破形成新的關鍵K。關鍵K要在買進當天或之後形成才算，買進前的關鍵K不拿來出場。原均線出場不動，兩張分開選");
+        defs.push("跌破均線確認K出場本次回測實際套用：持有期間收盤第一次跌破 "+cfg.exMaKeyDays+" 日均線那根 K 為關鍵K（前一交易日收盤在均線上面或等於、當日收盤跌到均線下面，均線含當日收盤），取關鍵K高低點，先不出場；後續收盤跌破關鍵K低點才以確認K收盤價出場，收盤突破關鍵K高點代表還會續漲、此關鍵K失效，等下次跌破均線形成新的關鍵K。沒有幾根之內的窗口限制，很久以後才破低照樣出場。關鍵K要在買進當天或之後形成才算，買進前的關鍵K不拿來出場。原均線出場不動，兩張分開選");
       if(cid==="exMaBull")
         defs.push("均線排列出場本次回測實際勾選："+
           exMaBullCheckParts(cfg.exMaBullChecks,
@@ -60318,19 +60376,24 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       if(cfg.exitSet.swing&&pos.swingPreHigh!=null&&
          price>pos.swingPreHigh) pos.swingCrossed=true;
       if(!reason&&cfg.exitSet.maKeyConfirmExit&&hasBar){
-        /* 跌破均線確認K出場（King 2026-12-26）：持有期間
-           第一根跌破均線那根是關鍵K，之後幾根之內確認K
-           收盤跌破關鍵K最低價才出場；窗口內沒有確認不
-           出場。關鍵K要在買進當天或之後形成才算。關鍵K
-           清單依股票＋均線天數快取整段只算一次，逐日只
-           查窗口內的關鍵K。收盤判定、收盤價出場。 */
+        /* 跌破均線確認K出場（King 2026-12-27 定版，窗口
+           拿掉）：持有期間第一根收盤跌破均線那根是關鍵K、
+           取高低點，先不出場；後續收盤跌破關鍵K低點出場，
+           收盤突破關鍵K高點關鍵K失效續漲。沒有幾根之內
+           的限制：很久以後才破低照樣出場，破高失效後再
+           破低不出場，等下次跌破均線形成新關鍵K。關鍵K
+           要在買進當天或之後形成才算。關鍵K清單依股票＋
+           均線天數快取整段只算一次，每根關鍵K先算好失效
+           日（後續第一根收盤突破高點那天），逐日只查買進
+           後還沒失效的關鍵K。收盤判定、收盤價出場。 */
         var exkInd=indOf(sym);
         if(!exkInd.maKeyDown) exkInd.maKeyDown={};
         var exkKey=cfg.exMaKeyDays;
         var exkList=exkInd.maKeyDown[exkKey];
         if(!exkList){
-          exkList={idx:[],lowAdj:[]};
+          exkList={idx:[],lowAdj:[],invalidIdx:[]};
           var exkS=exkInd.s, exkC=exkS.cAdj||exkS.c||[];
+          var exkHighs=[];
           for(var exki=Math.max(1,exkKey-1);
               exki<exkC.length;exki++){
             var exkMa=maAtIdx(sym,exki,exkKey);
@@ -60338,16 +60401,64 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
             if(exkMa==null||exkMaPrev==null) continue;
             if(exkS.c[exki]<exkMa&&
                exkS.c[exki-1]>=exkMaPrev){
+              var exkCumF=(exkS.cumF&&exkS.cumF[exki])||1;
               exkList.idx.push(exki);
               exkList.lowAdj.push(
                 ((exkS.l&&exkS.l[exki]>0)?exkS.l[exki]
-                  :exkS.c[exki])*
-                ((exkS.cumF&&exkS.cumF[exki])||1));
+                  :exkS.c[exki])*exkCumF);
+              exkHighs.push(
+                ((exkS.h&&exkS.h[exki]>0)?exkS.h[exki]
+                  :exkS.c[exki])*exkCumF);
+              exkList.invalidIdx.push(Infinity);
+            }
+          }
+          /* 失效日一次掃完：收盤由左到右掃，待失效關鍵K
+             照高點由小到大排（最小堆），收盤突破誰的高點
+             誰就失效；不逐根關鍵K往後重掃，長抱不變慢 */
+          var exkHeapH=[],exkHeapK=[],exkNextKey=0;
+          var exkHeapPush=function(h,k){
+            exkHeapH.push(h); exkHeapK.push(k);
+            var ci=exkHeapH.length-1;
+            while(ci>0){
+              var pi=(ci-1)>>1;
+              if(exkHeapH[pi]<=exkHeapH[ci]) break;
+              var th=exkHeapH[pi]; exkHeapH[pi]=exkHeapH[ci];
+              exkHeapH[ci]=th;
+              var tk=exkHeapK[pi]; exkHeapK[pi]=exkHeapK[ci];
+              exkHeapK[ci]=tk; ci=pi;
+            }
+          };
+          var exkHeapPop=function(){
+            var lastH=exkHeapH.pop(),lastK=exkHeapK.pop();
+            if(!exkHeapH.length) return;
+            exkHeapH[0]=lastH; exkHeapK[0]=lastK;
+            var ci=0;
+            for(;;){
+              var li=ci*2+1,ri=li+1,mi=ci;
+              if(li<exkHeapH.length&&
+                 exkHeapH[li]<exkHeapH[mi]) mi=li;
+              if(ri<exkHeapH.length&&
+                 exkHeapH[ri]<exkHeapH[mi]) mi=ri;
+              if(mi===ci) break;
+              var th=exkHeapH[mi]; exkHeapH[mi]=exkHeapH[ci];
+              exkHeapH[ci]=th;
+              var tk=exkHeapK[mi]; exkHeapK[mi]=exkHeapK[ci];
+              exkHeapK[ci]=tk; ci=mi;
+            }
+          };
+          for(var exkm=0;exkm<exkC.length;exkm++){
+            while(exkHeapH.length&&exkHeapH[0]<exkC[exkm]){
+              exkList.invalidIdx[exkHeapK[0]]=exkm;
+              exkHeapPop();
+            }
+            while(exkNextKey<exkList.idx.length&&
+                  exkList.idx[exkNextKey]===exkm){
+              exkHeapPush(exkHighs[exkNextKey],exkNextKey);
+              exkNextKey++;
             }
           }
           exkInd.maKeyDown[exkKey]=exkList;
         }
-        var exkWin=cfg.exMaKeyWindowDays||5;
         var exkCum=(serB&&serB.cumF&&serB.cumF[pos.ptr])||1;
         var exkLo=0,exkHi=exkList.idx.length-1,exkLast=-1;
         while(exkLo<=exkHi){
@@ -60358,12 +60469,11 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         }
         for(var exkj=exkLast;exkj>=0;exkj--){
           var exkIdx=exkList.idx[exkj];
-          if(exkIdx<pos.ptr-exkWin) break;
           if(serB&&serB.dates[exkIdx]<pos.entryDateInt) break;
+          if(exkList.invalidIdx[exkj]<pos.ptr) continue;
           if(price<exkList.lowAdj[exkj]/exkCum){
             reason="確認K跌破關鍵K低點出場（跌破"+
-              cfg.exMaKeyDays+"日均線關鍵K、"+
-              cfg.exMaKeyWindowDays+"根內確認）";
+              cfg.exMaKeyDays+"日均線關鍵K、收盤破高失效）";
             break;
           }
         }
@@ -67268,6 +67378,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+["2026.12.27-03","跌破均線確認K出場改收盤突破關鍵K高點失效、窗口拿掉（King 2026-12-27 定版，先給 King 看、未推 GitHub）",
+    ["King 定版回檔出場與趨勢出場的關鍵K規則：跌破 MA 那根 K 叫關鍵K、取高低點，後續收盤跌破關鍵K低點出場，沒有跌破低點而收盤突破關鍵K高點，代表還會續漲、此關鍵K失效。以前程式是超過幾根窗口就失效、只存低點沒存高點，突破高點不會取消，這也是 6624 抱 107 天晚平倉的原因之一。先找全部要改的地方算清、一次補齊，共十一處，只改跌破均線確認K出場這一張卡，其他條件不動。一、回測引擎：關鍵K存高低點，先算好每根關鍵K的失效日（後續第一根收盤突破高點那天），逐日只查買進當天或之後形成、還沒失效的關鍵K，收盤跌破低點以收盤價出場；窗口天數完全拿掉，很久以後才破低照樣出場，破高失效後再破低不出場、等下次跌破均線形成新關鍵K。二、預設參數拿掉窗口，舊存檔／KEEP／最佳版／套用快照／匯入分享裡的舊窗口參數與固定窗口讀入時平順清掉，不報錯、不再顯示，均線天數固定值原樣保留。三、條件卡說明、參數規格只剩均線天數，字卡與白話規則改寫「跌破幾日均線關鍵K・破低出場、破高失效」。四、AI 尋優不再調窗口：參數檔位、範圍、整數參數、參數對照、類別、方向候選與 Gemini 欄位全部拿掉窗口，只調均線天數。五、尋優簽章換新記號，舊窗口口徑的已試記憶與舊結果不沿用。六、回測設定不再帶窗口參數。七、回測定義、參數摘要與一鍵比較出場模型說明同步新規則。八、AI 研究本機解析：寫「跌破均線確認K出場 5日均線」照舊認得，舊寫法多寫幾根內確認平順忽略、不再固定窗口；說明範例同步。九、產生程式碼與 Gemini 說明同步新規則、拿掉窗口欄位。十、合成測試真跑引擎三情境：收盤突破關鍵K高點失效後再破低不出場、關鍵K後 30 根才破低照樣出場、一直收在均線下 20 根後破低出場；另驗舊窗口參數忽略照樣出場、舊存檔窗口清掉、字卡／空白清單／解析／簽章；順手修進場理由與進場字卡兩處舊預期字串（2026.12.26-32 改收盤大於關鍵K最高價後測試沒跟上，進場行為不變）。十一、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.27-03。先給 King 看、未推 GitHub，King 本機真資料尚未驗證；更新後舊報告與舊尋優要重跑才算新規則，6624 那類抱很久的出場會跟著改變。"]],
 ["2026.12.27-02","刪除 AI 自動優化頁「這次優化依據」整段長文字（King 2026-12-27 截圖指定，先給 King 看、未推 GitHub）",
     ["King 截圖 AI 自動優化頁「讓 AI 自動優化」標題下方「這次優化依據：報告套用中的條件組（以報告那組為準，不是條件格還沒套用的那組）條件：…固定選項條件…兩種主要進場…」整段長文字，指定這一段刪除。只刪畫面這段：AI 優化依據邏輯照舊以報告套用中的條件組為準，不抓條件格還沒套用的那組，報告沒有套用組按單利優化照舊擋下明說，舊單利最佳／舊複利卡標舊結果照舊，其他地方不動。展開說明裡「優化依據就是上方列的報告套用組」同步改成「優化依據是報告套用中的條件組」，不留空指。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.27-02。先給 King 看、未推 GitHub。"]],
 ["2026.12.27-01","修直接複利 +21.9% 套用後報告變 +21.7%：報告漏算最後一個月已平倉獲利，修到卡上與報告年化相等（King 2026-12-26 截圖回報，先給 King 看、未推 GitHub）",
