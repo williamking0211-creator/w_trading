@@ -3113,7 +3113,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-07（修尋優已提早停下49組全跳過：只選兩模式的判斷全部補齊、舊已試作廢重跑；刪除舊結果整段長文字。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-07">2026.12.28-07</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-09（進場前先大回檔完畢：5246回檔62.5%圖上看不到、7868方法一一起查，兩模式四方法全部改同一段回檔把關，理由寫明高低點日期價格；含-08未推。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-09">2026.12.28-09</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3147,7 +3147,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-07（修尋優已提早停下49組全跳過：只選兩模式的判斷全部補齊、舊已試作廢重跑；刪除舊結果整段長文字。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-07">2026.12.28-07</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-09（進場前先大回檔完畢：5246回檔62.5%圖上看不到、7868方法一一起查，兩模式四方法全部改同一段回檔把關，理由寫明高低點日期價格；含-08未推。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-09">2026.12.28-09</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -4453,10 +4453,11 @@ function defaultParams(){
        每種自己的影線倍數、突破買進要不要、關鍵K站上
        幾日EMA、站上後直接或確認K、各自的停損%，互不
        複製。上升趨勢模式另有長／中／短均EMA（中在長
-       之上、短在中之上）。任一種成立就進候選。大回檔
-       回檔記住高低點：漲回原高點失效、一段回檔只用
-       一次，低點後第一次收盤站上EMA就買，不用排好
-       趨勢線（2026-12-27 King 定版）。其他條件由使用者
+       之上、短在中之上）。任一種成立就進候選。兩種
+       模式四個方法進場前都要先回檔完畢：記住高低點
+       日期價格，漲回原高點失效、低點後已站上EMA
+       這段用完、一段只用一次（2026-12-28 King 定版，
+       5246／7868）。其他條件由使用者
        自己選掛加分項，兩種模式共用同一份加分清單，
        符合加1分、排序往前，不擋進場；沒掛的不看。
        空字串＝原本全部條件同時成立才買，舊策略不變。
@@ -10592,6 +10593,8 @@ function pairTrades(trades,params,truth,opts){
       exitLow:num(t.exitLow),exitPrevClose:num(t.exitPrevClose),
       gapDown:(t.gapDown===true?true:(t.gapDown===false?false:null)),
       entryQty:num(t.entryQty),signalDate:t.signalDate||null,
+      keyDate:t.keyDate||null,keyLow:num(t.keyLow),
+      keyHigh:num(t.keyHigh),keyEmaDays:num(t.keyEmaDays),
       cashBefore:num(t.cashBefore),cashAfter:num(t.cashAfter),
       entryReason:t.entryReason||null};
   }).sort(function(a,b){
@@ -10736,6 +10739,8 @@ function pairTrades(trades,params,truth,opts){
         stopTrigger:t.stopTrigger,exitOpen:t.exitOpen,
         exitLow:t.exitLow,exitPrevClose:t.exitPrevClose,
         gapDown:t.gapDown,
+        keyDate:t.keyDate||null,keyLow:t.keyLow,
+        keyHigh:t.keyHigh,keyEmaDays:t.keyEmaDays,
         /* 有買價但缺買入日就到股價資料庫估計買入日（含舊紀錄只有買價者） */
         buyPriceSplitAdj:buyPriceSplitAdj,
         needEst:!!(!buyDate&&buyPrice!=null)});
@@ -14659,6 +14664,52 @@ function spEMA(c,period){
   }
   return out;
 }
+/* 關鍵K是哪一根（King 2026-12-28 3491 截圖：說是跌破
+   20EMA、前面就跌破怎麼沒平倉）：停損方法三／跌破EMA
+   關鍵K低點確認K出場，第一根收盤跌破EMA只是關鍵K
+   先不賣，收盤破關鍵K低點才賣、漲過高點失效續抱。
+   新交易紀錄直接帶關鍵K日期與低點；舊紀錄沒帶，照
+   引擎同邏輯用圖上日K重算，重算賣出日與紀錄賣出日
+   同一天才回傳標記，對不上回 null 不亂標。 */
+function spKeyCandleForPair(agg,closes,pair){
+  if(!agg||!agg.length||!pair||!pair.buyDate||
+     !pair.sellDate||!pair.reason) return null;
+  var isMain=/停損方法三/.test(pair.reason);
+  if(!isMain&&!/確認K收盤破關鍵K低點/.test(pair.reason))
+    return null;
+  var m=String(pair.reason).match(/跌破(\d+)日EMA/);
+  var days=pair.keyEmaDays||(m?+m[1]:null);
+  if(!days) return null;
+  if(pair.keyDate&&pair.keyLow!=null)
+    return {date:pair.keyDate,low:pair.keyLow,
+      days:days,recorded:true};
+  var ema=spEMA(closes,days);
+  var dates=agg.map(function(b){ return b.d; });
+  var buyIdx=spLowerBound(dates,ymdIntFromStr(pair.buyDate));
+  var sellIdx=spLowerBound(dates,ymdIntFromStr(pair.sellDate));
+  if(sellIdx>=agg.length||
+     agg[sellIdx].d!==ymdIntFromStr(pair.sellDate))
+    return null;
+  var armed=!isMain, key=null;
+  for(var i=buyIdx+1;i<=sellIdx;i++){
+    var c=agg[i].c, e=ema[i], ep=ema[i-1];
+    if(!isFinite(e)||!isFinite(ep)) continue;
+    if(!armed&&pair.buyPrice!=null&&e>pair.buyPrice)
+      armed=true;
+    if(!armed) continue;
+    if(key){
+      if(c>key.high) key=null;
+      else if(c<key.low){
+        if(i!==sellIdx) return null;
+        return {date:intToDateStr(agg[key.idx].d),
+          low:key.low,days:days,recorded:false};
+      }
+    }
+    if(!key&&c<e&&agg[i-1].c>=ep)
+      key={idx:i,high:agg[i].h,low:agg[i].l};
+  }
+  return null;
+}
 /* 逐檔正式K新鮮度（King 2026-12-22「為什麼會沒有
    12/18的K線資料」）：畫面要分清楚三件事——這檔正式K
    到哪天（那天那根有開高低收）、全市場資料庫到哪天、
@@ -15254,6 +15305,7 @@ function spPriceSectionHTML(price){
         :(sign>0?"#E5484D":"#0E9F6E")});
   });
   marks.sort(function(a,b){ return (a.focus?1:0)-(b.focus?1:0); });
+  var focusKey=(tf==="D")?spKeyCandleForPair(agg,closes,focus):null;
   var min=Infinity,max=-Infinity,maxV=0;
   bars.forEach(function(b){
     min=Math.min(min,b.l); max=Math.max(max,b.h);
@@ -15270,6 +15322,10 @@ function spPriceSectionHTML(price){
     if(isFinite(m.p1)&&m.p1>0){ min=Math.min(min,m.p1); max=Math.max(max,m.p1); }
     if(isFinite(m.p2)&&m.p2>0){ min=Math.min(min,m.p2); max=Math.max(max,m.p2); }
   });
+  if(focusKey&&isFinite(focusKey.low)){
+    min=Math.min(min,focusKey.low);
+    max=Math.max(max,focusKey.low);
+  }
   var pad=(max-min)*0.04||max*0.02||1; min-=pad; max+=pad;
   var W=364,H=242,plotL=4,plotR=308,plotT=26,plotB=158,volT=176,volB=210;
   var step=(plotR-plotL)/bars.length;
@@ -15502,6 +15558,37 @@ function spPriceSectionHTML(price){
     }
     svg+='</g>';
   });
+  /* 關鍵K標記：紫色直虛線標第一次收盤跌破EMA那根，
+     水平虛線是它的低點、延伸到賣出那根；確認K收盤
+     破這條低點線才賣，前面跌破EMA沒賣看圖就懂 */
+  if(focusKey){
+    var fkAgg=aggIdxFor(focusKey.date);
+    var fkSellAgg=aggIdxFor(focus.sellDate);
+    if(fkAgg>=start&&fkAgg<endExcl){
+      var fkX=X((fkAgg-start+0.5)/chunk-0.5);
+      var fkSellX=Math.max(plotL,Math.min(plotR,
+        X((fkSellAgg-start+0.5)/chunk-0.5)));
+      svg+='<g><title>'+esc(fmtShortDate(focusKey.date)+
+        " 關鍵K：第一次收盤跌破"+focusKey.days+
+        "日EMA，先不賣；低點 "+fmtPrice(focusKey.low)+
+        "，確認K收盤破低點才賣出")+'</title>'+
+        '<line x1="'+fkX.toFixed(1)+'" y1="'+plotT+
+        '" x2="'+fkX.toFixed(1)+'" y2="'+plotB+
+        '" stroke="#7c3aed" stroke-width="1.6" '+
+        'stroke-dasharray="5 3" opacity="0.85"/>'+
+        '<line x1="'+fkX.toFixed(1)+'" y1="'+
+        Y(focusKey.low).toFixed(1)+'" x2="'+
+        fkSellX.toFixed(1)+'" y2="'+
+        Y(focusKey.low).toFixed(1)+
+        '" stroke="#7c3aed" stroke-width="1.6" '+
+        'stroke-dasharray="5 3" opacity="0.85"/>'+
+        '<text x="'+Math.max(plotL+2,Math.min(plotR-64,
+          fkX-30)).toFixed(1)+'" y="'+(plotB-5)+
+        '" font-size="11.5" font-weight="700" '+
+        'fill="#7c3aed">'+
+        esc(fmtShortDate(focusKey.date))+' 關鍵K</text></g>';
+    }
+  }
   [0,Math.floor((bars.length-1)/2),bars.length-1].forEach(function(idx,li){
     var d=bars[idx].d;
     var label=win||tf!=="D"||cnt>252
@@ -15587,11 +15674,24 @@ function spPriceSectionHTML(price){
     '<button type="button" data-sp-zoom="reset">回預設</button>'+
     '<span class="sp-zoom-info num">顯示 '+fmtNum(cnt)+'／'+fmtNum(total)+
     ' 根'+SP_TF_LABEL[tf]+'</span></div>';
+  var keyNote=focusKey
+    ?'<p class="sp-note"><b>關鍵K：'+
+      esc(fmtShortDate(focusKey.date))+
+      ' 第一次收盤跌破'+focusKey.days+
+      '日EMA那根，先不賣</b>（圖上紫色虛線）；它的低點 '+
+      fmtPrice(focusKey.low)+'，之後收盤沒破低點就續抱，'+
+      esc(fmtShortDate(focus.sellDate))+' 確認K收盤 '+
+      fmtPrice(focus.sellPrice)+' 破低點才賣出。'+
+      '前面跌破EMA沒平倉，是等確認破低、不是漏賣'+
+      (/停損方法三/.test(focus.reason||"")
+        ?'；要跌破EMA當天就賣，停損改選方法二。':'。')+
+      '</p>'
+    :"";
   return priceRow+spChartTabsHTML()+
     spTradeHeadHTML(focus,lastC,lastDateStr)+spTfRowHTML()+emaRow+vegasRow+
     '<div class="sp-chart-wrap" tabindex="0" role="img" '+
     'aria-label="互動 K 線查詢區，點一下查詢，左右拖曳平移，滾輪或雙指放大縮小，左右方向鍵逐根移動">'+
-    svg+"</div>"+
+    svg+"</div>"+keyNote+
     '<div class="sp-readout num" aria-live="polite">'+
     spReadoutHTML(bars[bars.length-1])+
     '<br><span style="color:var(--faint)">座標：橫軸是日期（左舊右新），右側縱軸是股價（元），下方柱子是成交量。點一下查詢那一根；左右拖曳平移看前後 K 線（手機單指左右滑），上下滑捲動頁面；滾輪／雙指放大縮小，雙擊回預設；點上方按鈕開關 EMA 與 VEGAS 通道。</span></div>'+
@@ -17759,7 +17859,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.28-07";
+var APP_VERSION="2026.12.28-09";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -19503,9 +19603,11 @@ function mainScenarioText(params,n){
     ((checks&1)?"（回檔%可自訂："+
       "填數字固定不可改、空白交AI尋優）":""));
   var crossD=mainParamValue(p,pre+"CrossDays",20);
-  if(n===1) parts.push("回檔記住高低點（最高收盤價到"+
-    "最低收盤價），漲回原高點就失效、一段回檔只用"+
-    "一次，已經漲回高點不拿舊回檔追買");
+  parts.push("進場前先回檔完畢（前60個交易日最高收盤"+
+    "跌到之後最低收盤，高點在低點前、低點在進場前，"+
+    "進場收盤已離開低點），漲回原高點就失效、低點後"+
+    "已站上EMA這段就用完、一段回檔只用一次，不拿"+
+    "舊回檔追買，理由寫明高低點日期與價格");
   parts.push("進場方法一：跌下來K棒中發現長下影線"+
     "（下影線≥實體"+mainParamValue(p,pre+"ShadowMult",2)+
     "倍，倍數自訂或空白交AI）直接進場，停損影線"+
@@ -27295,7 +27397,7 @@ function cfgSignature(cfg){
     /* 進場一／二確認K窗口拿掉改破低失效（2026-12-27）；
        長下影線直接買進（-05）；進場一不用排好趨勢線
        （-08）：換記號讓舊口徑的已試記憶與舊結果不沿用 */
-    sigExtra.push("twoIndependentModesFig2:"+
+    sigExtra.push("twoPullbackBeforeEntry09:"+
       JSON.stringify(cfg.mainScenarios)+":"+
       JSON.stringify(cfg.mainStop));
   if(sigExtra.length) sigObj.x2=sigExtra;
@@ -35796,11 +35898,14 @@ function maKeyConfirmSyntheticTest(){
       sells[0].date!==intToDateStr(dates[190]);
     checks.exitReason=!!sells[0]&&
       String(sells[0].reason||"")
-        .indexOf("確認K收盤破關鍵K低點賣出")>=0&&
+        .indexOf("破關鍵K低點")>=0&&
       String(sells[0].reason||"")
-        .indexOf("跌破5日EMA那根關鍵K")>=0&&
+        .indexOf("第一次收盤跌破5日EMA那根是關鍵K")>=0&&
       String(sells[0].reason||"")
-        .indexOf("收盤破高失效")>=0;
+        .indexOf("先不賣")>=0&&
+      String(sells[0].reason||"")
+        .indexOf("收盤破高失效")>=0&&
+      !!sells[0].keyDate&&sells[0].keyLow>0;
     var oldWinSells=tradesOf(rExitWin2,"sell");
     checks.exitOldWindowIgnored=
       tradesOf(rExitWin2,"buy").length===1&&
@@ -36153,6 +36258,49 @@ function mainMethodsSyntheticTest(){
   var sM2Block=sigAt(big,{main1ShadowMult:10,
     main1Confirm:1,main1BreakPrev:0,main2DropPct:50},211);
   checks.method2ToggleBlocks=!sM2Block.pass;
+  /* 進場前先大回檔完畢（King 2026-12-28，5246 回檔
+     62.5% 圖上看不到、7868 方法一一起查）：大跌62.5%
+     後漲回來已站上EMA，之後小跌再突破前K高點／長下
+     影線，不可再拿那段舊回檔進場；剛跌完第一次突破
+     前K高點照買，理由寫明高低點日期與價格；進場日
+     收盤還在低點（回檔還沒完畢）長下影線不買。 */
+  var staleCloses=[],stI,stX;
+  for(stI=0;stI<200;stI++) staleCloses.push(100+stI);
+  var stPeak=staleCloses[199],stLow=stPeak*0.375;
+  for(stI=1;stI<=8;stI++)
+    staleCloses.push(stPeak+(stLow-stPeak)*stI/8);
+  for(stI=0;stI<3;stI++) staleCloses.push(stLow);
+  stX=stLow*1.12; staleCloses.push(stX);
+  for(stI=0;stI<20;stI++){ stX*=1.03; staleCloses.push(stX); }
+  for(stI=0;stI<3;stI++){ stX*=0.98; staleCloses.push(stX); }
+  stX*=1.04; staleCloses.push(stX);
+  var staleStock=mkStock(staleCloses);
+  var staleParams={main1ShadowMult:10,main1Confirm:1,
+    main2DropPct:50};
+  var sStaleFirst=sigAt(staleStock,staleParams,211);
+  var sStaleLate=sigAt(staleStock,staleParams,235);
+  checks.pullbackBeforeEntryStaleNoBuy=
+    !!(sStaleFirst.pass&&sStaleFirst.mainMethod===2)&&
+    !sStaleLate.pass;
+  var staleShadow=mkStock(staleCloses.slice(),
+    function(o,h,l,c){ o[235]=c[235]-2; l[235]=c[235]-12; });
+  checks.pullbackBeforeEntryStaleShadowNoBuy=
+    !sigAt(staleShadow,{main1ShadowMult:1.5,
+      main1BreakPrev:0,main1Confirm:1,
+      main2DropPct:50},235).pass;
+  checks.pullbackReasonPeakTrough=
+    !!sStaleFirst.detail&&
+    sStaleFirst.detail.indexOf("進場前先回檔")>=0&&
+    sStaleFirst.detail.indexOf("最高收盤299")>=0&&
+    sStaleFirst.detail.indexOf("最低收盤112.13")>=0&&
+    sStaleFirst.detail.indexOf("回檔約62.5%")>=0;
+  var stillFall=mkStock(closesOf(16),function(o,h,l,c){
+    c[211]=c[210]; o[211]=c[211]+2; h[211]=c[211]+2.1;
+    l[211]=c[211]-5.8; });
+  checks.pullbackNotFinishedShadowNoBuy=
+    !sigAt(stillFall,{main1ShadowMult:1.5,
+      main1BreakPrev:0,main1Confirm:1,
+      main2DropPct:50},211).pass;
   var sM3=sigAt(big,{main1ShadowMult:10,
     main1BreakPrev:0,main1Confirm:0,main2DropPct:50},211);
   checks.method3Direct=!!(sM3.pass&&sM3.mainMethod===3&&
@@ -36330,6 +36478,35 @@ function mainMethodsSyntheticTest(){
         return Promise.resolve(bySymbol[sym]||null); }
     });
   }
+  function runCustom(closes,barFn,extra,stamp){
+    var bench={symbol:"0050",name:"0050",
+      dates:dates.slice(0,closes.length),
+      c:closes.map(function(){ return 80; }),
+      o:closes.map(function(){ return 80; }),
+      h:closes.map(function(){ return 80; }),
+      l:closes.map(function(){ return 80; }),
+      v:closes.map(function(){ return 1000; })};
+    var main=mkStock(closes,barFn);
+    var stocks=[bench,main],bySymbol={"0050":bench,
+      "1111":main};
+    var params=Object.assign(mkParams(extra),{
+      start:"",end:"",stopLoss:0,takeProfit:0,
+      stopLossNetCap:0,trailingStop:0,trailingArm:0,
+      timeStopDays:0,exitBelowQuarter:false,exitModel:""});
+    var st={params:params,research:{conditions:[],chat:[]}};
+    var cfg=btConfig(st,{conditions:[],params:params});
+    return runBacktestCore({cfg:cfg,calendarStock:bench,
+      benchStock:bench,
+      universe:{stocks:stocks,bySymbol:bySymbol,
+        calendarStock:bench},
+      maskStamp:stamp,abortCagr:null,wantReasons:true,
+      onProgress:function(){},
+      forEachStock:function(cb){
+        cb(bench); cb(main); return Promise.resolve(); },
+      getStock:function(sym){
+        return Promise.resolve(bySymbol[sym]||null); }
+    });
+  }
   function sells(r){ return r.trades.filter(function(t){
     return t.side==="sell"&&t.symbol==="1111"; }); }
   function buys(r){ return r.trades.filter(function(t){
@@ -36365,6 +36542,28 @@ function mainMethodsSyntheticTest(){
         {mainStopEmaDays:5,mainStopKeyMode:1,
          mainStopFixedPct:50},"mm-stop-ema-key-hold")
     .then(function(rHold){
+    /* 00715L 情境：買進時20EMA已高於買價、股價在EMA
+       下方，之後一路跌；方法一停損必須照樣保護，
+       在固定8%附近出場，不可拖到-27%才賣 */
+    var gapCloses=[],gi;
+    for(gi=0;gi<200;gi++) gapCloses.push(100+gi*0.5);
+    for(gi=1;gi<=8;gi++)
+      gapCloses.push(199.5+(140-199.5)*gi/8);
+    for(gi=0;gi<3;gi++) gapCloses.push(140);
+    gapCloses.push(145);
+    [141,137,133,129,125,121,117,113,109,105]
+      .forEach(function(x){ gapCloses.push(x); });
+    return runCustom(gapCloses,function(o,h,l,c){
+        o[211]=147; h[211]=148; l[211]=132; },
+      {main1ShadowMult:1.5,main1BreakPrev:0,
+       main1Confirm:1,main2DropPct:50,
+       mainStopEmaDays:20,mainStopKeyMode:1,
+       mainStopFixedPct:8},"mm-stop-ema-above-entry")
+    .then(function(rGap){
+      checks.stopEmaAboveEntryProtected=
+        buys(rGap).length>=1&&sells(rGap).length>=1&&
+        sells(rGap)[0].price>=buys(rGap)[0].price*0.88&&
+        sells(rGap)[0].reason.indexOf("停損方法一")>=0;
       checks.stopFixedPct=buys(rFixed).length>=1&&
         sells(rFixed).length>=1&&
         sells(rFixed)[0].reason.indexOf(
@@ -36380,7 +36579,40 @@ function mainMethodsSyntheticTest(){
       checks.stopEmaKey=buys(rKey).length>=1&&
         sells(rKey).length>=1&&
         sells(rKey)[0].reason.indexOf(
-          "停損方法三：確認K跌破關鍵K低點平倉")>=0;
+          "停損方法三：確認K收盤")>=0&&
+        sells(rKey)[0].reason.indexOf("關鍵K低點")>=0&&
+        sells(rKey)[0].reason.indexOf("先不賣")>=0&&
+        !!sells(rKey)[0].keyDate&&
+        sells(rKey)[0].keyLow>0&&
+        sells(rKey)[0].keyEmaDays===5;
+      /* 舊紀錄沒記關鍵K：圖照同邏輯重算，賣出日對得上
+         才標；先跌破EMA那根是關鍵K、沒破低不賣 */
+      var fkAgg=[],fkCloses=[],fkBase=new Date(2026,0,1);
+      var fkPath=[];
+      for(var fki2=0;fki2<30;fki2++) fkPath.push(100+fki2);
+      fkPath.push(122,120,119,114);
+      fkPath.forEach(function(c,idx){
+        var dd=new Date(fkBase.getTime()+idx*86400000);
+        fkAgg.push({d:dd.getFullYear()*10000+
+          (dd.getMonth()+1)*100+dd.getDate(),
+          o:c,h:c+1,l:(idx===30?c-7:c-1),c:c});
+        fkCloses.push(c);
+      });
+      var fkSellD=intToDateStr(fkAgg[fkAgg.length-1].d);
+      var fkGot=spKeyCandleForPair(fkAgg,fkCloses,
+        {buyDate:intToDateStr(fkAgg[10].d),
+         sellDate:fkSellD,buyPrice:110,
+         reason:"停損方法三：確認K跌破關鍵K低點平倉"+
+           "（跌破5日EMA那根關鍵K、漲過高點續抱失效）"});
+      checks.keyCandleRecompute=!!fkGot&&
+        fkGot.low===115&&fkGot.days===5;
+      checks.keyCandleMismatchNoMark=
+        spKeyCandleForPair(fkAgg,fkCloses,
+          {buyDate:intToDateStr(fkAgg[10].d),
+           sellDate:intToDateStr(fkAgg[fkAgg.length-2].d),
+           buyPrice:110,
+           reason:"停損方法三：確認K跌破關鍵K低點平倉"+
+             "（跌破5日EMA那根關鍵K）"})===null;
       checks.stopEmaKeyHoldBreakHigh=
         buys(rHold).length>=1&&
         !sells(rHold).some(function(t){
@@ -36392,8 +36624,9 @@ function mainMethodsSyntheticTest(){
         buyLowSell:sells(rBuyLow)[0]||null,
         directSell:sells(rDirect)[0]||null,
         keySell:sells(rKey)[0]||null,
+        gapSell:sells(rGap)[0]||null,
         holdSells:sells(rHold)}};
-    }); }); }); }); });
+    }); }); }); }); }); });
 }
 window.__wproMainMethodsTest=mainMethodsSyntheticTest;
 
@@ -37532,7 +37765,8 @@ function main1EpisodeSyntheticTest(){
     t1.indexOf("一段回檔只用一次")>=0&&
     t2.indexOf("20日EMA")>=0&&
     t2.indexOf("上升趨勢（")>=0&&
-    t2.indexOf("一段回檔只用一次")<0&&
+    t2.indexOf("進場前先回檔完畢")>=0&&
+    t2.indexOf("一段回檔只用一次")>=0&&
     !mainParamSpecs(1).some(function(sp){
       return sp.key.indexOf("Trend")>=0; })&&
     mainParamSpecs(2).some(function(sp){
@@ -49907,12 +50141,13 @@ function researchHTML(st){
             '">'+(fixedN===0?"AI訂":fixedN===3?"自訂固定":
               "部分自訂、其餘AI訂")+'</span></div>',"");
           rows+=mainRow("2","小回檔%",
-            "前面從最高收盤價跌至少這個%就成立，"+
-            "與大回檔%互不干擾",
+            "進場前先小回檔完畢：最高收盤跌到之後最低"+
+            "收盤至少這個%，與大回檔%互不干擾",
             numField(pre+"DropPct","%自訂","AI選"),"");
         }else{
           rows+=mainRow("1","大回檔%",
-            "前面從最高收盤價跌至少這個%才算大回檔",
+            "進場前先大回檔完畢：最高收盤跌到之後最低"+
+            "收盤至少這個%才算大回檔",
             numField(pre+"DropPct","%自訂","AI選"),"");
         }
         var shadowNum=n===2?"3":"2";
@@ -58648,10 +58883,13 @@ function btDefinitions(cfg){
       "（固定%或買進K低點下%，與進場方法停損取最高"+
       "觸發價），EMA超過買進價依EMA操作（方法二跌破"+
       "EMA平倉，或方法三關鍵K破低平倉破高續抱失效）。"+
-      "進場一回檔記住高低點漲回原高點失效、一段只用"+
-      "一次；進場二上升趨勢短EMA>中EMA>長EMA排列。"+
-      "回檔跌幅看前60個交易日最高收盤到之後最低收盤，"+
-      "不要求收盤一定要跌破回檔EMA才算回檔。加分條件由使用者自己選"+
+      "兩種模式四個進場方法進場前都要先回檔完畢："+
+      "前60個交易日最高收盤跌到之後最低收盤，高點在"+
+      "低點前、低點在進場前、進場收盤已離開低點，"+
+      "漲回原高點失效、低點後已站上EMA這段用完、"+
+      "一段只用一次，不拿舊回檔追買，理由寫明高低點"+
+      "日期與價格；進場二另要上升趨勢短EMA>中EMA>"+
+      "長EMA排列。加分條件由使用者自己選"+
       "掛、兩種進場共用同一份＝"+bonusNames+
       "：掛上的符合一張加 1 分（共 "+cfg.bonusTotal+
       " 分），分數高的排序在前面先買，分數相同再照"+
@@ -59955,71 +60193,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
       return false;
     return true;
   }
-  /* 兩種主要進場預算（King 2026-12-26 更正）：每種
-     各自的回檔均線段整段只算一次，確認K關鍵K清單
-     共用上面站上均線關鍵K（取高低點、破低失效、
-     沒有窗口）；同一條回檔均線共用同一份段資料。
-     回檔段口徑與回檔檢查卡相同：段結束在重新站上
-     均線那天之前，跌幅看段內從 60 日最高收盤跌的
-     最深%。連跌存窗口內實際最長連跌，大小回檔門檻
-     不同也能各自判定。 */
-  function buildPbSeries(days){
-    /* 回檔段與關鍵K同一條EMA（King 2026-12-28 只留
-       一個EMA天數）：段的跌破天數／跌到下面%照這條
-       EMA算，不再另外一條簡單均線。 */
-    var emaLine=trendEmaOf(days);
-    var end=new Int32Array(n), run=new Float64Array(n),
-        deep=new Float64Array(n), drop=new Float64Array(n),
-        down=new Float64Array(n), peak=new Float64Array(n);
-    var last=-1,len=0,deepRun=0,downRun=0;
-    var downRuns=new Float64Array(n);
-    for(var i=0;i<n;i++){
-      if(i>0&&c[i]<c[i-1]) downRun++; else downRun=0;
-      downRuns[i]=downRun;
-      if(isFinite(emaLine[i])){
-        var ma=emaLine[i];
-        if(c[i]<=ma){
-          len++; last=i;
-          var dep=ma>0?(1-c[i]/ma)*100:0;
-          if(dep>deepRun) deepRun=dep;
-          run[i]=len; deep[i]=deepRun;
-        }else{ len=0; deepRun=0; }
-      }
-      end[i]=last;
-    }
-    var dq=[],head=0,dq2=[],head2=0,segDropMax=0,segPeakMax=0;
-    for(var j=0;j<n;j++){
-      while(dq.length>head&&c[dq[dq.length-1]]<=c[j]) dq.pop();
-      dq.push(j);
-      while(dq[head]<=j-60) head++;
-      var hi=c[dq[head]];
-      var dropDay=hi>0?(1-c[j]/hi)*100:0;
-      /* 整段最深跌幅（2026.12.26-30）：同回檔檢查卡，
-         不拿段尾收盤算，反彈還在均線下不吃掉大回檔。 */
-      if(run[j]>0){
-        if(run[j]===1||dropDay>segDropMax)
-          segDropMax=dropDay;
-        if(run[j]===1||hi>segPeakMax) segPeakMax=hi;
-        drop[j]=segDropMax; peak[j]=segPeakMax;
-      }else{ drop[j]=dropDay; peak[j]=hi; }
-      while(dq2.length>head2&&downRuns[dq2[dq2.length-1]]<=downRuns[j])
-        dq2.pop();
-      dq2.push(j);
-      while(dq2[head2]<=j-60) head2++;
-      down[j]=downRuns[dq2[head2]];
-    }
-    return {end:end,run:run,deep:deep,drop:drop,down:down,
-      peak:peak,valDrop:new Float64Array(n).fill(NaN),
-      valDown:new Float64Array(n),valRun:new Float64Array(n),
-      valDeep:new Float64Array(n)};
-  }
-  var scenPb={}, scenQuery={};
-  if(needPass&&cfg.mainScenarios){
-    cfg.mainScenarios.forEach(function(sc){
-      if(!scenPb[sc.crossDays])
-        scenPb[sc.crossDays]=buildPbSeries(sc.crossDays);
-    });
-  }
+  var scenQuery={};
   /* 主要進場確認K查詢：先照回檔段成立篩關鍵K，再分
      趨勢中在關鍵K當天成立／今天成立兩類查還沒破低
      失效、收盤已突破高點的最近一根。後面新關鍵K不
@@ -60044,27 +60218,35 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     return isFinite(eS)&&isFinite(eM)&&isFinite(eL)&&
       eS>eM&&eM>eL;
   }
-  function segOkSc(sc,pb,segBefore){
-    if(segBefore<0) return null;
-    var pv=pullbackValues(pb,segBefore);
-    if(sc.checks&1){
-      if(pv.drop<sc.dropPct) return null;
-      /* 不看另一種模式的回檔%：兩模式條件互不干擾 */
-    }
-    return {ok:true,drop:pv.drop};
+  /* 進場前先回檔（King 2026-12-28 定版，5246 進場前
+     圖上看不到大回檔 62.5% 的修法）：兩種模式、四個
+     進場方法全部共用同一段把關，不再只看「前 60 日
+     曾經跌多少」。舊版方法一／二與上升趨勢模式只看
+     60 日內最大跌幅，低點之後股價已經漲回來、甚至
+     已經站上 EMA 了，還拿那段舊回檔進場，理由只寫
+     %、沒寫高低點日期價格，圖上對不起來。現在：
+     進場日（方法四看關鍵K那天）前 60 個交易日內，
+     最高收盤是原高點、原高點之後最低收盤是低點，
+     高點日期在低點日期之前、低點在進場日之前，
+     跌幅照這組高低點算且要達到該模式回檔%；
+     低點之後已經第一次收盤站上 EMA（那次站上就是
+     這段回檔的進場機會），這段就用完失效，後面不
+     拿舊回檔再進場，要等新的回檔段。大回檔模式另
+     照原定版：低點後漲回原高點失效、進場收盤已在
+     原高點以上不追；上升趨勢小回檔漲回前高不失效
+     （趨勢中本來就會過前高），但已站上 EMA 用完
+     這段照樣不拿舊回檔再進。
+     全部收盤判定，盤中最高最低不算。高低點日期與
+     當時收盤價帶進理由，圖上對得起來。 */
+  var epCache={};
+  function pullbackEpisode(sc,idx){
+    var ck=sc.n+":"+idx;
+    if(ck in epCache) return epCache[ck];
+    var out=pullbackEpisodeRaw(sc,idx);
+    epCache[ck]=out;
+    return out;
   }
-  /* 進場一回檔段（King 2026-12-27 定版，3498 漲到
-     208 才拿舊回檔 34.9% 追買的修法）：記住這段回檔
-     的高低點——站上EMA那天前 60 個交易日內最高收盤
-     是原高點、原高點之後最低收盤是低點，跌幅照這組
-     高低點算。漲回原高點就失效：站上那天收盤已在
-     原高點以上、或低點之後曾經收盤漲回原高點，
-     這段回檔作廢，不拿舊回檔追買。一段回檔只用
-     一次：低點之後已經站上過EMA（第一次站上已經
-     發生），後面再站上不算，要等新的回檔段。低點
-     後第一次收盤站上EMA就買，不用排好趨勢線
-     （King 2026-12-27 定版）。全部收盤判定。 */
-  function main1Episode(sc,idx){
+  function pullbackEpisodeRaw(sc,idx){
     var lo=Math.max(0,idx-60),hi=idx-1;
     if(hi<lo) return null;
     var peakIdx=lo,peak=c[lo];
@@ -60073,18 +60255,25 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     var troughIdx=peakIdx,trough=peak;
     for(var j=peakIdx+1;j<=hi;j++)
       if(c[j]<=trough){ trough=c[j]; troughIdx=j; }
-    if(!(peak>trough&&trough>0)) return null;
+    if(!(peak>trough&&trough>0&&troughIdx>peakIdx))
+      return null;
     var drop=(1-trough/peak)*100;
     if((sc.checks&1)&&drop<sc.dropPct) return null;
-    if(c[idx]>=peak) return null;
+    if(sc.n===1&&c[idx]>=peak) return null;
+    /* 進場日收盤還在破低（收盤在低點或更低）＝回檔
+       還沒完畢，不進場；要收盤已離開低點往上，
+       才是剛大回檔完畢後進場（7868 方法一一起查） */
+    if(c[idx]<=trough) return null;
     var ema=trendEmaOf(sc.crossDays);
     for(var k=troughIdx;k<idx;k++){
-      if(k>troughIdx&&c[k]>=peak) return null;
+      if(sc.n===1&&k>troughIdx&&c[k]>=peak) return null;
       if(k>=1&&isFinite(ema[k])&&isFinite(ema[k-1])&&
           c[k]>ema[k]&&c[k-1]<=ema[k-1]) return null;
     }
     return {peak:peak,peakIdx:peakIdx,trough:trough,
-      troughIdx:troughIdx,drop:drop};
+      troughIdx:troughIdx,drop:drop,
+      peakDate:d[peakIdx],troughDate:d[troughIdx],
+      peakRaw:rawC[peakIdx],troughRaw:rawC[troughIdx]};
   }
   /* 進場一確認K訊號表：關鍵K是低點後第一次收盤站上
      EMA那根（回檔段照 main1Episode 把關），不用排好
@@ -60096,14 +60285,13 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
      有效關鍵K照高低點用兩個堆掃一次，每根只進出
      一次，等再久不變慢。 */
   var main1ConfirmCache=null;
-  function main1ConfirmSignals(sc,pb){
+  function main1ConfirmSignals(sc){
     if(main1ConfirmCache) return main1ConfirmCache;
     var keys=keyUpEmaOf(sc.crossDays);
     var info=keys.idx.map(function(kidx){
-      if(!segOkSc(sc,pb,kidx-1)) return null;
-      var ep=main1Episode(sc,kidx);
+      var ep=pullbackEpisode(sc,kidx);
       if(!ep) return null;
-      return {peak:ep.peak,drop:ep.drop};
+      return {peak:ep.peak,drop:ep.drop,ep:ep};
     });
     var sig={},resolved={},nextKey=0;
     var heapLow=[],heapHigh=[];
@@ -60152,7 +60340,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
         var infH=info[topH];
         if(infH&&c[day]<infH.peak){
           if(!sig[day]||infH.drop>sig[day].drop)
-            sig[day]={drop:infH.drop,method:4,
+            sig[day]={drop:infH.drop,method:4,ep:infH.ep,
               stopAdj:keys.low[topH]*
                 (1-(sc.keyStopPct||0)/100)};
         }
@@ -60176,32 +60364,29 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     var cacheKey=cfg.mainScenarios.indexOf(sc);
     if(!scenQuery[cacheKey]){
       var keys=keyUpEmaOf(sc.crossDays);
-      var pb=scenPb[sc.crossDays];
       var drops=new Float64Array(keys.idx.length);
+      var eps=new Array(keys.idx.length);
       var segFilter=keys.idx.map(function(kidx,pos){
-        var segRes=segOkSc(sc,pb,kidx-1);
-        if(segRes) drops[pos]=segRes.drop;
-        return !!segRes;
+        var ep=pullbackEpisode(sc,kidx);
+        if(ep){ drops[pos]=ep.drop; eps[pos]=ep; }
+        return !!ep;
       });
       var trendFilter=keys.idx.map(function(kidx,pos){
         return segFilter[pos]&&trendArrAtSc(sc,kidx); });
-      scenQuery[cacheKey]={drops:drops,keys:keys,
+      scenQuery[cacheKey]={drops:drops,eps:eps,keys:keys,
         seg:keyUpQuery(keys,segFilter),
         trend:keyUpQuery(keys,trendFilter)};
     }
     return scenQuery[cacheKey];
   }
-  /* 一種主要進場判定：進場一不用排好趨勢線、進場二
-     趨勢中＋回檔大小＋站上方式（直接或確認K）。
-     大回檔跌至少大門檻；小回檔
-     跌至少小門檻且不到大門檻，同一段回檔只歸一
-     種，不重複算。回檔段結束在站上均線那天之前
-     （確認K看關鍵K前一天），不先站上才回頭湊。 */
-  /* 一種主要進場判定（King 2026-12-28 表格定版）：
-     大回檔（進場一，不用排好趨勢線、回檔記住高低點
-     漲回原高點失效一段只用一次）／上升趨勢小回檔
-     （進場二，短EMA>中EMA>長EMA排列、小回檔不到大
-     門檻）共用四個進場方法，任一成立就進候選：
+  /* 一種主要進場判定（King 2026-12-28 表格定版、
+     同日進場前先回檔定版）：大回檔（進場一，不用排
+     好趨勢線）／上升趨勢小回檔（進場二，短EMA>中EMA
+     >長EMA排列）各自獨立、回檔%各看各的，共用四個
+     進場方法，任一成立就進候選；四個方法進場前都
+     要先有一段剛完畢的回檔（pullbackEpisode 把關：
+     高點在低點前、低點在進場前、進場收盤已離開
+     低點、沒漲回原高點、沒先站上EMA用掉這段）：
      方法一跌下來K棒長下影線（≥實體倍數，自訂／AI）
      直接進場，停損影線最低點下%；
      方法二跌下來後收盤突破前面K棒高點買進（勾選／
@@ -60212,8 +60397,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
      AI），停損關鍵K低點下%。全部收盤判定。 */
   function evalScenario(sc,ptr){
     if(!sc.checks) return {ok:false};
-    var pb=scenPb[sc.crossDays];
-    if(!pb||ptr<1) return {ok:false};
+    if(ptr<1) return {ok:false};
     var ema=trendEmaOf(sc.crossDays);
     var emaNow=ema[ptr],emaPrev=ema[ptr-1];
     var crossUp=isFinite(emaNow)&&isFinite(emaPrev)&&
@@ -60232,8 +60416,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     }
     /* 方法一：長下影線直接進場（跌下來中：回檔段成立、
        還沒站上EMA或昨天還在EMA下） */
-    var segNow=segOkSc(sc,pb,ptr);
-    if(segNow&&trendOk&&
+    if(trendOk&&
         (!isFinite(emaNow)||c[ptr]<=emaNow||
          (isFinite(emaPrev)&&c[ptr-1]<=emaPrev))){
       var openAdj=(stock.o&&stock.o[ptr]>0)
@@ -60241,41 +60424,40 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
       var lowAdj=barLowAdj(ptr);
       var body=Math.abs(c[ptr]-openAdj);
       var shadow=Math.min(openAdj,c[ptr])-lowAdj;
-      if(shadow>0&&shadow>=(sc.shadowMult||2)*body)
-        return {ok:true,drop:segNow.drop,method:1,
-          longShadow:true,
-          stopPrice:rawStop(lowAdj,sc.shadowStopPct)};
+      if(shadow>0&&shadow>=(sc.shadowMult||2)*body){
+        var epM1=pullbackEpisode(sc,ptr);
+        if(epM1)
+          return {ok:true,drop:epM1.drop,method:1,ep:epM1,
+            longShadow:true,
+            stopPrice:rawStop(lowAdj,sc.shadowStopPct)};
+      }
     }
     /* 方法二：收盤突破前面K棒高點（第一次突破才算，
        前一根沒突破再前一根高點，避免漲勢中天天觸發） */
     if(sc.breakPrev&&trendOk&&ptr>=2&&
         c[ptr]>barHighAdj(ptr-1)&&
         c[ptr-1]<=barHighAdj(ptr-2)){
-      var segPrev=segOkSc(sc,pb,ptr-1);
-      if(segPrev&&(!isFinite(emaPrev)||
+      var epM2=pullbackEpisode(sc,ptr);
+      if(epM2&&(!isFinite(emaPrev)||
           c[ptr-1]<=emaPrev||c[ptr]<=emaNow)){
-        var lo60=Math.max(0,ptr-60),peakIdx=lo60;
-        for(var pi=lo60+1;pi<ptr;pi++)
-          if(c[pi]>c[peakIdx]) peakIdx=pi;
         var fallLow=Infinity;
-        for(var fi=peakIdx;fi<ptr;fi++)
+        for(var fi=epM2.peakIdx;fi<ptr;fi++)
           fallLow=Math.min(fallLow,barLowAdj(fi));
         if(isFinite(fallLow))
-          return {ok:true,drop:segPrev.drop,method:2,
+          return {ok:true,drop:epM2.drop,method:2,ep:epM2,
             stopPrice:rawStop(fallLow,sc.breakPrevStopPct)};
       }
     }
     /* 方法三／四：關鍵K第一根收盤站上EMA */
     if(sc.n===1){
       if(sc.confirm){
-        var s1=main1ConfirmSignals(sc,pb)[ptr];
-        return s1?{ok:true,drop:s1.drop,method:4,
+        var s1=main1ConfirmSignals(sc)[ptr];
+        return s1?{ok:true,drop:s1.drop,method:4,ep:s1.ep,
           stopPrice:rawStop(s1.stopAdj,0)}:{ok:false};
       }
       if(!crossUp) return {ok:false};
-      if(!segOkSc(sc,pb,ptr-1)) return {ok:false};
-      var ep1=main1Episode(sc,ptr);
-      return ep1?{ok:true,drop:ep1.drop,method:3,
+      var ep1=pullbackEpisode(sc,ptr);
+      return ep1?{ok:true,drop:ep1.drop,method:3,ep:ep1,
         stopPrice:rawStop(barLowAdj(ptr),sc.keyStopPct)}
         :{ok:false};
     }
@@ -60286,11 +60468,12 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
         :sq.trend.query(ptr,c[ptr],c[ptr-1]);
       if(pos<0) return {ok:false};
       return {ok:true,drop:sq.drops[pos],method:4,
+        ep:sq.eps[pos],
         stopPrice:rawStop(sq.keys.low[pos],sc.keyStopPct)};
     }
     if(!crossUp||!trendOk) return {ok:false};
-    var seg2=segOkSc(sc,pb,ptr-1);
-    return seg2?{ok:true,drop:seg2.drop,method:3,
+    var ep2=pullbackEpisode(sc,ptr);
+    return ep2?{ok:true,drop:ep2.drop,method:3,ep:ep2,
       stopPrice:rawStop(barLowAdj(ptr),sc.keyStopPct)}
       :{ok:false};
   }
@@ -60506,7 +60689,15 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
           ?"大回檔進場模式＋上升趨勢進場模式兩種都符合"
           :sc1.ok?"大回檔進場模式成立"
           :"上升趨勢進場模式成立")+
-          "（前面從最高收盤價回檔約"+
+          "（進場前先回檔："+
+          (scenRes.ep?intToDateStr(scenRes.ep.peakDate)+
+            "最高收盤"+
+            (Math.round(scenRes.ep.peakRaw*100)/100)+
+            "跌到"+intToDateStr(scenRes.ep.troughDate)+
+            "最低收盤"+
+            (Math.round(scenRes.ep.troughRaw*100)/100)+"，"
+            :"")+
+          "回檔約"+
           (Math.round((scenDrop||0)*10)/10)+"%、"+
           methodText+"）",
         bonusMissedNames:bonusMissed.filter(function(id){
@@ -61480,7 +61671,14 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         Math.round(exitDetail.exitLow*10000)/10000:null,
       exitPrevClose:exitDetail&&exitDetail.exitPrevClose!=null?
         Math.round(exitDetail.exitPrevClose*10000)/10000:null,
-      gapDown:exitDetail?(exitDetail.gapDown===true):null});
+      gapDown:exitDetail?(exitDetail.gapDown===true):null,
+      keyDate:exitDetail&&exitDetail.keyDate?exitDetail.keyDate:null,
+      keyLow:exitDetail&&exitDetail.keyLow!=null?
+        Math.round(exitDetail.keyLow*10000)/10000:null,
+      keyHigh:exitDetail&&exitDetail.keyHigh!=null?
+        Math.round(exitDetail.keyHigh*10000)/10000:null,
+      keyEmaDays:exitDetail&&exitDetail.keyEmaDays!=null?
+        exitDetail.keyEmaDays:null});
     if(!lite&&shares>=pos.shares-1e-9&&pos.entryDateInt!=null){
       var holdD=(dateInt!=null&&pos.entryDayNum!=null)
         ?daysFromCivilInt(dateInt)-pos.entryDayNum+1
@@ -61924,20 +62122,24 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
           topStopReason="跌破支撐停損"; }
       }
       /* 主要進場停損整合（King 2026-12-28 表格定版）：
-         停損EMA未超過買進價（看前一交易日EMA，開盤前
-         已知）用方法一：進場方法停損（影線／前K／
-         關鍵K低點下%）與固定停損%或買進K低點下%
-         二選一，取最高觸發價先觸發；EMA超過買進價
-         改依EMA操作（下方收盤判定方法二／三），
-         方法一停損先收起來。 */
+         停損EMA未超過買進價用方法一：進場方法停損
+         （影線／前K／關鍵K低點下%）與固定停損%或
+         買進K低點下%二選一，取最高觸發價先觸發；
+         EMA超過買進價、且收盤站上EMA後改依EMA操作
+         （下方收盤判定方法二／三），方法一停損才
+         收起來。買進時EMA已高於買價、股價卻在EMA
+         下方（00715L 6/11買53.6、20EMA約54，之後
+         一路跌到39才賣-27.5%）：舊版只看EMA超過
+         買價就關掉方法一，方法二／三又等不到新的
+         跌破（買進前就已在EMA下），整段沒保護。
+         改站上EMA才算切換，沒站上前方法一照樣保護。 */
       var mainEmaPrev=null,mainEmaNow=null;
       if(cfg.mainStop&&pos.mainScenario&&hasBar){
         mainEmaPrev=emaAtIdx(sym,pos.ptr-1,
           cfg.mainStop.emaDays);
         mainEmaNow=emaAtIdx(sym,pos.ptr,
           cfg.mainStop.emaDays);
-        if(mainEmaPrev==null||
-            mainEmaPrev<=pos.entryPrice){
+        if(!pos.mainEmaArmed){
           if(pos.mainStop!=null&&
               pos.mainStop>topStopPrice){
             topStopPrice=pos.mainStop;
@@ -62170,7 +62372,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
           reason="跌破"+(cfg.exEmaCrossDays||5)+"日EMA直接出場（第一次收盤跌破、不等確認K）";
       }
       if(cfg.mainStop&&pos.mainScenario&&hasBar&&
-          mainEmaNow!=null&&mainEmaNow>pos.entryPrice)
+          mainEmaNow!=null&&mainEmaNow>pos.entryPrice&&
+          price>=mainEmaNow)
         pos.mainEmaArmed=true;
       if(!reason&&cfg.mainStop&&pos.mainScenario&&hasBar&&
           pos.mainEmaArmed&&mainEmaNow!=null&&
@@ -62188,16 +62391,34 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
              高點續抱關鍵K失效，等下次跌破EMA新關鍵K */
           if(pos.mainKey){
             if(price>pos.mainKey.high) pos.mainKey=null;
-            else if(price<pos.mainKey.low)
-              reason="停損方法三：確認K跌破關鍵K低點平倉"+
-                "（跌破"+cfg.mainStop.emaDays+
-                "日EMA那根關鍵K、漲過高點續抱失效）";
+            else if(price<pos.mainKey.low){
+              /* 理由寫明關鍵K是哪一天、低點多少、確認K
+                 收盤多少（King 2026-12-28 3491 截圖：
+                 前面就跌破20EMA怎麼沒平倉——方法三第一
+                 根跌破只是關鍵K先不賣，等收盤破關鍵K
+                 低點才賣；不寫日期低點，圖上看不出來） */
+              var mkD=pos.mainKey.dateInt;
+              reason="停損方法三：確認K收盤"+
+                (Math.round(price*100)/100)+
+                "跌破關鍵K低點"+
+                (Math.round(pos.mainKey.low*100)/100)+
+                "平倉（"+(mkD?(Math.floor(mkD/100)%100)+
+                  "/"+(mkD%100)+" ":"")+
+                "第一次收盤跌破"+cfg.mainStop.emaDays+
+                "日EMA那根是關鍵K、先不賣，收盤沒破"+
+                "低點就續抱、漲過高點續抱失效）";
+              exitDetail={keyDate:mkD?intToDateStr(mkD):null,
+                keyLow:pos.mainKey.low,
+                keyHigh:pos.mainKey.high,
+                keyEmaDays:cfg.mainStop.emaDays};
+            }
           }
           if(!reason&&!pos.mainKey&&
               price<mainEmaNow&&
               pos.prevClose!=null&&
               pos.prevClose>=mainEmaPrev)
-            pos.mainKey={high:pos.lastHigh,low:dayLow};
+            pos.mainKey={high:pos.lastHigh,low:dayLow,
+              dateInt:dateInt};
         }
       }
       if(!reason&&cfg.exitSet.maKeyConfirmExit&&hasBar){
@@ -62298,8 +62519,18 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
           if(serB&&serB.dates[exkIdx]<pos.entryDateInt) break;
           if(exkList.invalidIdx[exkj]<pos.ptr) continue;
           if(price<exkList.lowAdj[exkj]/exkCum){
-            reason="確認K收盤破關鍵K低點賣出（跌破"+
-              cfg.exMaKeyDays+"日EMA那根關鍵K、收盤破高失效）";
+            var exkD=serB?serB.dates[exkIdx]:null;
+            var exkLow=exkList.lowAdj[exkj]/exkCum;
+            reason="確認K收盤"+(Math.round(price*100)/100)+
+              "破關鍵K低點"+(Math.round(exkLow*100)/100)+
+              "賣出（"+(exkD?(Math.floor(exkD/100)%100)+
+                "/"+(exkD%100)+" ":"")+
+              "第一次收盤跌破"+cfg.exMaKeyDays+
+              "日EMA那根是關鍵K、先不賣，收盤沒破低點"+
+              "就續抱、收盤破高失效）";
+            exitDetail={keyDate:exkD?intToDateStr(exkD):null,
+              keyLow:exkLow,keyHigh:null,
+              keyEmaDays:cfg.exMaKeyDays};
             break;
           }
         }
@@ -62735,8 +62966,7 @@ function optMaskKeyOf(cfg,cond){
     /* 窗口拿掉改破低失效（2026-12-27）；長下影線直接
        買進（-05）；進場一不用排好趨勢線（-08）：
        換記號不沿用舊遮罩 */
-    return cond.id+"|independentModeFig2"+
-      (cond.id==="mainEntry1"?"Main1EpisodeEmaOnceNoTrend":"")+"|"+JSON.stringify(
+    return cond.id+"|pullbackBeforeEntry09|"+JSON.stringify(
       cfg.mainScenarios[cond.id==="mainEntry1"?0:1])+
       "|"+cfg.minClose;
   }
@@ -69253,6 +69483,10 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+    ["2026.12.28-09","進場前先大回檔完畢：5246 回檔62.5%圖上看不到、7868 方法一一起查（King 2026-12-28 截圖，含 -08 未推，先給 King 看、未推 GitHub）",
+    ["King 截圖勵威 5246 6/5 買 184.50、理由寫大回檔＋上升趨勢兩種都符合、前面回檔約62.5%、方法二突破前K高點，但進場前 K 圖看不到大回檔，定版進場前要大回檔、剛大回檔完畢才進場；聖育 7868 5/28 買 95.30、回檔約21.6%、方法一長下影線一起查。查明根源：舊版只有大回檔模式方法三／四有記住高低點把關，方法一長下影線、方法二突破前K高點與上升趨勢模式全部方法只看前60日曾經最大跌多少，低點之後股價已經漲回來、已經站上EMA，還拿那段舊回檔進場，理由只寫%沒寫高低點日期價格，圖上對不起來。先找全部同類地方算清、一次補齊，其他地方不動。一、兩種模式四個進場方法全部共用同一段回檔把關：進場日（方法四看關鍵K那天）前60個交易日最高收盤是原高點、之後最低收盤是低點，高點日期在低點前、低點在進場前，跌幅照這組高低點算且達到該模式回檔%（大回檔%／小回檔%各看各的照舊互不干擾）。二、剛回檔完畢才進：進場收盤已離開低點往上，收盤還在低點或破低＝回檔還沒完畢不進（7868 方法一同樣把關）；低點後已第一次收盤站上EMA，這段回檔用完失效，後面小跌再突破前K高點／長下影線不拿舊回檔再進，要等新的回檔段；大回檔模式另照原定版低點後漲回原高點失效、進場收盤已在原高點以上不追，上升趨勢小回檔漲回前高不失效。三、進場理由寫明進場前先回檔的高點日期最高收盤、低點日期最低收盤與回檔%，圖上對得起來。四、白話同步：兩模式說明、表格大回檔%／小回檔%列、回測定義；尋優簽章與遮罩換記號，舊口徑已試記憶、舊遮罩與舊結果不沿用，報告與尋優快路徑同一判定、背景執行緒同一引擎。五、合成測試真跑：大跌62.5%剛跌完第一次突破前K高點照買且理由含高低點日期價格，漲回站上EMA後小跌再突破前K高點／長下影線都不買，進場收盤還在低點長下影線不買；原方法一至四與停損一至三、00715L 情境照跑。六、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-09，含 -08 未推內容。先給 King 看、未推 GitHub，King 本機真資料尚未驗證；更新後舊報告與舊尋優要重跑才是新規則，5246／7868 那種進場前沒有剛回檔完畢的訊號不會再出現。"]],
+    ["2026.12.28-08","3491 跌破20EMA沒平倉：停損方法三關鍵K標出來（King 2026-12-28 截圖，先給 King 看、未推 GitHub）",
+    ["King 截圖昇達科 3491：3/23 買 1,320、6/10 賣 1,635，出場寫停損方法三確認K跌破關鍵K低點，但 K 圖前面就跌破 20EMA、怎麼沒有平倉。查出場邏輯與圖：方法三本來就不是跌破EMA當天賣——第一根收盤跌破20EMA那根只是關鍵K、先不賣，之後收盤沒破關鍵K低點就續抱、漲過關鍵K高點失效，確認K收盤破關鍵K低點那天（6/10）才賣；引擎判定與圖上走勢一致，不是漏賣。看不懂是因為理由沒寫關鍵K是哪一天、低點多少，圖上也沒標。先找全部同類地方算清、一次補齊，其他地方不動。一、停損方法三與跌破EMA關鍵K低點確認K出場卡，出場理由改寫明確認K收盤多少、關鍵K低點多少、關鍵K是哪一天第一次收盤跌破幾日EMA、先不賣。二、交易紀錄帶關鍵K日期／低點／高點／EMA天數，配對帶到個股抽屜。三、K圖標關鍵K：紫色直虛線標那一根、水平虛線是它的低點延伸到賣出那根，圖下白話說明前面跌破EMA沒平倉是等確認破低、不是漏賣，要跌破當天就賣改選方法二。四、舊交易紀錄沒記關鍵K，圖照引擎同邏輯重算、重算賣出日與紀錄賣出日同一天才標，對不上不亂標，所以 3491 這筆不用重跑、更新後點開就看得到關鍵K標記；新理由文字要重跑回測才會寫進紀錄。五、合成測試補理由含關鍵K日期低點先不賣、紀錄欄位、舊紀錄重算標記與賣出日對不上不標。五之二、00715L 期街口布蘭特正2 6/11 買 53.6、6/17 賣 39.08 賠 -27.5% 查明真有問題：買進時 20EMA 已高於買價、股價卻在 EMA 下方，舊版只看 EMA 超過買價就關掉停損方法一，方法三又等不到新的跌破（買進前就已在 EMA 下），整段沒保護，直到 EMA 跌回買價下才觸發跳空賣。改 EMA 超過買價且收盤站上 EMA 後才切換依 EMA 操作，沒站上前方法一（進場方法停損＋固定8%或買進K低點）照樣保護；3491、5386 是站上 EMA 後的方法三、判定照舊。合成測試補 00715L 情境（EMA 高於買價、股價在 EMA 下一路跌，須在固定8%附近出場），並實跑全部停損停利合成測試（方法一／二／三、跌破EMA直接、關鍵K確認、均線／EMA排列、翻亞當停利、ATR移動、風報比、固定停損停利個數）確認有效執行。六、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-08。先給 King 看、未推 GitHub，King 本機真資料尚未驗證。"]],
 ["2026.12.28-07","修尋優 49 組全跳過提早停下、AI 優化單利／複利沒在跑，刪舊結果長文字（King 2026-12-28 三張截圖，先給 King 看、未推 GitHub）",
     ["King 截圖：尋優已提早停下，跑 2 輪累計已試 49 組、跑出年化 0 組、跳過 49 組，基準版跳過原因寫整組跳過有條件缺資料、括號裡是空的；AI 優化頁單利和複利也沒有在跑，複利圖只有原版橘線與 0050、回測中紫線沒出來、目前高是 —；舊結果黃色長文字整段不要了。先找全部同類地方算清、一次補齊，其他地方不動。一、全面盤點只看條件清單長度、沒認大回檔＋上升趨勢兩模式的地方：實際策略與一般策略報告自動更新、AI 優化原本條件說明與擋下、試跑／套用回測、出場模型比較、排程顯示、對話建立新策略、快捷選項目前條件文字，全部改用統一判斷，只選兩模式也算已選進場。二、條件組合優化與 AI 優化參數候選的可用判斷改照整理後條件判斷，已刪卡或已併入主要進場的卡不再讓候選整批被丟掉；候選參數若弄丟兩模式開關，照基礎拉回再跑。三、跳過原因誠實分流：真的缺資料才列缺資料條件，只是沒有進場條件就明說，不再出現空括號。四、舊已試作廢：只選兩模式沒掛加分的基礎換一格尋優記憶，條件組合與 AI 優化兩邊都換，King 已登記的 49 組誤跳過不沿用、重新真跑。五、AI 優化單利與直接複利同入口一起修：報告套用組只選兩模式、條件清單為空也可進參數優化，單利與複利都照兩模式真跑候選。六、舊結果整段黃色長文字刪除（複利卡與 AI 優化頁兩處），只留卡片標題舊結果短標記與套用鈕提醒，避免誤套用。七、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-07。先給 King 看、未推 GitHub，King 本機真資料尚未驗證；更新後再按尋優或 AI 優化單利／複利，應重新真跑、不沿用 49 組誤跳過。"]],
 ["2026.12.28-06","修單利／複利尋優圖沒跑出來、不到一秒就停（King 2026-12-28 兩張截圖，先給 King 看、未推 GitHub）",
