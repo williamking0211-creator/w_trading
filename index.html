@@ -3113,7 +3113,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-22（參數測試原版改照報告套用組對帳：同條件同參數同期間同本金同持股上限，結果表寫期間／本金／持股上限／交易筆數與負報酬證據。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-22">2026.12.28-22</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-23（移動停利與保本停損加進停損停利表兩列、與出場字卡同一參數同步；兩張字卡移到出場條件最後面，新字卡一律加在最後。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-23">2026.12.28-23</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3147,7 +3147,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-22（參數測試原版改照報告套用組對帳：同條件同參數同期間同本金同持股上限，結果表寫期間／本金／持股上限／交易筆數與負報酬證據。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-22">2026.12.28-22</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-23（移動停利與保本停損加進停損停利表兩列、與出場字卡同一參數同步；兩張字卡移到出場條件最後面，新字卡一律加在最後。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-23">2026.12.28-23</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -4543,6 +4543,16 @@ function defaultParams(){
     mainStopEmaDays:20, mainStopFixedPct:8,
     mainStopBuyLowPct:1, mainStopBaseMode:"",
     mainStopKeyMode:"",
+    /* 移動停利／保本停損在停損停利表的開關（版次
+       2026.12.28-23，King 截圖找不到）：1要用（出場
+       字卡 exTrailing／exBreakeven 在已選清單）、
+       0不要用（mainFixed 同步記 0，AI 組合尋優不可
+       加回）、空白AI選（不在已選清單，AI 組合尋優
+       可選可不選）。參數與字卡同一份：啟動%／回檔%
+       就是 exTrailArm／exTrailStop、保本啟動%就是
+       breakevenArmPct，填數字固定、空白交AI，不另
+       做第二套參數互相覆蓋。 */ 
+    mainTrailMode:"", mainBeMode:"",
     mainFixed:{},
     momRankPct:50, cbWindowDays:365,
     exitBelowQuarter:false, fourDigitOnly:false, minClose:0,
@@ -18140,7 +18150,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.28-22";
+var APP_VERSION="2026.12.28-23";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -19859,6 +19869,139 @@ function mainChoiceFixed(params,key){
   return !!(params&&params.mainFixed&&
     params.mainFixed[key]!=null);
 }
+/* 移動停利／保本停損停損停利表兩列（版次
+   2026.12.28-23）：與出場字卡 exTrailing／
+   exBreakeven 同一張卡、同一份參數，表只是方便
+   在停損停利區直接填。開關要用＝字卡在已選清單
+   （全部停損停利同時執行、任一先觸發就出場）；
+   不要用＝字卡不在清單且 mainFixed 記 0，AI 組合
+   尋優池排除、不可加回；AI選＝字卡不在清單、
+   不記排除，AI 組合尋優可選可不選。填的數字
+   同步存 mainFixed 與字卡 fixed（同一值），字卡
+   被移除時固定數字留在 mainFixed，之後要用或
+   AI 選到時照填的數字固定、AI 不可改；空白才
+   交 AI 尋優挑啟動%／回檔%。 */
+function mainExitKeysOf(id){
+  if(id==="exTrailing") return ["exTrailInitStop",
+    "exTrailArm","exTrailStop"];
+  if(id==="exBreakeven") return ["exBeStop",
+    "breakevenArmPct"];
+  return [];
+}
+function mainExitModeKeyOf(id){
+  return id==="exTrailing"?"mainTrailMode":
+    id==="exBreakeven"?"mainBeMode":"";
+}
+function mainExitModeOf(params,conds,id){
+  var present=(conds||[]).some(function(c){
+    return c&&c.id===id; });
+  if(present) return "1";
+  var mk=mainExitModeKeyOf(id);
+  if(params&&params.mainFixed&&mk&&
+     params.mainFixed[mk]===0) return "0";
+  return "";
+}
+function mainExitPreserveFixed(params,cond){
+  if(!params||!cond) return;
+  var keys=mainExitKeysOf(cond.id);
+  if(!keys.length) return;
+  params.mainFixed=params.mainFixed||{};
+  keys.forEach(function(k){
+    if(cond.fixed&&cond.fixed[k]!=null)
+      params.mainFixed[k]=cond.fixed[k];
+  });
+}
+function mainExitApplyFixed(params,cond){
+  if(!params||!cond) return;
+  var keys=mainExitKeysOf(cond.id);
+  if(!keys.length) return;
+  params.mainFixed=params.mainFixed||{};
+  keys.forEach(function(k){
+    if(params.mainFixed[k]!=null){
+      cond.fixed=cond.fixed||{};
+      cond.fixed[k]=params.mainFixed[k];
+      params[k]=params.mainFixed[k];
+    }
+  });
+}
+function mainExitOnCardAdd(params,cond){
+  if(!params||!cond||!mainExitKeysOf(cond.id).length)
+    return;
+  var mk=mainExitModeKeyOf(cond.id);
+  params.mainFixed=params.mainFixed||{};
+  delete params.mainFixed[mk];
+  params[mk]=1;
+  mainExitApplyFixed(params,cond);
+}
+function mainExitOnCardRemove(params,cond){
+  if(!params||!cond||!mainExitKeysOf(cond.id).length)
+    return;
+  mainExitPreserveFixed(params,cond);
+  var mk=mainExitModeKeyOf(cond.id);
+  params.mainFixed=params.mainFixed||{};
+  delete params.mainFixed[mk];
+  params[mk]="";
+}
+/* 套用停損停利表兩列：choices 是開關、values 是
+   欄位文字（空白交AI）。先處理開關增刪字卡，再
+   處理數字，同一參數只寫一份（params＋mainFixed
+   ＋字卡 fixed 同值同步）。 */
+function applyMainExitTable(params,conds,choices,values){
+  params.mainFixed=params.mainFixed||{};
+  ["exTrailing","exBreakeven"].forEach(function(id){
+    if(!choices||!(id in choices)) return;
+    var mk=mainExitModeKeyOf(id), val=choices[id];
+    var idx=-1;
+    conds.forEach(function(c,i){ if(c.id===id) idx=i; });
+    if(val==="1"){
+      delete params.mainFixed[mk];
+      params[mk]=1;
+      if(idx<0){ conds.push({id:id}); idx=conds.length-1; }
+      mainExitApplyFixed(params,conds[idx]);
+    }else{
+      if(idx>=0){
+        mainExitPreserveFixed(params,conds[idx]);
+        conds.splice(idx,1);
+      }
+      if(val==="0"){
+        params.mainFixed[mk]=0; params[mk]=0;
+      }else{
+        delete params.mainFixed[mk]; params[mk]="";
+      }
+    }
+  });
+  Object.keys(values||{}).forEach(function(key){
+    var owner=null,spec=null;
+    ["exTrailing","exBreakeven"].forEach(function(id){
+      condParamSpecs(id).forEach(function(sp){
+        if(sp.key===key){ owner=id; spec=sp; } });
+    });
+    if(!spec) return;
+    var cond=null;
+    conds.forEach(function(c){ if(c.id===owner) cond=c; });
+    var raw=String(values[key]==null?"":values[key]).trim();
+    if(raw===""){
+      delete params.mainFixed[key];
+      if(cond&&cond.fixed){
+        delete cond.fixed[key];
+        if(!Object.keys(cond.fixed).length)
+          delete cond.fixed;
+      }
+      return;
+    }
+    var v=parseFloat(raw);
+    if(!isFinite(v)) return;
+    v=Math.min(spec.max,Math.max(spec.min,v));
+    if(spec.step>=1) v=Math.round(v);
+    params[key]=v;
+    params.mainFixed[key]=v;
+    if(cond){
+      cond.fixed=cond.fixed||{};
+      cond.fixed[key]=v;
+    }
+  });
+  return conds;
+}
 /* 長下影線共用判定（版次 2026.12.28-19，King 指定影線
    下限）：方法一、關鍵K長下影線、確認K訊號K長下影線
    同一判定——下影線>0、至少實體 mult 倍，且下限
@@ -19971,7 +20114,13 @@ function mainScenarioText(params,n){
       :"停損方法二：跌破EMA就平倉")+
     "（方法二／三整合選要不要關鍵K方式平倉、空白交AI，"+
     "EMA天數與%自訂或空白交AI；跳空開盤跌破觸發價以"+
-    "開盤價出場、淨賠可超過並逐筆標跳空）");
+    "開盤價出場、淨賠可超過並逐筆標跳空）；"+
+    "移動停利與保本停損就在停損停利表停利區兩列選"+
+    "要用／不要用／AI選（要用就是出場字卡在已選清單、"+
+    "全部停損停利同時執行任一先觸發就出場，不要用"+
+    "AI不可加回，AI選交AI組合尋優可選可不選），"+
+    "移動停利啟動%／回檔%與保本啟動%在表裡填、"+
+    "與字卡同一份參數，空白交AI、填數字固定");
   return mainScenarioName(n)+"（"+parts.join("＋")+"）";
 }
 /* 重複字卡只留一張（King 2026-12-26）：同 id 出現
@@ -20201,9 +20350,12 @@ var CONDITIONS=[
     買進條件；可多選，任一先觸發就出場。參數在條件清單
     下方「手動輸入參數」調整，空白交給 AI 尋優、輸入
     數字固定；AI 條件組合尋優也會把這些條件納入組合。 */
+ /* 新加字卡一律加在最後一個（King 2026-12-28 定版，
+    比較好找）：出場條件新卡加在出場字卡最後面、照
+    新增順序排，不可插在中間；移動停利與保本停損
+    已移到出場字卡最後兩張。進場技術面新卡（熱門股
+    三種、股價限制）照新增順序排在技術面最後。 */
  {id:"exFixed", name:"固定停損停利", cats:["停損停利"], desc:"漲到停利%賣、跌到停損%賣；停利自己填，例停損8%、停利16%就是風報比2倍（原風報比模式併入這張）", icon:"M12 3v18M5 8h14M5 16h14"},
- {id:"exBreakeven", name:"保本停損", cats:["停損停利"], desc:"出場條件：先用初始停損保護；收盤漲到進場價 +5% 後啟動（啟動%參數可調，空白交 AI、填數字固定），停損移到含成本保本價（買進價×(1+買進成本)÷(1-賣出成本)，賣在保本價淨損益約 0），之後盤中跌到保本價以保本價出場、跳空開盤低於保本價以開盤價出場，逐筆存觸發價與理由。啟動看已確認收盤，不用同一根 K 的高低點猜先後。不篩選買進股票，要搭配買進條件；可多選，全部停損停利同時執行、任一先觸發就出場。", icon:"M4 18l6-6 4 3 6-8M4 21h16"},
- {id:"exTrailing", name:"移動停利", cats:["停損停利"], desc:"出場條件：先用初始停損保護；買進後最高價漲到啟動%後啟動（預設 +18%，啟動%與回檔%空白交 AI、填數字固定），之後從買進後最高價回檔回檔%（預設 20%）出場：觸發價＝買進後最高價×(1-回檔%)，盤中跌到觸發價以觸發價出場、跳空開盤跌破觸發價以開盤價出場，逐筆存觸發價與理由。最高價用前一交易日為止的盤中最高價算觸發價，不用同一根 K 的高低點猜先後；啟動前靠初始停損，不是一進場就用移動停利。不篩選買進股票，要搭配買進條件；可多選，全部停損停利同時執行、任一先觸發就出場。", icon:"M3 19l6-8 4 4 5-9M14 6h4v4"},
  {id:"exMaKeyConfirm", name:"跌破EMA關鍵K低點確認K出場", cats:["停損停利"], desc:"跌破EMA關鍵K低點確認K出場：跌破EMA那根是關鍵K、取高低點，先不賣；後面不管天數，收盤破關鍵K低點才賣，收盤破關鍵K高點就失效續抱，沒有窗口；EMA天數預設 5 日，空白交AI、填數字固定不可改。與「跌破EMA直接出場」分開選：直接出場是跌破EMA當天就賣，這張是等收盤破關鍵K低點才賣；也不是「確認K停損出場」（那張看訊號K低點停損與出場均線）", icon:"M4 4v8M4 16v4M12 4v8M12 16v4M20 4v14M3 10h18"},
  {id:"exEmaCrossDown", name:"跌破EMA直接出場", cats:["停損停利"], desc:"跌破EMA直接出場（獨立條件，不等確認K）：昨天收盤在EMA上面（或剛好等於），今天收盤第一次跌破EMA，盤中跌破、收盤站回不算，當天收盤直接賣出，不等確認K破低；已經在EMA下面好幾天的不重複賣。EMA天數預設 5 日，自己填數字＝固定、空白交 AI 尋優挑天數。與「跌破EMA關鍵K低點確認K出場」分開選：這張跌破EMA當天直接賣，那張等收盤破關鍵K低點才賣。AI 組合尋優可選可不選這張，你自己選了就是固定、AI 不可拿掉。不占進場名額、可與其他出場多選任一先觸發就出場。", icon:"M3 6l6 7 4-3 8 7M3 3h18"},
  {id:"exMaBull", name:"均線排列出場", cats:["停損停利"], desc:"打勾決定跌破哪幾條就出場，沒勾的不看；只勾「收盤跌破短均線」就是原均線出場（例短均線5日）；天數空白交AI、填數字固定", icon:"M3 6l6 5M3 10l7 4M3 14l8 3"},
@@ -20223,7 +20375,9 @@ var CONDITIONS=[
  {id:"exTurtle", name:"海龜交易法", cats:["停損停利"], desc:"出場條件：突破近 20 日高是進場參考；本條件只管出場，進場照目前買進條件。出場：收盤跌破近 10 日低（可調天數）。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M5 15a7 5 0 0114 0M12 10V7M9 20l-2 2M15 20l2 2M19 13l3-2"},
  {id:"exSar", name:"拋物線 SAR 出場", cats:["停損停利"], desc:"出場條件：加速因子起始與步進 0.02、上限 0.20（參數可調）；收盤跌破 SAR 出場。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M4 20c4-1 6-4 8-8M6 16h.01M10 12h.01M14 8h.01M18 5h.01"},
  {id:"exSr", name:"支撐壓力模式", cats:["停損停利"], desc:"出場條件：以進場前 20 日最低價為支撐、最高價為壓力（天數可調）。跌破支撐下方 1% 停損（緩衝可調、盤中觸發）；收盤到達或站上壓力停利。若進場價已高於壓力，不設固定停利、只設支撐停損，避免進場隔天就被賣出。與前高／前低模式差異：這裡到壓力固定停利，前高／前低是突破後改移動停利。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M3 6h18M3 18h18M8 18l4-8 4 5"},
- {id:"exAdam", name:"翻亞當停利", cats:["停損停利"], desc:"停利出場條件（King 定義：不當進場點、也不當停損，只當停利的出場點）：亞當理論二次反射：突破點＝進場前 20 日最高價（天數可調），進場前低點＝進場前 20 日最低價，走勢高度＝突破點 − 進場前低點，目標價＝突破點 + 走勢高度（以突破點為軸把進場前走勢翻上去，進場時定好、不隨價格移動重算）。漲到目標價才停利出場：開盤跳空漲破以開盤價賣、收盤漲到以收盤價賣；進場價已高於目標價時不設翻亞當停利，避免進場隔天就被賣出。跌破突破點或跌多少都不會因翻亞當出場，要停損請另外選停損條件。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M4 18l6-8 4 5 6-9M4 18h16"}
+ {id:"exAdam", name:"翻亞當停利", cats:["停損停利"], desc:"停利出場條件（King 定義：不當進場點、也不當停損，只當停利的出場點）：亞當理論二次反射：突破點＝進場前 20 日最高價（天數可調），進場前低點＝進場前 20 日最低價，走勢高度＝突破點 − 進場前低點，目標價＝突破點 + 走勢高度（以突破點為軸把進場前走勢翻上去，進場時定好、不隨價格移動重算）。漲到目標價才停利出場：開盤跳空漲破以開盤價賣、收盤漲到以收盤價賣；進場價已高於目標價時不設翻亞當停利，避免進場隔天就被賣出。跌破突破點或跌多少都不會因翻亞當出場，要停損請另外選停損條件。不篩選買進股票，要搭配買進條件；可多選，任一先觸發就出場。", icon:"M4 18l6-8 4 5 6-9M4 18h16"},
+ {id:"exTrailing", name:"移動停利", cats:["停損停利"], desc:"出場條件：先用初始停損保護；買進後最高價漲到啟動%後啟動（預設 +18%，啟動%與回檔%空白交 AI、填數字固定），之後從買進後最高價回檔回檔%（預設 20%）出場：觸發價＝買進後最高價×(1-回檔%)，盤中跌到觸發價以觸發價出場、跳空開盤跌破觸發價以開盤價出場，逐筆存觸發價與理由。最高價用前一交易日為止的盤中最高價算觸發價，不用同一根 K 的高低點猜先後；啟動前靠初始停損，不是一進場就用移動停利。不篩選買進股票，要搭配買進條件；可多選，全部停損停利同時執行、任一先觸發就出場。", icon:"M3 19l6-8 4 4 5-9M14 6h4v4"},
+ {id:"exBreakeven", name:"保本停損", cats:["停損停利"], desc:"出場條件：先用初始停損保護；收盤漲到進場價 +5% 後啟動（啟動%參數可調，空白交 AI、填數字固定），停損移到含成本保本價（買進價×(1+買進成本)÷(1-賣出成本)，賣在保本價淨損益約 0），之後盤中跌到保本價以保本價出場、跳空開盤低於保本價以開盤價出場，逐筆存觸發價與理由。啟動看已確認收盤，不用同一根 K 的高低點猜先後。不篩選買進股票，要搭配買進條件；可多選，全部停損停利同時執行、任一先觸發就出場。", icon:"M4 18l6-6 4 3 6-8M4 21h16"}
 ];
 function condById(id){
   for(var i=0;i<CONDITIONS.length;i++) if(CONDITIONS[i].id===id) return CONDITIONS[i];
@@ -23082,6 +23236,15 @@ function optConditionPool(originalConds,params){
        加分區重複；AI 新加的其他進場條件只當加分。 */
     if(twoEntryModeOf(params)&&isMainAbsorbedId(def.id))
       return false;
+    /* 停損停利表選不要用（版次 2026.12.28-23）：
+       移動停利／保本停損 AI 組合尋優不可加回；
+       AI選（沒記排除）照常進池可選可不選。 */
+    if(params&&params.mainFixed&&
+       ((def.id==="exTrailing"&&
+         params.mainFixed.mainTrailMode===0)||
+        (def.id==="exBreakeven"&&
+         params.mainFixed.mainBeMode===0)))
+      return false;
     if(!condSupport(def.id).ok) return false;
     /* 摘要說有匯入、這台實際帶不到紀錄的資料庫：該類
        條件不進池子，不拿缺資料的組合湊無交易組數；
@@ -23105,6 +23268,15 @@ function optApplyAddedDefaults(conds,params,originalIds){
   (conds||[]).forEach(function(c){
     if(originalIds.indexOf(c.id)>=0) return;
     condParamSpecs(c.id).forEach(function(sp){
+      /* 停損停利表填過的數字（mainFixed）是固定值，
+         AI 選到移動停利／保本停損時照填的數字、
+         不可被預設值蓋掉（版次 2026.12.28-23）。 */
+      if(params.mainFixed&&params.mainFixed[sp.key]!=null){
+        params[sp.key]=params.mainFixed[sp.key];
+        c.fixed=c.fixed||{};
+        c.fixed[sp.key]=params.mainFixed[sp.key];
+        return;
+      }
       if(sp.store==="params"||sp.store==="both") params[sp.key]=sp.def;
     });
     if(c.id==="grossMargin") params.grossMarginMin=30;
@@ -51584,6 +51756,106 @@ function paramTestTrailingBreakevenSyntheticTest(){
 }
 window.__wproParamTestTrailingBreakevenTest=
   paramTestTrailingBreakevenSyntheticTest;
+/* 合成測試（版次 2026.12.28-23，King 截圖停損停利
+   表找不到移動停利與保本停損；定版新加字卡一律加
+   在最後一個）：停損停利表停利區有移動停利／保本
+   停損兩列（啟動%／回檔%／開關要用不要用AI選），
+   與出場字卡同一份參數同步（填數字固定、空白交
+   AI、不要用 AI 組合池排除、AI選進池），下方不
+   重複列欄位；出場字卡最後兩張是移動停利／保本
+   停損，技術面新卡照新增順序排最後。 */
+function mainExitTableSyntheticTest(){
+  var checks={};
+  var exitIds=CONDITIONS.filter(function(c){
+    return isExitCondId(c.id); }).map(function(c){
+      return c.id; });
+  checks.exitCardsLast=
+    exitIds[exitIds.length-2]==="exTrailing"&&
+    exitIds[exitIds.length-1]==="exBreakeven";
+  var techIds=CONDITIONS.filter(function(c){
+    return c.cats[0]==="技術面"; }).map(function(c){
+      return c.id; });
+  checks.techNewCardsLast=JSON.stringify(techIds)===
+    JSON.stringify(["rsiStrong","volRatio","hotAmount",
+      "hotVol","hotGain","priceRange"]);
+  var st=JSON.parse(JSON.stringify(active()||{}));
+  st.params=Object.assign(defaultParams(),st.params||{});
+  st.params.entryMode="twoBonus";
+  st.params.mainFixed={};
+  st.research=st.research||{};
+  st.research.conditions=[{id:"exTrailing",
+    fixed:{exTrailArm:15,exTrailStop:10}}];
+  st.research.chat=st.research.chat||[];
+  st.params.exTrailArm=15; st.params.exTrailStop=10;
+  var html=researchHTML(st);
+  var stopAt=html.indexOf('aria-label="停損與停利"');
+  var trailAt=html.indexOf("移動停利",stopAt);
+  var beAt=html.indexOf("保本停損",stopAt);
+  checks.tableRowsVisible=stopAt>=0&&
+    trailAt>html.indexOf("跌破EMA後",stopAt)&&
+    beAt>trailAt&&
+    html.indexOf('data-main-exit-choice-group="exTrailing"')>stopAt&&
+    html.indexOf('data-main-exit-choice-group="exBreakeven"')>stopAt&&
+    html.indexOf("啟動%自訂")>stopAt&&
+    html.indexOf("回檔%自訂")>stopAt&&
+    html.indexOf("要用")>stopAt&&
+    html.indexOf("不要用")>stopAt&&
+    html.indexOf("AI選")>stopAt;
+  checks.tableInputsOnce=
+    ["exTrailArm","exTrailStop","exTrailInitStop",
+     "breakevenArmPct","exBeStop"].every(function(k){
+       return html.split('data-main-exit-param="'+k+'"')
+         .length===2&&
+         html.indexOf('data-cond-param="'+k+'"')<0; });
+  checks.tableShowsFixed=
+    html.indexOf('id="main-exit-param-exTrailArm"')>=0&&
+    /main-exit-param-exTrailArm"[^>]*value="15"/.test(html);
+  /* 同步：要用＋填數字 -> 字卡在清單、fixed 同值；
+     不要用 -> 字卡移除、固定數字保留、池排除；
+     AI選 -> 不排除、池可選、填的數字 AI 選到照用 */
+  var params=Object.assign(defaultParams(),
+    {entryMode:"twoBonus",mainFixed:{}});
+  var conds=[];
+  applyMainExitTable(params,conds,
+    {exTrailing:"1",exBreakeven:"0"},
+    {exTrailArm:"15",exTrailStop:"10",
+     breakevenArmPct:"10"});
+  checks.applyUseAndNo=
+    conds.some(function(c){ return c.id==="exTrailing"&&
+      c.fixed&&c.fixed.exTrailArm===15&&
+      c.fixed.exTrailStop===10; })&&
+    !conds.some(function(c){ return c.id==="exBreakeven"; })&&
+    params.mainFixed.breakevenArmPct===10&&
+    mainExitModeOf(params,conds,"exTrailing")==="1"&&
+    mainExitModeOf(params,conds,"exBreakeven")==="0"&&
+    optConditionPool(conds,params)
+      .indexOf("exBreakeven")<0;
+  applyMainExitTable(params,conds,
+    {exTrailing:"",exBreakeven:""},
+    {exTrailArm:"",exTrailStop:"",breakevenArmPct:"10"});
+  checks.applyAiChoice=
+    !conds.some(function(c){
+      return c.id==="exTrailing"||c.id==="exBreakeven"; })&&
+    mainExitModeOf(params,conds,"exTrailing")===""&&
+    mainExitModeOf(params,conds,"exBreakeven")===""&&
+    params.mainFixed.exTrailArm==null&&
+    optConditionPool(conds,params)
+      .indexOf("exTrailing")>=0&&
+    optConditionPool(conds,params)
+      .indexOf("exBreakeven")>=0;
+  var cand=[{id:"exBreakeven"}];
+  var candParams=Object.assign({},params,
+    {breakevenArmPct:5,mainFixed:Object.assign({},
+      params.mainFixed)});
+  optApplyAddedDefaults(cand,candParams,[]);
+  checks.aiPickKeepsFixed=candParams.breakevenArmPct===10&&
+    cand[0].fixed&&cand[0].fixed.breakevenArmPct===10;
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]===true; });
+  return {ok:ok,checks:checks};
+}
+window.__wproMainExitTableTest=mainExitTableSyntheticTest;
+
 /* 合成測試（版次 2026.12.28-22）：條件格草稿與報告
    套用組不同（本金／持股上限／條件都不同）時，
    參數測試基準仍照報告套用組；原版基準真跑年化
@@ -53125,6 +53397,54 @@ function researchHTML(st){
           esc(sub)+'</div>':"")+
           numField(key,"%自訂","全交給AI訂");
       }
+      /* 移動停利／保本停損兩列（版次 2026.12.28-23，
+         King 截圖停損停利表找不到）：直接加在這張表
+         停利區，與出場字卡同一份參數同步，不另做
+         第二套；下方手動參數不再重複列這兩張卡的
+         欄位。開關要用／不要用／AI選，數字空白交
+         AI、填數字固定，改好按「套用參數」。 */
+      function exitNumField(condId,key,tag){
+        var sp=null;
+        condParamSpecs(condId).forEach(function(x){
+          if(x.key===key) sp=x; });
+        var cond=null;
+        r.conditions.forEach(function(c){
+          if(c.id===condId) cond=c; });
+        var fixedVal=(cond&&cond.fixed&&
+          cond.fixed[key]!=null)?cond.fixed[key]:
+          (mf[key]!=null?mf[key]:null);
+        var isFixed=fixedVal!=null;
+        var cur=(p[key]!=null&&isFinite(+p[key]))
+          ?+p[key]:(sp?sp.def:0);
+        return '<span class="main-num">'+
+          '<span class="main-num-tag">'+esc(tag)+'</span>'+
+          '<input type="number" id="main-exit-param-'+key+
+          '" data-main-exit-param="'+key+
+          '" data-cond-id="'+condId+'" min="'+
+          (sp?sp.min:0)+'" max="'+(sp?sp.max:999)+
+          '" step="'+(sp?sp.step:1)+'" value="'+
+          (isFixed?esc(fixedVal):"")+
+          '" placeholder="目前 '+esc(cur)+'" aria-label="'+
+          esc((sp?sp.label:key)+(isFixed
+            ?"，已自訂固定":"，空白交AI，目前 "+cur))+'">'+
+          '<span class="main-ai-chip'+(isFixed?" fixed":"")+
+          '" data-ai-text="AI選">'+
+          (isFixed?"自訂固定":"AI選")+'</span></span>';
+      }
+      function exitChoiceGroup(condId,label){
+        var sel=mainExitModeOf(p,r.conditions,condId);
+        var opts=[["1","要用"],["0","不要用"],["","AI選"]];
+        return '<div class="main-choice" role="group" '+
+          'data-main-exit-choice-group="'+condId+
+          '" data-value="'+sel+'" aria-label="'+
+          esc(label)+'">'+opts.map(function(o){
+            var on=sel===o[0];
+            return '<button type="button" '+
+              'data-main-choice-btn data-value="'+o[0]+
+              '" class="'+(on?"on":"")+'" aria-pressed="'+
+              (on?"true":"false")+'">'+esc(o[1])+'</button>';
+          }).join("")+'</div>';
+      }
       function modeSection(n){
         var pre=n===2?"main2":"main1";
         var rows="";
@@ -53233,6 +53553,30 @@ function researchHTML(st){
           choiceGroup("mainStopKeyMode","跌破EMA後平倉方式",
             [["0","直接平倉"],["1","確認K平倉"],
              ["","AI二擇一平倉"]]),"")+
+        mainRow("","移動停利",
+          "買進後最高價漲到啟動%後啟動，之後從最高價"+
+          "回檔回檔%出場；與出場字卡「移動停利」同一份"+
+          "參數，要用就是字卡在已選清單、全部停損停利"+
+          "同時執行，不要用AI不可加回，AI選交AI組合"+
+          "尋優可選可不選。數字空白交AI、填數字固定",
+          exitChoiceGroup("exTrailing","移動停利要用不要用")+
+          exitNumField("exTrailing","exTrailArm","啟動%自訂")+
+          exitNumField("exTrailing","exTrailStop","回檔%自訂"),
+          '<div class="main-stop-label">初始停損%</div>'+
+          exitNumField("exTrailing","exTrailInitStop",
+            "初始停損%自訂"))+
+        mainRow("","保本停損",
+          "收盤漲到啟動%後停損移到含成本保本價，跌回"+
+          "保本價出場；與出場字卡「保本停損」同一份"+
+          "參數，要用就是字卡在已選清單、全部停損停利"+
+          "同時執行，不要用AI不可加回，AI選交AI組合"+
+          "尋優可選可不選。數字空白交AI、填數字固定",
+          exitChoiceGroup("exBreakeven","保本停損要用不要用")+
+          exitNumField("exBreakeven","breakevenArmPct",
+            "啟動%自訂"),
+          '<div class="main-stop-label">初始停損%</div>'+
+          exitNumField("exBreakeven","exBeStop",
+            "初始停損%自訂"))+
         '</section>';
       mainSections='<div class="main-mode-board">'+
         '<div class="small muted">兩種模式同時存在、'+
@@ -53240,7 +53584,14 @@ function researchHTML(st){
         'AI選／全交給AI訂。改好按下方「套用參數」。</div>'+
         modeSection(1)+modeSection(2)+stopSection+'</div>';
     }
-    var sections=orderedConds.map(function(cond){
+    var sections=orderedConds.filter(function(cond){
+      /* 移動停利／保本停損參數已在上方停損停利表
+         兩列填（版次 2026.12.28-23），下方不再重複
+         列同一欄位，避免兩套互相覆蓋；字卡本身照舊
+         在出場條件最後面可選。 */
+      return !(twoMode&&(cond.id==="exTrailing"||
+        cond.id==="exBreakeven"));
+    }).map(function(cond){
       var def=condById(cond.id);
       var specs=condParamSpecs(cond.id).filter(function(sp){
         if(sp.checkBit) return false; /* 回檔檢查勾選列另外畫 */
@@ -54885,6 +55236,7 @@ function bindResearch(st){
         /* 第二下取消勾選：移除條件，星圖恢復成剩下組合的聚集狀態
            （全部取消只剩白星）。改參數改點上方已選條件格。 */
         var removedName=condLabel(r2.conditions[idx],st2.params);
+        mainExitOnCardRemove(st2.params,r2.conditions[idx]);
         r2.conditions.splice(idx,1);
         touch(); renderContent();
         toast("已取消「"+removedName+"」，星圖恢復");
@@ -54911,6 +55263,7 @@ function bindResearch(st){
         st2.params.volRatioMax=st2.params.volRatioMax||2;
         c.value=st2.params.volRatioMin+"–"+st2.params.volRatioMax;
       }
+      mainExitOnCardAdd(st2.params,c);
       r2.conditions.push(c);
       if(id==="maPullback"&&!pullbackChecksOf(st2.params)){
         /* 回檔檢查至少勾一條才有判斷：第一次加先勾
@@ -54951,7 +55304,8 @@ function bindResearch(st){
   document.querySelectorAll("[data-main-choice-btn]")
     .forEach(function(btn){
       btn.addEventListener("click",function(){
-        var grp=btn.closest("[data-main-choice-group]");
+        var grp=btn.closest("[data-main-choice-group],"+
+          "[data-main-exit-choice-group]");
         if(!grp) return;
         grp.setAttribute("data-value",
           btn.getAttribute("data-value")||"");
@@ -54964,7 +55318,8 @@ function bindResearch(st){
           });
       });
     });
-  document.querySelectorAll("[data-main-param]")
+  document.querySelectorAll("[data-main-param],"+
+    "[data-main-exit-param]")
     .forEach(function(inp){
       inp.addEventListener("input",function(){
         var wrap=inp.closest(".main-num");
@@ -55047,6 +55402,23 @@ function bindResearch(st){
             st.params.mainFixed[key]=st.params[key];
           }
         });
+      /* 移動停利／保本停損兩列（版次 2026.12.28-23）：
+         開關與數字跟出場字卡同一份同步寫入。 */
+      var exitChoices={}, exitValues={};
+      document.querySelectorAll(
+        "[data-main-exit-choice-group]").forEach(function(grp){
+          exitChoices[grp.getAttribute(
+            "data-main-exit-choice-group")]=
+            grp.getAttribute("data-value")||"";
+        });
+      document.querySelectorAll("[data-main-exit-param]")
+        .forEach(function(inp){
+          exitValues[inp.getAttribute(
+            "data-main-exit-param")]=inp.value;
+        });
+      if(Object.keys(exitChoices).length)
+        applyMainExitTable(st.params,r.conditions,
+          exitChoices,exitValues);
     }
     r.conditions.forEach(function(c){
       if(c.id!=="priceRange"||!c.fixed) return;
@@ -55069,6 +55441,8 @@ function bindResearch(st){
   document.querySelectorAll("[data-remove-cond]").forEach(function(b){
     b.addEventListener("click",function(){
       var rid=b.getAttribute("data-remove-cond");
+      r.conditions.forEach(function(x){
+        if(x.id===rid) mainExitOnCardRemove(st.params,x); });
       r.conditions=r.conditions.filter(function(x){return x.id!==rid;});
       touch(); renderContent();
       toast("已移除條件");
@@ -55077,7 +55451,9 @@ function bindResearch(st){
   bindAutoOptControls(st);
   document.querySelectorAll("[data-slot-remove]").forEach(function(b){
     b.addEventListener("click",function(){
-      r.conditions.splice(+b.getAttribute("data-slot-remove"),1); touch(); renderContent();
+      var rmIdx=+b.getAttribute("data-slot-remove");
+      mainExitOnCardRemove(st.params,r.conditions[rmIdx]);
+      r.conditions.splice(rmIdx,1); touch(); renderContent();
     });
   });
   document.querySelectorAll("[data-slot-select]").forEach(function(b){
@@ -73211,6 +73587,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+    ["2026.12.28-23","移動停利與保本停損加進停損停利表兩列、字卡移到出場條件最後面（King 2026-12-28 截圖停損停利表問這裡嗎、定版新加字卡一律加在最後一個，先給 King 看、未推 GitHub）",
+    ["King 截圖停損停利表只有固定停損8%、買進K低點1%、停利EMA20確認K平倉，下面股價限制，移動停利與保本停損不在這張表、找不到；又定版若是新加字卡都是加在最後一個比較好找。先盤點全部要改的地方一次補齊，其他進出場不動。一、停損停利表停利區新增兩列：移動停利（啟動%自訂、回檔%自訂、初始停損%自訂，可開關要用／不要用／AI選）、保本停損（啟動%自訂、初始停損%自訂，可開關要用／不要用／AI選），就在跌破EMA後那一列下面，截圖那張表直接看得到、直接填，改好按套用參數。二、與既有字卡同一份參數同步、不可兩套互相覆蓋：要用就是出場字卡 exTrailing／exBreakeven 在已選清單、全部停損停利同時執行任一先觸發就出場；不要用字卡不在清單且 AI 組合尋優不可加回；AI選字卡不在清單、AI 組合尋優可選可不選。啟動%／回檔%就是字卡的 exTrailArm／exTrailStop、保本啟動%就是 breakevenArmPct，空白交AI、填數字固定，填過的數字字卡移除後保留、AI 選到時照填的數字固定不被預設蓋掉；下方手動參數不再重複列這兩張卡欄位，點字卡加入／移除、點晶片移除都同步開關狀態。三、字卡位置照定版：移動停利與保本停損移到出場條件字卡最後兩張（條件庫與 AI 研究字卡區都最後），熱門股三種與股價限制照新增順序排在技術面最後，不插在中間；以後新加字卡一律加在最後一個。四、合成實跑驗證：表內兩列看得到且在跌破EMA後下面、每個欄位只出現一次、已填固定值顯示在表裡，要用／不要用／AI選三種開關與尋優池排除／進池、填數字同步字卡 fixed、AI 選到保留固定數字，出場字卡最後兩張與技術面新卡順序，全部通過。版次徽章桌機／手機、APP_VERSION與更新紀錄同步2026.12.28-23。先給King看、未推GitHub，King本機真資料尚未驗證；只是把既有兩張卡搬到表裡填、字卡移到最後，引擎算法不變，舊報告不用因這版重跑；改了開關或數字後重跑才是新設定結果。"]],
     ["2026.12.28-22","參數測試原版改照報告套用組對帳、負報酬證據寫清：原版 -8.7% 與報告 -3.5% 差 5.2 個百分點查修（King 2026-12-28 截圖參數測試全負、補原報告 2015/1/1–2026/12/23 實際年化 -3.5%、已實現 -349,564 元、本金 100 萬，先給 King 看、未推 GitHub）",
     ["King 截圖參數測試順序全負（原版 -8.7%、大回檔15% -9.0%、大20小5 -4.7%、影線下限1% -7.9%、方法四 -8.7%、關鍵K停損5% -8.7%、固定停損10% -8.2%），補原報告截圖實際年化 -3.5%、已實現 -349,564 元、最多跌 -56.3%、12 年 5 年上漲、本金 100 萬、資料 2,947 檔。策略本身現在是負的、不是舊條件舊規則的 +15.9%，但原版基準與報告差 5.2 個百分點不應該。先盤點全部不一致路徑算清、一次補齊，其他進出場不動。一、根源：舊版參數測試原版拿條件格草稿＋目前參數跑，不是報告套用組，條件格改了還沒套用（熱門股、股價硬限制、停損停利、持股上限、期間、本金任一不同）原版就不是報告那一組；btConfig 又把目前參數墊在底下，草稿殘留值會漏進基準；報告指定日期建倉口徑參數測試沒帶；尋優精簡宇宙丟掉成交金額欄，熱門股排名跟報告逐檔真跑不同。二、修法：原版基準與每一版都以報告套用快照為基礎（與 AI 優化同一依據），同條件、同參數（含兩模式開關、固定參數、股價硬限制、熱門加分、停損停利全同時執行）、同期間鎖報告起訖、同本金、同持股上限、同指定日期建倉；本金／持股上限／換股以報告回測紀錄為準，基準專用參數不漏草稿；條件格是另一組就明說沒拿來跑、要測先套用到報告，沒有報告套用組擋下明說不拿草稿冒充；成交金額欄主畫面與背景 Worker 精簡宇宙都補帶；實際策略開始日太短照定版長期間探索並明說不可與短期間報告年化直接比。三、結果表與報告同口徑：表頭寫測試依據、測試期間、本金、持股上限、報告年化與已實現、原版與報告差異對帳（一致或仍差多少、要重跑哪個明說），舊版結果標明是草稿口徑請重跑；每版加已實現損益、交易筆數（買＋賣）、測試期間、本金、持股上限。四、負報酬證據每版寫清：逐年已實現（照賣出年、賠錢年份與賺錢年份）、兩模式進場次數、平均現金比重（現金閒置）、平均持股／上限、沒買原因（股價硬限制擋下、持股已滿、現金不足、排名在後面次數），停損次數與平均賺／平均賠照舊同一份明細；買賣紀錄補存進場模式與方法，次數才算得出來。五、合成實跑證明：條件格草稿本金／持股上限／條件都與報告不同時，基準仍照報告套用組，原版年化與報告式逐檔真跑完全相等、快路徑遮罩年化也相等，逐年已實現加總＝已實現損益，結果表對帳文字齊全。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-22。先給 King 看、未推 GitHub，King 本機真資料尚未驗證；更新後重跑參數測試，原版應與報告 -3.5% 對帳一致，全負若仍在就是策略本身負、看逐年與停損證據調參數，不硬改數字。"]],
     ["2026.12.28-21","股價限制卡小字改硬限制：範圍外不買（King 2026-12-28 截圖技術面卡片小字仍寫加分條件符合加分不擋進場，與 -20 硬限制矛盾；只改文字、邏輯不動，先給 King 看、未推 GitHub）",
