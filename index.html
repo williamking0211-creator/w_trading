@@ -3112,7 +3112,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-26（關鍵K的EMA線在關鍵K那根加小箭頭與文字標天數EMA指到該EMA線，進場與出場關鍵K都標，顏色與該EMA線同色，不擋K棒與EMA線。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-26">2026.12.28-26</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-27（K線繪圖全面稽核修正所有股票：影線尖端就是高低點、實體夾在高低範圍內，威鋒7/23低點305圖上確實比7/22低點308.5低；標籤分行不重疊不擋K棒EMA，查詢框明說資料對不起來。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-27">2026.12.28-27</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3146,7 +3146,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-26（關鍵K的EMA線在關鍵K那根加小箭頭與文字標天數EMA指到該EMA線，進場與出場關鍵K都標，顏色與該EMA線同色，不擋K棒與EMA線。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-26">2026.12.28-26</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-27（K線繪圖全面稽核修正所有股票：影線尖端就是高低點、實體夾在高低範圍內，威鋒7/23低點305圖上確實比7/22低點308.5低；標籤分行不重疊不擋K棒EMA，查詢框明說資料對不起來。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-27">2026.12.28-27</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -15383,12 +15383,21 @@ function spReadoutHTML(b){
         :"（當天正式K線還沒匯入，先以已知"+src+"標示，不編造開高低量）")+
       emaLine();
   }
+  /* 開／收不在高低範圍內是這根日K資料本身對不起來
+     （King 2026-12-28 威鋒 6756：2020/7/22 開 294.60
+     低於低點 308.50，實體畫到開盤價把低點蓋住，看起來
+     7/23 低點 305 反而比 7/22 高）。查詢照原始數字寫，
+     明說資料異常；圖上實體夾在高低範圍內畫，影線尖端
+     就是高低點，低點高低比較才看得出來，不改原始資料。 */
+  var ohlcBad=(b.o<b.l||b.o>b.h||b.c<b.l||b.c>b.h)
+    ?"（開／收不在高低範圍內，這根日K資料對不起來；"+
+      "圖上實體夾在高低範圍內，影線尖端就是高低點）":"";
   return "<b>"+dateTxt+"</b>　開 "+fmtNum(b.o,2)+"・高 "+fmtNum(b.h,2)+
     "・低 "+fmtNum(b.l,2)+"・收 <b>"+fmtNum(b.c,2)+"</b>"+
     (chg!=null?'　<span class="'+cls(chg)+'"><b>'+fmtPct(chg,2)+"</b></span>":"")+
     (b.v>0?"　量 "+fmtNum(Math.round(b.v/1000))+" 張":"")+
     (b.liveUpdated?"（收盤為今天盤中即時價，正式開高低量待收盤匯入）":"")+
-    emaLine();
+    ohlcBad+emaLine();
 }
 function spShowQuery(wrap,idx,vy){
   var ch=stockPanelState.chart;
@@ -15921,7 +15930,26 @@ function spPriceSectionHTML(price){
     max=Math.max(max,entryKey.high);
   }
   var pad=(max-min)*0.04||max*0.02||1; min-=pad; max+=pad;
-  var W=364,H=242,plotL=4,plotR=308,plotT=26,plotB=158,volT=176,volB=210;
+  /* 下方標籤帶高度照本筆下方標籤數留（版次 -27，
+     King 威鋒截圖買進／進場關鍵K／進場確認K三個
+     標籤疊同一行）：標籤多就把成交量往下移留出
+     分行空間，標籤分行不重疊、不壓成交量柱。 */
+  var focusMark=marks.filter(function(m){ return m.focus; })[0];
+  var bottomLabelCount=0;
+  if(focusMark&&focusMark.buyIn){
+    bottomLabelCount++;
+    if(entryKey&&entryKey.confirmDate) bottomLabelCount++;
+  }
+  [entryKey,focusKey].forEach(function(kk){
+    if(kk&&!kk.none&&!kk.missing&&kk.date){
+      var ka=aggIdxFor(kk.date);
+      if(ka>=start&&ka<endExcl) bottomLabelCount++;
+    }
+  });
+  var labelBand=bottomLabelCount>=4?58
+    :(bottomLabelCount===3?44:(bottomLabelCount===2?30:18));
+  var W=364,plotL=4,plotR=308,plotT=26,plotB=158,
+    volT=plotB+labelBand,volB=volT+34,H=volB+32;
   var step=(plotR-plotL)/bars.length;
   var bodyW=Math.max(1,Math.min(7,step*0.62));
   function X(idx){ return plotL+step*(idx+0.5); }
@@ -15971,7 +15999,9 @@ function spPriceSectionHTML(price){
     'text-anchor="end">縱軸：股價（元）</text>';
   for(var g=0;g<=4;g++){
     var gv=min+(max-min)*g/4, gy=Y(gv);
-    svg+='<line x1="'+plotL+'" y1="'+gy.toFixed(1)+'" x2="'+plotR+'" y2="'+
+    svg+='<line data-sp-grid="'+gv.toFixed(2)+
+      '" data-grid-y="'+gy.toFixed(1)+'" x1="'+plotL+
+      '" y1="'+gy.toFixed(1)+'" x2="'+plotR+'" y2="'+
       gy.toFixed(1)+'" stroke="#eef0ee" stroke-width="1"/>'+
       '<text x="'+(plotR+6)+'" y="'+(gy+4).toFixed(1)+
       '" font-size="11" fill="#9aa09a">'+fmtNum(gv,dec(gv))+'</text>';
@@ -16005,20 +16035,49 @@ function spPriceSectionHTML(price){
     var pointOnly=b.live&&b.o===b.c&&b.h===b.c&&b.l===b.c;
     if(pointOnly){
       var tw=Math.max(6,Math.min(12,step*0.85));
-      svg+='<line x1="'+(x-tw/2).toFixed(1)+'" y1="'+Y(b.c).toFixed(1)+
+      svg+='<g data-sp-candle="'+b.d+'" data-x="'+
+        x.toFixed(1)+'" data-o="'+b.o+'" data-h="'+b.h+
+        '" data-l="'+b.l+'" data-c="'+b.c+
+        '" data-y-high="'+Y(b.h).toFixed(1)+
+        '" data-y-low="'+Y(b.l).toFixed(1)+
+        '" data-y-open="'+Y(b.o).toFixed(1)+
+        '" data-y-close="'+Y(b.c).toFixed(1)+
+        '" data-body-y1="'+Y(b.c).toFixed(1)+
+        '" data-body-y2="'+Y(b.c).toFixed(1)+'">'+
+        '<line x1="'+(x-tw/2).toFixed(1)+'" y1="'+Y(b.c).toFixed(1)+
         '" x2="'+(x+tw/2).toFixed(1)+'" y2="'+Y(b.c).toFixed(1)+
         '" stroke="'+col+'" stroke-width="2.2" stroke-linecap="round"/>'+
         '<circle cx="'+x.toFixed(1)+'" cy="'+Y(b.c).toFixed(1)+
         '" r="'+Math.max(2.4,Math.min(3.6,step*0.42)).toFixed(1)+
-        '" fill="'+col+'" stroke="#fff" stroke-width="1.2"/>';
+        '" fill="'+col+'" stroke="#fff" stroke-width="1.2"/></g>';
     }else{
-      svg+='<line x1="'+x.toFixed(1)+'" y1="'+Y(b.h).toFixed(1)+'" x2="'+
+      /* 逐根座標（版次 -27）：影線尖端就是高點／低點
+         的 Y，實體夾在高低範圍內。開／收落在高低
+         範圍外（資料對不起來，例威鋒 2020/7/22 開
+         294.60 低於低點 308.50）時實體不畫出影線外
+         蓋住低點，隔天低點 305 的影線尖端才看得出
+         確實比 308.50 低；原始開收照查詢框顯示並
+         明說資料異常，不改資料。data 屬性供合成
+         測試逐根核對日期與開高低收座標。 */
+      var bodyHi=Math.min(Math.max(b.o,b.c),b.h),
+        bodyLo=Math.max(Math.min(b.o,b.c),b.l);
+      if(bodyLo>bodyHi) bodyLo=bodyHi;
+      var y1=Y(bodyHi), y2=Y(bodyLo);
+      svg+='<g data-sp-candle="'+b.d+'" data-x="'+
+        x.toFixed(1)+'" data-o="'+b.o+'" data-h="'+b.h+
+        '" data-l="'+b.l+'" data-c="'+b.c+
+        '" data-y-high="'+Y(b.h).toFixed(1)+
+        '" data-y-low="'+Y(b.l).toFixed(1)+
+        '" data-y-open="'+Y(b.o).toFixed(1)+
+        '" data-y-close="'+Y(b.c).toFixed(1)+
+        '" data-body-y1="'+y1.toFixed(1)+
+        '" data-body-y2="'+y2.toFixed(1)+'">'+
+        '<line x1="'+x.toFixed(1)+'" y1="'+Y(b.h).toFixed(1)+'" x2="'+
         x.toFixed(1)+'" y2="'+Y(b.l).toFixed(1)+'" stroke="'+col+
-        '" stroke-width="1"/>';
-      var y1=Y(Math.max(b.o,b.c)), y2=Y(Math.min(b.o,b.c));
-      svg+='<rect x="'+(x-bodyW/2).toFixed(1)+'" y="'+y1.toFixed(1)+
+        '" stroke-width="1"/>'+
+        '<rect x="'+(x-bodyW/2).toFixed(1)+'" y="'+y1.toFixed(1)+
         '" width="'+bodyW.toFixed(1)+'" height="'+Math.max(1.4,y2-y1).toFixed(1)+
-        '" fill="'+col+'"/>';
+        '" fill="'+col+'"/></g>';
     }
     /* 成交量（King 2026-12-24：量幾乎不見）：柱寬至少
        1.8px、高度至少 2px（有量就看得到，不被最大量那根
@@ -16068,13 +16127,38 @@ function spPriceSectionHTML(price){
       :(anchor==="end"?[lx-w,lx]:[lx-w/2,lx+w/2]);
     return {anchor:anchor,lx:lx,span:span};
   }
-  function arrowLabel(x,y,text){
+  /* 標籤碰撞分行（版次 -27）：全部文字標籤登記
+     橫向範圍與行高，橫向重疊就往外分一行（下方
+     標籤往下、上方標籤往上），買進／關鍵K／確認K
+     日期接近時不再疊同一行互相蓋字。成交量標籤
+     先登記，下方標籤不壓到它。 */
+  var placedLabels=[{span:[plotL,plotL+118],y:volT+12}];
+  function placeLabelY(x,text,desiredY,dir){
+    var span=arrowLabelPos(x,text).span, y=desiredY;
+    for(var guard=0;guard<8;guard++){
+      var hit=placedLabels.some(function(pl){
+        return span[0]<pl.span[1]+4&&span[1]>pl.span[0]-4&&
+          Math.abs(y-pl.y)<13; });
+      if(!hit) break;
+      y+=dir*13;
+      if(dir>0&&y>volT-4){ y=volT-4; break; }
+      if(dir<0&&y<23){ y=23; break; }
+    }
+    placedLabels.push({span:span,y:y});
+    return y;
+  }
+  function arrowLabel(x,y,text,kind,dir){
+    y=placeLabelY(x,text,y,dir||1);
     var pos=arrowLabelPos(x,text);
     /* 正常字標籤（King 2026-12-24 版次 -11）：字重
        一般字重 400、白色描邊完全拿掉，就是正常粗細。
        標籤位置在箭頭外側並避開標籤範圍內的K棒
        （版次 -25），不壓實體影線。 */
-    return '<text x="'+pos.lx.toFixed(1)+'" y="'+y.toFixed(1)+
+    return '<text '+(kind?'data-sp-label="'+kind+
+      '" data-label-y="'+y.toFixed(1)+
+      '" data-label-x0="'+pos.span[0].toFixed(1)+
+      '" data-label-x1="'+pos.span[1].toFixed(1)+'" ':"")+
+      'x="'+pos.lx.toFixed(1)+'" y="'+y.toFixed(1)+
       '" font-size="11.5" font-weight="400" fill="#1a1d1a" '+
       'text-anchor="'+pos.anchor+'">'+
       esc(text)+'</text>';
@@ -16112,7 +16196,8 @@ function spPriceSectionHTML(price){
   /* 關鍵K／確認K文字標籤：顏色分進場藍、出場紫，
      放在K棒與EMA外側，細引線指向那根，不遮實體、
      影線與EMA線（King 2026-12-28 版次 -25） */
-  function keyLabel(x,y,text,color,leaderToY,leaderX){
+  function keyLabel(x,y,text,color,leaderToY,leaderX,kind,dir){
+    y=placeLabelY(x,text,y,dir||1);
     var pos=arrowLabelPos(x,text);
     var lx=Math.max(plotL+2,Math.min(plotR-2,pos.lx));
     var anchor=pos.anchor;
@@ -16123,7 +16208,11 @@ function spPriceSectionHTML(price){
         leaderToY.toFixed(1)+'" x2="'+leaderX.toFixed(1)+
         '" y2="'+(y-9).toFixed(1)+'" stroke="'+color+
         '" stroke-width="1" opacity="0.75"/>';
-    out+='<text x="'+lx.toFixed(1)+'" y="'+y.toFixed(1)+
+    out+='<text '+(kind?'data-sp-label="'+kind+
+      '" data-label-y="'+y.toFixed(1)+
+      '" data-label-x0="'+pos.span[0].toFixed(1)+
+      '" data-label-x1="'+pos.span[1].toFixed(1)+'" ':"")+
+      'x="'+lx.toFixed(1)+'" y="'+y.toFixed(1)+
       '" font-size="11" font-weight="700" fill="'+color+
       '" text-anchor="'+anchor+'">'+esc(text)+'</text>';
     return out;
@@ -16204,14 +16293,14 @@ function spPriceSectionHTML(price){
           (m.buyAfterLast?"（待更新K線）":"");
         var buyLabelY=Math.max(Y(m.buyLow)+22,
           labelLowestY(ax1,buyText)+12);
-        svg+=arrowLabel(ax1,buyLabelY,buyText);
+        svg+=arrowLabel(ax1,buyLabelY,buyText,"buy",1);
         if(entryKey&&entryKey.confirmDate){
           var ecText=fmtShortDate(entryKey.confirmDate)+
             " 進場確認K";
           var ecY=Math.max(buyLabelY+13,
             labelLowestY(ax1,ecText)+25);
           svg+=keyLabel(ax1,ecY,ecText,"#2563eb",
-            Y(m.buyLow)+2,ax1+7);
+            Y(m.buyLow)+2,ax1+7,"entry-confirm",1);
         }
       }else{
         /* 買進在畫面左邊外：標籤放圖下方空隙，不壓K棒 */
@@ -16225,7 +16314,7 @@ function spPriceSectionHTML(price){
           (m.sellAfterLast?"（待更新K線）":"");
         var sellLabelY=Math.min(Y(m.sellHigh)-15,
           labelHighestY(ax2,sellText)-3);
-        svg+=arrowLabel(ax2,sellLabelY,sellText);
+        svg+=arrowLabel(ax2,sellLabelY,sellText,"sell",-1);
         if(focusKey&&focusKey.confirmDate){
           var xcText=fmtShortDate(focusKey.confirmDate)+
             " 出場確認K";
@@ -16236,7 +16325,8 @@ function spPriceSectionHTML(price){
             (ax2+7).toFixed(1)+'" y2="'+(xcY+3).toFixed(1)+
             '" stroke="#7c3aed" stroke-width="1" '+
             'opacity="0.75"/>'+
-            keyLabel(ax2,xcY,xcText,"#7c3aed",null,ax2+7);
+            keyLabel(ax2,xcY,xcText,"#7c3aed",null,ax2+7,
+            "exit-confirm",-1);
         }
       }else if(m.pair.sellDate){
         /* 賣出在畫面右邊外：標籤放圖上方空隙，不壓K棒 */
@@ -16249,7 +16339,7 @@ function spPriceSectionHTML(price){
            K棒，不與縱軸標題同一行、不壓K棒（版次 -25） */
         svg+=arrowLabel(ax2,
           Math.min(Y(m.sellHigh)-4,labelHighestY(ax2,"持有中")-3),
-          "持有中");
+          "持有中","hold",-1);
       }else{
         svg+='<text x="'+(plotR-2)+'" y="23'+
           '" font-size="11.5" font-weight="400" fill="#1a1d1a" '+
@@ -16279,7 +16369,12 @@ function spPriceSectionHTML(price){
     if(!kk||kk.none||kk.missing||!kk.date) return;
     var kAgg=aggIdxFor(kk.date);
     if(kAgg<start||kAgg>=endExcl) return;
-    var kx=X((kAgg-start+0.5)/chunk-0.5);
+    /* 合併K（長區間）關鍵K落在合併後那根中心，
+       EMA 箭頭尖端用合併根的 EMA 值，才落在畫出
+       的 EMA 線上，不指線外（版次 -27 全面稽核） */
+    var kBarIdx=Math.floor((kAgg-start)/chunk);
+    var kx=chunk>1?X(kBarIdx)
+      :X((kAgg-start+0.5)/chunk-0.5);
     var edgeX=Math.min(plotR-24,kx+bodyW/2+3);
     var labelText=fmtShortDate(kk.date)+" "+labelWord;
     var labelY=Math.max(Y(kk.low)+12,
@@ -16290,7 +16385,8 @@ function spPriceSectionHTML(price){
        kk.date===(focus.signalDate||focus.buyDate))
       labelY=Math.max(labelY,Y(kk.low)+35,
         labelLowestY(kx,labelText)+25);
-    svg+='<g data-sp-key="'+labelWord+'"><title>'+
+    svg+='<g data-sp-key="'+labelWord+'" data-key-x="'+
+      kx.toFixed(1)+'"><title>'+
       esc(titleText)+'</title>';
     if(isFinite(kk.high))
       svg+='<line x1="'+edgeX.toFixed(1)+'" y1="'+
@@ -16305,7 +16401,8 @@ function spPriceSectionHTML(price){
         '" stroke-width="1.6" stroke-dasharray="5 3" '+
         'opacity="0.9"/>';
     svg+=keyLabel(kx,labelY,labelText,color,
-      Y(kk.low)+2,kx+7);
+      Y(kk.low)+2,kx+7,
+      labelWord==="進場關鍵K"?"entry-key":"exit-key",1);
     /* 關鍵K的 EMA 箭頭（版次 -26）：尖端落在該 EMA
        線在關鍵K那根的點上，文字寫天數 EMA（例
        20EMA），顏色與線同色；data 屬性供合成測試
@@ -16318,7 +16415,9 @@ function spPriceSectionHTML(price){
       if(rm) emaDays=+rm[1];
     }
     var emaVal=(emaDays&&emas[emaDays])
-      ?emas[emaDays][kAgg]:null;
+      ?(chunk>1&&bars[kBarIdx]
+        ?bars[kBarIdx]["ema"+emaDays]
+        :emas[emaDays][kAgg]):null;
     if(emaDays&&emaVal!=null&&isFinite(emaVal)){
       var emaDef=emaDefs.filter(function(x){
         return x.days===emaDays; })[0];
@@ -16344,7 +16443,24 @@ function spPriceSectionHTML(price){
       if(Math.abs(textY-labelY)<14&&
          emaSpan[0]<keySpan[1]&&emaSpan[1]>keySpan[0])
         textY=labelY+14;
+      /* EMA 文字不壓K棒實體影線、不與已登記標籤
+         重疊（版次 -27）：文字範圍內有K棒就往空側
+         再推一行，推到標籤帶為止 */
+      for(var eg=0;eg<6;eg++){
+        var candleHit=bars.some(function(bb,bi2){
+          var bx3=X(bi2);
+          return bx3>=emaSpan[0]-bodyW&&bx3<=emaSpan[1]+bodyW&&
+            textY-10<Y(bb.l)&&textY+3>Y(bb.h); });
+        var labelHit=placedLabels.some(function(pl){
+          return emaSpan[0]<pl.span[1]+4&&
+            emaSpan[1]>pl.span[0]-4&&
+            Math.abs(textY-pl.y)<13; });
+        if(!candleHit&&!labelHit) break;
+        textY+=dirY*13;
+        if(textY>volT-6||textY<24) break;
+      }
       textY=Math.max(24,Math.min(volT-6,textY));
+      placedLabels.push({span:emaSpan,y:textY});
       var tailX=toRight?textX-4:textX+4;
       var tailY=textY-4;
       /* 箭頭頭：沿尾巴到尖端方向的小三角 */
@@ -16359,7 +16475,9 @@ function spPriceSectionHTML(price){
         '" data-tip-x="'+tipX.toFixed(1)+
         '" data-tip-y="'+tipY.toFixed(1)+
         '" data-ema-y="'+tipY.toFixed(1)+
-        '" data-color="'+emaColor+'">'+
+        '" data-color="'+emaColor+
+        '" data-text-x="'+textX.toFixed(1)+
+        '" data-text-y="'+textY.toFixed(1)+'">'+
         '<line x1="'+tailX.toFixed(1)+'" y1="'+
         tailY.toFixed(1)+'" x2="'+tipX.toFixed(1)+
         '" y2="'+tipY.toFixed(1)+'" stroke="'+emaColor+
@@ -18759,7 +18877,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.28-26";
+var APP_VERSION="2026.12.28-27";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -52870,7 +52988,7 @@ function spArrowKeySyntheticTest(){
         'data-sp-ema-arrow="'+word+
         '" data-ema-days="(\\d+)" data-tip-x="([\\d.]+)" '+
         'data-tip-y="([\\d.]+)" data-ema-y="([\\d.]+)" '+
-        'data-color="([^"]+)">[\\s\\S]*?>'+
+        'data-color="([^"]+)"[^>]*>[\\s\\S]*?>'+
         '(\\d+EMA)</text>'));
       if(!m) return null;
       var lm=src.match(new RegExp(
@@ -52957,6 +53075,319 @@ function spArrowKeySyntheticTest(){
   return {ok:ok,checks:checks};
 }
 window.__wproSpArrowKeyTest=spArrowKeySyntheticTest;
+/* 合成測試（版次 2026.12.28-27，King 下令修正
+   所有股票錯誤的地方、K線繪圖全面稽核）：持股
+   抽屜／交易明細／個股資訊共用同一套
+   spPriceSectionHTML，多檔多情境逐根驗證——
+   日期對齊、OHLC 座標與縱軸格線同一線性映射、
+   影線尖端就是高低點、實體夾在高低範圍內、
+   買賣／關鍵K／確認K標記落在正確日期那根、
+   EMA 箭頭尖端落在 EMA 線上、標籤分行不重疊、
+   查詢框數字與圖上位置一致；含威鋒 6756 原組
+   （7/22 開 294.60 低於低點 308.50、7/23 低
+   305.00，圖上 7/23 影線尖端必須比 7/22 低、
+   且在 298 上方）、正常股、周K聚合、長區間
+   合併K、開收異常夾實體。 */
+function spCandleCoordSyntheticTest(){
+  var checks={};
+  var st=(typeof active==="function")?active():null;
+  var savedTrades=st?st.trades:null;
+  var saved={sym:stockPanelState.sym,tf:stockPanelState.tf,
+    range:stockPanelState.range,win:stockPanelState.win,
+    view:stockPanelState.view,
+    chartMode:stockPanelState.chartMode,
+    focusBuy:stockPanelState.focusBuy,
+    focusSell:stockPanelState.focusSell,
+    emaDefs:stockPanelState.emaDefs,
+    chart:stockPanelState.chart,
+    queryIdx:stockPanelState.queryIdx,
+    queryPinned:stockPanelState.queryPinned};
+  function candlesOf(html){
+    var out=[],re=/data-sp-candle="(\d+)" data-x="([\d.]+)" data-o="([\d.]+)" data-h="([\d.]+)" data-l="([\d.]+)" data-c="([\d.]+)" data-y-high="([\d.]+)" data-y-low="([\d.]+)" data-y-open="([\d.]+)" data-y-close="([\d.]+)" data-body-y1="([\d.]+)" data-body-y2="([\d.]+)"/g,m;
+    while((m=re.exec(html)))
+      out.push({d:+m[1],x:+m[2],o:+m[3],h:+m[4],l:+m[5],
+        c:+m[6],yH:+m[7],yL:+m[8],yO:+m[9],yC:+m[10],
+        b1:+m[11],b2:+m[12]});
+    return out;
+  }
+  function gridsOf(html){
+    var out=[],re=/data-sp-grid="([\d.]+)" data-grid-y="([\d.]+)"/g,m;
+    while((m=re.exec(html))) out.push({v:+m[1],y:+m[2]});
+    return out;
+  }
+  function labelsOf(html){
+    var out=[],re=/data-sp-label="([^"]+)" data-label-y="([\d.]+)" data-label-x0="([\d.]+)" data-label-x1="([\d.]+)"/g,m;
+    while((m=re.exec(html)))
+      out.push({kind:m[1],y:+m[2],x0:+m[3],x1:+m[4]});
+    return out;
+  }
+  function labelsNoOverlap(html){
+    var ls=labelsOf(html);
+    for(var i=0;i<ls.length;i++)
+      for(var j=i+1;j<ls.length;j++)
+        if(ls[i].x0<ls[j].x1+4&&ls[i].x1>ls[j].x0-4&&
+           Math.abs(ls[i].y-ls[j].y)<12) return false;
+    return ls.length>0;
+  }
+  /* 逐根：日期遞增、x 等距遞增、影線尖端與格線
+     同一線性映射（高低開收 Y 都對得上價格）、
+     實體在影線範圍內 */
+  function candlesOk(html){
+    var cs=candlesOf(html),gs=gridsOf(html);
+    if(cs.length<5||gs.length<2) return false;
+    var slope=(gs[1].y-gs[0].y)/(gs[1].v-gs[0].v);
+    function predY(v){ return gs[0].y+slope*(v-gs[0].v); }
+    for(var i=0;i<cs.length;i++){
+      var b=cs[i];
+      if(i>0&&!(b.d>cs[i-1].d&&b.x>cs[i-1].x)) return false;
+      if(Math.abs(b.yH-predY(b.h))>0.6||
+         Math.abs(b.yL-predY(b.l))>0.6||
+         Math.abs(b.yO-predY(b.o))>0.6||
+         Math.abs(b.yC-predY(b.c))>0.6) return false;
+      if(b.b1<b.yH-0.05||b.b2>b.yL+0.05||b.b1>b.b2+0.05)
+        return false;
+      if(b.h>=b.l&&b.yH>b.yL+0.05) return false;
+    }
+    return true;
+  }
+  function arrowX(html,kind){
+    var m=html.match(new RegExp(
+      'data-sp-arrow="'+kind+'" data-focus="1" '+
+      'data-candle-y="[\\d.]+" data-tip-y="[\\d.]+">'+
+      '<polygon points="([\\d.]+),'));
+    return m?+m[1]:null;
+  }
+  function setup(sym,tf,range,buy,sell){
+    stockPanelState.sym=sym; stockPanelState.tf=tf;
+    stockPanelState.range=range; stockPanelState.win=null;
+    stockPanelState.view=null;
+    stockPanelState.chartMode="marks";
+    stockPanelState.focusBuy=buy;
+    stockPanelState.focusSell=sell;
+    stockPanelState.queryIdx=null;
+    stockPanelState.queryPinned=false;
+  }
+  function mkSeries(n,startY,base,seed){
+    var dates=[],o=[],h=[],l=[],c=[],v=[],
+      dt=new Date(startY,0,1),px=base;
+    while(dates.length<n){
+      if(dt.getDay()!==0&&dt.getDay()!==6){
+        dates.push(dt.getFullYear()*10000+
+          (dt.getMonth()+1)*100+dt.getDate());
+        px*=1+Math.sin(dates.length/7+seed)*0.01+0.0006;
+        o.push(px*0.995); h.push(px*1.012);
+        l.push(px*0.988); c.push(px); v.push(1000000);
+      }
+      dt.setDate(dt.getDate()+1);
+    }
+    return {dates:dates,o:o,h:h,l:l,c:c,v:v};
+  }
+  try{
+    /* 情境一：威鋒 6756 原組 OHLC */
+    var wf=mkSeries(210,2019,300,1);
+    var tailD=[20200716,20200717,20200720,20200721,
+      20200722,20200723,20200724,20200727,20200728,20200729];
+    var tail=[[320,325,290,295],[295,300,260,270],
+      [270,275,245,255],[260,308.5,250.5,304],
+      [294.6,351.5,308.5,338],[335.71,352.5,305,345],
+      [340,350,310,320],[320,330,300,305],
+      [305,315,285,295],[295,310,280,300]];
+    tailD.forEach(function(d,i){
+      wf.dates.push(d); wf.o.push(tail[i][0]);
+      wf.h.push(tail[i][1]); wf.l.push(tail[i][2]);
+      wf.c.push(tail[i][3]); wf.v.push(200000); });
+    setup("__WF_TEST__","D",10,"2020-07-22","2020-07-23");
+    if(st) st.trades=[
+      {date:"2020-07-22",symbol:"__WF_TEST__",name:"威鋒合成",
+       side:"buy",qty:1000,price:338,pnl:null,
+       signalDate:"2020-07-22",mainMethod:4,
+       entryKeyDate:"2020-07-21",entryKeyHigh:308.5,
+       entryKeyLow:250.5,entryKeyEmaDays:20,
+       entryReason:"大回檔進場模式成立，進場方法四："+
+         "關鍵K第一根收盤站上20日EMA（條件20日EMA）、"+
+         "進場確認K收盤突破關鍵K高點進場（破低失效）"},
+      {date:"2020-07-23",symbol:"__WF_TEST__",name:"威鋒合成",
+       side:"sell",qty:1000,price:305.42,pnl:-34373,
+       buyDate:"2020-07-22",buyPrice:338,
+       signalDate:"2020-07-22",mainMethod:4,
+       entryKeyDate:"2020-07-21",entryKeyHigh:308.5,
+       entryKeyLow:250.5,entryKeyEmaDays:20,
+       reason:"停損方法一：買進K低點停損"+
+         "（觸發價實際低於買進價9.6%（條件買進K低點下1%））"}];
+    var htmlW=spPriceSectionHTML(wf);
+    var csW=candlesOf(htmlW);
+    var c21=csW.filter(function(b){return b.d===20200721;})[0];
+    var c22=csW.filter(function(b){return b.d===20200722;})[0];
+    var c23=csW.filter(function(b){return b.d===20200723;})[0];
+    var gsW=gridsOf(htmlW);
+    var slopeW=(gsW[1].y-gsW[0].y)/(gsW[1].v-gsW[0].v);
+    var y298=gsW[0].y+slopeW*(298-gsW[0].v);
+    checks.weifengCandles=csW.length===10&&candlesOk(htmlW);
+    /* 7/23 低 305 影線尖端比 7/22 低 308.5 低（Y 較大）
+       且在 298 格線上方（Y 較小）；7/22 實體夾在
+       低點以上不再蓋住低點 */
+    checks.weifengLowOrder=!!c21&&!!c22&&!!c23&&
+      c23.yL>c22.yL&&c23.yL<y298&&
+      Math.abs(c22.b2-c22.yL)<0.05&&c22.b2<c23.yL;
+    checks.weifengMarksOnDate=
+      Math.abs(arrowX(htmlW,"buy")-c22.x)<0.05&&
+      Math.abs(arrowX(htmlW,"sell")-c23.x)<0.05&&
+      htmlW.indexOf('data-sp-key="進場關鍵K" data-key-x="'+
+        c21.x.toFixed(1)+'"')>=0;
+    checks.weifengLabelsSeparated=labelsNoOverlap(htmlW)&&
+      labelsOf(htmlW).length>=4;
+    var roBad=spReadoutHTML({d:20200722,d0:20200722,
+      o:294.6,h:351.5,l:308.5,c:338,pc:304,v:255000,
+      ema5:306.79,ema20:304.18,ema60:243.22});
+    checks.readoutAnomalyWarned=
+      roBad.indexOf("開 294.60")>=0&&
+      roBad.indexOf("低 308.50")>=0&&
+      roBad.indexOf("資料對不起來")>=0;
+    var ro23=spReadoutHTML({d:20200723,d0:20200723,
+      o:335.71,h:352.5,l:305,c:345,pc:338,v:181000,
+      ema5:319.52,ema20:308.07,ema60:246.55});
+    checks.readoutNormalNoWarn=
+      ro23.indexOf("低 305.00")>=0&&
+      ro23.indexOf("資料對不起來")<0;
+    /* 情境二：正常股＋進出場關鍵K與確認K */
+    var nm=mkSeries(220,2025,50,3);
+    function ds(s,i){ return intToDateStr(s.dates[i]); }
+    setup("__NM_TEST__","D",126,ds(nm,180),ds(nm,200));
+    if(st) st.trades=[
+      {date:ds(nm,180),symbol:"__NM_TEST__",name:"合成",
+       side:"buy",qty:1000,price:nm.c[180],pnl:null,
+       signalDate:ds(nm,180),mainMethod:4,
+       entryKeyDate:ds(nm,178),entryKeyHigh:nm.h[178],
+       entryKeyLow:nm.l[178],entryKeyEmaDays:20,
+       entryReason:"進場方法四：關鍵K第一根收盤站上"+
+         "20日EMA（條件20日EMA）、進場確認K收盤突破"+
+         "關鍵K高點進場（破低失效）"},
+      {date:ds(nm,200),symbol:"__NM_TEST__",name:"合成",
+       side:"sell",qty:1000,price:nm.c[200],pnl:1000,
+       buyDate:ds(nm,180),buyPrice:nm.c[180],
+       signalDate:ds(nm,180),mainMethod:4,
+       entryKeyDate:ds(nm,178),entryKeyHigh:nm.h[178],
+       entryKeyLow:nm.l[178],entryKeyEmaDays:20,
+       keyDate:ds(nm,198),keyLow:nm.l[198],
+       keyHigh:nm.h[198],keyEmaDays:5,
+       reason:"停損方法三：出場確認K收盤破關鍵K低點出場"+
+         "（第一次收盤跌破5日EMA（條件5日EMA）那根是"+
+         "出場關鍵K、先不賣）"}];
+    var htmlN=spPriceSectionHTML(nm);
+    var csN=candlesOf(htmlN);
+    var buyC=csN.filter(function(b){
+      return b.d===nm.dates[180]; })[0];
+    var sellC=csN.filter(function(b){
+      return b.d===nm.dates[200]; })[0];
+    checks.normalCandles=candlesOk(htmlN);
+    checks.normalMarksOnDate=!!buyC&&!!sellC&&
+      Math.abs(arrowX(htmlN,"buy")-buyC.x)<0.05&&
+      Math.abs(arrowX(htmlN,"sell")-sellC.x)<0.05;
+    checks.normalLabelsSeparated=labelsNoOverlap(htmlN);
+    /* EMA 箭頭尖端落在 EMA 線同 x 的點上 */
+    var em=htmlN.match(/data-sp-ema-arrow="進場關鍵K" data-ema-days="20" data-tip-x="([\d.]+)" data-tip-y="([\d.]+)"/);
+    var lm=htmlN.match(/data-sp-ema-line="20" points="([^"]+)"/);
+    var emaOnLine=false;
+    if(em&&lm){
+      var pts=lm[1].split(" ").map(function(pt){
+        var a=pt.split(","); return {x:+a[0],y:+a[1]}; });
+      emaOnLine=pts.some(function(pt){
+        return Math.abs(pt.x-(+em[1]))<0.05&&
+          Math.abs(pt.y-(+em[2]))<0.05; });
+    }
+    checks.emaArrowOnLine=emaOnLine;
+    /* 情境三：周K聚合逐根對帳（開首日、高低極值、
+       收末日） */
+    setup("__NM_TEST__","W",60,ds(nm,180),ds(nm,200));
+    var htmlWk=spPriceSectionHTML(nm);
+    var aggW=spAggregate(nm,"W");
+    var csWk=candlesOf(htmlWk);
+    var lastAgg=aggW[aggW.length-1];
+    var lastCandle=csWk[csWk.length-1];
+    checks.weeklyAggregate=candlesOk(htmlWk)&&
+      !!lastCandle&&lastCandle.d===lastAgg.d&&
+      Math.abs(lastCandle.o-lastAgg.o)<1e-9&&
+      Math.abs(lastCandle.h-lastAgg.h)<1e-9&&
+      Math.abs(lastCandle.l-lastAgg.l)<1e-9&&
+      Math.abs(lastCandle.c-lastAgg.c)<1e-9;
+    /* 情境四：長區間合併K（900 根合併成約 450 根，
+       每根高低是合併區間極值、開收是首末） */
+    var lg=mkSeries(900,2022,80,5);
+    setup("__LG_TEST__","D",0,ds(lg,800),ds(lg,850));
+    if(st) st.trades=[
+      {date:ds(lg,800),symbol:"__LG_TEST__",name:"合成",
+       side:"buy",qty:1000,price:lg.c[800],pnl:null,
+       signalDate:ds(lg,800),mainMethod:4,
+       entryKeyDate:ds(lg,798),entryKeyHigh:lg.h[798],
+       entryKeyLow:lg.l[798],entryKeyEmaDays:20,
+       entryReason:"進場方法四：關鍵K第一根收盤站上"+
+         "20日EMA（條件20日EMA）、進場確認K收盤突破"+
+         "關鍵K高點進場（破低失效）"},
+      {date:ds(lg,850),symbol:"__LG_TEST__",name:"合成",
+       side:"sell",qty:1000,price:lg.c[850],pnl:1000,
+       buyDate:ds(lg,800),buyPrice:lg.c[800],
+       signalDate:ds(lg,800),mainMethod:4,
+       entryKeyDate:ds(lg,798),entryKeyHigh:lg.h[798],
+       entryKeyLow:lg.l[798],entryKeyEmaDays:20,
+       reason:"停損方法二：跌破5日EMA直接平倉"+
+         "（條件5日EMA）"}];
+    var htmlL=spPriceSectionHTML(lg);
+    var csL=candlesOf(htmlL);
+    var chunkOk=csL.length===450&&candlesOk(htmlL);
+    if(chunkOk){
+      for(var ci=0;ci<csL.length;ci++){
+        var i0=ci*2,i1=Math.min(899,i0+1);
+        if(csL[ci].d!==lg.dates[i1]||
+           Math.abs(csL[ci].o-lg.o[i0])>1e-9||
+           Math.abs(csL[ci].c-lg.c[i1])>1e-9||
+           Math.abs(csL[ci].h-Math.max(lg.h[i0],lg.h[i1]))>1e-9||
+           Math.abs(csL[ci].l-Math.min(lg.l[i0],lg.l[i1]))>1e-9){
+          chunkOk=false; break; }
+      }
+    }
+    checks.chunkMerged=chunkOk;
+    var emL=htmlL.match(/data-sp-ema-arrow="進場關鍵K" data-ema-days="20" data-tip-x="([\d.]+)" data-tip-y="([\d.]+)"/);
+    var lmL=htmlL.match(/data-sp-ema-line="20" points="([^"]+)"/);
+    var emaChunkOnLine=false;
+    if(emL&&lmL)
+      emaChunkOnLine=lmL[1].split(" ").some(function(pt){
+        var a=pt.split(",");
+        return Math.abs((+a[0])-(+emL[1]))<0.05&&
+          Math.abs((+a[1])-(+emL[2]))<0.05; });
+    checks.chunkEmaArrowOnLine=emaChunkOnLine;
+    /* 情境五：開高於高點、收低於低點也夾實體 */
+    var bd=mkSeries(120,2025,30,7);
+    bd.o[110]=bd.h[110]+5; bd.c[111]=bd.l[111]-5;
+    setup("__BD_TEST__","D",60,ds(bd,100),ds(bd,115));
+    if(st) st.trades=[
+      {date:ds(bd,100),symbol:"__BD_TEST__",name:"合成",
+       side:"buy",qty:1000,price:bd.c[100],pnl:null,
+       signalDate:ds(bd,100),mainMethod:3,
+       entryKeyDate:ds(bd,100),entryKeyHigh:bd.h[100],
+       entryKeyLow:bd.l[100],entryKeyEmaDays:20,
+       entryReason:"進場方法三：關鍵K收盤站上20日EMA"+
+         "直接進場（條件20日EMA，沒有確認K）"},
+      {date:ds(bd,115),symbol:"__BD_TEST__",name:"合成",
+       side:"sell",qty:1000,price:bd.c[115],pnl:500,
+       buyDate:ds(bd,100),buyPrice:bd.c[100],
+       signalDate:ds(bd,100),mainMethod:3,
+       entryKeyDate:ds(bd,100),entryKeyHigh:bd.h[100],
+       entryKeyLow:bd.l[100],entryKeyEmaDays:20,
+       reason:"停損方法二：跌破5日EMA直接平倉"+
+         "（條件5日EMA）"}];
+    var htmlB=spPriceSectionHTML(bd);
+    checks.anomalyClamped=candlesOk(htmlB)&&
+      labelsNoOverlap(htmlB);
+  }finally{
+    if(st) st.trades=savedTrades;
+    Object.keys(saved).forEach(function(k){
+      stockPanelState[k]=saved[k]; });
+  }
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]===true; });
+  return {ok:ok,checks:checks};
+}
+window.__wproSpCandleCoordTest=spCandleCoordSyntheticTest;
 /* 合成測試（版次 2026.12.28-25，King 截圖持股檔數
    改 1、排序依漲幅，按一鍵跑參數測試結果不變）：
    參數測試照畫面目前設定跑，持股 1 檔與 5 檔真跑
@@ -75015,6 +75446,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+    ["2026.12.28-27","K線繪圖全面稽核修正所有股票：影線尖端就是高低點、7/23低點圖上確實比7/22低、標籤分行不重疊（King 2026-12-28 威鋒6756截圖更正圖上7/23 K線低點沒有比7/22低、與資料305.00<308.50矛盾，下令修正所有股票錯誤的地方，先給 King 看、未推 GitHub）",
+    ["King 威鋒 6756 截圖：2020/7/23 賣出低點 305.00、7/22 確認K低點 308.50，資料 305 比 308.5 低，圖上 7/23 下影線尖端卻沒有比 7/22 低。查明根源：7/22 那根日K開盤 294.60 低於低點 308.50，開盤不在高低範圍內、資料本身對不起來；舊畫法實體照開盤價畫到 294.60，把低點 308.50 蓋在實體裡面，看起來 7/22 的底比 7/23 低點還低。全面稽核全部股票共用路徑（持股抽屜、交易明細、個股資訊是同一個個股抽屜K線圖，一處修全部生效），先盤點再一次補齊：一、逐根座標：影線尖端就是高點／低點的縱軸位置，與右側格線同一線性映射；實體夾在高低範圍內畫，開／收落在高低範圍外不再畫出影線外蓋住高低點，威鋒 7/23 低點 305 影線尖端圖上確實比 7/22 低點 308.50 低、且在 298 格線上方。原始開高低收不改，查詢框照原始數字並明說開／收不在高低範圍內、這根日K資料對不起來。二、日期對齊：買進／賣出箭頭、進場／出場關鍵K、進場／出場確認K標記落在正確日期那根，十字查詢點哪根讀哪根開高低收與 EMA，周K／月K照聚合開首日高低極值收末日，長區間合併K每根開收首末、高低合併區間極值，合併時關鍵K與 EMA 箭頭落在合併後那根、尖端落在畫出的 EMA 線上。三、標籤分行不重疊：買進、進場關鍵K、進場確認K、賣出、出場確認K、出場關鍵K與 EMA 箭頭文字全部登記碰撞，日期接近橫向重疊自動分行，下方標籤多時成交量往下移留標籤帶，不互相蓋字、不擋K棒與 EMA、不壓成交量。四、合成多檔多情境逐根真畫驗證：威鋒原組 OHLC（7/21 關鍵K高308.5低250.5、7/22 開294.6高351.5低308.5收338、7/23 開335.71高352.5低305收345）證明 7/23 影線尖端比 7/22 低且在 298 上方、實體夾在低點以上、標記日期與標籤分行；正常股逐根高低開收座標與格線對帳、EMA 箭頭尖端落在 EMA 線同點；周K聚合逐根對帳；900 根合併K逐根極值對帳；開高於高點、收低於低點異常夾實體。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-27。先給King看、未推GitHub，King本機真資料尚未驗證；只改K線繪圖與標籤、進出場邏輯不動，舊報告不用因這版重跑；威鋒 7/22 開盤低於低點是來源日K資料本身對不起來，要修資料須重新匯入該檔日K。"]],
     ["2026.12.28-26","關鍵K的EMA線加箭頭標明：20EMA箭頭指到20EMA線（King 2026-12-28 截圖鴻海2317：出場關鍵K條件寫20EMA、圖上標籤有20EMA（關鍵K），但K圖裡沒有標示20EMA的箭頭，先給 King 看、未推 GitHub）",
     ["King 截圖鴻海 2317 出場關鍵K條件是 20EMA，K線圖上方標籤有 20EMA（關鍵K），圖裡卻沒有箭頭指到 20EMA 那條線，看不出哪條是條件的 EMA。先盤點全部要改的地方一次補齊，其他進出場不動。一、關鍵K的 EMA 箭頭：進場關鍵K與出場關鍵K都在關鍵K那根位置加小箭頭與文字標「幾EMA」（天數照條件參數，例如 20EMA、5EMA），箭頭尖端直接落在該 EMA 線在關鍵K那根的點上；箭頭與文字顏色與該 EMA 線同色（20EMA 藍色箭頭指藍線、5EMA 紫色箭頭指紫線），與上方標籤同色對得起來。二、不擋K棒與 EMA 線：文字放在關鍵K旁邊空側（進場放 EMA 下方、出場放 EMA 上方，靠圖右邊自動翻左邊），短箭頭斜指線上的點，只有尖端碰線，不遮K棒實體影線、不壓 EMA 線；與關鍵K日期文字重疊時自動往外推一行。三、本筆實際關鍵K的 EMA 一定要有線可指：進場關鍵K紀錄天數（entryKeyEmaDays）補進關鍵K EMA 清單，本筆進場／出場關鍵K天數不在清單時圖上自動補那條線與標籤，箭頭不指空氣；圖下進場／出場關鍵K說明同步寫明幾EMA箭頭指到該 EMA 線。四、合成實跑驗證：真畫合成K線進場關鍵K 20EMA、出場關鍵K 5EMA，兩支箭頭都在、文字寫 20EMA／5EMA、尖端與該 EMA 線在關鍵K那根同點、顏色與線同色；直接進場（方法三）一樣有 EMA 箭頭。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-26。先給King看、未推 GitHub，King本機真資料尚未驗證；只改K線標示、進出場邏輯不動，舊報告不用因這版重跑。"]],
     ["2026.12.28-25","進場／平倉箭頭不擋K棒、關鍵K與確認K標清、理由寫實際與條件（King 2026-12-28：進場箭頭和平倉箭頭都會擋到K棒；理由這個%要把條件的%用()寫出來、實際%也要寫出來、提到EMA把條件的EMA寫出來；進場的關鍵K也要標出來、標示像出場關鍵K一樣同一種標法日期高低點都標、進場與出場分開標清；進出場的確認K也用字寫出來；標示不要擋到K棒和EMA。先給 King 看、未推 GitHub）",
