@@ -3113,7 +3113,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-19（參數測試順序 12 版一鍵依序跑＋移動停利改買進後最高價回檔觸發＋保本停損含成本保本價＋影線下限股價%。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-19">2026.12.28-19</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-20（股價限制改硬限制：數字可自訂，收盤價不在多少以上／多少以下範圍內直接不買、不進候選、不計分，熱門股三卡照舊加分。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-20">2026.12.28-20</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3147,7 +3147,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-19（參數測試順序 12 版一鍵依序跑＋移動停利改買進後最高價回檔觸發＋保本停損含成本保本價＋影線下限股價%。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-19">2026.12.28-19</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-20（股價限制改硬限制：數字可自訂，收盤價不在多少以上／多少以下範圍內直接不買、不進候選、不計分，熱門股三卡照舊加分。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-20">2026.12.28-20</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -4603,12 +4603,14 @@ function defaultParams(){
     hotAmountDays:20, hotAmountPct:20, hotAmountTopN:0,
     hotVolDays:20, hotVolMult:1.5,
     hotGainDays:20, hotGainPct:20,
-    /* 股價限制加分（King 2026-12-28 追加）：股價多少
-       以上 priceMin、股價多少以下 priceMax，收盤價在
-       範圍內符合；填 0＝該邊不限制（只填最低就把最高
-       填 0、只看價格以上；只填最高就把最低填 0、只看
-       價格以下），空白交AI、填數字固定，沒選這張卡
-       就不限制。兩種主要進場共用加分、不擋進場。 */
+    /* 股價限制硬限制（King 2026-12-28 定版改硬限制）：
+       股價多少以上 priceMin、股價多少以下 priceMax，
+       數字可自訂（50 只是目前填的值、不可寫死），
+       填了固定 AI 不可改、空白才交 AI；訊號日收盤價
+       不在範圍內直接不買、不進候選、不佔持股名額。
+       填 0＝該邊不限制（只填最低就把最高填 0、只看
+       價格以上；只填最高就把最低填 0、只看價格以下），
+       沒選這張卡就不限制。不計加分分數。 */
     priceMin:10, priceMax:0,
     lowVolDays:60, lowVolMaxPct:35,
     liquidityDays:60, exitMaDays:60, rankDays:126,
@@ -11775,7 +11777,8 @@ function rulesBarHTML(st){
       "最低價算）；四個進場方法任一成立就進候選，"+
       "不用兩種同時成立；"+
       "加分條件由你自己選掛、兩種進場共用（"+
-      (entryCondsOf(r.conditions).map(function(c){
+      (entryCondsOf(r.conditions).filter(function(c){
+        return c.id!=="priceRange"; }).map(function(c){
         return condLabel(c,p); }).join("、")||"還沒掛加分項")+
       "），符合一張加 1 分、分數高排序在前先買，"+
       "分數相同再照原本排序（"+
@@ -11788,13 +11791,13 @@ function rulesBarHTML(st){
         :"")+
       (entryCondsOf(r.conditions).some(function(c){
         return c.id==="priceRange"; })
-        ?"股價限制加分：訊號日收盤價"+
+        ?"股價限制是硬限制、不計加分：訊號日收盤價"+
           ((+p.priceMin>0&&+p.priceMax>0)
             ?("在 "+p.priceMin+"–"+p.priceMax+" 元之間")
             :(+p.priceMin>0)?("在 "+p.priceMin+" 元以上")
             :(+p.priceMax>0)?("在 "+p.priceMax+" 元以下")
             :"不限制")+
-          "才加分（股價多少以上／股價多少以下兩欄，只填最低最高留空白不限制、只填最高最低留空白不限制），符合加分排序在前、不擋主要進場，兩欄都空白交AI、填數字固定，沒選這張卡就不限制。"
+          "才進候選，範圍外直接不買、不進候選、不佔持股名額（股價多少以上／股價多少以下兩欄，數字可自訂，只填最低最高留空白不限制、只填最高最低留空白不限制，兩欄都空白交AI選的範圍也是硬限制、填數字固定AI不可改，沒選這張卡就不限制）。"
         :"")+
       "照這個排序"+
       "取前 "+p.holdingsCount+" 檔買，持股已滿 "+
@@ -18137,7 +18140,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.28-19";
+var APP_VERSION="2026.12.28-20";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -19553,8 +19556,8 @@ function aiHTML(st){
       field("hotVolMult","量比放大熱門股門檻（倍）","number","0.1","預設 1.5 倍")+
       field("hotGainDays","漲幅排行熱門股期間（日）","number","1","預設近 20 日漲幅")+
       field("hotGainPct","漲幅排行熱門股排名前（%）","number","1","預設前 20%")+
-      field("priceMin","股價多少以上（元）","number","1","股價限制加分：收盤價至少多少元，留空白或填 0 這邊不限制")+
-      field("priceMax","股價多少以下（元）","number","1","股價限制加分：收盤價至多多少元，留空白或填 0 這邊不限制；只填最低這欄留空白就好")+
+      field("priceMin","股價多少以上（元）","number","1","股價限制硬限制：收盤價至少多少元才買（數字可自訂，填了固定），留空白或填 0 這邊不限制")+
+      field("priceMax","股價多少以下（元）","number","1","股價限制硬限制：收盤價至多多少元才買（數字可自訂，填了固定），留空白或填 0 這邊不限制；只填最低這欄留空白就好")+
     '</div>'+
     '<div class="panel-foot">'+
       '<button type="button" class="btn primary" id="saveParams">儲存參數</button>'+
@@ -19798,6 +19801,7 @@ function condRoleText(c,params){
   if(isExitCondId(c.id)) return "出場條件";
   if(!twoEntryModeOf(params)) return "進場條件";
   if(isMainAbsorbedId(c.id)) return "主要進場（已併入）";
+  if(c.id==="priceRange") return "硬限制條件";
   return "加分條件";
 }
 /* 主要進場參數規格：空白交 AI、填數字固定（mainFixed）。
@@ -20015,9 +20019,13 @@ function groupedCondsText(conds,params){
     return list.map(function(c){
       return condLabel(c,params); }).join("、")||"（無條件）";
   var bonus=entryCondsOf(list).filter(function(c){
-    return !isMainAbsorbedId(c.id);
+    return !isMainAbsorbedId(c.id)&&c.id!=="priceRange";
   }).map(function(c){ return condLabel(c,params); })
     .join("、")||"（還沒掛加分項）";
+  var hard=entryCondsOf(list).filter(function(c){
+    return c.id==="priceRange";
+  }).map(function(c){ return condLabel(c,params); })
+    .join("、");
   var exits=exitCondsOf(list).map(function(c){
     return condLabel(c,params); }).join("、");
   return "兩種進場模式（各自獨立同時存在、任一種成立就進候選）："+
@@ -20025,6 +20033,8 @@ function groupedCondsText(conds,params){
     mainScenarioText(params,2)+
     "；加分條件（自己選掛、兩種進場共用，符合加分"+
     "排序往前、不擋進場）："+bonus+
+    (hard?"；硬限制條件（收盤價不在範圍內直接不買、"+
+      "不進候選、不計分）："+hard:"")+
     (exits?"；出場條件（任一觸發就賣）："+exits:"");
 }
 /* 已刪除字卡清掉（King 2026-12-28 技術面只留兩張，
@@ -20173,7 +20183,7 @@ var CONDITIONS=[
  {id:"hotAmount", name:"成交金額熱門股", cats:["技術面"], desc:"熱門股加分：近 N 日平均成交金額（資料有成交金額欄就用該欄、沒有用收盤價×成交量）在全市場排名前 X%（或前 X 名，名次填大於 0 就用名次、填 0 用前%），資金真的進來的股票排序往前。兩種主要進場共用加分：符合加 1 分、沒符合不擋進場；參數空白交 AI、填數字固定，你選了 AI 不可拿掉。排名逐訊號日用當天收盤後可得資料算，只用當天以前資料、不偷看未來", icon:"M4 20v-5M9 20V9M14 20V6M19 20V3M3 12l6-4 4 2 7-6"},
  {id:"hotVol", name:"量比放大熱門股", cats:["技術面"], desc:"熱門股加分：今日成交量÷前 N 日平均成交量 ≥ 門檻倍數（預設前 20 日、1.5 倍），今天突然有人買、量放大。兩種主要進場共用加分：符合加 1 分、沒符合不擋進場；參數空白交 AI、填數字固定，你選了 AI 不可拿掉。只用當天以前資料、不偷看未來", icon:"M4 20v-4M9 20v-7M14 20v-11M19 20V4"},
  {id:"hotGain", name:"漲幅排行熱門股", cats:["技術面"], desc:"熱門股加分：近 N 日漲幅在全市場排名前 X%（預設近 20 日、前 20%），近期漲勢排前面的股票排序往前；漲幅排行最容易追高，配主要進場回檔判斷一起看。兩種主要進場共用加分：符合加 1 分、沒符合不擋進場；參數空白交 AI、填數字固定，你選了 AI 不可拿掉。排名逐訊號日用當天收盤後可得資料算，只用當天以前資料、不偷看未來", icon:"M3 18l6-6 4 3 7-8M15 7h5v5"},
- {id:"priceRange", name:"股價限制", cats:["技術面"], desc:"股價限制加分：訊號日收盤價在「股價多少以上」到「股價多少以下」之間才符合（預設 10 元以上、最高不限制）。只想要多少價格以上：最低填數字、最高留空白不限制；只想要多少價格以下：最低留空白不限制、最高填數字；兩個都填看範圍內。兩欄都留空白交 AI 尋優（AI 檔位給合理價格帶）、填數字固定，沒選這張卡就不限制。兩種主要進場共用加分：符合加 1 分排序在前、沒符合不擋主要進場；你選了 AI 不可拿掉。進場理由會寫明當時股價與限制範圍", icon:"M4 7h16M4 17h16M8 7v10M16 7v10"},
+ {id:"priceRange", name:"股價限制", cats:["技術面"], desc:"股價限制硬限制：訊號日收盤價在「股價多少以上」到「股價多少以下」之間才進候選，範圍外直接不買、不進候選、不佔持股名額（預設 10 元以上、最高不限制；數字可自訂，例如填 50 就是 50 元以下不買，50 不是寫死的）。只想要多少價格以上：最低填數字、最高留空白不限制；只想要多少價格以下：最低留空白不限制、最高填數字；兩個都填看範圍內。兩欄都留空白交 AI 尋優選範圍（AI 選的範圍也是硬限制）、填數字固定 AI 不可改，沒選這張卡就不限制。不計加分分數，熱門股三卡照舊加分不擋；你選了 AI 不可拿掉。進場理由會寫明當時股價與限制範圍，沒買原因可查股價不符合硬限制", icon:"M4 7h16M4 17h16M8 7v10M16 7v10"},
  {id:"foreignBuy", name:"外資買超", cats:["籌碼"], desc:"外資法人買進多於賣出，代表國際資金看好；單日買超雜訊大，看連續性比較準。需匯入籌碼資料庫才能回測。", icon:"M4 17l5-5 4 3 7-7M15 8h5v5"},
  {id:"trustBuy", name:"投信買超", cats:["籌碼"], desc:"投信法人買進多於賣出，常是內資作帳與認養的訊號；看連續性比較準。需匯入籌碼資料庫才能回測。", icon:"M4 17l5-5 4 3 7-7M15 8h5v5"},
  {id:"instBuy", name:"法人買超", cats:["籌碼"], desc:"外資、投信、自營商合計買超，籌碼往有研究資源的手裡集中。需匯入籌碼資料庫才能回測。", icon:"M12 4l8 4-8 4-8-4 8-4zM4 13l8 4 8-4"},
@@ -21861,8 +21871,10 @@ function fixedBlankSummaryText(conds,params){
     if(mainBl.length) parts.push(
       "主要進場空白待 AI 尋優："+mainBl.join("、"));
     parts.push("加分條件由你自己選掛、兩種進場共用，"+
-      "符合加分排序往前、不擋進場；AI 新加的進場"+
-      "條件只當加分，不改兩種主要進場");
+      "符合加分排序往前、不擋進場；股價限制是硬限制"+
+      "（範圍外直接不買、不計分，數字可自訂、填了"+
+      "固定、空白交 AI 選的範圍也是硬限制）；AI 新加"+
+      "的進場條件只當加分，不改兩種主要進場");
   }
   if(params) parts.push(rebalanceLockText(params));
   return parts.join("；")+"。";
@@ -27964,6 +27976,12 @@ function cfgSignature(cfg){
         ?"-belowMa"+(cfg.pullbackBelowMaDays||0):""));
   if(cfg.ids&&cfg.ids.indexOf("emaCrossUp")>=0)
     sigExtra.push("emx"+cfg.emaCrossDays+"-directNoConfirmK");
+  if(cfg.ids&&cfg.ids.indexOf("priceRange")>=0)
+    /* 股價限制改硬限制（版次 -20）：換記號不沿用舊
+       加分口徑已試結果；自訂數字進簽章，AI 選不同
+       價格帶不共用同一份快取結果 */
+    sigExtra.push("priceHard20:"+cfg.priceMin+"-"+
+      cfg.priceMax);
   if(cfg.ids&&cfg.ids.indexOf("maPullback")>=0)
     /* 沒選突破均線時回檔四條門檻也要進簽章，不然
        AI 換回檔幅度會被當同一組不重跑；有選突破
@@ -38201,11 +38219,13 @@ function techOnlySyntheticTest(){
 window.__wproTechOnlyTest=techOnlySyntheticTest;
 
 /* 合成測試（King 2026-12-28 熱門股三種都加＋股價
-   限制）：成交金額熱門股／量比放大熱門股／漲幅
-   排行熱門股／股價限制四張加分卡各自與同時選、
-   全市場排名、股價多少以上／以下範圍內外、加分
-   排序在前不擋進場、理由數字、慢路徑與快路徑
-   同分同排序、AI 候選真跑。只用合成資料。 */
+   限制改硬限制）：熱門股三卡加分不擋、股價限制
+   硬限制（自訂數字、範圍外直接不買不進候選不
+   計分、49.9 不買／50 買／自訂 60 擋 50、只填
+   最高、範圍內外、沒選不限制）、全市場排名、
+   理由數字、沒買原因計數、慢路徑與快路徑同判定
+   同分同排序、AI 候選（含空白交 AI 選範圍）真跑
+   範圍外不買。只用合成資料。 */
 function hotPriceSyntheticTest(){
   var checks={};
   function mkDates(n){
@@ -38275,10 +38295,14 @@ function hotPriceSyntheticTest(){
   var sBig=sigAt(big,cfg,crossIdx);
   var sSmall=sigAt(small,cfg,crossIdx);
   var sCheap=sigAt(cheap,cfg,crossIdx);
-  checks.mainPassAll=!!(sBig.pass&&sSmall.pass&&sCheap.pass);
-  checks.bonusTotalFour=cfg.bonusTotal===4;
-  /* 逐檔分：量比＋股價（跨市場兩張在收尾計） */
-  checks.perStockBonus=sSmall.bonus===2&&sBig.bonus===1&&
+  /* 股價限制硬限制（最低 100）：便宜股主要進場成立
+     也被擋下不進候選，熱門股三卡照舊加分 */
+  checks.mainPassAll=!!(sBig.pass&&sSmall.pass&&
+    !sCheap.pass&&sCheap.priceBlocked);
+  checks.bonusTotalFour=cfg.bonusTotal===3;
+  /* 逐檔分：只有量比（股價硬限制不計分，跨市場
+     兩張在收尾計） */
+  checks.perStockBonus=sSmall.bonus===1&&sBig.bonus===0&&
     sCheap.bonus===0;
   checks.hotAmtOrder=sCheap.hotAmt>sSmall.hotAmt&&
     sSmall.hotAmt>sBig.hotAmt;
@@ -38296,18 +38320,46 @@ function hotPriceSyntheticTest(){
     sigAt(big,cfgVol,crossIdx).bonus===0;
   var cfgMin=btConfig(mkSt(mkParams({priceMin:100,priceMax:0}),
     [{id:"priceRange"}]));
-  checks.priceMinOnly=sigAt(big,cfgMin,crossIdx).bonus===1&&
-    sigAt(cheap,cfgMin,crossIdx).bonus===0&&
-    sigAt(cheap,cfgMin,crossIdx).pass;
+  checks.priceMinOnly=sigAt(big,cfgMin,crossIdx).pass&&
+    !sigAt(cheap,cfgMin,crossIdx).pass&&
+    sigAt(cheap,cfgMin,crossIdx).priceBlocked&&
+    sigAt(big,cfgMin,crossIdx).bonus===0;
   var cfgMax=btConfig(mkSt(mkParams({priceMin:0,priceMax:100}),
     [{id:"priceRange"}]));
-  checks.priceMaxOnly=sigAt(cheap,cfgMax,crossIdx).bonus===1&&
-    sigAt(big,cfgMax,crossIdx).bonus===0;
+  checks.priceMaxOnly=sigAt(cheap,cfgMax,crossIdx).pass&&
+    !sigAt(big,cfgMax,crossIdx).pass&&
+    sigAt(big,cfgMax,crossIdx).priceBlocked;
   var cfgRange=btConfig(mkSt(mkParams({priceMin:50,priceMax:300}),
     [{id:"priceRange"}]));
-  checks.priceRangeInOut=sigAt(big,cfgRange,crossIdx).bonus===1&&
-    sigAt(cheap,cfgRange,crossIdx).bonus===1&&
-    sigAt(small,cfgRange,crossIdx).bonus===0;
+  checks.priceRangeInOut=sigAt(big,cfgRange,crossIdx).pass&&
+    sigAt(cheap,cfgRange,crossIdx).pass&&
+    !sigAt(small,cfgRange,crossIdx).pass&&
+    sigAt(small,cfgRange,crossIdx).priceBlocked;
+  /* 邊界與自訂數字（King 補充：五十要可以自訂）：
+     最低自訂 50 時 49.9 不買、50 買；最低改自訂
+     60 時 50 也被擋（證明沒寫死 50）；等於最低
+     價買（>=）；沒選這張卡不限制 */
+  var crossBig=big.c[crossIdx];
+  var stk499=mkStock("4444",16,false,49.9/crossBig,1000);
+  var stk500=mkStock("5555",16,false,50.01/crossBig,1000);
+  var cfgMin50=btConfig(mkSt(
+    mkParams({priceMin:50,priceMax:0}),
+    [{id:"priceRange",fixed:{priceMin:50}}]));
+  var cfgMin60=btConfig(mkSt(
+    mkParams({priceMin:60,priceMax:0}),
+    [{id:"priceRange",fixed:{priceMin:60}}]));
+  var cfgNoCard=btConfig(mkSt(mkParams(),[]));
+  var cfgMinEq=btConfig(mkSt(
+    mkParams({priceMin:cheap.c[crossIdx],priceMax:0}),
+    [{id:"priceRange"}]));
+  checks.priceBoundaryCustom=
+    Math.abs(stk499.c[crossIdx]-49.9)<0.01&&
+    !sigAt(stk499,cfgMin50,crossIdx).pass&&
+    sigAt(stk499,cfgMin50,crossIdx).priceBlocked&&
+    sigAt(stk500,cfgMin50,crossIdx).pass&&
+    !sigAt(stk500,cfgMin60,crossIdx).pass&&
+    sigAt(cheap,cfgNoCard,crossIdx).pass&&
+    sigAt(cheap,cfgMinEq,crossIdx).pass;
   /* 解析：熱門股三種＋股價三種寫法，數字固定 */
   var parsed=parseCommand("成交金額熱門股近20日平均前10% "+
     "量比放大熱門股前20日1.5倍 漲幅排行熱門股近20日漲幅前10% "+
@@ -38362,7 +38414,8 @@ function hotPriceSyntheticTest(){
   var pool=optConditionPool([],defaultParams());
   checks.aiPoolHasFour=allConds.every(function(c){
     return pool.indexOf(c.id)>=0; });
-  /* 慢路徑與快路徑真跑：加分排序、理由數字、不擋 */
+  /* 慢路徑與快路徑真跑：熱門加分排序、理由數字、
+     股價硬限制擋下便宜股、沒買原因計數 */
   var uni={stocks:[big,small,cheap],
     bySymbol:{"1111":big,"2222":small,"3333":cheap,
       "0050":cal},_stamp:"hot-price-test"};
@@ -38402,16 +38455,24 @@ function hotPriceSyntheticTest(){
           .test(bSmall.entryReason||"")&&
         /漲幅排行熱門股（近20日漲[+-][\d.]+%、全市場排名前[\d.]+%（第\d+名／共3檔））/
           .test(bSmall.entryReason||"")&&
-        /股價限制（收盤價[\d.]+元，限制100元以上）/
+        /股價限制硬限制符合（收盤價[\d.]+元，限制100元以上，範圍外不買）/
           .test(bSmall.entryReason||"")&&
-        (bSmall.entryReason||"").indexOf("加分 4/4 分")>=0);
+        (bSmall.entryReason||"").indexOf("加分 3/3 分")>=0);
       checks.fastReasonNumbers=!!(fSmall&&
         /全市場排名前[\d.]+%（第\d+名／共3檔）/
           .test(fSmall.entryReason||"")&&
-        (fSmall.entryReason||"").indexOf("加分 4/4 分")>=0);
-      checks.notBlocked=!!(bCheap&&
-        /股價限制（收盤價[\d.]+元，限制100元以上）/
-          .test(bCheap.entryReason||""));
+        (fSmall.entryReason||"").indexOf("加分 3/3 分")>=0);
+      /* 硬限制：便宜股慢／快路徑都不買，沒買原因
+         查得到股價不符合硬限制擋下次數與例子 */
+      checks.notBlocked=!bCheap&&!buyOf(fast,"3333")&&
+        !!(slow.meta.entryBlocked&&
+          slow.meta.entryBlocked.priceRange>0&&
+          entryBlockedText(slow.meta.entryBlocked)
+            .indexOf("股價不符合硬限制")>=0)&&
+        !!(fast.meta.entryBlocked&&
+          fast.meta.entryBlocked.priceRange>0&&
+          entryBlockedText(fast.meta.entryBlocked)
+            .indexOf("股價不符合硬限制")>=0);
       /* AI 尋優候選真跑：四卡都在、固定股價不被改 */
       var orig={conditions:[{id:"hotAmount"},{id:"hotVol"},
           {id:"hotGain"},
@@ -38437,7 +38498,40 @@ function hotPriceSyntheticTest(){
       return runCore(false,cfgCand).then(function(rCand){
         checks.aiCandidateRuns=!!(rCand&&
           Array.isArray(rCand.trades)&&
-          Array.isArray(rCand.equity)&&rCand.equity.length>0);
+          Array.isArray(rCand.equity)&&rCand.equity.length>0&&
+          !buyOf(rCand,"3333")&&
+          rCand.trades.every(function(t){
+            return t.side!=="buy"||t.price>=100; }));
+        /* 兩欄空白交 AI：AI 選的價格帶也是硬限制，
+           每一組候選真跑買進價都在它選的範圍內 */
+        var origBlank={conditions:[{id:"priceRange"}],
+          params:mkParams()};
+        var genBlank=optParamCandidates({base:origBlank,
+          original:origBlank,count:3,seed:11,triedSet:{},
+          history:[],offset:0,
+          sigFn:function(cand){
+            return {sig:JSON.stringify([cand.conditions,
+              cand.params]),usedOk:true}; },
+          allowedFn:function(){ return true; }});
+        var blankChain=Promise.resolve(true);
+        genBlank.candidates.forEach(function(candB){
+          blankChain=blankChain.then(function(acc){
+            var cfgB=btConfig(mkSt(
+              Object.assign(mkParams(),candB.params),
+              candB.conditions));
+            return runCore(false,cfgB).then(function(rB){
+              var mn=+candB.params.priceMin||0;
+              var mx=+candB.params.priceMax||0;
+              return acc&&rB.trades.every(function(t){
+                return t.side!=="buy"||
+                  (!(mn>0)||t.price>=mn)&&
+                  (!(mx>0)||t.price<=mx); });
+            });
+          });
+        });
+        return blankChain.then(function(blankOk){
+        checks.aiBlankHardLimit=genBlank.candidates.length>0&&
+          blankOk;
         var ok=Object.keys(checks).every(function(k){
           return checks[k]===true; });
         return {ok:ok,checks:checks,evidence:{
@@ -38446,6 +38540,7 @@ function hotPriceSyntheticTest(){
           candParams:{priceMin:cand0.params.priceMin,
             priceMax:cand0.params.priceMax,
             hotAmountPct:cand0.params.hotAmountPct}}};
+        });
       });
     });
   });
@@ -41106,7 +41201,7 @@ function optProposalPrompt(st,session,baseVersion,roundNo,rounds,goal,restrictio
     (rebalanceLockedOf(baseVersion.params)
       ?"（但換股方式已鎖定為 "+freqSwap(baseVersion.params.rebalance)+"，這次不可改、params 不要給 rebalance）":"")+"；"+
     "fourDigitOnly（四碼普通股）是 true／false；跌破均線出場用出場條件 exMaBull 只勾收盤跌破短均線，不要用 exitBelowQuarter。"+
-    "條件已整理成進場與出場兩區：技術面六張進場卡（RSI 強勢 rsiStrong、量比區間 volRatio、熱門股三種加分 hotAmount 成交金額熱門股／hotVol 量比放大熱門股／hotGain 漲幅排行熱門股、股價限制加分 priceRange（priceMin 股價多少以上／priceMax 股價多少以下，只填最低最高留空白不限制、只填最高最低留空白不限制，兩欄都空白才交AI尋優，兩欄都0或最低不小於最高的不自洽組合不可提案）；熱門股與股價限制在兩種主要進場下是加分項、符合加1分排序在前不擋進場，參數空白可尋優、使用者填數字固定不可改、使用者選了不可拿掉，AI條件組合可選可不選，排名逐訊號日只用當天以前資料），原動能其他進場卡（突破高點、關鍵K突破進場、趨勢中、回檔檢查、突破均線進場、確認K進場、均線／EMA多頭排列等）已全部刪除、不可提案；成交量放大併入量比區間（上限0不限）、流動性門檻只有 liquidityTop50 一張（value 前%）、風報比併入固定停損停利、均線出場併入均線排列出場、品質分數高已移除不可提案。"+
+    "條件已整理成進場與出場兩區：技術面六張進場卡（RSI 強勢 rsiStrong、量比區間 volRatio、熱門股三種加分 hotAmount 成交金額熱門股／hotVol 量比放大熱門股／hotGain 漲幅排行熱門股、股價限制硬限制 priceRange（priceMin 股價多少以上／priceMax 股價多少以下，數字可自訂不可寫死50，只填最低最高留空白不限制、只填最高最低留空白不限制，兩欄都空白才交AI尋優且AI選的範圍也是硬限制，兩欄都0或最低不小於最高的不自洽組合不可提案）；熱門股三卡在兩種主要進場下是加分項、符合加1分排序在前不擋進場，股價限制是硬限制、收盤價不在範圍內直接不買不進候選不計分，參數空白可尋優、使用者填數字固定不可改、使用者選了不可拿掉，AI條件組合可選可不選，排名逐訊號日只用當天以前資料），原動能其他進場卡（突破高點、關鍵K突破進場、趨勢中、回檔檢查、突破均線進場、確認K進場、均線／EMA多頭排列等）已全部刪除、不可提案；成交量放大併入量比區間（上限0不限）、流動性門檻只有 liquidityTop50 一張（value 前%）、風報比併入固定停損停利、均線出場併入均線排列出場、品質分數高已移除不可提案。"+
     "選股順序在排序列：params.sortMode 空字串依近 rankDays 日漲幅、revYoy 依營收年增、revYoy3m 依近 sortRevMonths 月平均營收年增；排序不占進場名額，不要提案其他排序方式。"+
     "長抱低報酬改善方向（持股天數太長又沒什麼賺錢的慢牛佔位）參數：timeStopDays＋timeStopReturn（持有達天數且報酬低於此%出場）、maxHoldDays（最長持有上限天數、到期不論報酬出場）、slowDays＋slowGainMax＋slowTrailingStop（慢牛收緊停利：持有達 slowDays 天且報酬不超過 slowGainMax% 時自持有期高點回落 slowTrailingStop% 出場）；0 表示不設，時損／最長持有出場後須等訊號曾不符合才可再進場；此方向也含資金周轉，可同時調 holdingsCount（例如時損 365 天／報酬低於 10%＋持股 20 檔，出場空位遞補新訊號；每訊號仍買 "+fmtNum(entrySharesOf(baseVersion.params))+" 股）。"+
     "參數只在對應條件存在時才有作用，改無關參數會被正規化回基準值。\n\n"+
@@ -52369,7 +52464,9 @@ function researchHTML(st){
         (def?'<button type="button" class="slot-ico-btn" data-slot-remove="'+slotIdx+'" title="點圖示刪除這個進場條件" aria-label="刪除進場條件：'+esc(condLabel(c,p))+'"><svg class="slot-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+def.icon+'"/></svg></button>':"")+
         '<button type="button" class="slot-name" data-slot-select="'+esc(c.id)+'" title="點選改這個條件的參數" aria-label="改參數：'+esc(condLabel(c,p))+'">'+
         '<span>'+esc(condLabel(c,p))+'</span>'+
-        (twoMode?'<span class="slot-base">加分條件</span>':"")+
+        (twoMode?'<span class="slot-base">'+
+          (c.id==="priceRange"?"硬限制條件・範圍外不買"
+            :"加分條件")+'</span>':"")+
         (c.baseFixed?'<span class="slot-base">固定基礎</span>':"")+
         '</button></div>';
     }else{
@@ -52471,6 +52568,8 @@ function researchHTML(st){
       '<small>'+c.cats[0]+(isExitCondId(c.id)
         ?"・出場條件・獨立選・不占進場名額"
         :absorbed?"・主要進場（已併入兩種進場，不重複掛加分）"
+        :(twoMode&&c.id==="priceRange")
+          ?"・硬限制條件（自己選掛，收盤價不在範圍內直接不買、不計分）"
         :twoMode?"・加分條件（自己選掛，符合加分、不擋進場）"
         :"・進場條件")+
       (absorbed?"・參數在下方手動輸入參數表格改"
@@ -52702,7 +52801,9 @@ function researchHTML(st){
       });
       if(specs.length) anySpecs=true;
       return '<div class="cond-param-cond"><h5>'+
-        (twoMode?(isExitCondId(cond.id)?"出場條件・":"加分條件・"):"")+
+        (twoMode?(isExitCondId(cond.id)?"出場條件・"
+          :cond.id==="priceRange"?"硬限制條件・"
+          :"加分條件・"):"")+
         esc(def?def.name:cond.id)+
         '（'+esc(condLabel(cond,p))+'）'+
         '<button type="button" class="btn danger cond-param-remove" '+
@@ -53591,7 +53692,7 @@ function metricsHTML(st){
 }
 function helpHTML(){
   return '<p>我能解析的指令範例（可組合在一句裡）：</p><ul>'+
-    '<li>技術面六張：RSI強勢（可寫 RSI 7日、RSI≥60）／量比區間（可寫量比0.8到2、成交量放大併入量比區間）／熱門股三種加分（成交金額熱門股近20日平均前10%或前50名、量比放大熱門股前20日1.5倍、漲幅排行熱門股近20日漲幅前10%）／股價限制加分（可寫股價50元以上、股價100元以下、股價50到100元；股價多少以上／股價多少以下兩欄，只填一邊另一邊留空白不限制），兩種主要進場共用加分、符合加1分排序在前不擋進場；原動能組其他卡已刪除，打舊卡名會明說已刪除、不加入</li>'+
+    '<li>技術面六張：RSI強勢（可寫 RSI 7日、RSI≥60）／量比區間（可寫量比0.8到2、成交量放大併入量比區間）／熱門股三種加分（成交金額熱門股近20日平均前10%或前50名、量比放大熱門股前20日1.5倍、漲幅排行熱門股近20日漲幅前10%）／股價限制硬限制（可寫股價50元以上、股價100元以下、股價50到100元，數字可自訂；股價多少以上／股價多少以下兩欄，只填一邊另一邊留空白不限制），收盤價不在範圍內直接不買、不進候選、不計分，熱門股三卡照舊加分不擋；原動能組其他卡已刪除，打舊卡名會明說已刪除、不加入</li>'+
     '<li>RSI強勢 營收年增&gt;20% 月增&gt;0 停損12% 移動停利20%</li>'+
     '<li>月增&gt;20%（單月營收增加比門檻拉高）</li>'+
     '<li>量比0.8到2（避開爆量與量縮）</li>'+
@@ -53605,7 +53706,7 @@ function helpHTML(){
     '<li>跑回測、看報告、說明現版策略、建立新策略、清除條件</li></ul>'+
     '<p>上方「AI 快捷選項」由 AI 依目前策略自動生成（每組含波段與趨勢），不是固定幾項：有 Gemini 金鑰時由 Gemini 生成，無金鑰或生成失敗時退回本機依目前策略生成並明說來源；按「AI 重新生成快捷選項」換一組，點任一項直接填入條件與參數，研究對話附回測按鈕。</p>'+
     '<p><b>參數規則：</b>只寫條件名、沒寫數字（例如「RSI強勢 營收年增」）＝參數空白，交給 AI 自動優化找最適值；寫了數字（例如「RSI 7日 營收年增&gt;20%」）＝輸入固定因子，AI 尋優不可改變。</p>'+
-    '<p class="small muted">「跑回測」用已匯入的資料庫真跑：股價庫可算技術面六張（RSI 強勢、量比區間上限不限就是成交量放大、成交金額熱門股／量比放大熱門股／漲幅排行熱門股三種加分排名逐訊號日用當天以前資料算全市場排名、股價限制加分看收盤價在股價多少以上到多少以下之間）、跌破EMA關鍵K低點確認K出場、均線排列出場、EMA排列出場、低波動、成交量足夠（天數／期間都是參數，可改或由 AI 自動優化選）；歷史基本面（FinMind）匯入後可算營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高，依公布日防偷看未來（月營收次月 11 日後可用、財報公布日季底＋45 天／年報＋90 天估計）；籌碼庫匯入後可算外資／投信／法人買超（累計天數與連買天數是參數）；補充資料庫匯入後可算毛利率高／毛利率提升（比前一季高）／營業利益率高／負債比低／自由現金流為正（門檻是參數），財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日），以及融資減少／大戶持股增加（比較天數是參數，大戶以外資持股比例近似、非集保大戶分級）；股本資料庫匯入後可算大型股（市值門檻是參數，股本快照近似、增資期間有誤差）；董監持股匯入且解析得到股數、並匯入股本換算比例才可算董監持股高（門檻是參數，快照無歷史日期、有前視限制），解析不到會明說未納入；現金股利資料庫匯入後可算現金股利調高（今年已公告合計高於去年全年、依公告日判斷）。品質分數高已移除（尚無資料來源）。解析出的進場條件會填入上方空位（最多 '+MAX_CONDITIONS+' 個）、出場條件獨立填入出場列（不限個數）與參數；看不懂的句子我會直接說，不假裝理解。</p>';
+    '<p class="small muted">「跑回測」用已匯入的資料庫真跑：股價庫可算技術面六張（RSI 強勢、量比區間上限不限就是成交量放大、成交金額熱門股／量比放大熱門股／漲幅排行熱門股三種加分排名逐訊號日用當天以前資料算全市場排名、股價限制硬限制看收盤價在股價多少以上到多少以下之間、範圍外直接不買）、跌破EMA關鍵K低點確認K出場、均線排列出場、EMA排列出場、低波動、成交量足夠（天數／期間都是參數，可改或由 AI 自動優化選）；歷史基本面（FinMind）匯入後可算營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高，依公布日防偷看未來（月營收次月 11 日後可用、財報公布日季底＋45 天／年報＋90 天估計）；籌碼庫匯入後可算外資／投信／法人買超（累計天數與連買天數是參數）；補充資料庫匯入後可算毛利率高／毛利率提升（比前一季高）／營業利益率高／負債比低／自由現金流為正（門檻是參數），財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日），以及融資減少／大戶持股增加（比較天數是參數，大戶以外資持股比例近似、非集保大戶分級）；股本資料庫匯入後可算大型股（市值門檻是參數，股本快照近似、增資期間有誤差）；董監持股匯入且解析得到股數、並匯入股本換算比例才可算董監持股高（門檻是參數，快照無歷史日期、有前視限制），解析不到會明說未納入；現金股利資料庫匯入後可算現金股利調高（今年已公告合計高於去年全年、依公告日判斷）。品質分數高已移除（尚無資料來源）。解析出的進場條件會填入上方空位（最多 '+MAX_CONDITIONS+' 個）、出場條件獨立填入出場列（不限個數）與參數；看不懂的句子我會直接說，不假裝理解。</p>';
 }
 function explainCurrentHTML(){
   return '<p><b>現版候選策略</b>（大搜尋選出、尚未定版）：</p><ul>'+
@@ -53656,7 +53757,7 @@ function generatedCode(st){
     '    "成交金額熱門股": {"近幾日平均": '+(p.hotAmountDays||20)+', "全市場排名前%": '+(p.hotAmountPct||20)+', "或前幾名(0用前%)": '+(p.hotAmountTopN||0)+'},  # 熱門股加分：平均成交金額（有成交金額欄用該欄、沒有收盤價×成交量）逐訊號日全市場排名，只用當天以前資料，符合加1分排序在前、不擋進場',
     '    "量比放大熱門股": {"前幾日均量": '+(p.hotVolDays||20)+', "量比門檻倍數": '+(p.hotVolMult||1.5)+'},  # 熱門股加分：今日成交量÷前N日平均成交量≥門檻倍數',
     '    "漲幅排行熱門股": {"近幾日漲幅": '+(p.hotGainDays||20)+', "全市場排名前%": '+(p.hotGainPct||20)+'},  # 熱門股加分：近N日漲幅逐訊號日全市場排名，只用當天以前資料',
-    '    "股價限制": {"股價多少以上": '+(p.priceMin!=null?p.priceMin:10)+', "股價多少以下": '+(p.priceMax||0)+'},  # 加分：收盤價在範圍內符合，只填最低最高留空白不限制、只填最高最低留空白不限制，沒選這張卡不限制，符合加1分排序在前、不擋主要進場',
+    '    "股價限制": {"股價多少以上": '+(p.priceMin!=null?p.priceMin:10)+', "股價多少以下": '+(p.priceMax||0)+'},  # 硬限制：收盤價在範圍內才買，範圍外直接不買、不進候選、不計分；數字可自訂，只填最低最高留空白不限制、只填最高最低留空白不限制，沒選這張卡不限制',
     '    "關鍵K停損出場沿用均線": '+(p.keyExitMaDays!=null?p.keyExitMaDays:5)+', "確認K停損出場均線": '+(p.confirmExitMaDays!=null?p.confirmExitMaDays:5)+',  # 原關鍵K／確認K進場卡已刪除，這兩張出場卡只剩跌破均線出場',
     '    "上升趨勢進場模式長中短均EMA天數": ['+(p.main2TrendShortDays||5)+', '+(p.main2TrendMaDays||20)+', '+(p.main2TrendLongDays||60)+'],  # 長均／中均／短均，兩種模式各自獨立同時存在、條件互不干擾',
     '    "大回檔進場模式": "一定要先大回檔完畢（最高收盤跌到之後最低收盤至少"+(p.main1DropPct||10)+"%，跌到最底那根的下一根才判斷、過了下一根沒進場這段作廢），緊接著才判斷進場條件：方法一長下影線≥實體'+(p.main1ShadowMult||2)+'倍'+(p.main1ShadowMinPct>0?('且下影線至少股價'+p.main1ShadowMinPct+'%（絕對下限）'):'（下影線絕對下限不設，填股價%才設）')+'直接進場停損影線低點下'+(p.main1ShadowStopPct||1)+'%；方法二收盤突破前K高點'+(mainChoiceOf(p,"main1BreakPrev",1)?"要":"不要")+'停損前K低點下'+(p.main1BreakPrevStopPct||1)+'%；關鍵K站上'+(p.main1CrossDays||20)+'日EMA，'+(mainConfirmOf(p,1)?"方法四確認K破高進破低失效":"方法三直接進場")+'停損關鍵K低點下'+(p.main1KeyStopPct||1)+'%。倍數／%／EMA天數自訂或空白交AI，方法二勾選與方法三四選擇空白交AI、選了固定",',
@@ -54017,7 +54118,7 @@ function callGemini(userText,st){
     "一律用繁體中文回覆，台股慣例紅漲綠跌。回答要具體、白話，說明條件背後原理與風險；"+
     "不要編造回測績效、不要假裝能連線下單或看到即時行情、不要索取或假設使用者的真實持股與帳戶資料。"+
     "W Pro 資料狀態："+priceDbStatusText()+"；"+fundStatusText()+"；"+histStatusText()+"；"+chipStatusText()+"；"+extraStatusText()+"；"+capitalStatusText()+"；"+directorStatusText()+"；"+dividendStatusText()+"。"+
-    "回測引擎可真跑（股價庫）：技術面六張進場卡：RSI強勢 rsiStrong（rsiDays/rsiMin）、量比區間 volRatio、熱門股三種加分 hotAmount 成交金額熱門股（hotAmountDays/hotAmountPct/hotAmountTopN，近N日平均成交金額全市場排名前X%或前X名，有成交金額欄用該欄、沒有收盤價×成交量）、hotVol 量比放大熱門股（hotVolDays/hotVolMult，今日量÷前N日均量≥倍數）、hotGain 漲幅排行熱門股（hotGainDays/hotGainPct，近N日漲幅全市場排名前X%）、股價限制加分 priceRange（priceMin 股價多少以上／priceMax 股價多少以下，收盤價在範圍內符合，只填最低最高留空白不限制、只填最高最低留空白不限制，兩欄都空白才交AI，沒選不限制）；熱門股與股價限制兩種主要進場共用加分、符合加1分排序在前不擋進場，參數空白交AI、填數字固定、使用者選了不可拿掉，排名逐訊號日只用當天以前資料不偷看未來。原動能其他進場卡（突破高點、關鍵K突破進場、股價強勢、近60日漲幅前50%、接近高點、站上均線、突破均線進場、漲過EMA直接進場、趨勢中、回檔檢查、突破均線確認K進場、均線多頭排列、EMA多頭排列、確認K進場）已全部刪除，不可提案、不可假裝還能選；使用者要求這些時明說已刪除、技術面只剩 RSI 強勢、量比區間、熱門股三種加分與股價限制加分。兩種進場模式（大回檔進場模式／上升趨勢進場模式）各自獨立同時存在、條件互不干擾，在手動參數表格區設定，不靠字卡；大回檔% main1DropPct 與小回檔% main2DropPct 各看各的、小回檔不被大回檔門檻擋住、AI不可要求小門檻小於大門檻；判斷順序寫死：大回檔模式一定要先大回檔完畢、跌到最底那根的下一根緊接著才判斷進場條件，上升趨勢模式先上升趨勢、再小回檔完畢、跌到最底那根的下一根緊接著才判斷進場條件，過了下一根沒進場這段作廢、不隔幾根再判斷（方法四關鍵K必須是最低點下一根），沒有回檔完畢不判斷進場、不進場；四個進場方法：方法一長下影線倍數 main1ShadowMult／main2ShadowMult（另有下影線絕對下限 main1ShadowMinPct／main2ShadowMinPct：下影線還要至少股價此%，0＝不設下限，關鍵K／確認K長下影線共用判定、下限用 shadowMinPct，全部空白交你尋優、填數字固定）直接進場停損影線低點下 main1ShadowStopPct／main2ShadowStopPct%、方法二收盤突破前K高點 main1BreakPrev／main2BreakPrev（1要0不要）停損前K低點下 main1BreakPrevStopPct／main2BreakPrevStopPct%、關鍵K第一根收盤站上 main1CrossDays／main2CrossDays 日EMA、方法三直接進或方法四確認K破高進破低失效 main1Confirm／main2Confirm（0直接1確認K）停損關鍵K低點下 main1KeyStopPct／main2KeyStopPct%。停損／停利全部條件同時執行、任一先觸發就出場：進場方法停損與方法一（固定 mainStopFixedPct%含成本淨賠不超過該%，或買進K低點下 mainStopBuyLowPct%，mainStopBaseMode 0固定1買進K低點）一直執行、不因EMA超過買進價就關掉，mainStopEmaDays 日EMA超過買進價且收盤站上EMA後再加跌破EMA平倉或關鍵K破低平倉破高續抱（mainStopKeyMode 0直接1關鍵K）；跳空開盤跌破觸發價以開盤價出場、淨賠可超過並逐筆標跳空。選擇與數字空白交你尋優、使用者選了或填了固定不可改。上升趨勢模式長／中／短均EMA天數 main2TrendLongDays／main2TrendMaDays／main2TrendShortDays（收盤價>短EMA>中EMA>長EMA就是上升趨勢），大回檔模式不用排好趨勢線。出場卡照舊：移動停利 exTrailing（exTrailInitStop 初始停損、exTrailArm 啟動%、exTrailStop 回檔%：買進後最高價漲到啟動%後，自買進後最高價回檔回檔%出場，盤中跌到觸發價以觸發價、跳空開盤跌破以開盤價出場）、保本停損 exBreakeven（exBeStop 初始停損、breakevenArmPct 啟動%：收盤漲到啟動%後停損移到含成本保本價，盤中跌到保本價出場、跳空以開盤價），兩卡參數空白交你尋優、填數字固定，全部停損停利同時執行任一先觸發、逐筆存觸發價與理由，不可重複新增同名卡；跌破EMA直接出場 exEmaCrossDown（不等確認K，exEmaCrossDays 預設5、空白交你尋優、填數字固定）、跌破EMA關鍵K低點確認K出場 exMaKeyConfirm（exMaKeyDays 預設5、空白交你尋優、填數字固定，關鍵K要在買進當天或之後形成）、均線排列出場 exMaBull／EMA排列出場 exEmaBull（勾選是使用者固定設定、你不可改勾選、只能在天數空白時調天數）、關鍵K停損出場 exKeyCandleStop（原進場卡已刪、只剩沿 keyExitMaDays 日均線出場）、確認K停損出場 exConfirmKStop（只剩跌破 confirmExitMaDays 日均線出場）。另有低波動、成交量足夠；籌碼資料庫已匯入時，外資/投信/法人買超也可真跑；歷史基本面資料庫（FinMind）已匯入時，營收年增/月增/創新高/連續成長（月數是參數，次月11日後才可用）、獲利成長、低本益比/高殖利率/低股價淨值比（訊號日當日或之前最近估值）、ROE高（近四季稅後淨利/最新權益，公布日季底+45天/年報+90天估計）也可真跑，依公布日防偷看未來。"+
+    "回測引擎可真跑（股價庫）：技術面六張進場卡：RSI強勢 rsiStrong（rsiDays/rsiMin）、量比區間 volRatio、熱門股三種加分 hotAmount 成交金額熱門股（hotAmountDays/hotAmountPct/hotAmountTopN，近N日平均成交金額全市場排名前X%或前X名，有成交金額欄用該欄、沒有收盤價×成交量）、hotVol 量比放大熱門股（hotVolDays/hotVolMult，今日量÷前N日均量≥倍數）、hotGain 漲幅排行熱門股（hotGainDays/hotGainPct，近N日漲幅全市場排名前X%）、股價限制硬限制 priceRange（priceMin 股價多少以上／priceMax 股價多少以下，數字可自訂不可寫死50，收盤價在範圍內才進候選、範圍外直接不買不佔名額不計分，只填最低最高留空白不限制、只填最高最低留空白不限制，兩欄都空白才交AI且AI選的範圍也是硬限制，沒選不限制）；熱門股三卡兩種主要進場共用加分、符合加1分排序在前不擋進場，參數空白交AI、填數字固定、使用者選了不可拿掉，排名逐訊號日只用當天以前資料不偷看未來。原動能其他進場卡（突破高點、關鍵K突破進場、股價強勢、近60日漲幅前50%、接近高點、站上均線、突破均線進場、漲過EMA直接進場、趨勢中、回檔檢查、突破均線確認K進場、均線多頭排列、EMA多頭排列、確認K進場）已全部刪除，不可提案、不可假裝還能選；使用者要求這些時明說已刪除、技術面只剩 RSI 強勢、量比區間、熱門股三種加分與股價限制硬限制。兩種進場模式（大回檔進場模式／上升趨勢進場模式）各自獨立同時存在、條件互不干擾，在手動參數表格區設定，不靠字卡；大回檔% main1DropPct 與小回檔% main2DropPct 各看各的、小回檔不被大回檔門檻擋住、AI不可要求小門檻小於大門檻；判斷順序寫死：大回檔模式一定要先大回檔完畢、跌到最底那根的下一根緊接著才判斷進場條件，上升趨勢模式先上升趨勢、再小回檔完畢、跌到最底那根的下一根緊接著才判斷進場條件，過了下一根沒進場這段作廢、不隔幾根再判斷（方法四關鍵K必須是最低點下一根），沒有回檔完畢不判斷進場、不進場；四個進場方法：方法一長下影線倍數 main1ShadowMult／main2ShadowMult（另有下影線絕對下限 main1ShadowMinPct／main2ShadowMinPct：下影線還要至少股價此%，0＝不設下限，關鍵K／確認K長下影線共用判定、下限用 shadowMinPct，全部空白交你尋優、填數字固定）直接進場停損影線低點下 main1ShadowStopPct／main2ShadowStopPct%、方法二收盤突破前K高點 main1BreakPrev／main2BreakPrev（1要0不要）停損前K低點下 main1BreakPrevStopPct／main2BreakPrevStopPct%、關鍵K第一根收盤站上 main1CrossDays／main2CrossDays 日EMA、方法三直接進或方法四確認K破高進破低失效 main1Confirm／main2Confirm（0直接1確認K）停損關鍵K低點下 main1KeyStopPct／main2KeyStopPct%。停損／停利全部條件同時執行、任一先觸發就出場：進場方法停損與方法一（固定 mainStopFixedPct%含成本淨賠不超過該%，或買進K低點下 mainStopBuyLowPct%，mainStopBaseMode 0固定1買進K低點）一直執行、不因EMA超過買進價就關掉，mainStopEmaDays 日EMA超過買進價且收盤站上EMA後再加跌破EMA平倉或關鍵K破低平倉破高續抱（mainStopKeyMode 0直接1關鍵K）；跳空開盤跌破觸發價以開盤價出場、淨賠可超過並逐筆標跳空。選擇與數字空白交你尋優、使用者選了或填了固定不可改。上升趨勢模式長／中／短均EMA天數 main2TrendLongDays／main2TrendMaDays／main2TrendShortDays（收盤價>短EMA>中EMA>長EMA就是上升趨勢），大回檔模式不用排好趨勢線。出場卡照舊：移動停利 exTrailing（exTrailInitStop 初始停損、exTrailArm 啟動%、exTrailStop 回檔%：買進後最高價漲到啟動%後，自買進後最高價回檔回檔%出場，盤中跌到觸發價以觸發價、跳空開盤跌破以開盤價出場）、保本停損 exBreakeven（exBeStop 初始停損、breakevenArmPct 啟動%：收盤漲到啟動%後停損移到含成本保本價，盤中跌到保本價出場、跳空以開盤價），兩卡參數空白交你尋優、填數字固定，全部停損停利同時執行任一先觸發、逐筆存觸發價與理由，不可重複新增同名卡；跌破EMA直接出場 exEmaCrossDown（不等確認K，exEmaCrossDays 預設5、空白交你尋優、填數字固定）、跌破EMA關鍵K低點確認K出場 exMaKeyConfirm（exMaKeyDays 預設5、空白交你尋優、填數字固定，關鍵K要在買進當天或之後形成）、均線排列出場 exMaBull／EMA排列出場 exEmaBull（勾選是使用者固定設定、你不可改勾選、只能在天數空白時調天數）、關鍵K停損出場 exKeyCandleStop（原進場卡已刪、只剩沿 keyExitMaDays 日均線出場）、確認K停損出場 exConfirmKStop（只剩跌破 confirmExitMaDays 日均線出場）。另有低波動、成交量足夠；籌碼資料庫已匯入時，外資/投信/法人買超也可真跑；歷史基本面資料庫（FinMind）已匯入時，營收年增/月增/創新高/連續成長（月數是參數，次月11日後才可用）、獲利成長、低本益比/高殖利率/低股價淨值比（訊號日當日或之前最近估值）、ROE高（近四季稅後淨利/最新權益，公布日季底+45天/年報+90天估計）也可真跑，依公布日防偷看未來。"+
     "補充資料庫已匯入時，毛利率高（最近一季毛利率30%以上）/毛利率提升（比前一季高）/營業利益率高（15%以上）/負債比低（不到50%）/自由現金流為正（營運現金流減資本支出絕對值）也可真跑，財報依公布期限估可用日（第1季5/15、第2季8/14、第3季11/14、第4季次年3/31）防偷看未來；融資減少/大戶持股增加與20個交易日前比較，大戶以外資持股比例近似、非集保大戶分級，必須標明近似。股本資料庫已匯入時，大型股（市值近似500億元以上）可真跑，市值近似=實收資本額/10×股價，是股本快照回推歷史、增資期間有誤差，必須標明近似。董監持股已匯入且解析得到持股股數、並已匯入股本換算比例時，董監持股高（10%以上）可真跑，但它是匯入當下快照、無歷史日期、全期間套用同一比例，有前視限制，必須提醒；董監資料已匯入但未解析得到持股股數或未匯入股本時，必須明說未納入回測，不可用假數字。"+
     "未匯入對應資料庫時，相關條件回測未納入，必須明說需先匯入哪個資料庫（基本面快照只有最新一期、無歷史，只能做最新選股清單，不可拿快照值回測過去）；現金股利資料庫已匯入時，現金股利調高（今年已公告合計高於去年全年、依公告日判斷、最近公告 400 天內）可真跑；品質分數高已移除（尚無資料來源），不可提案、不可假裝已算；獲利品質改用 ROE高／毛利率高／營業利益率高。使用者要求跑回測時 action 用 backtest，系統會真跑並回報。"+
     "另有新條件：營業利益成長（最近一季營業利益比去年同季成長，可帶門檻如>10%，需補充資料庫，未匯入明說未納入）、稅後淨利成長（需歷史基本面）、成交量放大已併入量比區間 volRatio（上限0不限）、流動性門檻只有 liquidityTop50 一張（value為前百分之幾、嚴寬同一張）、排序在排序列（params.sortMode 空字串依漲幅／revYoy依營收年增／revYoy3m依近sortRevMonths月平均營收年增，不占進場名額）、風報比已併入固定停損停利 exFixed、跌破均線出場已併入均線排列出場 exMaBull 只勾收盤跌破短均線。兩版預設：成長股波段正式版（流動性門檻前70%、收盤>10元、營收年增>20%、稅後淨利成長>0、排序列依平均營收年增近3月取前20檔、每訊號買1,000股、每月換股、無停損）與未命名1最佳候選（四碼普通股、流動性門檻前50%、營業利益成長>0、排序列依營收年增、均線排列出場只勾跌破短均線）。生成流程：描述想法讓AI生成/把想法整理成規則→研究目標面板（可控因子：研究方向、目標年化、可接受回撤、持股上限、成本滑價等，也是自動優化邊界）→查資料欄位→第一版回測→條件組合優化（AI研究：原本條件固定、把其他條件以不同子集加進來，給方向不用先套用、方向只引導挑組合，找到比原本更高的組合就顯示出來並KEEP住，不停下來、繼續跑找最高報酬組合，使用者隨時可終止尋優（沒套用也留著，停下後再按尋優以目前最高年化為最低要求接續，後面都沒有更高的可按「回到KEEP住的這一組」回到那一組；同期0050只作對照）；AI優化頁「讓AI自動優化」是條件下參數排列組合：條件整組固定不增減、只重組條件底下的空白參數，固定因子與持股／出場／換股不改；兩者挑組合都用貝氏＋遺傳混合引擎：貝氏推測依過去每組單利平均好壞推測、遺傳演化把好組合交叉變異、少量隨機探索，試過的組合與年化都記住不重跑，單利平均高於上次最佳才留下）→四指標（年化/夏普/最大回撤/平均持有）對照、最穩版本一鍵套用。不要自己編組合績效。"+
@@ -61362,10 +61463,12 @@ function btConfig(st,overrides){
     return !isExitCondId(c.id); })
     .map(function(c){ return c.id; }):[];
   /* 加分總數：確認K進場只改進場時機、不計分；
+     股價限制是硬限制（範圍外直接不買）、不計分；
      流動性／本益比排名／漲幅排名是全市場排名，
-     在選股收尾照門檻計分。 */
+     在選股收尾照門檻計分。熱門股三卡照舊加分不擋。 */
   cfg.bonusTotal=cfg.twoEntry?cfg.bonusIds.filter(
-    function(id){ return id!=="confirmKEntry"; }).length:0;
+    function(id){ return id!=="confirmKEntry"&&
+      id!=="priceRange"; }).length:0;
   cfg.crossIds=["liquidityTop50","peRankLow","momRankTop",
     "hotAmount","hotGain"]
     .filter(function(id){ return ids.indexOf(id)>=0; });
@@ -61469,7 +61572,8 @@ function btDefinitions(cfg){
   var defs=[];
   if(cfg.twoEntry){
     var bonusNames=cfg.used.filter(function(c){
-      return !isExitCondId(c.id)&&c.id!=="confirmKEntry";
+      return !isExitCondId(c.id)&&c.id!=="confirmKEntry"&&
+        c.id!=="priceRange";
     }).map(function(c){ return condLabel(c,cfg.params); })
       .join("、")||"（還沒掛加分項）";
     defs.push("兩種進場模式＋加分條件："+
@@ -61519,6 +61623,16 @@ function btDefinitions(cfg){
       "：掛上的符合一張加 1 分（共 "+cfg.bonusTotal+
       " 分），分數高的排序在前面先買，分數相同再照"+
       "原本排序；沒掛的不看，加分沒符合不擋進場。"+
+      (cfg.ids.indexOf("priceRange")>=0
+        ?"股價限制是硬限制、不計加分：訊號日收盤價"+
+         ((cfg.priceMin>0&&cfg.priceMax>0)
+           ?("在 "+cfg.priceMin+"–"+cfg.priceMax+" 元之間")
+           :(cfg.priceMin>0)?("在 "+cfg.priceMin+" 元以上")
+           :(cfg.priceMax>0)?("在 "+cfg.priceMax+" 元以下")
+           :"不限制")+
+         "才進候選，範圍外直接不買、不進候選、"+
+         "不佔持股名額（數字可自訂、填了固定 AI "+
+         "不可改、兩欄空白交 AI 選的範圍也是硬限制）。":"")+
       "重複的條件只留一張、只算一次分；趨勢中／回檔"+
       "檢查／突破均線／突破均線確認K 已併入兩種主要"+
       "進場，不在加分區重複出現。"+
@@ -61590,13 +61704,13 @@ function btDefinitions(cfg){
     if(c.id==="hotAmount") defs.push("成交金額熱門股（熱門股加分）：近 "+cfg.hotAmountDays+" 個交易日平均成交金額（資料有成交金額欄就用該欄、沒有用收盤價×成交量，股價為當時股價）在訊號日全市場可評估股票排名"+(cfg.hotAmountTopN>0?("前 "+cfg.hotAmountTopN+" 名"):("前 "+cfg.hotAmountPct+"%"))+"（天數與門檻為參數，空白交AI、填數字固定）；排名逐訊號日用當天收盤後可得資料算，只用當天以前資料、不偷看未來、不用今日市值快照。兩種主要進場共用加分：符合加 1 分排序往前、沒符合不擋進場");
     if(c.id==="hotVol") defs.push("量比放大熱門股（熱門股加分）：今日成交量÷前 "+cfg.hotVolDays+" 日平均成交量 ≥ "+cfg.hotVolMult+" 倍（天數與倍數為參數，空白交AI、填數字固定）；只用當天以前資料、不偷看未來。兩種主要進場共用加分：符合加 1 分排序往前、沒符合不擋進場");
     if(c.id==="hotGain") defs.push("漲幅排行熱門股（熱門股加分）：近 "+cfg.hotGainDays+" 個交易日漲幅（分割連續收盤）在訊號日全市場可評估股票排名前 "+cfg.hotGainPct+"%（天數與比例為參數，空白交AI、填數字固定）；排名逐訊號日用當天收盤後可得資料算，只用當天以前資料、不偷看未來。兩種主要進場共用加分：符合加 1 分排序往前、沒符合不擋進場");
-    if(c.id==="priceRange") defs.push("股價限制（加分）：訊號日收盤價（當時股價）"+
+    if(c.id==="priceRange") defs.push("股價限制（硬限制）：訊號日收盤價（當時股價）"+
       ((cfg.priceMin>0&&cfg.priceMax>0)
         ?("在 "+cfg.priceMin+"–"+cfg.priceMax+" 元之間")
         :(cfg.priceMin>0)?("在 "+cfg.priceMin+" 元以上")
         :(cfg.priceMax>0)?("在 "+cfg.priceMax+" 元以下")
         :"不限制")+
-      "才符合（股價多少以上／股價多少以下兩欄，只填最低、最高留空白不限制只看價格以上，只填最高、最低留空白不限制只看價格以下，兩欄都空白交AI、填數字固定，沒選這張卡就不限制）。兩種主要進場共用加分：符合加 1 分排序往前、沒符合不擋主要進場；進場理由寫明當時股價與限制範圍");
+      "才進候選（股價多少以上／股價多少以下兩欄，數字可自訂，只填最低、最高留空白不限制只看價格以上，只填最高、最低留空白不限制只看價格以下，兩欄都空白交AI選範圍、填數字固定 AI 不可改，沒選這張卡就不限制）。硬限制：收盤價不在範圍內直接不買、不進候選、不佔持股名額，不計加分分數；熱門股三卡照舊加分不擋。進場理由寫明當時股價與限制範圍，沒買原因可查股價不符合硬限制擋下幾次");
     if(c.id==="insider") defs.push("董監持股高：董監持股比例 ≥ "+cfg.insiderMin+"%，比例＝最新月份董事／監察人持股股數（本人＋配偶／未成年子女／利用他人名義，同一法人重複列示只算一次，不含經理人與大股東）÷（實收資本額÷10）（董監目前只有最新月份快照、無歷史日期，歷史回測擋下）");
     if(c.id==="dividendUp") defs.push("現金股利調高：訊號日當下，今年已公告的現金股利合計（盈餘分配＋法定盈餘公積，依公告日累計）已高於去年全年合計，且最近一次公告在 400 天內（現金股利資料庫；公告日之後才可用，不偷看未來；季配息公司要累計超過去年才算調高）");
   });
@@ -62356,7 +62470,8 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     (cfg.used||[]).forEach(function(cond){
       var id=cond.id, t=null;
       if(isExitCondId(id)) return; /* 出場條件不算進場理由 */
-      if(info&&info.bonusMetIds.indexOf(id)<0) return;
+      if(info&&id!=="priceRange"&&
+          info.bonusMetIds.indexOf(id)<0) return;
       try{
       if(id==="breakout") t="收盤突破"+cfg.breakoutDays+"日最高收盤價";
       else if(id==="near52") t="接近"+cfg.nearHighDays+"日高點（收盤為高點的"+Math.round(c[ptr]/max252[ptr]*100)+"%）";
@@ -62481,12 +62596,12 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
         t="漲幅排行熱門股（近"+cfg.hotGainDays+"日漲"+
           p1(hotGainAt(ptr)*100)+"）";
       else if(id==="priceRange")
-        t="股價限制（收盤價"+f2(rawC[ptr])+"元，限制"+
+        t="股價限制硬限制符合（收盤價"+f2(rawC[ptr])+"元，限制"+
           ((cfg.priceMin>0&&cfg.priceMax>0)
             ?(cfg.priceMin+"–"+cfg.priceMax+"元")
             :(cfg.priceMin>0)?(cfg.priceMin+"元以上")
             :(cfg.priceMax>0)?(cfg.priceMax+"元以下")
-            :"不限制")+"）";
+            :"不限制")+"，範圍外不買）";
       }catch(e){ t=null; }
       if(!t) t=condLabel(cond,cfg.params)+"符合";
       parts.push(t);
@@ -63310,6 +63425,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
         (rd-d[ptr]>15&&diffDaysInt(rd,d[ptr])>15)){
       if(!typed) out[k]=null; continue; }
     var pass=true, keyStopPrice=null, keyDateInt=null;
+    var priceBlocked=false;
     var keyFound=false, mkFound=false;
     detailKeyLong=false; detailMkLong=false;
     var keyPbOk=false, mkPbOk=false;
@@ -63330,14 +63446,18 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
       mainHandled=true;
     }else if(needPass&&cfg.twoEntry&&cfg.mainScenarios){
       /* 兩種進場＋加分：兩種主要進場任一種成立就買，
-         加分逐卡計分不擋進場。股票池最低收盤與排序
-         營收把關照舊硬擋（不是加分項）。 */
+         加分逐卡計分不擋進場；股價限制是硬限制
+         （King 2026-12-28 定版）：選了這張卡，訊號日
+         收盤價不在自訂範圍內直接不買、不進候選、
+         不佔名額、不計分，熱門股三卡照舊加分不擋。
+         股票池最低收盤與排序營收把關照舊硬擋。 */
       mainHandled=true;
       var sc1=evalScenario(cfg.mainScenarios[0],ptr);
       var sc2=evalScenario(cfg.mainScenarios[1],ptr);
       var bonusMet=[],bonusMissed=[],bonusPts=0,bonusCrossBase=[];
       (cfg.used||[]).forEach(function(cond){
-        if(isExitCondId(cond.id)||cond.id==="confirmKEntry")
+        if(isExitCondId(cond.id)||cond.id==="confirmKEntry"||
+            cond.id==="priceRange")
           return;
         var okB=bonusCondOk(cond.id,ptr,rd);
         if(cfg.crossIds.indexOf(cond.id)>=0){
@@ -63351,6 +63471,10 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
         else bonusMissed.push(cond.id);
       });
       pass=(sc1.ok||sc2.ok);
+      if(pass&&has.priceRange&&
+          ((cfg.priceMin>0&&rawC[ptr]<cfg.priceMin)||
+           (cfg.priceMax>0&&rawC[ptr]>cfg.priceMax))){
+        pass=false; priceBlocked=true; }
       if(cfg.minClose&&!(rawC[ptr]>cfg.minClose)) pass=false;
       if(cfg.rankByRevYoy&&revYoyValue()==null) pass=false;
       if(cfg.rankByRevYoy3m&&revYoy3mValue()==null) pass=false;
@@ -63391,14 +63515,6 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
         bonusMissedNames:bonusMissed.filter(function(id){
           return cfg.crossIds.indexOf(id)<0;
         }).map(function(id){
-          if(id==="priceRange")
-            return "股價限制（收盤價"+
-              (Math.round(rawC[ptr]*100)/100)+"元，限制"+
-              ((cfg.priceMin>0&&cfg.priceMax>0)
-                ?(cfg.priceMin+"–"+cfg.priceMax+"元")
-                :(cfg.priceMin>0)?(cfg.priceMin+"元以上")
-                :(cfg.priceMax>0)?(cfg.priceMax+"元以下")
-                :"不限制")+"）";
           if(id==="hotVol"){
             var hrMiss=hotVolRatioAt(ptr);
             return "量比放大熱門股（量比"+
@@ -63617,8 +63733,8 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     if(pass&&has.hotGain&&hotGainAt(ptr)==null) pass=false;
     if(pass&&has.priceRange&&
         ((cfg.priceMin>0&&rawC[ptr]<cfg.priceMin)||
-         (cfg.priceMax>0&&rawC[ptr]>cfg.priceMax)))
-      pass=false;
+         (cfg.priceMax>0&&rawC[ptr]>cfg.priceMax))){
+      pass=false; priceBlocked=true; }
     if(pass&&cfg.needsCb&&!cbPass(rd)) pass=false;
     }
     var score=needScore
@@ -63661,6 +63777,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
       out[k]={pass:pass,score:score,close:rawC[ptr],
         keyStop:keyStopPrice,keyDate:keyDateInt,liq:liqVal,
         pe:peVal,mom:momVal,hotAmt:hotAmtVal,hotGain:hotGainVal,
+        priceBlocked:priceBlocked,
         bonus:twoInfo?twoInfo.bonus:0,
         bonusTotal:twoInfo?twoInfo.bonusTotal:0,
         scenario:twoInfo?twoInfo.scenario:0,
@@ -63857,13 +63974,17 @@ function entryBlockedText(blocked){
     fmtNum(blocked.exitedToday)+" 候選日次");
   if(blocked.timeStopBan) parts.push("時損／最長持有出場後等訊號重置 "+
     fmtNum(blocked.timeStopBan)+" 候選日次");
+  if(blocked.priceRange) parts.push("股價不符合硬限制擋下 "+
+    fmtNum(blocked.priceRange)+
+    " 候選日次（主要進場成立但收盤價不在股價限制"+
+    "範圍內，直接不買、不進候選、不佔持股名額）");
   if(!parts.length) return "";
   var ex=(blocked.examples||[]).slice(-6).map(function(x){
     return x.date+" "+(x.symbol||"")+
       (x.name?" "+x.name:"")+
       (x.rank?"第"+x.rank+"名":"")+"："+x.reason;
   }).join("；");
-  return "進候選但沒買的原因明說："+parts.join("、")+
+  return "沒買的原因明說："+parts.join("、")+
     "（候選日次＝同一檔連續多日符合、每天各算一次）"+
     (ex?"。最近例子："+ex:"")+"。";
 }
@@ -66851,7 +66972,7 @@ function runBacktestCore(opts){
      完全相同。liqValues 有值時才做流動性百分位篩選（舊
      路徑）；快路徑在交集時已套快取門檻。 */
   function finishWithCandidates(candidates,scanned,liqValues,rankValues,
-      eligibleOverride,presorted){
+      eligibleOverride,presorted,priceBlockedInfo){
     /* 全市場排名條件（本益比前%低／漲幅前%）：舊路徑用
        rankValues 的全市場原始值算百分位門檻再篩；快路徑
        已用遮罩門檻篩過、rankValues 為空不重複篩 */
@@ -67453,6 +67574,19 @@ function runBacktestCore(opts){
         if(sim.trades[fbt].side==="buy"&&
           (!firstBuyTrade||sim.trades[fbt].date<firstBuyTrade.date))
           firstBuyTrade=sim.trades[fbt]; }
+      /* 股價硬限制擋下次數併入沒買原因（只在正式報告
+         wantReasons 計數，尋優不拖慢）：主要進場成立
+         但收盤價不在範圍內、不進候選，報告查得到。 */
+      var entryBlockedMerged=sim.entryBlocked
+        ?Object.assign({},sim.entryBlocked):null;
+      if(priceBlockedInfo&&priceBlockedInfo.count>0){
+        if(!entryBlockedMerged)
+          entryBlockedMerged={examples:[]};
+        entryBlockedMerged.priceRange=priceBlockedInfo.count;
+        entryBlockedMerged.examples=
+          (entryBlockedMerged.examples||[])
+          .concat(priceBlockedInfo.examples||[]).slice(-24);
+      }
       var result={ equity:sim.equity,trades:sim.trades,holdings:sim.holdings,
         meta:{ ranAt:new Date().toISOString(), priceBasis:"raw",
           universeCount:scanned, calendarSymbol:calStock.symbol,
@@ -67464,7 +67598,7 @@ function runBacktestCore(opts){
           unitMode:unitModeOf(cfg.params), oddShares:oddSharesOf(cfg.params),
           unitStep:cfg.unitStep||unitStepOf(cfg.params),
           fixedShares:!!sim.fixedShares, skippedCashBuys:sim.skippedCashBuys||0,
-          entryBlocked:sim.entryBlocked||null,
+          entryBlocked:entryBlockedMerged,
           cashCheck:sim.cashCheck||null,
           avgHoldings:sim.avgHoldings,
           maxHoldings:sim.maxHoldings!=null?sim.maxHoldings:null,
@@ -67610,12 +67744,18 @@ function runBacktestCore(opts){
         /* 兩種進場快路徑：主要進場一／二遮罩任一成立
            就入選，加分遮罩逐張計分（跨市場排名照門檻
            計分、不擋），排序加分高到低再照原本排序，
-           與報告逐檔真跑同一組、同一分數、同一排序。 */
-        var bonusMaskList=[];
+           與報告逐檔真跑同一組、同一分數、同一排序。
+           股價限制是硬限制、不計分：它的遮罩（收盤價
+           在自訂範圍內）直接 AND 進通過位元，範圍外
+           不進候選、不佔名額，與逐檔真跑同一判定。 */
+        var bonusMaskList=[], priceMask=null;
         if(cfg.twoEntry){
           cfg.used.forEach(function(cond,i){
+            if(cond.id==="priceRange"&&masks[i]&&
+                masks[i].passBits) priceMask=masks[i];
             if(isExitCondId(cond.id)||
                cond.id==="confirmKEntry"||
+               cond.id==="priceRange"||
                cfg.crossIds.indexOf(cond.id)>=0) return;
             if(masks[i]&&masks[i].passBits)
               bonusMaskList.push(masks[i].passBits);
@@ -67644,12 +67784,53 @@ function runBacktestCore(opts){
           var sb0=scenBits[0], sb1=scenBits[1];
           for(var cb=0;cb<combBits.length;cb++)
             combBits[cb]&=((sb0?sb0[cb]:0)|(sb1?sb1[cb]:0));
+          if(priceMask){
+            var pbBits=priceMask.passBits;
+            for(var cb3=0;cb3<combBits.length;cb3++)
+              combBits[cb3]&=pbBits[cb3];
+          }
         }else{
           for(var mi2=0;mi2<checkBits.length;mi2++){
             var bits2=checkBits[mi2];
             for(var cb2=0;cb2<combBits.length;cb2++)
               combBits[cb2]&=bits2[cb2];
           }
+        }
+        /* 沒買原因：主要進場成立但股價不在硬限制範圍
+           擋下幾次（正式報告才計，尋優不拖慢） */
+        var priceBlockedInfo=null;
+        if(opts.wantReasons&&cfg.twoEntry&&priceMask){
+          var pbCount=0,pbExamples=[];
+          var pbLim=(cfg.priceMin>0&&cfg.priceMax>0)
+            ?(cfg.priceMin+"–"+cfg.priceMax+"元")
+            :(cfg.priceMin>0)?(cfg.priceMin+"元以上")
+            :(cfg.priceMax>0)?(cfg.priceMax+"元以下")
+            :"不限制";
+          for(var ps=0;ps<cache.stocks.length;ps++){
+            for(var pk=0;pk<gridKs.length;pk++){
+              var pi3=ps*gridLen+gridKs[pk];
+              var scenOk=(scenBits[0]&&
+                  ((scenBits[0][pi3>>3]>>(pi3&7))&1))||
+                (scenBits[1]&&
+                  ((scenBits[1][pi3>>3]>>(pi3&7))&1));
+              if(scenOk&&
+                  !((priceMask.passBits[pi3>>3]>>(pi3&7))&1)){
+                pbCount++;
+                if(pbExamples.length<6)
+                  pbExamples.push({
+                    date:intToDateStr(
+                      cache.gridDates[gridKs[pk]]),
+                    symbol:cache.stocks[ps].symbol,
+                    name:cache.stocks[ps].name||"",
+                    reason:"股價不符合硬限制（收盤價"+
+                      (Math.round(closeArr[pi3]*100)/100)+
+                      "元，限制"+pbLim+"，不買）"});
+              }
+            }
+          }
+          if(pbCount>0)
+            priceBlockedInfo={count:pbCount,
+              examples:pbExamples};
         }
         var rebKOfGrid=new Int32Array(gridLen);
         for(var rg=0;rg<gridLen;rg++) rebKOfGrid[rg]=-1;
@@ -67782,10 +67963,11 @@ function runBacktestCore(opts){
           }
         }
         return finishWithCandidates(cands,cache.stocks.length,
-          null,null,eligibleCounts,true);
+          null,null,eligibleCounts,true,priceBlockedInfo);
       });
     }
   }
+  var priceBlockedSlow=null;
   var candidates=rebIdxList.map(function(){ return []; });
   var liqValues=rebIdxList.map(function(){ return []; });
   var rankValues={pe:rebIdxList.map(function(){ return []; }),
@@ -67801,6 +67983,22 @@ function runBacktestCore(opts){
     var sig=stockSignalSeries(stock,cfg,rebDatesInt,
       {detail:!!opts.wantReasons});
     for(var k=0;k<sig.length;k++){
+      if(opts.wantReasons&&sig[k]&&sig[k].priceBlocked){
+        if(!priceBlockedSlow)
+          priceBlockedSlow={count:0,examples:[]};
+        priceBlockedSlow.count++;
+        if(priceBlockedSlow.examples.length<6)
+          priceBlockedSlow.examples.push({
+            date:intToDateStr(rebDatesInt[k]),
+            symbol:stock.symbol,name:stock.name||"",
+            reason:"股價不符合硬限制（收盤價"+
+              (Math.round(sig[k].close*100)/100)+"元，限制"+
+              ((cfg.priceMin>0&&cfg.priceMax>0)
+                ?(cfg.priceMin+"–"+cfg.priceMax+"元")
+                :(cfg.priceMin>0)?(cfg.priceMin+"元以上")
+                :(cfg.priceMax>0)?(cfg.priceMax+"元以下")
+                :"不限制")+"，不買）"});
+      }
       if(sig[k]&&sig[k].liq!=null&&isFinite(sig[k].liq))
         liqValues[k].push(sig[k].liq);
       if(sig[k]&&sig[k].pe!=null&&isFinite(sig[k].pe))
@@ -67823,7 +68021,8 @@ function runBacktestCore(opts){
           detail:sig[k].detail||null});
     }
   }).then(function(){
-    return finishWithCandidates(candidates,scanned,liqValues,rankValues);
+    return finishWithCandidates(candidates,scanned,liqValues,
+      rankValues,null,false,priceBlockedSlow);
   });
 }
 function setBtProgress(text,pct){
@@ -72555,6 +72754,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+    ["2026.12.28-20","股價限制改硬限制：數字可自訂，收盤價不在範圍內直接不買（King 2026-12-28 截圖股價卡 50 元以上卻買進 10.80／5.13／11.50，定版改硬限制、五十要可以自訂數字，先給 King 看、未推 GitHub）",
+    ["King 截圖問股價是卡多少，助理回卡 50 元以上固定、但股價限制只是加分不擋進場所以 50 元以下還是買進，King 定版改成硬限制、50 元以下不買，並補充五十要可以自訂數字。先盤點全部進場路徑一次改，其他進出場不動。一、硬限制：選了股價限制卡，訊號日收盤價不在「股價多少以上／股價多少以下」範圍內直接不買、不進候選、不佔持股名額、不計加分分數；只填最低就最低以下不買（填 50 就是 50 以下不買、等於 50 買），只填最高就最高以上不買，兩欄都填看範圍內，沒選這張卡不限制。數字可自訂任何值、50 只是目前填的值不可寫死，填了固定 AI 不可改，兩欄空白交 AI 時 AI 選的價格帶也是硬限制。二、全部路徑同一判定：報告回測逐檔真跑、AI 研究條件組合、AI 優化單利／複利、參數測試順序、試跑、實際策略訊號、背景 Worker 與主執行緒都走同一引擎核心；尋優快路徑遮罩把股價遮罩直接 AND 進通過位元，與逐檔真跑同一組候選、同一分數、同一排序；簽章加硬限制記號與自訂數字，舊加分口徑已試結果不沿用、AI 不同價格帶不共用快取。三、熱門股三卡維持加分不擋：成交金額／量比放大／漲幅排行符合加 1 分排序在前，沒符合照買；加分總數不再算股價限制。四、文字同步：字卡說明與徽章改硬限制條件、AI 研究參數面板前綴、白話規則、條件分組、回測定義、進場理由寫股價限制硬限制符合（收盤價與限制範圍、範圍外不買），沒買原因可查股價不符合硬限制擋下幾次與最近例子，本機解析、程式範本與 Gemini 說明同步。五、合成實跑驗證：最低自訂 50 時 49.9 不買、50 買，最低改自訂 60 時 50 也被擋（證明沒寫死），只填最高、範圍內外、沒選卡不限制、等於最低買；慢路徑與快路徑便宜股都不買、沒買原因計數兩路徑都有；AI 候選固定 100 不買 100 以下，兩欄空白交 AI 每一組候選真跑買進價都在它選的範圍內。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-20。先給 King 看、未推 GitHub，King 本機真資料尚未驗證；舊報告與舊尋優要重跑才是硬限制結果，沒選股價限制卡的策略結果不變。"]],
     ["2026.12.28-19","參數測試順序＋移動停利／保本停損接好：兩大進場當主軸，12 版一次只改一組依序真跑比較（King 2026-12-28 回「都做」：排參數測試順序＋先加移動停利和保本停損，先給 King 看、未推 GitHub）",
     ["King 問兩大進場當主軸、年化幾乎只有十幾%，有什麼辦法減少停損、增加獲利，要調整哪些參數或條件；助理排了測試順序並問先排順序還是先加移動停利和保本停損，King 回都做。先盤點既有卡：移動停利 exTrailing 與保本移動 exBreakeven 本來就有、風報比已併入固定停損停利，不重複新增，改把既有卡接好口徑；其他進出場不動。一、移動停利：買進後最高價漲到啟動%後啟動，之後從買進後最高價回檔回檔%出場（觸發價＝前一交易日為止盤中最高價×(1-回檔%)，不用同一根K高低點猜先後；以前是收盤高點回跌、收盤才出場），盤中跌到觸發價以觸發價出場、跳空開盤跌破以開盤價出場，逐筆存觸發價與理由（寫啟動%、最高價、回檔%）；啟動%與回檔%空白交AI、填數字固定，全部停損停利同時執行任一先觸發。分批停利剩餘部位照舊收盤高點口徑不動。二、保本停損（原保本移動改名）：收盤漲到啟動%後停損移到含成本保本價（買進價×(1+買進成本)÷(1-賣出成本)，以前只移買進價、賣出還賠成本），盤中跌到保本價以保本價出場、跳空開盤跌破以開盤價出場，逐筆存觸發價與理由；啟動%空白交AI、填數字固定。AI優化／AI研究參數軸檔位、Gemini說明、白話規則、回測定義（寫本次實際數字）、程式範本同步。三、影線絕對下限新增：下影線至少股價%（主要進場兩模式各一欄 main1/main2ShadowMinPct、關鍵K／確認K長下影線共用 shadowMinPct，同一判定函式），預設 0＝不設下限照舊，空白交AI、填數字固定；設定區影線列、白話、Gemini、回測定義同步。四、AI研究條件組合優化面板新增「參數測試順序」：一鍵依序跑 12 版（原版基準、大回檔15%、大回檔20%＋小回檔5%、影線下限股價1%、方法四確認K進場、關鍵K停損下5%、固定停損10%、固定停損12%、移動停利啟動15%回檔10%、保本停損啟動10%、跌破20日EMA確認K出場、持股上限減少集中前段排名），每版只改一組、照目前條件格與參數真跑複利，不覆蓋策略與報告、不可自動套用，King 選了才按該版套用；每版結果列年化、與原版差異、最大回撤、勝率、平均賺、平均賠、停損次數、已平倉交易筆數（平均賺賠與停損次數與勝率同一份賣出明細對帳），可停止、進度顯示、切分頁背景照跑（手機鎖屏系統可能暫停明說），全部驗證期無訓練期、結果標探索性，結果留著重新整理還在。五、合成實跑驗證：移動停利啟動前不觸發、啟動後盤中回檔以觸發價出場（收盤收回也出場）、跳空以開盤價出場；保本啟動後跌回含成本保本價出場淨損益約0、跳空以開盤價出場；影線下限判定；參數測試 12 版只改一組逐版真跑、結果表數字與明細對帳。版次徽章桌機／手機、APP_VERSION與更新紀錄同步2026.12.28-19。先給King看、未推GitHub，King本機真資料尚未驗證；選了移動停利／保本停損的舊報告與舊尋優要重跑才是新口徑，沒選的結果不變。"]],
     ["2026.12.28-18","選股加熱門股條件三種都加＋股價限制：成交金額熱門股、量比放大熱門股、漲幅排行熱門股、股價多少以上／多少以下（King 2026-12-28 指定三個都加、再追加股價限制，先給 King 看、未推 GitHub）",
