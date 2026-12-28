@@ -2330,9 +2330,9 @@ tr.applied-row td{background:#e9f7ef}
 .fixed-signal{border-top:1px solid var(--line);padding:16px 0 4px;margin:18px 0 0}
 .opt-live-chart{margin-top:14px;border:1px solid var(--line-soft);border-radius:14px;background:#fff;padding:12px 14px 10px;container-type:inline-size}
 .live-chart-wrap{position:relative}
-.live-chart-tip{position:absolute;pointer-events:none;background:rgba(18,20,18,.93);color:#fff;border-radius:10px;padding:8px 11px;font-size:12.5px;line-height:1.65;z-index:6;max-width:82%;box-shadow:0 6px 18px rgba(0,0,0,.28);white-space:nowrap}
+.live-chart-tip{position:absolute;pointer-events:none;background:rgba(18,20,18,.93);color:#fff;border-radius:10px;padding:8px 11px;font-size:12.5px;line-height:1.65;z-index:6;max-width:92%;box-shadow:0 6px 18px rgba(0,0,0,.28);white-space:normal;overflow-wrap:anywhere}
 .live-chart-tip .tip-head{font-weight:800;font-size:13.5px}
-.live-chart-tip .tip-row{display:flex;align-items:center;gap:6px}
+.live-chart-tip .tip-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .live-chart-tip .tip-dot{width:14px;height:6px;flex:none;display:block}
 .live-chart-tip .tip-val{margin-left:auto;padding-left:14px;font-weight:800;font-variant-numeric:tabular-nums}
 /* 查詢框點按停留（King 2026-12-24 版次 -17）：點按後固定，
@@ -3113,7 +3113,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-16（AI 優化已試 1 組就說試完修好：候選系統掃描真跑、固定值先還原、參數全固定明說清空哪欄。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-16">2026.12.28-16</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-17（跳升月份對帳：已實現照實際賣出日入帳、查詢框寫日期倍數資產與該月平倉加總。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-17">2026.12.28-17</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3147,7 +3147,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-16（AI 優化已試 1 組就說試完修好：候選系統掃描真跑、固定值先還原、參數全固定明說清空哪欄。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-16">2026.12.28-16</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-17（跳升月份對帳：已實現照實際賣出日入帳、查詢框寫日期倍數資產與該月平倉加總。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-17">2026.12.28-17</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -6553,7 +6553,7 @@ function realizedEventsOf(st){
     meta.tradesTotal!=null&&meta.tradesStored<meta.tradesTotal);
   var key=[(st.trades||[]).length,st.updatedAt||0,
     aggOk?agg.tradesTotal:-1,truncated?1:0,
-    (st.holdings||[]).length].join("|");
+    (st.holdings||[]).length,"selldate17"].join("|");
   if(_realizedCache){
     var hit=_realizedCache.get(st);
     if(hit&&hit.key===key) return hit.val;
@@ -6563,21 +6563,40 @@ function realizedEventsOf(st){
      monthlyAgg 就照它算，與下方已平倉總收益同一份加總；
      以前大卡用交易紀錄重新配對、總收益用 monthlyAgg，
      兩處算法不同就對不起來。 */
-  if(aggOk){
+  /* 跳升月份對帳（版次 2026.12.28-17，King 截圖條件
+     組合複利圖藍 +16.3% 橘 +15.9%、2026 年前後年化
+     約 +8% 一步跳到約 +16%）：明細完整時已實現事件
+     照逐筆實際賣出日入帳，不再先拿每月彙總假設成
+     當月 28 日入帳；每月彙總只當對帳總額（逐筆賣出
+     損益加總＝每月彙總加總，熱力圖同源）。明細被切
+     掉的舊紀錄才退回每月彙總，標 monthOnly，曲線在
+     該月最後一個交易日才入帳（見 withRealizedRows／
+     heroSeries），不假裝知道逐筆賣出日、不用 28 日、
+     不在月初整月先入帳。期間判定照月份比的舊修法
+     （2026.12.27-01）保留在 realizedMetricsOf。 */
+  var sellTrades=(st.trades||[]).filter(function(t){
+    return t&&t.side==="sell"&&t.date; });
+  var sellsComplete=!truncated&&sellTrades.length>0&&
+    sellTrades.every(function(t){
+      return t.pnl!=null&&isFinite(t.pnl); })&&
+    (!aggOk||agg.closedCount==null||
+     sellTrades.length===agg.closedCount);
+  if(aggOk&&sellsComplete){
+    var evT=sellTrades.slice().sort(function(a,b){
+      return a.date<b.date?-1:(a.date>b.date?1:0);
+    }).map(function(t){
+      return {date:t.date,month:String(t.date).slice(0,7),
+        gain:t.pnl,count:1,missing:0}; });
+    val={events:evT,capital:amountBasis(st).capital,
+      source:"trades"};
+  }else if(aggOk){
     var ev=[];
     Object.keys(agg.closedByKey).sort().forEach(function(k){
       var a=agg.closedByKey[k]||{};
-      /* 每月彙總只有月份、沒有逐筆賣出日：帶月份鍵，
-         期間判定照月份比（版次 2026.12.27-01，King
-         截圖直接複利卡 +21.9%、套用報告 +21.7% 根源）。
-         以前把每月事件假設成當月 28 日再照日期篩，
-         資料只到 12 月 23 日時，12 月已平倉損益整月
-         被當成期間外漏掉，報告年化比尋優卡低；尋優
-         照全部賣出損益加總、熱力圖也含 12 月，只有
-         報告大卡漏。照月份比：事件月份在期間月份
-         範圍內就計入，最後一個月不漏、第一個月不
-         誤列前期。 */
-      ev.push({date:k+"-28",month:k,gain:a.gain||0,
+      var y=+k.slice(0,4),mo=+k.slice(5,7);
+      var lastDay=new Date(y,mo,0).getDate();
+      ev.push({date:k+"-"+String(lastDay).padStart(2,"0"),
+        month:k,monthOnly:true,gain:a.gain||0,
         count:a.count||0,missing:a.missing||0});
     });
     val={events:ev,capital:amountBasis(st).capital,source:"agg"};
@@ -6609,8 +6628,8 @@ function realizedMetricsOf(st,m){
     /* 每月彙總事件照月份判定（見 realizedEventsOf）：
        月份早於期間起月才算前期、晚於期間訖月才排除；
        逐筆交易事件照實際賣出日判定，口徑不變。 */
-    var before=e.month?e.month<startMonth:e.date<m.startDate;
-    var after=e.month?e.month>endMonth:e.date>m.endDate;
+    var before=e.monthOnly?e.month<startMonth:e.date<m.startDate;
+    var after=e.monthOnly?e.month>endMonth:e.date>m.endDate;
     if(before){ if(e.gain!=null) prior+=e.gain; }
     else if(!after){
       if(e.gain!=null) gain+=e.gain;
@@ -6673,18 +6692,29 @@ function withRealizedRows(st,rows){
      !(base.capital>0)) return rows;
   var startDate=rows[0].date,startMonth=startDate.slice(0,7);
   var ev=base.events.slice().sort(function(a,b){
-    return String(a.month||a.date)<String(b.month||b.date)?-1:1; });
+    return String(a.date)<String(b.date)?-1:
+      (String(a.date)>String(b.date)?1:0); });
   var prior=0;
   ev.forEach(function(e){
-    var before=e.month?e.month<startMonth:e.date<startDate;
+    var before=e.monthOnly?e.month<startMonth:e.date<startDate;
     if(before&&e.gain!=null) prior+=e.gain; });
   var idx=0,cum=base.capital+prior;
-  return rows.map(function(r){
+  /* 每月彙總舊紀錄（monthOnly）整月金額在該月最後
+     一個交易日才入帳（版次 2026.12.28-17）：以前
+     e.month<=rm 在月初第一列就整月入帳，跳升日期
+     比實際賣出早了快一個月、金額又整月擠一步，
+     King 無從拿該月明細對帳。逐筆事件照實際賣出日。 */
+  var lastIdxByMonth={};
+  rows.forEach(function(r,i){ lastIdxByMonth[r.date.slice(0,7)]=i; });
+  return rows.map(function(r,rowIdx){
     var rm=r.date.slice(0,7);
     while(idx<ev.length){
       var e=ev[idx];
-      var before=e.month?e.month<startMonth:e.date<startDate;
-      var due=e.month?e.month<=rm:e.date<=r.date;
+      var before=e.monthOnly?e.month<startMonth:e.date<startDate;
+      var due=e.monthOnly
+        ?(e.month<rm||(e.month===rm&&
+           rowIdx===lastIdxByMonth[rm]))
+        :e.date<=r.date;
       if(before){ idx++; continue; }
       if(!due) break;
       if(e.gain!=null) cum+=e.gain;
@@ -7946,26 +7976,42 @@ function heroSeries(st,m){
      曲線末端＝上方已實現損益累計 %。 */
   var rBase=realizedEventsOf(st), rDenom=null, rEvents=[];
   if(rBase){
-    var prior=0;
+    var prior=0, startMonth=String(m.startDate).slice(0,7);
     rBase.events.forEach(function(e){
-      if(e.date<m.startDate){ if(e.gain!=null) prior+=e.gain; }
+      /* 逐筆照實際賣出日、每月彙總舊紀錄照月份判前期
+         （版次 2026.12.28-17，同 withRealizedRows） */
+      var before=e.monthOnly?e.month<startMonth
+        :e.date<m.startDate;
+      if(before){ if(e.gain!=null) prior+=e.gain; }
       else rEvents.push(e);
     });
     rDenom=rBase.capital+prior;
     rEvents.sort(function(a,b){ return a.date<b.date?-1:1; });
   }
-  var cum=[], bench=[], rGain=0, rIdx=0;
+  var cum=[], bench=[], asset=[], mult=[], rGain=0, rIdx=0;
+  var lastIdxByMonthH={};
+  rows.forEach(function(r,i){
+    lastIdxByMonthH[r.date.slice(0,7)]=i; });
   for(var k=0;k<rows.length;k++){
-    var r=rows[k];
-    while(rIdx<rEvents.length&&rEvents[rIdx].date<=r.date){
-      if(rEvents[rIdx].gain!=null) rGain+=rEvents[rIdx].gain;
+    var r=rows[k], rm=r.date.slice(0,7);
+    while(rIdx<rEvents.length){
+      var e=rEvents[rIdx];
+      var due=e.monthOnly
+        ?(e.month<rm||(e.month===rm&&
+           k===lastIdxByMonthH[rm]))
+        :e.date<=r.date;
+      if(!due) break;
+      if(e.gain!=null) rGain+=e.gain;
       rIdx++;
     }
     cum.push(rDenom>0? rGain/rDenom : null);
+    asset.push(rDenom>0? rDenom+rGain : null);
+    mult.push(rDenom>0? (rDenom+rGain)/rDenom : null);
     bench.push(benchOk&&r.bench!=null&&r.bench>0
       ? r.bench/bFirst.bench-1 : null);
   }
-  return { cum:cum, bench:bench, benchOk:benchOk };
+  return { cum:cum, bench:bench, benchOk:benchOk,
+    asset:asset, mult:mult, denom:rDenom };
 }
 function heroChart(st,m,seg,ser){
   /* 編排照 FinLab：上圖紅實線策略累計＋淺粉填色、灰虛線 0050、
@@ -8212,6 +8258,11 @@ function heroHTML(st,m){
     readout='<div class="readout num'+(ui.hoverPinned?" pinned":"")+'"><b>'+fmtFullDate(r.date)+
       (r.live?(r.liveProvisional?"（盤中暫定）":"（即時估值）"):"")+
       "</b>　已實現累計 "+fmtPct(ser.cum[ui.hoverIdx])+
+      (ser.mult&&ser.mult[ui.hoverIdx]!=null
+        ?"　累計 "+ser.mult[ui.hoverIdx].toFixed(2)+" 倍":"")+
+      (ser.asset&&ser.asset[ui.hoverIdx]!=null
+        ?"　已實現資產 "+fmtNum(Math.round(
+           ser.asset[ui.hoverIdx]))+" 元":"")+
       "　0050 "+(ser.bench[ui.hoverIdx]!=null
         ?fmtPct(ser.bench[ui.hoverIdx]):"無法計算")+
       "　策略回跌 "+fmtPct(m.ddSeries[ui.hoverIdx])+
@@ -18044,7 +18095,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.28-16";
+var APP_VERSION="2026.12.28-17";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -28629,18 +28680,37 @@ function autoOptCandidates(category,best,goal,attempt){
    逐回合重畫不撐爆記憶體；只作畫圖，指標仍由完整淨值算 */
 function slimEquityRows(rows){
   if(!rows||rows.length<2) return null;
+  /* 降採樣保留每月最後一個交易日（版次
+     2026.12.28-17，跳升月份對帳）：以前每約 9 個
+     交易日抽一點、日期任意，曲線一步跳升跨了兩個
+     月份各一部分，跳升金額不等於任何一個月平倉
+     加總，King 拿熱力圖該月金額永遠對不起來。
+     現在每月最後交易日必留並標 me，查詢框該月
+     平倉加總＝本月末已實現資產－上月末已實現資產，
+     與熱力圖該月格、該月平倉明細加總同一數字。
+     已是降採樣列（帶 me）重抽時只認原 me，不把
+     抽樣到的最後一點誤標月末。 */
+  var hasMe=rows.some(function(r){ return r&&r.me; });
+  function isMe(i){
+    if(hasMe) return !!rows[i].me;
+    return i===rows.length-1||
+      String(rows[i+1].date).slice(0,7)!==
+        String(rows[i].date).slice(0,7);
+  }
   var step=Math.max(1,Math.ceil(rows.length/360)),out=[];
-  for(var i=0;i<rows.length;i+=step)
+  var seen={};
+  function pushRow(i){
+    if(seen[i]) return; seen[i]=true;
     out.push({date:rows[i].date,value:rows[i].value,
       realized:(rows[i].realized!=null&&
         isFinite(rows[i].realized))?rows[i].realized:null,
-      bench:rows[i].bench});
-  var last=rows[rows.length-1];
-  if(out[out.length-1].date!==last.date)
-    out.push({date:last.date,value:last.value,
-      realized:(last.realized!=null&&
-        isFinite(last.realized))?last.realized:null,
-      bench:last.bench});
+      bench:rows[i].bench,me:isMe(i)?1:undefined});
+  }
+  for(var i=0;i<rows.length;i+=step) pushRow(i);
+  for(var j=0;j<rows.length;j++) if(isMe(j)) pushRow(j);
+  pushRow(rows.length-1);
+  out.sort(function(a,b){
+    return a.date<b.date?-1:(a.date>b.date?1:0); });
   return out;
 }
 /* 回測中複利紫線已算年化（King 2026-12-26 版次 -19：
@@ -35057,6 +35127,124 @@ function optLineLegendReconSyntheticTest(){
 }
 window.__wproOptLineLegendReconTest=
   optLineLegendReconSyntheticTest;
+
+/* 跳升月份對帳合成測試（版次 2026.12.28-17，King
+   截圖條件組合複利圖藍 +16.3% 橘 +15.9%、2026 年
+   前後約 +8% 一步跳約 +16%）：合成 2026/6 兩筆
+   平倉合計 +3,490,000 元，驗證曲線 6 月末已實現
+   資產－5 月末已實現資產＝6 月平倉明細加總＝每月
+   彙總（熱力圖）6 月金額；入帳照實際賣出日（6/5、
+   6/12），不在 6/1 月初整月先入帳、不假設 28 日；
+   明細被切的舊紀錄每月彙總在該月最後交易日入帳；
+   降採樣保留每月最後交易日；查詢框點位帶日期、
+   累計倍數、已實現資產與該月平倉加總；第一點
+   分母＝第一列已實現資產，首點倍數＝1。 */
+function realizedJumpReconSyntheticTest(){
+  var checks={};
+  var trades=[
+    {date:"2026-05-20",side:"sell",symbol:"1111",pnl:100000},
+    {date:"2026-06-05",side:"sell",symbol:"2222",pnl:1200000},
+    {date:"2026-06-12",side:"sell",symbol:"3333",pnl:2290000}];
+  var agg={v:2,capital:1000000,tradesTotal:trades.length,
+    closedCount:3,closedByKey:{
+      "2026-05":{gain:100000,count:1,missing:0},
+      "2026-06":{gain:3490000,count:2,missing:0}}};
+  var dates=["2026-05-01","2026-05-20","2026-05-29",
+    "2026-06-01","2026-06-04","2026-06-05","2026-06-11",
+    "2026-06-12","2026-06-30","2026-07-01","2026-07-31"];
+  var rows=dates.map(function(d){
+    return {date:d,value:1000000,bench:100}; });
+  var st={id:"jump-recon-test",params:{capital:1000000},
+    trades:trades,holdings:[],equity:rows,
+    backtestMeta:{capital:1000000,monthlyAgg:agg,
+      tradesTotal:trades.length,
+      tradesStored:trades.length}};
+  var ev=realizedEventsOf(st);
+  checks.eventsActualSellDates=!!ev&&ev.source==="trades"&&
+    ev.events.map(function(e){ return e.date; }).join(",")===
+      "2026-05-20,2026-06-05,2026-06-12";
+  var wr=withRealizedRows(st,rows);
+  function assetAt(d){
+    var r=wr.filter(function(x){ return x.date===d; })[0];
+    return r?r.realized:null; }
+  checks.notCreditedMonthStart=
+    assetAt("2026-06-01")===1100000&&
+    assetAt("2026-06-04")===1100000;
+  checks.creditedOnSellDates=
+    assetAt("2026-06-05")===2300000&&
+    assetAt("2026-06-11")===2300000&&
+    assetAt("2026-06-12")===4590000&&
+    assetAt("2026-06-30")===4590000;
+  var juneSells=trades.filter(function(t){
+    return t.date.slice(0,7)==="2026-06";
+  }).reduce(function(a,t){ return a+t.pnl; },0);
+  checks.jumpEqJuneSellsEqHeatmap=
+    assetAt("2026-06-30")-assetAt("2026-05-29")===juneSells&&
+    juneSells===agg.closedByKey["2026-06"].gain&&
+    juneSells===3490000;
+  /* 明細被切的舊紀錄：每月彙總在該月最後交易日入帳 */
+  var stOld={id:"jump-recon-old",params:{capital:1000000},
+    trades:[],holdings:[],equity:rows,
+    backtestMeta:{capital:1000000,monthlyAgg:agg,
+      tradesTotal:trades.length,tradesStored:0}};
+  var wrOld=withRealizedRows(stOld,rows);
+  function assetOldAt(d){
+    var r=wrOld.filter(function(x){ return x.date===d; })[0];
+    return r?r.realized:null; }
+  checks.monthOnlyAtMonthEnd=
+    assetOldAt("2026-06-01")===1100000&&
+    assetOldAt("2026-06-12")===1100000&&
+    assetOldAt("2026-06-30")===4590000;
+  /* 降採樣保留每月最後交易日並標 me */
+  var many=[];
+  for(var mo=1;mo<=6;mo++)
+    for(var dy=1;dy<=28;dy++)
+      many.push({date:"2026-"+String(mo).padStart(2,"0")+"-"+
+        String(dy).padStart(2,"0"),value:1000000,
+        realized:1000000,bench:100});
+  var slim=slimEquityRows(many);
+  checks.slimKeepsMonthEnds=[1,2,3,4,5,6].every(function(mo){
+    var d="2026-"+String(mo).padStart(2,"0")+"-28";
+    var r=slim.filter(function(x){ return x.date===d; })[0];
+    return !!r&&!!r.me; });
+  /* 查詢框點位：日期、倍數、資產、該月平倉加總 */
+  var slimWr=slimEquityRows(wr);
+  var html=liveEquityChartHTML("合成跳升圖","",
+    [{rows:slimWr,bench:true,color:"#9aa39a",dash:true,
+      kind:"bench",label:"灰虛線：0050（同期）",cagr:0},
+     {rows:slimWr,color:"#2f7bff",dash:false,kind:"best",
+      label:"深藍線：目前最佳・複利",cagr:0.163}],
+    slimWr,"（驗證期）2026/5/1 至 2026/7/31",
+    false,null,null,{},"comp");
+  var probe=liveChartProbes["lc"+liveChartProbeSeq];
+  var blue=probe?probe.lines.filter(function(l){
+    return l.label.indexOf("深藍線")>=0; })[0]:null;
+  var junPt=blue?blue.pts.filter(function(pt){
+    return pt[2]==="2026-06-30"; })[0]:null;
+  checks.probeAssetMultMonthGain=!!junPt&&
+    junPt[3]===4590000&&Math.abs(junPt[4]-4.59)<1e-9&&
+    junPt[5]===3490000&&junPt[6]==="2026-06"&&
+    html.indexOf("深藍線")>=0;
+  checks.firstPointDenom=!!blue&&
+    Math.abs(blue.pts[0][4]-1)<1e-9&&
+    blue.pts[0][3]===1000000;
+  /* 報告圖同口徑：資產與倍數照實際賣出日 */
+  var ser=heroSeries(st,{rows:rows,startDate:"2026-05-01",
+    endDate:"2026-07-31",sameDay:false,benchCagr:0});
+  var iJun1=dates.indexOf("2026-06-01"),
+      iJun30=dates.indexOf("2026-06-30");
+  checks.heroAssetMult=ser.asset[iJun1]===1100000&&
+    ser.asset[iJun30]===4590000&&
+    Math.abs(ser.mult[iJun30]-4.59)<1e-9;
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]===true; });
+  return {ok:ok,checks:checks,
+    juneJump:assetAt("2026-06-30")-assetAt("2026-05-29"),
+    juneSells:juneSells,
+    heatmapJune:agg.closedByKey["2026-06"].gain};
+}
+window.__wproRealizedJumpReconTest=
+  realizedJumpReconSyntheticTest;
 
 /* 合成測試（King 2026-12-24 版次 -31）：重現截圖——
    精誠 6214／創泓 7714／中磊 5388／合勤控 3704 都在
@@ -42957,6 +43145,10 @@ function liveChartProbeRows(data,t){
     }
     return {label:l.label,color:l.color,dash:!!l.dash,
       date:pick[2],value:pick[1],time:pick[0],
+      asset:pick[3]!=null?pick[3]:null,
+      mult:pick[4]!=null?pick[4]:null,
+      monthGain:pick[5]!=null?pick[5]:null,
+      month:pick[6]||null,
       year:pick[2]?+String(pick[2]).slice(0,4):null};
   });
 }
@@ -43012,12 +43204,29 @@ function liveChartProbeShow(hit,e){
     :"")+
     '<div class="tip-head">'+esc(head)+'</div>'+
     rows.map(function(r){
+      /* 查詢框對帳（版次 2026.12.28-17）：每條線寫
+         該點日期、年化、累計倍數、已實現資產金額；
+         月末點再寫該月平倉加總（本月末資產－上月末
+         資產），可直接和熱力圖該月格、該月平倉明細
+         加總對帳。0050 只寫倍數，不寫已實現資產。 */
+      var extra="";
+      if(!data.freshOnly){
+        if(r.date) extra+="・"+esc(String(r.date).replace(/-/g,"/"));
+        if(r.mult!=null&&isFinite(r.mult))
+          extra+="・累計 "+r.mult.toFixed(2)+" 倍";
+        if(r.asset!=null&&isFinite(r.asset))
+          extra+="・已實現資產 "+
+            fmtNum(Math.round(r.asset))+" 元";
+        if(r.monthGain!=null&&isFinite(r.monthGain)&&r.month)
+          extra+="・"+esc(r.month.replace("-","/"))+
+            " 平倉加總 "+fmtSignedMoney(r.monthGain)+" 元";
+      }
       return '<div class="tip-row"><svg class="tip-dot" '+
         'viewBox="0 0 14 6" aria-hidden="true"><line x1="0" '+
         'y1="3" x2="14" y2="3" stroke="'+r.color+
         '" stroke-width="3"'+(r.dash?' stroke-dasharray="5 4"':"")+
         '/></svg><span>'+
-        esc(r.label)+'</span><span class="tip-val '+
+        esc(r.label)+esc(extra)+'</span><span class="tip-val '+
         cls(r.value)+'">'+fmtPct(r.value)+'</span></div>';
     }).join("")+
     '<div style="opacity:.75">'+(data.freshOnly
@@ -43199,16 +43408,51 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
        rowsUse[1].bench>0) rowsUse=rowsUse.slice(1);
     var useRealized=!sp.bench&&rowsUse.every(function(r){
       return realizedAssetOf(r)!=null; });
-    var first=null,pts=[];
+    /* 第一點分母（版次 2026.12.28-17）：分母＝第一列
+       已實現資產（起始本金＋期間前已平倉，與圖例
+       年化分母同一數字），或呼叫端給的 sp.denom；
+       以前拿第一個正值當分母，第一列缺值／為零時
+       默默換成後面某一點，倍數與年化整條位移、
+       終點和圖例對不起來。第一列分母算不出來就不
+       畫這條，不編造。0050 照舊第一列基準（開始日
+       兩列同日期已在上面切到當天收盤那列）。 */
+    function rowVal(r){
+      return sp.bench?r.bench
+        :(useRealized?r.realized:r.value); }
+    var denom=(sp.denom!=null&&isFinite(sp.denom)&&
+        sp.denom>0)?sp.denom:rowVal(rowsUse[0]);
+    if(!(denom>0)) return;
+    var pts=[];
     rowsUse.forEach(function(r){
-      var v=sp.bench?r.bench
-        :(useRealized?r.realized:r.value);
+      var v=rowVal(r);
       if(v!=null&&isFinite(v)&&v>0){
-        if(first==null) first=v;
-        pts.push({date:r.date,value:v/first});
+        pts.push({date:r.date,value:v/denom,mult:v/denom,
+          asset:sp.bench?null:v,me:!!r.me,
+          month:String(r.date).slice(0,7),monthGain:null});
       }
     });
     if(pts.length<2) return;
+    /* 該月平倉加總（查詢框對帳）：月末點資產－上月
+       月末點資產；降採樣已保留每月最後交易日並標
+       me（slimEquityRows），舊線沒標 me 就不顯示
+       該月加總，不拿抽樣點冒充月末。 */
+    (function(){
+      var prevMe=null;
+      pts.forEach(function(pt){
+        if(pt.me&&pt.asset!=null){
+          if(prevMe){
+            var dm=(+pt.month.slice(0,4)-
+                    +prevMe.month.slice(0,4))*12+
+                   (+pt.month.slice(5,7)-
+                    +prevMe.month.slice(5,7));
+            if(dm===1)
+              pt.monthGain=Math.round(
+                (pt.asset-prevMe.asset)*100)/100;
+          }
+          prevMe=pt;
+        }
+      });
+    })();
     var mult=pts[pts.length-1].value;
     /* 縱軸改年化報酬率（King 2026-12-23）：每點年化＝
        累計倍數^(1/經過年數)-1，四條線同公式。未滿 1 年
@@ -43236,7 +43480,7 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
     if(inPts.length<2){
       droppedSpecs.push(sp); return; }
     lines.push({pts:inPts,color:sp.color,dash:sp.dash,
-      label:sp.label,kind:sp.kind||"",mult:mult,
+      label:sp.label,kind:sp.kind||"",mult:mult,denom:denom,
       metricLabel:sp.metricLabel||"年化",
       gated:!!sp.gated,incomplete:!!sp.incomplete,
       trialNote:sp.trialNote||"",
@@ -43605,7 +43849,11 @@ function liveEquityChartHTML(title,note,specs,baseRows,periodText,running,thresh
     lines:lines.slice().reverse().map(function(l){
       return {label:l.label,color:l.color,dash:!!l.dash,
         pts:l.pts.map(function(p){
-          return [parseDate(p.date).getTime(),p.value,p.date];
+          return [parseDate(p.date).getTime(),p.value,p.date,
+            p.asset!=null?p.asset:null,
+            p.mult!=null?p.mult:null,
+            p.monthGain!=null?p.monthGain:null,
+            p.month||null];
         })};
     })};
   Object.keys(liveChartProbes).forEach(function(k){
@@ -70676,6 +70924,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+    ["2026.12.28-17","跳升那個月平倉金額對帳：已實現照實際賣出日入帳、查詢框寫日期／累計倍數／已實現資產／該月平倉加總（King 2026-12-28 截圖條件組合複利圖藍 +16.3% 橘 +15.9%、2026 年前後約 +8% 一步跳約 +16%，先給 King 看、未推 GitHub）",
+    ["King 問藍線長期在橘線下面、後面也只是和橘線一樣，怎麼 % 比橘線高，又同意查跳升那個月平倉金額對帳。先盤點全部已實現資產路徑算清共七處：引擎逐日已實現（賣出當天入帳，本來正確）、報告大卡／每月彙總、舊報告線重建、報告累計圖、尋優降採樣存線、尋優圖第一點分母與查詢框、熱力圖每月平倉（照賣出月份，本來正確）。查明對不起來的原因：明細完整時報告事件卻先拿每月彙總假設當月 28 日入帳，舊線重建又在月初第一列整月先入帳，跳升日期比實際賣出早、整月擠一步；降採樣每約 9 個交易日任意抽一點、不留月末，曲線一步跨兩個月份各一部分，跳升金額不等於任何一個月平倉加總；查詢框只寫年化，沒有日期、倍數與資產金額，無從對帳；第一點分母拿第一個正值，第一列缺值時默默換點。一次補齊，其他不動。一、明細完整照逐筆實際賣出日入帳，每月彙總只當對帳總額；明細被切的舊紀錄每月彙總在該月最後交易日入帳，不用 28 日、不在月初整月先入帳，報告大卡、報告圖、舊線重建同口徑。二、降採樣保留每月最後交易日，AI 研究條件組合、AI 優化單利／依單利跑複利／直接複利、報告套用橘線共用同一存線與畫法。三、查詢框每條線寫該點日期、年化、累計倍數、已實現資產金額，月末點再寫該月平倉加總（本月末資產－上月末資產），可直接和熱力圖該月格、該月平倉明細加總對帳；報告圖查詢同樣寫倍數與已實現資產。四、第一點分母＝第一列已實現資產（起始本金＋期間前已平倉，與圖例年化分母同一數字），算不出來不畫不編造。五、合成實跑證明：2026/6 兩筆平倉（6/5 +120 萬、6/12 +229 萬）合計 +349 萬，曲線 6/1 資產 110 萬未先入帳、6/5 變 230 萬、6/12 與 6/30 變 459 萬，6 月末減 5 月末＝+349 萬＝6 月平倉明細加總＝熱力圖 6 月金額；舊紀錄每月彙總、降採樣月末、查詢框點位、第一點倍數 1、報告圖資產倍數一起驗。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-17。先給 King 看、未推 GitHub；King 本機真資料尚未驗證，跳升確切月份與金額要在他本機點月末查詢框核對（助理連不到他電腦的明細與熱力圖），舊尋優線要重跑才有月末點與該月加總。"]],
     ["2026.12.28-16","AI 優化一樣沒有跑修好：累計已試 1 組不再判定接近試完，候選系統掃描真跑、紫線數字出來（King 2026-12-28 截圖，先給 King 看、未推 GitHub）",
     ["King 截圖版次 -15、策略動量輪動（樣本外驗證）、AI 優化直接複利原版年化 +6.6%、最大回撤 -39.6% 超過輸入上限 -34%、深紫目前高年化—、累計已試只有 1 組就寫參數新組合已接近試完、完成 0／300 回合。先盤點全部候選產生路徑算清：AI 優化單利與直接複利共用參數候選產生、依單利最佳跑複利只跑單利最佳那一組不產生候選，AI 研究單利組合／依單利組合跑複利／直接複利組合共用條件組合候選。查明：原版回撤超限只讓原版不登記最佳／不當藍線門檻、不擋候選；-14 清除後已試記憶不殘留，1 組就是新記憶格的原版基準；已試簽章逐軸驗過、改參數簽章就變。候選被自己擋光的原因共四類：固定值與參數欄不同步時先檢查後還原、整批誤判改固定因子；原版參數本身不自洽（趨勢 EMA 天數短＝中之類）每組候選都繼承被擋；交代欄硬條件寫死的參數還被當空白軸、換了被擋不換跟原版相同；貝氏＋遺傳抽樣挑不到就誤判接近試完、擋下原因沒計數。先找全部要改的地方算清、一次補齊，其他不動。一、固定值先還原再檢查：AI 優化參數候選、候選允許檢查與 AI 研究條件組合候選都先把固定因子／主要進場固定數字／鎖定換股寫回候選再檢查，拿掉固定條件照樣擋下。二、原版不自洽不全擋：原版基準照那組真跑過，候選照同口徑真跑；原版自洽時才擋不自洽新組合，Gemini 參數提案同口徑。三、交代硬條件參數不是空白軸：AI 優化本機引擎、Gemini 提案與 AI 研究條件組合都排除，其他空白參數照常尋優。四、系統掃描補位：抽樣挑不到不算試完，總組合不多逐一列舉證明、很多時逐軸再逐對系統掃描，有空白參數就真跑沒試過的組合。五、空白軸盤點與停下原因照數字寫：軸幾條、每條檔位幾檔、理論組合多少、累計已試幾組、候選被哪一關擋下逐項列出，只有系統掃描證明全部試過才寫試完。六、參數全部固定開始前明說：哪幾個參數固定、要清空哪欄才有得跑，不跑原版、不寫 300 回合又 0 回合。七、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-16。先給 King 看、未推 GitHub，King 本機 2,948 檔真資料尚未驗證。"]],
     ["2026.12.28-15","AI優化單複利都沒有跑修好：報告在就補建套用依據真跑、擋下原因寫在按鈕下方（King 2026-12-28 截圖，先給 King 看、未推 GitHub）",
