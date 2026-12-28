@@ -3113,7 +3113,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-15（AI 優化單複利沒跑修好：報告在就補建套用依據真跑、擋下原因寫在按鈕下方。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-15">2026.12.28-15</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-16（AI 優化已試 1 組就說試完修好：候選系統掃描真跑、固定值先還原、參數全固定明說清空哪欄。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-16">2026.12.28-16</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3147,7 +3147,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-15（AI 優化單複利沒跑修好：報告在就補建套用依據真跑、擋下原因寫在按鈕下方。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-15">2026.12.28-15</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-16（AI 優化已試 1 組就說試完修好：候選系統掃描真跑、固定值先還原、參數全固定明說清空哪欄。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-16">2026.12.28-16</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -18044,7 +18044,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.28-15";
+var APP_VERSION="2026.12.28-16";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -21546,6 +21546,79 @@ function condFixStatusText(c,params,allConds){
     ?"其餘空白待 AI 尋優":"空白待 AI 尋優");
   return basePrefix+fixParts.join("；");
 }
+/* AI 優化空白參數軸盤點（版次 -16）：空白軸幾條、每條
+   檔位幾檔、理論組合總數多少，畫面與停下原因照這份
+   數字寫，不再已試 1 組就猜接近試完。交代欄硬條件
+   寫死的參數不算空白軸（候選換了會被硬條件擋下）。 */
+function optParamAxesInfo(conds,params,excludeKeys){
+  excludeKeys=excludeKeys||{};
+  var axes=condBlankEntries(conds,params)
+    .filter(function(e,ix,arr){
+      if(excludeKeys[e.key]) return false;
+      if(e.key!=="pullbackMaDays") return true;
+      return !arr.some(function(x){
+        return x.key==="maCrossDays"||x.key==="maKeyDays"; });
+    })
+    .map(function(e){
+      return {condId:e.condId,condName:e.condName,key:e.key,
+        label:e.label,value:e.value,pool:optParamPoolFor(e)};
+    })
+    .filter(function(a){ return a.pool.length>1; });
+  var total=1;
+  axes.forEach(function(a){ total*=a.pool.length; });
+  return {axes:axes,totalCombos:total};
+}
+function optParamAxesText(info){
+  if(!info||!info.axes.length) return "空白參數 0 條";
+  return "空白參數 "+info.axes.length+" 條（"+
+    info.axes.map(function(a){
+      return a.condName+"・"+a.label+" 目前 "+a.value+
+        "、檔位 "+a.pool.length+" 檔（"+a.pool.join("／")+"）";
+    }).join("；")+"），理論參數組合共 "+
+    optComboCountText(info.totalCombos)+" 種";
+}
+/* 參數全部固定時明說哪幾個固定、要清空哪欄（版次
+   -16）：條件固定標記、主要進場固定數字、交代欄
+   硬條件逐項列出，不寫 300 回合又 0 回合提前結束。 */
+function fixedParamListText(conds,params,restrictions){
+  var parts=[];
+  condFixedEntries(conds).forEach(function(e){
+    parts.push(e.condName+"・"+e.label+"＝"+e.value+
+      "（清空「"+e.label+"」欄位才交 AI 尋優）"); });
+  if(twoEntryModeOf(params)){
+    var mf=(params&&params.mainFixed)||{};
+    [1,2].forEach(function(n){
+      mainParamSpecs(n).forEach(function(sp){
+        if(mf[sp.key]!=null)
+          parts.push(mainScenarioName(n)+"・"+sp.label+"＝"+
+            mf[sp.key]+"（清空「"+sp.label+
+            "」欄位才交 AI 尋優）");
+      });
+      [[n===2?"main2BreakPrev":"main1BreakPrev",
+        "進場方法二突破前K高點買進"],
+       [n===2?"main2Confirm":"main1Confirm",
+        "進場方法三／四選擇"]].forEach(function(ch){
+        if(mf[ch[0]]!=null)
+          parts.push(mainScenarioName(n)+"・"+ch[1]+
+            "已選定（改回空白交 AI 才會尋優）");
+      });
+    });
+    [["mainStopBaseMode","停損方法一選擇"],
+     ["mainStopKeyMode","停損方法二／三選擇"]]
+    .forEach(function(ch){
+      if(mf[ch[0]]!=null)
+        parts.push(ch[1]+"已選定（改回空白交 AI 才會尋優）");
+    });
+  }
+  var fx=restrictions&&restrictions.fixedParams;
+  if(fx) Object.keys(fx).forEach(function(k){
+    parts.push("交代欄硬條件 "+k+"＝"+fx[k]+
+      "（拿掉交代欄這句才交 AI 尋優）"); });
+  if(!parts.length)
+    return "已選條件沒有可調參數（條件本身無參數欄位）；"+
+      "換一組有參數的條件，或到 AI 研究用條件組合優化加其他條件";
+  return "固定參數共 "+parts.length+" 個："+parts.join("；");
+}
 function fixedBlankSummaryText(conds,params){
   if((!conds||!conds.length)&&!twoEntryModeOf(params))
     return params?rebalanceLockText(params)+"。":"";
@@ -23025,8 +23098,12 @@ function optPairCandidates(opts){
      突破均線與回檔檢查都空白時是同一條均線：只留
      突破均線天數一軸，換天數時回檔均線一起換，
      先回檔、再重新站上同一條均線進場。 */
+  /* 交代欄硬條件寫死的參數不是空白軸（版次 -16）：
+     AI 研究候選換了那個參數會被硬條件擋下整批，
+     從軸上拿掉，其他空白參數照常一起尋優。 */
   var blankAxes=condBlankEntries(original.conditions,
-    original.params);
+    original.params).filter(function(e){
+      return !(opts.excludeKeys||{})[e.key]; });
   if(blankAxes.some(function(e){
       return e.key==="maCrossDays"||e.key==="maKeyDays"; }))
     blankAxes=blankAxes.filter(function(e){
@@ -23304,10 +23381,13 @@ function optPairCandidates(opts){
       _genome:{t:"c",ids:addedIds.slice(),rebalance:freq,
         param:variant?{[variant.axis.key]:variant.value}:null},
       _source:source};
-    if(candidateFixedViolation(cand,original.conditions,
-         original.params)){ markChecked(); return false; }
+    /* 固定值先還原再檢查（版次 -16，同 AI 優化參數
+       候選）：快照參數與固定標記不同步不可把 AI 研究
+       候選整批擋下。 */
     restoreFixedOnCandidate(cand,original.conditions,
       original.params);
+    if(candidateFixedViolation(cand,original.conditions,
+         original.params)){ markChecked(); return false; }
     if(opts.allowedFn&&!opts.allowedFn(cand)){
       markChecked(); return false; }
     var sg=opts.sigFn(cand);
@@ -23778,10 +23858,17 @@ function optParamCandidates(opts){
   var count=opts.count||3;
   var rng=optSeededRandom(opts.seed||1);
   var triedSet=opts.triedSet||{};
+  /* 交代欄硬條件寫死的參數不是空白軸（版次 -16，King
+     截圖已試 1 組就說試完）：例如交代營收年增門檻／
+     量比／RSI 門檻，候選一換那個參數就被硬條件擋下，
+     只剩不換的那組又跟原版相同，整批候選被自己擋光。
+     硬條件參數從軸上拿掉，其他空白參數照常真跑。 */
+  var excludeKeys=opts.excludeKeys||{};
   var axes=condBlankEntries(original.conditions,original.params)
     /* 突破／確認K均線與回檔均線都空白＝同一條均線，
        只留進場那一軸，換天數時回檔均線一起換 */
     .filter(function(e,ix,arr){
+      if(excludeKeys[e.key]) return false;
       if(e.key!=="pullbackMaDays") return true;
       return !arr.some(function(x){
         return x.key==="maCrossDays"||x.key==="maKeyDays"; });
@@ -23794,9 +23881,21 @@ function optParamCandidates(opts){
     .filter(function(a){ return a.pool.length>1; });
   var candidates=[], skippedTried=0, attempts=0;
   var exclude={}, sources={};
+  /* 候選被哪一關擋下要數得出來（版次 -16）：以前每一關
+     都 continue 不留痕跡，候選 0 組時畫面只能猜「接近
+     試完」，已試只有 1 組也這樣寫。現在逐關計數，
+     停下時照漏斗數字明說，不假裝試完。 */
+  var rejects={noChange:0,comboInvalid:0,fixedViolation:0,
+    notAllowed:0,sigNotUsed:0,tried:0};
+  var totalCombos=1;
+  axes.forEach(function(a){ totalCombos*=a.pool.length; });
+  var axesDetail=axes.map(function(a){
+    return {condId:a.condId,condName:a.condName,key:a.key,
+      label:a.label,value:a.value,pool:a.pool.slice()}; });
   if(!axes.length)
     return {candidates:candidates,skippedTried:0,attempts:0,
-      axes:0,sources:sources,historyN:0};
+      axes:0,axesDetail:[],totalCombos:1,rejects:rejects,
+      exhaustedProven:true,sources:sources,historyN:0};
   function baseAxisValue(axis){
     return optParamAxisValue(base.conditions,base.params,axis);
   }
@@ -23843,8 +23942,68 @@ function optParamCandidates(opts){
     });
     return genes;
   }
-  while(candidates.length<count&&attempts<400){
+  /* 原版自己就不自洽時（例如趨勢短／中／長 EMA 天數
+     填成短＝中、量比下限大於上限），不可把每一組候選
+     都擋下說試完（版次 -16）：原版基準照這組真跑過，
+     候選照同口徑真跑；原版自洽時才擋不自洽的新組合。 */
+  var origComboValid=optParamComboValid(
+    cloneCondList(original.conditions),
+    Object.assign({},original.params));
+  var seenCandSig={};
+  function tryGenes(genes,source){
+    var key=genes.join(",");
+    if(exclude[key]) return false;
+    exclude[key]=true;
     attempts++;
+    var conds=cloneCondList(original.conditions);
+    var params=Object.assign({},original.params);
+    delete params.sortBy; delete params.sortSeed;
+    /* 非條件參數（持股／出場／換股）維持原本設定；
+       條件下參數整組用基因值（貝氏／遺傳挑的組合） */
+    var changes=[], genomeV={};
+    axes.forEach(function(axis,ai){
+      var v=axis.pool[genes[ai]];
+      genomeV[axis.key]=v;
+      optApplyParamAxis(conds,params,axis,v);
+      var cur=baseAxisValue(axis);
+      if(v!==cur)
+        changes.push(axis.condName+"・"+axis.label+" "+
+          cur+"→"+v);
+    });
+    if(!changes.length){ rejects.noChange++; return false; }
+    if(origComboValid&&!optParamComboValid(conds,params)){
+      rejects.comboInvalid++; return false; }
+    var cand={name:source+"・參數組合："+changes.join("；"),
+      conditions:conds,params:params,
+      mutations:changes.slice(),paramChanges:changes.slice(),
+      _genome:{t:"p",v:genomeV},_source:source};
+    /* 固定值先還原再檢查（版次 -16）：快照參數與固定
+       標記不同步時（固定寫 20、參數欄還停在舊值），
+       以前先檢查把每一組候選都擋下、還原那行永遠跑
+       不到。先把固定因子／主要進場固定數字／鎖定
+       換股寫回候選，再檢查有沒有真的違反。 */
+    restoreFixedOnCandidate(cand,original.conditions,
+      original.params);
+    if(candidateFixedViolation(cand,original.conditions,
+         original.params)){
+      rejects.fixedViolation++; return false; }
+    if(opts.allowedFn&&!opts.allowedFn(cand)){
+      rejects.notAllowed++; return false; }
+    var sg=opts.sigFn(cand);
+    if(!sg||!sg.sig||!sg.usedOk){
+      rejects.sigNotUsed++; return false; }
+    var h=optHashText(sg.sig);
+    if(seenCandSig[h]){ rejects.tried++; skippedTried++;
+      return false; }
+    if(triedSet[h]){ rejects.tried++; skippedTried++;
+      return false; }
+    seenCandSig[h]=true;
+    cand._sig=sg.sig;
+    sources[source]=(sources[source]||0)+1;
+    candidates.push(cand);
+    return true;
+  }
+  while(candidates.length<count&&attempts<400){
     var hg=optHybridGenome({
       domains:axes.map(function(a){ return a.pool.length; }),
       rng:rng,history:history,
@@ -23853,43 +24012,68 @@ function optParamCandidates(opts){
       index:(opts.offset||0)+candidates.length,
       exclude:exclude});
     if(!hg) break;
-    exclude[hg.key]=true;
-    var conds=cloneCondList(original.conditions);
-    var params=Object.assign({},original.params);
-    delete params.sortBy; delete params.sortSeed;
-    /* 非條件參數（持股／出場／換股）維持原本設定；
-       條件下參數整組用基因值（貝氏／遺傳挑的組合） */
-    var changes=[], genomeV={};
-    axes.forEach(function(axis,ai){
-      var v=axis.pool[hg.genes[ai]];
-      genomeV[axis.key]=v;
-      optApplyParamAxis(conds,params,axis,v);
-      var cur=baseAxisValue(axis);
-      if(v!==cur)
-        changes.push(axis.condName+"・"+axis.label+" "+
-          cur+"→"+v);
-    });
-    if(!changes.length) continue;
-    if(!optParamComboValid(conds,params)) continue;
-    var cand={name:hg.source+"・參數組合："+changes.join("；"),
-      conditions:conds,params:params,
-      mutations:changes.slice(),paramChanges:changes.slice(),
-      _genome:{t:"p",v:genomeV},_source:hg.source};
-    if(candidateFixedViolation(cand,original.conditions,
-         original.params)) continue;
-    restoreFixedOnCandidate(cand,original.conditions,
-      original.params);
-    if(opts.allowedFn&&!opts.allowedFn(cand)) continue;
-    var sg=opts.sigFn(cand);
-    if(!sg||!sg.sig||!sg.usedOk) continue;
-    var h=optHashText(sg.sig);
-    if(triedSet[h]){ skippedTried++; continue; }
-    cand._sig=sg.sig;
-    sources[hg.source]=(sources[hg.source]||0)+1;
-    candidates.push(cand);
+    tryGenes(hg.genes,hg.source);
+  }
+  /* 系統掃描補位（版次 -16）：貝氏＋遺傳抽樣挑不到
+     不算試完。總組合不多時逐一列舉全部基因組合，
+     真的全部試過／被擋才算證明試完；總組合很多時
+     先逐軸換一個參數、再逐對換兩個參數系統掃描，
+     有空白參數就一定先把沒試過的單軸／雙軸組合
+     真跑出來，不因抽樣或某一關誤擋就 0 回合停下。 */
+  var exhaustedProven=false;
+  if(candidates.length<count){
+    if(totalCombos<=3000){
+      var genes0=axes.map(function(){ return 0; });
+      var startAt=totalCombos>0
+        ?((opts.offset||0)%totalCombos):0;
+      for(var n=0;n<totalCombos&&
+          candidates.length<count;n++){
+        var idx=(startAt+n)%totalCombos, tmp=idx;
+        for(var ai2=axes.length-1;ai2>=0;ai2--){
+          genes0[ai2]=tmp%axes[ai2].pool.length;
+          tmp=Math.floor(tmp/axes[ai2].pool.length);
+        }
+        tryGenes(genes0.slice(),"系統掃描");
+      }
+      exhaustedProven=candidates.length<count;
+    }else{
+      var rot=axes.length?((opts.offset||0)%axes.length):0;
+      for(var s1=0;s1<axes.length&&
+          candidates.length<count;s1++){
+        var a1=axes[(rot+s1)%axes.length];
+        for(var v1=0;v1<a1.pool.length&&
+            candidates.length<count;v1++){
+          if(v1===baseGenes[(rot+s1)%axes.length]) continue;
+          var g1=baseGenes.slice();
+          g1[(rot+s1)%axes.length]=v1;
+          tryGenes(g1,"系統掃描");
+        }
+      }
+      var pairChecks=0;
+      for(var s2=0;s2<axes.length&&
+          candidates.length<count&&pairChecks<4000;s2++){
+        for(var s3=s2+1;s3<axes.length&&
+            candidates.length<count&&pairChecks<4000;s3++){
+          for(var v2=0;v2<axes[s2].pool.length&&
+              candidates.length<count&&pairChecks<4000;v2++){
+            if(v2===baseGenes[s2]) continue;
+            for(var v3=0;v3<axes[s3].pool.length&&
+                candidates.length<count&&pairChecks<4000;v3++){
+              if(v3===baseGenes[s3]) continue;
+              pairChecks++;
+              var g2=baseGenes.slice();
+              g2[s2]=v2; g2[s3]=v3;
+              tryGenes(g2,"系統掃描");
+            }
+          }
+        }
+      }
+    }
   }
   return {candidates:candidates,skippedTried:skippedTried,
-    attempts:attempts,axes:axes.length,sources:sources,
+    attempts:attempts,axes:axes.length,axesDetail:axesDetail,
+    totalCombos:totalCombos,rejects:rejects,
+    exhaustedProven:exhaustedProven,sources:sources,
     historyN:history.filter(function(e){
       return e.y!=null&&isFinite(e.y); }).length};
 }
@@ -27004,6 +27188,11 @@ function runAiOptimizationOnce(st,direction,opts){
             seed:(bucket.seed||1)+runNo*100003+phase*7919+
               donePairs*131,
             triedSet:triedSet,sigFn:sigFn,runNo:runNo,
+            excludeKeys:(function(){ var m={};
+              if(dirRestrictions&&dirRestrictions.fixedParams)
+                Object.keys(dirRestrictions.fixedParams)
+                .forEach(function(k){ m[k]=true; });
+              return m; })(),
             preferIds:dirBias.prefer,avoidIds:dirBias.avoid,
             condUsage:bucket.condUsage||{},
             history:bucket.history||[],offset:donePairs,
@@ -33653,6 +33842,199 @@ window.__wproPriceTinyGuardTest=priceTinyGuardSyntheticTest;
    輸入帶入判定——空白不限制、違反不登記單利最佳、
    符合才登記、舊最佳違反新門檻不留用、兩處輸入框
    都在、曲線圖軸字已刪。 */
+/* 合成測試（版次 -16，King 截圖 AI 優化一樣沒有跑）：
+   累計已試 1 組（原版基準）就判定接近試完、完成
+   0／300 回合。覆蓋：原版回撤超限不擋候選、固定
+   趨勢天數不自洽仍產生其他軸候選、交代硬條件軸
+   排除、固定值與參數欄不同步不全擋、參數全固定
+   明說清空哪欄、空白軸盤點數字、AI 研究候選固定
+   值不同步仍產生。 */
+function paramCandidateGenSyntheticTest(){
+  var checks={};
+  function sigFn(cand){
+    return {sig:JSON.stringify([cand.conditions,cand.params]),
+      usedOk:true};
+  }
+  var baseParams={entryMode:"twoBonus",holdingsCount:30,
+    rebalance:"monthly",rebalanceLocked:true,
+    mainFixed:{main2TrendShortDays:20,main2TrendMaDays:20,
+      main2TrendLongDays:60},
+    main2TrendShortDays:20,main2TrendMaDays:20,
+    main2TrendLongDays:60};
+  var orig={conditions:[{id:"rsiStrong"},{id:"volRatio"}],
+    params:Object.assign({},baseParams)};
+  /* 已試只有原版基準 1 組（簽章登記進 triedSet） */
+  var baseSig=sigFn(orig).sig;
+  var triedSet={}; triedSet[optHashText(baseSig)]=true;
+  var gen=optParamCandidates({base:orig,original:orig,
+    count:3,seed:7,triedSet:triedSet,history:[],offset:0,
+    sigFn:sigFn,allowedFn:function(){ return true; }});
+  checks.axesCount=gen.axes>10;
+  checks.totalCombos=gen.totalCombos>1000000;
+  checks.candidatesRun=gen.candidates.length===3;
+  checks.notExhausted=!gen.exhaustedProven;
+  checks.axesDetail=gen.axesDetail.length===gen.axes&&
+    gen.axesDetail.every(function(a){
+      return a.pool.length>1; });
+  /* 原版回撤超限只不登記最佳，候選照產（門檻判定在
+     跑完之後，產生階段不看回撤） */
+  checks.ddGateNotBlocking=
+    freshGateViolation({worstYearRet:0,maxDD:-0.396},
+      {worstYearMin:null,maxDdCap:34})!==""&&
+    gen.candidates.length===3;
+  /* 交代硬條件寫死 RSI 門檻：該軸排除、其他軸照跑
+     （原版參數已套硬條件值，同正式流程） */
+  orig.params.rsiMin=70;
+  var gen2=optParamCandidates({base:orig,original:orig,
+    count:3,seed:11,triedSet:triedSet,history:[],offset:0,
+    excludeKeys:{rsiMin:1},sigFn:sigFn,
+    allowedFn:function(cand){
+      return !fixedParamsMismatch(cand.params,{rsiMin:70}); }});
+  checks.hardAxisExcluded=gen2.axesDetail.every(function(a){
+      return a.key!=="rsiMin"; })&&
+    gen2.candidates.length===3&&
+    gen2.candidates.every(function(c){
+      return !fixedParamsMismatch(c.params,{rsiMin:70}); });
+  /* 固定值與參數欄不同步：mainFixed 寫 20／20／60，
+     參數欄停在 5／20／60，候選不可整批被擋 */
+  var orig3={conditions:[{id:"rsiStrong"}],
+    params:Object.assign({},baseParams,
+      {main2TrendShortDays:5})};
+  var gen3=optParamCandidates({base:orig3,original:orig3,
+    count:3,seed:13,triedSet:{},history:[],offset:0,
+    sigFn:sigFn,allowedFn:function(cand){
+      return optCandidateAllowed(cand,orig3,
+        {lockedCondIds:["rsiStrong"]}); }});
+  checks.fixedDesyncNotBlocked=gen3.candidates.length===3&&
+    gen3.candidates.every(function(c){
+      return c.params.main2TrendShortDays===20; });
+  /* 參數全部固定：軸 0 條、清單明說固定欄位與清空哪欄 */
+  var fixedConds=[{id:"rsiStrong",fixed:{rsiMin:70}}];
+  var fixedParams={entryMode:"twoBonus",mainFixed:{
+    main2TrendShortDays:5,main2TrendMaDays:20,
+    main2TrendLongDays:60}};
+  var info0=optParamAxesInfo(fixedConds,fixedParams,{});
+  var listText=fixedParamListText(fixedConds,fixedParams,null);
+  checks.allFixedListed=info0.axes.length>=0&&
+    /RSI/.test(listText)&&/清空/.test(listText)&&
+    /＝5（清空/.test(listText);
+  var info=optParamAxesInfo(orig.conditions,orig.params,{});
+  checks.axesInfoText=/空白參數 \d+ 條/.test(
+      optParamAxesText(info))&&
+    /理論參數組合共/.test(optParamAxesText(info))&&
+    info.totalCombos===gen.totalCombos;
+  /* AI 研究條件組合候選：固定值不同步仍產生 */
+  var genPair=optPairCandidates({base:orig3,original:orig3,
+    count:2,seed:17,triedSet:{},history:[],offset:0,
+    sigFn:sigFn,allowedFn:function(){ return true; }});
+  checks.pairCandidates=genPair.candidates.length>0;
+  /* 整趟實跑（接近 King 截圖）：兩模式＋RSI＋量比、
+     趨勢固定天數不自洽、回撤上限 -34%，直接複利與
+     單利都要真跑候選、完成回合、目前高年化出來，
+     不可已試 1 組就停。合成宇宙同兩模式跳過測試。 */
+  var dates=[], d=new Date(2015,0,5);
+  while(d<=new Date(2026,11,23)){
+    if(d.getDay()!==0&&d.getDay()!==6)
+      dates.push(d.getFullYear()*10000+(d.getMonth()+1)*100+
+        d.getDate());
+    d.setDate(d.getDate()+1);
+  }
+  function mkStock(symbol,base,growth,amp,phase){
+    var c=[],o=[],h=[],l=[],v=[];
+    dates.forEach(function(dt,i){
+      var price=base*Math.pow(1+growth,i/252)*
+        (1+amp*Math.sin(i/31+phase));
+      if(price<2) price=2;
+      c.push(price); o.push(price*0.999); h.push(price*1.012);
+      l.push(price*0.988); v.push(2000000+i*1000);
+    });
+    return {symbol:symbol,name:symbol,dates:dates.slice(),
+      c:c,o:o,h:h,l:l,v:v};
+  }
+  var stocks=[mkStock("0050",80,0.08,0.06,0),
+    mkStock("1111",50,0.18,0.13,2),
+    mkStock("2222",120,0.12,0.10,4)];
+  var bySymbol={};
+  stocks.forEach(function(x){ bySymbol[x.symbol]=x; });
+  var uni={stocks:stocks,bySymbol:bySymbol,
+    calendarStock:bySymbol["0050"],_missingKinds:[],
+    _stamp:"param-candidate-gen-test"};
+  var twoP=Object.assign(defaultParams(),
+    {entryMode:"twoBonus",
+     mainFixed:{main2TrendShortDays:20,main2TrendMaDays:20,
+       main2TrendLongDays:60},
+     main2TrendShortDays:20,main2TrendMaDays:20,
+     main2TrendLongDays:60,
+     rebalance:"daily",rebalanceLocked:true,
+     holdingsCount:5,start:"2015-01-01",end:"",
+     capital:1000000});
+  var goal2=Object.assign(defaultGoal(),{maxDdCap:34});
+  var conds2=[{id:"rsiStrong"},{id:"volRatio"}];
+  var st2={id:"param-candidate-gen-test",
+    name:"動量輪動（樣本外驗證）",
+    params:JSON.parse(JSON.stringify(twoP)),
+    research:{conditions:cloneCondList(conds2),chat:[],
+      goal:goal2},
+    appliedSnapshot:{conditions:cloneCondList(conds2),
+      params:JSON.parse(JSON.stringify(twoP))},
+    equity:[{date:20261223,value:1000000}],
+    backtestMeta:{}};
+  var prev={priceDb:ui.priceDb,
+    loadUniverse:loadUniverseForOpt,
+    session:ui.autoOptLoop.session,
+    loopNote:ui.autoOptLoop.note};
+  state.strategies.push(st2);
+  function stubDb2(){
+    ui.priceDb={count:2948,basis:"raw",first:20150105,
+      last:20261223,summaries:{}};
+    loadUniverseForOpt=function(){
+      return Promise.resolve(uni); };
+  }
+  stubDb2();
+  if(typeof optWorkerState!=="undefined")
+    optWorkerState.failed=true;
+  function cleanup2(){
+    loadUniverseForOpt=prev.loadUniverse;
+    ui.priceDb=prev.priceDb;
+    ui.autoOptLoop.session=prev.session;
+    ui.autoOptLoop.note=prev.loopNote;
+    ui.autoOptLoop.running=false;
+    var ix=state.strategies.indexOf(st2);
+    if(ix>=0) state.strategies.splice(ix,1);
+    save(); renderContent();
+  }
+  var evidence={axes:gen.axes,totalCombos:gen.totalCombos};
+  return runAutoOptLoop(st2,1,{instruction:"",
+    model:"local",branchTop:3,scoreMode:"comp"})
+  .then(function(){
+    var s1=ui.autoOptLoop.session||{};
+    checks.compLoopRuns=(s1.doneGroups||0)>=2&&
+      (s1.completedRounds||0)>=1&&
+      (s1.runHighCagr!=null||!!s1.liveTrial);
+    evidence.compDoneGroups=s1.doneGroups||0;
+    evidence.compRounds=s1.completedRounds||0;
+    evidence.compRunHigh=s1.runHighCagr;
+    evidence.compStop=String(s1.stopReason||"").slice(0,120);
+    stubDb2();
+    return runAutoOptLoop(st2,1,{instruction:"",
+      model:"local",branchTop:3});
+  }).then(function(){
+    var s2=ui.autoOptLoop.session||{};
+    checks.freshLoopRuns=(s2.doneGroups||0)>=2&&
+      (s2.completedRounds||0)>=1&&
+      (s2.runHighCagr!=null||!!s2.liveTrial);
+    evidence.freshDoneGroups=s2.doneGroups||0;
+    evidence.freshRounds=s2.completedRounds||0;
+    evidence.freshRunHigh=s2.runHighCagr;
+    cleanup2();
+    var ok=Object.keys(checks).every(function(k){
+      return checks[k]===true; });
+    return {ok:ok,checks:checks,evidence:evidence,
+      rejects:gen.rejects};
+  }).catch(function(e){ cleanup2(); throw e; });
+}
+window.__wproParamCandidateGenTest=
+  paramCandidateGenSyntheticTest;
 function worstYearDdGateSyntheticTest(){
   var checks={};
   checks.blankNoLimit=worstYearMinOf({worstYearMin:""})===null&&
@@ -39756,10 +40138,15 @@ function lockedCondViolation(candidate,restrictions){
 }
 function optCandidateAllowed(candidate,base,restrictions){
   /* 固定因子：有輸入的參數 AI 不可改變、不可拿掉該條件繞過；
-     空白參數不在此限，交給 AI 尋優。 */
+     空白參數不在此限，交給 AI 尋優。固定值先還原再檢查
+     （版次 -16）：快照參數與固定標記不同步時，先檢查
+     會把每一組候選都擋下、還原永遠跑不到，候選 0 組
+     卻寫接近試完。先把固定因子／主要進場固定數字／
+     鎖定換股寫回候選，再檢查真的違反（拿掉固定條件
+     還原不回來，照樣擋下）。 */
+  restoreFixedOnCandidate(candidate,base.conditions,base.params);
   if(candidateFixedViolation(candidate,base.conditions,base.params)) return false;
   if(lockedCondViolation(candidate,restrictions)) return false;
-  restoreFixedOnCandidate(candidate,base.conditions,base.params);
   if(!restrictions) return true;
   var baseIds={};
   base.conditions.forEach(function(c){ baseIds[c.id]=true; });
@@ -40682,6 +41069,38 @@ function runAutoOptLoop(st,rounds,opts){
         return condLabel(x.cond,origParams); }).join("、")+
       "），原因就在下方警示框");
   }
+  /* 空白參數盤點先講清（版次 -16，King 截圖已試 1 組
+     就說試完、完成 0／300 回合）：參數全部固定真的
+     無可調時，開始前就明說哪幾個固定、要清空哪欄，
+     不跑原版基準、不寫 300 回合；有空白參數就把軸數、
+     每條檔位與理論組合總數記進 session，候選系統
+     掃描真跑，停下原因照漏斗數字寫。單利與直接複利
+     同一入口一起適用；依單利最佳跑複利只跑單利最佳
+     那一組、不產生候選，不受此限。 */
+  var paramExcludeKeys={};
+  if(restrictions.fixedParams)
+    Object.keys(restrictions.fixedParams).forEach(function(k){
+      paramExcludeKeys[k]=true; });
+  session.paramExcludeKeys=paramExcludeKeys;
+  if(paramMode){
+    var axesInfo0=optParamAxesInfo(origConds,origParams,
+      paramExcludeKeys);
+    session.paramAxes=axesInfo0.axes.length;
+    session.paramAxesInfo=axesInfo0;
+    if(!axesInfo0.axes.length){
+      session.error="沒有開始：這組條件的參數全部固定、"+
+        "沒有空白參數可交 AI 尋優，所以"+modeWord+
+        "沒有候選可跑。這不是試完，也不會跑 "+
+        rounds+" 回合。"+
+        fixedParamListText(origConds,origParams,restrictions)+
+        "。清空想交給 AI 的參數欄位後再按「"+modeWord+
+        "」，就會真跑候選；想加其他條件比較，到「AI 研究」"+
+        "用條件組合優化。";
+      return autoOptBlocked(""+modeWord+
+        "沒有開始：參數全部固定、沒有空白參數可尋優，"+
+        "要清空哪欄寫在下方警示框");
+    }
+  }
   bucket.runCount=(bucket.runCount||0)+1;
   session.runNo=bucket.runCount;
   prevBest=optMemoryBestVersion(bucket,origConds,origParams,goal);
@@ -41066,6 +41485,7 @@ function runAutoOptLoop(st,rounds,opts){
             seed:(bucket.seed||1)+session.runNo*100003+
               roundNo*104729,
             triedSet:tried,history:bucket.history||[],
+            excludeKeys:session.paramExcludeKeys||{},
             seedY:session.best&&session.best.metrics
               ?session.best.metrics.cagr:null,
             offset:(roundNo-1)*branchTop,
@@ -41082,14 +41502,17 @@ function runAutoOptLoop(st,rounds,opts){
                 restrictions);
             }});
           session.paramAxes=gen.axes;
+          session.paramGen=gen;
           if(!gen.candidates.length) return null;
           return {cat:{name:"貝氏＋遺傳參數組合",multi:true},
             source:"local",candidates:gen.candidates,
             reason:"條件整組固定，貝氏＋遺傳混合引擎挑參數組合"+
-              "（本回合貝氏推測 "+
+              "（空白參數 "+gen.axes+" 條、理論組合 "+
+              optComboCountText(gen.totalCombos)+" 種；本回合貝氏推測 "+
               (gen.sources["貝氏推測"]||0)+" 組、遺傳演化 "+
               (gen.sources["遺傳演化"]||0)+" 組、隨機探索 "+
               (gen.sources["隨機探索"]||0)+
+              " 組、系統掃描 "+(gen.sources["系統掃描"]||0)+
               " 組；歷史依據 "+gen.historyN+
               " 組，貝氏依過去"+scoreWord+"好壞推測、遺傳把好組合"+
               "交叉變異）；目標"+scoreWord+"高於目前最佳 "+
@@ -41154,7 +41577,12 @@ function runAutoOptLoop(st,rounds,opts){
                  持股／出場／換股一律拉回原本設定，不讓提案
                  偷改條件組。沒給出與目前最佳不同的參數值時，
                  改由本機引擎配對新參數組合。 */
-              var axes=condBlankEntries(origConds,origParams);
+              /* 交代欄硬條件寫死的參數不是空白軸（版次
+                 -16）：Gemini 提案也不可改，改了會被硬
+                 條件擋下整回合空轉。 */
+              var axes=condBlankEntries(origConds,origParams)
+                .filter(function(e){
+                  return !(session.paramExcludeKeys||{})[e.key]; });
               var conds2=cloneCondList(origConds);
               var params2=Object.assign({},origParams);
               delete params2.sortBy; delete params2.sortSeed;
@@ -41178,7 +41606,10 @@ function runAutoOptLoop(st,rounds,opts){
                     baseVal+"→"+propVal);
               });
               if(!changes2.length||
-                 !optParamComboValid(conds2,params2)){
+                 (optParamComboValid(
+                    cloneCondList(origConds),
+                    Object.assign({},origParams))&&
+                  !optParamComboValid(conds2,params2))){
                 var fb0=localPickParam(baseVersion,roundNo);
                 if(fb0){ fb0.reason="Gemini 本回合沒有給出與目前最佳"+
                   "不同的參數組合，改由本機貝氏＋遺傳引擎挑參數組合。"+
@@ -41256,12 +41687,55 @@ function runAutoOptLoop(st,rounds,opts){
               if(!loop.stopRequested&&!session.stopReason)
                 session.stopReason=paramMode
                   ?(session.paramAxes===0
-                    ?"這組條件底下沒有可挑的參數（條件沒有參數，"+
-                     "或參數全部被你輸入固定），提前結束，保留目前最佳版；"+
-                     "把想交給 AI 尋優的參數欄位清空，或換一組有參數的條件再按。"
-                    :"條件下參數的新組合已接近試完（目前參數檔位範圍內，累計已試 "+
-                     bucket.tried.length+" 組），提前結束，保留目前最佳版；"+
-                     "改原本條件或清空更多參數欄位後再按，會有新的參數組合可試。")
+                    ?"這組條件底下沒有可挑的參數，提前結束，"+
+                     "保留目前最佳版。"+
+                     fixedParamListText(origConds,origParams,
+                       restrictions)+"。"
+                    :(function(){
+                      /* 停下原因照數字寫（版次 -16，King
+                         截圖累計已試 1 組就寫接近試完）：
+                         空白軸、理論組合、累計已試、候選
+                         被哪一關擋下逐項列出；只有系統
+                         掃描逐一列舉證明全部試過／被擋，
+                         才寫試完，沒證明不假裝試完。 */
+                      var gen=session.paramGen||{};
+                      var rj=gen.rejects||{};
+                      var funnel=[];
+                      if(rj.noChange) funnel.push(
+                        "與目前最佳相同 "+rj.noChange+" 組");
+                      if(rj.comboInvalid) funnel.push(
+                        "參數互相不自洽 "+rj.comboInvalid+" 組");
+                      if(rj.fixedViolation) funnel.push(
+                        "違反固定參數 "+rj.fixedViolation+" 組");
+                      if(rj.notAllowed) funnel.push(
+                        "違反交代硬條件 "+rj.notAllowed+" 組");
+                      if(rj.sigNotUsed) funnel.push(
+                        "條件缺資料不可跑 "+rj.sigNotUsed+" 組");
+                      if(rj.tried) funnel.push(
+                        "已試過不重跑 "+rj.tried+" 組");
+                      var head="空白參數 "+
+                        (gen.axes!=null?gen.axes:session.paramAxes)+
+                        " 條、理論參數組合 "+
+                        optComboCountText(gen.totalCombos||1)+
+                        " 種、累計已試 "+bucket.tried.length+
+                        " 組";
+                      if(gen.exhaustedProven)
+                        return "條件下參數組合已全部試完（"+
+                          head+"，系統掃描逐一列舉證明沒有"+
+                          "未試的合法組合"+
+                          (funnel.length?"；擋下："+
+                            funnel.join("、"):"")+
+                          "），提前結束，保留目前最佳版；"+
+                          "改原本條件或清空更多參數欄位後再按，"+
+                          "會有新的參數組合可試。";
+                      return "這一趟沒有產生出新的參數候選（"+
+                        head+"，還沒證明試完，不寫接近試完"+
+                        (funnel.length?"；候選擋下："+
+                          funnel.join("、"):"")+
+                        "），提前結束，保留目前最佳版；"+
+                        "再按一次會從系統掃描接著挑沒試過的"+
+                        "參數組合。";
+                    })())
                   :"已無可研究方向（目前條件、固定因子、交代限制與失敗換方向規則下，能調整的方向都試過或換掉了），提前結束，保留目前最佳版。";
               roundNo=rounds;
               return null;
@@ -70202,6 +70676,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+    ["2026.12.28-16","AI 優化一樣沒有跑修好：累計已試 1 組不再判定接近試完，候選系統掃描真跑、紫線數字出來（King 2026-12-28 截圖，先給 King 看、未推 GitHub）",
+    ["King 截圖版次 -15、策略動量輪動（樣本外驗證）、AI 優化直接複利原版年化 +6.6%、最大回撤 -39.6% 超過輸入上限 -34%、深紫目前高年化—、累計已試只有 1 組就寫參數新組合已接近試完、完成 0／300 回合。先盤點全部候選產生路徑算清：AI 優化單利與直接複利共用參數候選產生、依單利最佳跑複利只跑單利最佳那一組不產生候選，AI 研究單利組合／依單利組合跑複利／直接複利組合共用條件組合候選。查明：原版回撤超限只讓原版不登記最佳／不當藍線門檻、不擋候選；-14 清除後已試記憶不殘留，1 組就是新記憶格的原版基準；已試簽章逐軸驗過、改參數簽章就變。候選被自己擋光的原因共四類：固定值與參數欄不同步時先檢查後還原、整批誤判改固定因子；原版參數本身不自洽（趨勢 EMA 天數短＝中之類）每組候選都繼承被擋；交代欄硬條件寫死的參數還被當空白軸、換了被擋不換跟原版相同；貝氏＋遺傳抽樣挑不到就誤判接近試完、擋下原因沒計數。先找全部要改的地方算清、一次補齊，其他不動。一、固定值先還原再檢查：AI 優化參數候選、候選允許檢查與 AI 研究條件組合候選都先把固定因子／主要進場固定數字／鎖定換股寫回候選再檢查，拿掉固定條件照樣擋下。二、原版不自洽不全擋：原版基準照那組真跑過，候選照同口徑真跑；原版自洽時才擋不自洽新組合，Gemini 參數提案同口徑。三、交代硬條件參數不是空白軸：AI 優化本機引擎、Gemini 提案與 AI 研究條件組合都排除，其他空白參數照常尋優。四、系統掃描補位：抽樣挑不到不算試完，總組合不多逐一列舉證明、很多時逐軸再逐對系統掃描，有空白參數就真跑沒試過的組合。五、空白軸盤點與停下原因照數字寫：軸幾條、每條檔位幾檔、理論組合多少、累計已試幾組、候選被哪一關擋下逐項列出，只有系統掃描證明全部試過才寫試完。六、參數全部固定開始前明說：哪幾個參數固定、要清空哪欄才有得跑，不跑原版、不寫 300 回合又 0 回合。七、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-16。先給 King 看、未推 GitHub，King 本機 2,948 檔真資料尚未驗證。"]],
     ["2026.12.28-15","AI優化單複利都沒有跑修好：報告在就補建套用依據真跑、擋下原因寫在按鈕下方（King 2026-12-28 截圖，先給 King 看、未推 GitHub）",
     ["King 截圖版次 -14、策略動量輪動（樣本外驗證）、AI 優化複利圖原版年化 +6.6%、深紫目前高年化—、無進行中進度，說 AI 優化單複利都沒有跑。先盤點全部啟動路徑算清共六條：AI 優化單利優化／依單利最佳跑複利／直接複利，AI 研究單利組合／依單利組合跑複利／直接複利組合（共用背景入口）。查明根源：-14 清除舊結果把報告套用快照整份刪掉，報告重跑回來後快照沒有補建，AI 優化單利與直接複利一按就被擋下說報告還沒有套用的條件組，依單利跑複利也因單利最佳被清掉擋下；擋下原因又寫在整段圖下方，按了像沒反應。AI 研究三顆不靠套用快照、照條件格跑，不受影響。先找全部要改的地方算清、一次補齊，共五處，其他進出場重寫內容不動。一、報告依據補建：報告在（淨值與回測紀錄都在）但套用快照被清掉時，照目前已選條件與參數補建快照當優化依據，單利與直接複利真跑候選；只選兩種主要進場模式也算已選、照跑。報告還沒重跑照舊擋下明說先套用出報告，不拿條件格冒充。二、舊條件代號整理：快照裡已刪卡／已併入主要進場的舊代號換成現在的卡，不整組擋下。三、清除保留依據：之後清除舊結果時套用快照只刪舊指標、保留條件與參數，報告重跑後依據還在。四、擋下原因看得到：AI 優化擋下／沒跑成／完成說明改寫在按鈕下方、圖上方並自動捲到那裡，單利、依單利跑複利、直接複利都一樣，不再寫在圖下方找不到。五、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-15。真瀏覽器逐路徑實跑驗證：六條路徑按下真的開始、候選組數增加、紫線與年化數字出來、停止停得下來；擋下情境畫面明說原因。先給 King 看、未推 GitHub，King 本機 2,948 檔真資料尚未驗證；更新後直接按單利優化或直接複利就會跑，不用先重跑報告。"]],
     ["2026.12.28-14","舊進出場全刪除照現在條件重寫＋AI優化回合空轉與切走停跑修好（King 2026-12-28 定版，先給 King 看、未推 GitHub）",
