@@ -3113,7 +3113,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-14（舊進出場程式與舊結果全刪除、照現在定版條件重新寫；AI 優化回合空轉修好：提案失敗不計回合、改本機引擎真跑候選；切走畫面背景照跑。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-14">2026.12.28-14</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-15（AI 優化單複利沒跑修好：報告在就補建套用依據真跑、擋下原因寫在按鈕下方。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-15">2026.12.28-15</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3147,7 +3147,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-14（舊進出場程式與舊結果全刪除、照現在定版條件重新寫；AI 優化回合空轉修好：提案失敗不計回合、改本機引擎真跑候選；切走畫面背景照跑。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-14">2026.12.28-14</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-15（AI 優化單複利沒跑修好：報告在就補建套用依據真跑、擋下原因寫在按鈕下方。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-15">2026.12.28-15</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -4319,12 +4319,45 @@ function recordAiOptFreshBest(st,row){
    舊複利卡若不是依目前報告那組跑的，標明舊結果、
    不當目前依據的單利最佳使用。 */
 function reportBasisOf(st){
-  var snap=st&&st.appliedSnapshot;
-  if(!snap||!Array.isArray(snap.conditions)||
-     !hasSelectedEntry(snap.conditions,snap.params))
-    return null;
-  var conds=cloneCondList(snap.conditions);
+  if(!st) return null;
+  var hasReport=!!(st.backtestMeta&&st.equity&&
+    st.equity.length>=2);
+  var snap=st.appliedSnapshot;
+  /* 快照被舊結果清除刪掉、報告已重跑回來時（版次
+     2026.12.28-15，King 截圖報告原版 +6.6% 在、AI
+     優化單利複利都沒跑）：報告在就照目前條件與參數
+     補建套用快照當優化依據，不再擋下說沒有套用組。
+     報告不在（還沒重跑）照舊擋下明說，不拿條件格
+     冒充報告那組。 */
+  if((!snap||!Array.isArray(snap.conditions))&&hasReport){
+    try{ ensureAppliedSnapshot(st); }catch(e){}
+    snap=st.appliedSnapshot;
+  }
+  if(!snap||!Array.isArray(snap.conditions)) return null;
+  if(snap.clearedBasis&&!hasReport) return null;
   var params=cloneJSON(snap.params||{});
+  /* 舊策略條件代號整理：已刪卡／已併入主要進場的卡
+     換成現在的卡，不讓舊代號把啟動整組擋下 */
+  var conds=normalizeTwoEntryConds(
+    stripDeletedConds(migrateCondCleanup(
+      cloneCondList(snap.conditions),params)),params);
+  if(!hasSelectedEntry(conds,params)){
+    /* 快照條件整理後是空的、但報告在且條件格有選
+       （含只選兩模式）：照條件格補建依據再判一次 */
+    if(hasReport&&
+       hasSelectedEntry(researchOf(st).conditions,st.params)){
+      delete st.appliedSnapshot;
+      try{ ensureAppliedSnapshot(st); }catch(e){}
+      snap=st.appliedSnapshot;
+      if(snap&&Array.isArray(snap.conditions)){
+        params=cloneJSON(snap.params||{});
+        conds=normalizeTwoEntryConds(
+          stripDeletedConds(migrateCondCleanup(
+            cloneCondList(snap.conditions),params)),params);
+      }
+    }
+    if(!hasSelectedEntry(conds,params)) return null;
+  }
   var text=appliedCondsText(conds,params);
   return {conditions:conds,params:params,key:text,text:text};
 }
@@ -5571,7 +5604,18 @@ function normalizeState(s){
               (x.holdings&&x.holdings.length)||x.backtestMeta||
               x.aiOptKeep||x.optMemory||x.fixedSignal;
             x.equity=[]; x.trades=[]; x.holdings=[];
-            delete x.backtestMeta; delete x.appliedSnapshot;
+            delete x.backtestMeta;
+            /* 套用快照只留條件與參數當依據、舊指標刪掉
+               （版次 2026.12.28-15）：整份刪掉會讓報告
+               重跑回來後 AI 優化還被擋下說沒有套用組；
+               報告還沒重跑前 reportBasisOf 照舊擋下明說 */
+            if(x.appliedSnapshot&&
+               Array.isArray(x.appliedSnapshot.conditions))
+              x.appliedSnapshot={
+                conditions:x.appliedSnapshot.conditions,
+                params:x.appliedSnapshot.params||{},
+                clearedBasis:true};
+            else delete x.appliedSnapshot;
             delete x.fixedSignal; delete x.fixedSignalHistory;
             delete x.pendingManualTrial;
             delete x.pendingManualTrials;
@@ -18000,7 +18044,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.28-14";
+var APP_VERSION="2026.12.28-15";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -19498,15 +19542,14 @@ function aiHTML(st){
     '</div>'+
     autoOptProgressHTML()+
     '</section>';
+  /* 擋下原因與完成說明改寫在按鈕下方圖上方
+     （autoOptProgressHTML，版次 2026.12.28-15），
+     這裡只留期間太短的圖框，不重複寫兩處 */
   var sessionNote="";
-  if(session&&session.error)
-    sessionNote='<div class="auto-opt-warn" role="alert" style="margin-bottom:22px"><b>無法真跑：</b>'+esc(session.error)+'</div>';
-  else if(ui.aiOpt&&ui.aiOpt.blockedShort&&
+  if(ui.aiOpt&&ui.aiOpt.blockedShort&&
       ui.aiOpt.blockedShort.strategyId===st.id&&!loop.running)
     sessionNote='<div style="margin:0 0 22px">'+
       aiOptBlockedShortHTML(st)+'</div>';
-  else if(loop.note&&!loop.running)
-    sessionNote='<p class="small" style="margin:0 0 22px">'+esc(loop.note)+'</p>';
   /* 排隊套用狀態＋取消鈕在 AI 優化頁也要看得到
      （King 2026-12-24 版次 -18：忙碌可按排隊，手機電腦一致） */
   return '<div class="opt-wrap">'+subtabs+hero+sessionNote+
@@ -40366,11 +40409,10 @@ function runAutoOptLoop(st,rounds,opts){
      報告還沒有套用組就擋下明說，不拿條件格冒充。 */
   var reportBasis=opts.baseConditions?null:reportBasisOf(st);
   if(!opts.baseConditions&&!reportBasis){
-    loop.note="沒有開始：AI 優化以報告套用中的條件組為準，"+
-      "目前報告還沒有套用的條件組，所以不拿條件格還沒套用"+
-      "的那組來跑。先到「AI 研究」選好條件、按套用回測出"+
-      "報告，再回來按「"+modeWord+"」；條件格目前是："+
-      appliedCondsText(researchOf(st).conditions,st.params)+"。";
+    loop.note="沒有開始：目前報告還沒有套用的條件組，"+
+      "AI 優化不拿條件格還沒套用的那組來跑。"+
+      "先到「AI 研究」選好條件、按套用回測出報告，"+
+      "再回來按「"+modeWord+"」就會跑。";
     toast("沒有開始：報告還沒有套用的條件組，先套用出報告再優化",5200);
     renderContent();
     scrollOptLiveIntoView();
@@ -40608,7 +40650,10 @@ function runAutoOptLoop(st,rounds,opts){
      研究佇列逐方向跑的不跳，避免連續彈提示。 */
   function autoOptBlocked(shortMsg){
     session.finished=true; renderContent();
-    if(!opts.onlyDirection) toast(shortMsg,5200);
+    if(!opts.onlyDirection){
+      toast(shortMsg,5200);
+      scrollOptLiveIntoView();
+    }
     return Promise.resolve();
   }
   if(splitErr){
@@ -41946,13 +41991,16 @@ function runAutoOptCompoundCheck(st){
       :"還沒有合格的單利優化結果：先按第一顆「單利優化」依報告套用組跑出單利最佳參數，再按「依單利最佳跑複利」看那一組的複利年化。若剛跑完但候選全被你輸入的最差年／回撤門檻擋下、原版也不合格，就沒有單利最佳可跑複利，不拿原版冒充；先放寬門檻（最差年下限填負數或空白不限制）再跑單利。");
     renderContent();
     toast("先按「單利優化」跑出單利最佳，再跑複利");
+    scrollOptLiveIntoView();
     return Promise.resolve(); }
   if(!ui.priceDb||!ui.priceDb.count){
     loop.note="尚未匯入股價資料庫，複利無法真跑，不會假裝有結果。先匯入股價資料庫再按。";
-    renderContent(); return Promise.resolve(); }
+    renderContent(); scrollOptLiveIntoView();
+    return Promise.resolve(); }
   if(priceCountTooSmall(ui.priceDb.count)){
     loop.note=priceTooSmallText(ui.priceDb.count);
-    renderContent(); return Promise.resolve(); }
+    renderContent(); scrollOptLiveIntoView();
+    return Promise.resolve(); }
   loop.compoundRunning=true;
   loop.note="正在依單利最佳參數真跑複利…";
   renderContent();
@@ -44360,8 +44408,19 @@ function autoOptProgressHTML(){
           ?'・直接以複利年化挑最佳，原版基準跑完就畫複利曲線圖（深藍最佳、深紫回測中、深橘原版、深紅門檻、灰虛線 0050）</p></div>'
           :'・只跑單利，複利曲線先隱藏</p></div>');
   }
-  if(!loop.running&&!loop.progress)
-    return chart?'<div class="auto-opt-progress">'+chart+'</div>':"";
+  if(!loop.running&&!loop.progress){
+    /* 擋下／沒跑成的原因就寫在按鈕下方、圖上方
+       （版次 2026.12.28-15，King 截圖單複利都沒跑
+       又看不到原因）：以前只寫在整段圖下方，按了像
+       沒反應。完成說明也同位置，不重複寫兩處。 */
+    var idleNote=(session&&session.error)
+      ?'<div class="auto-opt-warn" id="autoOptNote" role="alert" style="margin:10px 0"><b>無法真跑：</b>'+esc(session.error)+'</div>'
+      :(loop.note
+        ?'<div class="auto-opt-warn" id="autoOptNote" role="alert" style="margin:10px 0">'+esc(loop.note)+'</div>'
+        :"");
+    if(!idleNote&&!chart) return "";
+    return '<div class="auto-opt-progress">'+idleNote+chart+'</div>';
+  }
   var pct=session&&session.totalRounds
     ?Math.round(session.completedRounds/session.totalRounds*100):0;
   return '<div class="auto-opt-progress" role="status">'+
@@ -70143,6 +70202,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+    ["2026.12.28-15","AI優化單複利都沒有跑修好：報告在就補建套用依據真跑、擋下原因寫在按鈕下方（King 2026-12-28 截圖，先給 King 看、未推 GitHub）",
+    ["King 截圖版次 -14、策略動量輪動（樣本外驗證）、AI 優化複利圖原版年化 +6.6%、深紫目前高年化—、無進行中進度，說 AI 優化單複利都沒有跑。先盤點全部啟動路徑算清共六條：AI 優化單利優化／依單利最佳跑複利／直接複利，AI 研究單利組合／依單利組合跑複利／直接複利組合（共用背景入口）。查明根源：-14 清除舊結果把報告套用快照整份刪掉，報告重跑回來後快照沒有補建，AI 優化單利與直接複利一按就被擋下說報告還沒有套用的條件組，依單利跑複利也因單利最佳被清掉擋下；擋下原因又寫在整段圖下方，按了像沒反應。AI 研究三顆不靠套用快照、照條件格跑，不受影響。先找全部要改的地方算清、一次補齊，共五處，其他進出場重寫內容不動。一、報告依據補建：報告在（淨值與回測紀錄都在）但套用快照被清掉時，照目前已選條件與參數補建快照當優化依據，單利與直接複利真跑候選；只選兩種主要進場模式也算已選、照跑。報告還沒重跑照舊擋下明說先套用出報告，不拿條件格冒充。二、舊條件代號整理：快照裡已刪卡／已併入主要進場的舊代號換成現在的卡，不整組擋下。三、清除保留依據：之後清除舊結果時套用快照只刪舊指標、保留條件與參數，報告重跑後依據還在。四、擋下原因看得到：AI 優化擋下／沒跑成／完成說明改寫在按鈕下方、圖上方並自動捲到那裡，單利、依單利跑複利、直接複利都一樣，不再寫在圖下方找不到。五、版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-15。真瀏覽器逐路徑實跑驗證：六條路徑按下真的開始、候選組數增加、紫線與年化數字出來、停止停得下來；擋下情境畫面明說原因。先給 King 看、未推 GitHub，King 本機 2,948 檔真資料尚未驗證；更新後直接按單利優化或直接複利就會跑，不用先重跑報告。"]],
     ["2026.12.28-14","舊進出場全刪除照現在條件重寫＋AI優化回合空轉與切走停跑修好（King 2026-12-28 定版，先給 King 看、未推 GitHub）",
     ["King 定版：舊的資料全刪掉、新的條件全部重新寫；舊的進出場資料全刪除，改成現在的條件的程式。截圖第16/300回合、已完成15回合、累計已跑完仍1組、深紫線無、目前高年化—，證實回合空轉、候選0組真跑。先盤點全部進出場路徑一次寫完。一、刪舊結果：載入時舊報告、舊尋優、KEEP、目前最佳、已試快取、舊交易紀錄與持股結果全部清除並明說要重跑，尋優簽章、記憶格與條件遮罩換新引擎記號不沿用舊結果；股價／基本面／籌碼等資料庫、策略名稱與已選條件參數、實際策略開始日與資金、版面與其他功能保留，不刪資料庫、不刪策略、不動金鑰與同步，公司標誌外部載入照定版保留。二、新進場引擎全新寫：大回檔模式不用趨勢，先大回檔完畢（跌到最底那根）緊接下一根才判斷方法一至四，過了下一根作廢、同段不買第二次、舊回檔不重用、漲回原高點失效；上升趨勢模式先趨勢排好（收盤價>短EMA>中EMA>長EMA）再小回檔完畢緊接下一根判斷，兩模式各自獨立同時存在、都成立都算。方法一長下影線倍數直接進繞過確認K、方法二收盤突破前K高點（要用／不要用／空白交AI）、方法三關鍵K第一根收盤站上EMA直接進、方法四確認K收盤破關鍵K高進破低失效無窗口，每模式只一個回檔後站上幾日EMA；加分項不擋進場、使用者選的固定AI不可拿掉、參數空白交AI填數字固定，其他已選進出場條件卡接新引擎。三、出場全部同時執行任一先觸發：進場方法停損（影線／前K／關鍵K低點下%）、停損方法一固定%含成本淨賠（8%就是淨賠8%）或買進K低點下%、方法二跌破EMA平倉、方法三跌破EMA關鍵K破低平倉破高失效；關鍵K／訊號K停損價進盤中競逐，收盤排列出場不蓋盤中停損，跳空照開盤價逐筆標跳空與觸發價。四、回合空轉修好：Gemini提案無法執行或與已試相同，不再只計回合往下跳，失敗回合不計入300上限，本回合立刻改本機貝氏＋遺傳引擎真跑候選，連續失敗2次之後全退回本機，提案逾時45秒也退回；進度分開寫已完成回合與跑完候選組數，圖下明說還沒跑到候選與淡紫單利線依定版不畫在複利圖，第一組候選開始後深紫回測中線逐年長出、目前高年化有數字；候選提前停止／無交易是引擎真跑完的結果、算完成回合，不當空回合連續5回合停整趟（真瀏覽器實跑查到並修好）。五、切走畫面照跑：隱藏時尋優推進不靠計時器與訊息通道、只計算不重畫，回來重畫並明說切走時間；背景計算與加速保留-13成果、回測資料完整不抽樣；手機鎖屏系統可能暫停照舊明說、無法保證。版次徽章桌機／手機、APP_VERSION與更新紀錄同步2026.12.28-14。先給King看、未推GitHub，King本機真資料尚未驗證；更新後舊報告與舊尋優已清除、要重跑才是新條件結果。"]],
     ["2026.12.28-13","背景計算修好＋回測加速＋資料完整性對帳＋富邦橋接 v6 斷線修復（King 2026-12-28 指定，先給 King 看、未推 GitHub）",
