@@ -3113,7 +3113,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-21（只改文字：股價限制卡小字改硬限制、範圍外不買，條件庫／AI研究字卡／白話規則／Gemini說明同類舊文字全部改清，邏輯不動。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-21">2026.12.28-21</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-22（參數測試原版改照報告套用組對帳：同條件同參數同期間同本金同持股上限，結果表寫期間／本金／持股上限／交易筆數與負報酬證據。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-22">2026.12.28-22</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3147,7 +3147,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-21（只改文字：股價限制卡小字改硬限制、範圍外不買，條件庫／AI研究字卡／白話規則／Gemini說明同類舊文字全部改清，邏輯不動。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-21">2026.12.28-21</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-22（參數測試原版改照報告套用組對帳：同條件同參數同期間同本金同持股上限，結果表寫期間／本金／持股上限／交易筆數與負報酬證據。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-22">2026.12.28-22</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -18140,7 +18140,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.28-21";
+var APP_VERSION="2026.12.28-22";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -24596,9 +24596,13 @@ function loadUniverseForOptFresh(need,onProgress){
         /* 最高價 h 也要帶：關鍵K條件用最高／最低價判突破，
            尋優少了 h 會退回收盤價、跟報告全資料跑出的
            數字不同（套用對帳查修）。 */
+        /* 成交金額欄同主畫面精簡宇宙一起帶（-22）：
+           熱門股排名口徑與報告逐檔真跑一致。 */
         var slim={symbol:stock.symbol,name:stock.name||"",
           dates:stock.dates,c:stock.c,o:stock.o,h:stock.h,
-          l:stock.l,v:stock.v};
+          l:stock.l,v:stock.v,
+          amt:stock.amt||null,amount:stock.amount||null,
+          money:stock.money||null};
         kinds.forEach(function(kind){
           var map=auxMaps[kind]||{};
           slim[kind]=map[sym]||map[sym+".TW"]||
@@ -29094,9 +29098,15 @@ function optWorkerBootstrap(){
           if(!stock) return;
           if(!stock.name&&summaries[sym])
             stock.name=summaries[sym].name||"";
+          /* 成交金額欄也要帶（版次 2026.12.28-22）：
+             熱門股／流動性排名有 amt 就用 amt、沒有才用
+             收盤×量；精簡宇宙丟掉 amt 會跟報告逐檔真跑
+             用不同排名，基準年化就對不上報告。 */
           var slim={symbol:stock.symbol,name:stock.name||"",
             dates:stock.dates,c:stock.c,o:stock.o,h:stock.h,
-            l:stock.l,v:stock.v};
+            l:stock.l,v:stock.v,
+            amt:stock.amt||null,amount:stock.amount||null,
+            money:stock.money||null};
           kinds.forEach(function(kind){
             var map=auxMaps[kind]||{};
             slim[kind]=map[sym]||map[sym+".TW"]||
@@ -29273,6 +29283,7 @@ function optWorkerBootstrap(){
       return runBacktestCore({cfg:msg.cfg,calendarStock:cal,
         benchStock:bySymbol["0050"]||null,universe:uni,
         yearlyMillion:msg.yearlyMillion||null,
+        wantReasons:!!msg.wantReasons,
         maskStamp:msg.maskStamp,abortCagr:msg.abortCagr,
         freshGate:msg.freshGate||null,
         freshTarget:(msg.freshTarget!=null
@@ -29764,6 +29775,7 @@ function runBacktestCoreOpt(opts,need){
         if(sendSummaries) slot.summariesStamp=stamp;
         return {type:"eval",cfg:cloneJSON(opts.cfg),
           yearlyMillion:opts.yearlyMillion||null,
+          wantReasons:!!opts.wantReasons,
           abortCagr:(opts.abortCagr!=null
             ?opts.abortCagr:null),
           freshGate:opts.freshGate||null,
@@ -40255,8 +40267,58 @@ function reportBasisSyntheticTest(){
 }
 window.__wproReportBasisTest=reportBasisSyntheticTest;
 
+/* 每一版診斷（版次 2026.12.28-22，King 截圖參數測試
+   全負、報告 -3.5% 對不上）：逐年已實現（照賣出年
+   加總，與年化同一份賣出明細）、兩模式進場次數、
+   平均現金比重／平均持股、沒買擋下原因，結果表
+   直接寫證據，不只給年化讓人猜為什麼負。 */
+function variantDiagOf(result,cfg){
+  if(!result||!result.meta) return null;
+  var meta=result.meta, byYear={}, mode={m1:0,m2:0,both:0,other:0},
+    method={};
+  (result.trades||[]).forEach(function(tr){
+    if(tr.side==="sell"&&tr.pnl!=null&&isFinite(tr.pnl)&&tr.date){
+      var y=String(tr.date).slice(0,4);
+      byYear[y]=Math.round(((byYear[y]||0)+tr.pnl)*100)/100;
+    }
+    if(tr.side==="buy"&&tr.reason!=="等權重加碼"){
+      if(tr.mainScenario===1) mode.m1++;
+      else if(tr.mainScenario===2) mode.m2++;
+      else if(tr.mainScenario===3) mode.both++;
+      else mode.other++;
+      if(tr.mainMethod) method[tr.mainMethod]=
+        (method[tr.mainMethod]||0)+1;
+    }
+  });
+  var eb=meta.entryBlocked||{};
+  return {periodStart:meta.periodStart||null,
+    periodEnd:meta.periodEnd||null,
+    capital:meta.capital||(cfg&&cfg.capital)||null,
+    holdingsCount:meta.holdingsCount||
+      (cfg&&cfg.holdingsCount)||null,
+    universeCount:meta.universeCount||null,
+    tradesTotal:meta.tradesTotal||0,
+    avgCashRatio:(meta.avgCashRatio!=null&&
+      isFinite(meta.avgCashRatio))?meta.avgCashRatio:null,
+    avgHoldings:(meta.avgHoldings!=null&&
+      isFinite(meta.avgHoldings))?meta.avgHoldings:null,
+    maxHoldings:meta.maxHoldings!=null?meta.maxHoldings:null,
+    finalCash:meta.finalCash!=null?meta.finalCash:null,
+    skippedCashBuys:meta.skippedCashBuys||0,
+    entryBlocked:{rank:eb.rank||0,
+      holdingsFull:eb.holdingsFull||0,cash:eb.cash||0,
+      priceRange:eb.priceRange||0,
+      confirmPending:eb.confirmPending||0,
+      confirmExpired:eb.confirmExpired||0},
+    realizedByYear:byYear,modeCounts:mode,
+    methodCounts:method};
+}
 function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var cfg=btConfig(st,{conditions:conditions,params:params});
+  /* 指定日期建倉口徑跟報告一致（版次 -22）：報告是
+     initialAtStart 跑的，參數測試每一版也照樣帶，
+     不一邊指定日期建倉、一邊一般回測。 */
+  if(runOpts&&runOpts.initialAtStart) cfg.initialAtStart=true;
   /* 同條件組合 evalRow：只選兩模式 used 空也真跑 */
   if((!cfg.used.length&&!cfg.twoEntry)||
      cfg.skipped.length){
@@ -40276,7 +40338,9 @@ function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
   var key=cfgSignature(cfg)+"|"+
     (uni&&uni.stocks?(uni._auxFp!=null?uni._auxFp
       :(uni._auxFp=optAuxFingerprint(uni.stocks))):"")+
-    (freshOnly?"|freshOnly3":"|compound");
+    (freshOnly?"|freshOnly3":"|compound")+
+    (cfg.initialAtStart?"|initialAtStart":"")+
+    ((runOpts&&runOpts.wantReasons)?"|reasons":"");
   if(cache&&cache[key]) return Promise.resolve(cache[key]);
   return runBacktestCoreOpt({
     cfg:cfg,calendarStock:uni.calendarStock,benchStock:uni.bySymbol["0050"]||null,
@@ -40284,6 +40348,7 @@ function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
     /* 單利優化只跑逐年單利（版次 -20）：liteFresh 不跑
        複利主回測，複利等第二顆按鈕才跑，不同時跑 */
     yearlyMillion:freshOnly?"liteFresh":null,
+    wantReasons:!!(runOpts&&runOpts.wantReasons),
     maskStamp:(uni&&uni._stamp)||optDbStamp(),
     parallelBatch:!!(runOpts&&runOpts.parallelBatch),
     abortCagr:freshOnly?null
@@ -40375,7 +40440,8 @@ function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
       metaLite:metaLiteOf(result,cfg),
       metrics:freshOnly?freshMetrics
         :((!noTrade&&!aborted&&m)?{cagr:m.cagr,sharpe:m.sharpe,maxDD:m.maxDD,benchCagr:m.benchCagr,
-        total:m.total,byYear:m.byYear,startDate:m.startDate,endDate:m.endDate,vol:m.vol,
+        total:m.total,realizedGain:(m.realizedGain!=null?m.realizedGain:null),
+        byYear:m.byYear,startDate:m.startDate,endDate:m.endDate,vol:m.vol,
         worstRet:stopStats.worstRet,winRate:stopStats.winRate,
         closedTrades:stopStats.closedTrades,stopLimit:stopStats.stopLimit,
         avgWinRet:stopStats.avgWinRet,avgLossRet:stopStats.avgLossRet,
@@ -40391,6 +40457,7 @@ function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
       avgHoldings:result.meta.avgHoldings,
       avgEligible:result.meta.avgEligible,
       tradesTotal:result.meta.tradesTotal||0,
+      diag:variantDiagOf(result,cfg),
       abortInfo:result.meta.abortInfo||null,
       note:aborted?abortNoteText(result.meta.abortInfo,
           runOpts&&runOpts.abortCagr)
@@ -50800,11 +50867,78 @@ function paramTestSlimMetrics(m){
   if(!m) return null;
   return {cagr:m.cagr,sharpe:m.sharpe,maxDD:m.maxDD,
     benchCagr:m.benchCagr,total:m.total,
+    realizedGain:(m.realizedGain!=null?m.realizedGain:null),
     startDate:m.startDate,endDate:m.endDate,
     winRate:m.winRate,closedTrades:m.closedTrades,
     avgWinRet:m.avgWinRet,avgLossRet:m.avgLossRet,
     stopCount:m.stopCount,wins:m.wins,losses:m.losses,
     worstRet:m.worstRet};
+}
+/* 參數測試基準＝報告套用組（版次 2026.12.28-22，
+   King 截圖：參數測試原版年化 -8.7%、報告實際年化
+   -3.5%（2015/1/1–2026/12/23、本金 100 萬、已實現
+   -349,564 元），差 5.2 個百分點）。查明舊版拿
+   「條件格草稿＋目前參數」跑原版，不是報告套用組：
+   條件格改了還沒套用（熱門股／股價硬限制／停損
+   停利／持股上限／期間／本金任一不同），原版就
+   不是報告那一組，年化當然對不上，還會誤判全負
+   是參數問題。修法：原版基準與每一版都以報告
+   套用快照（reportBasisOf，與 AI 優化同一依據）
+   為基礎，同條件、同參數（含兩模式開關、固定
+   參數、股價硬限制、熱門加分、停損停利全同時
+   執行）、同期間（鎖報告起訖）、同本金、同持股
+   上限、同指定日期建倉口徑；條件格草稿不同就
+   明說不拿來跑，要測草稿先套用到報告。沒有報告
+   套用組就擋下明說，不拿草稿冒充原版。實際策略
+   開始日太短（不到一年）照定版改長期間探索，
+   明說基準年化不可與短期間報告年化直接比。 */
+function paramTestBasisOf(st){
+  var basis=reportBasisOf(st);
+  if(!basis) return null;
+  var applied=reportAppliedInfo(st);
+  var meta=st.backtestMeta||{};
+  var params=Object.assign(defaultParams(),
+    cloneJSON(basis.params||{}));
+  /* 本金／持股上限／換股以報告那次回測紀錄為準：
+     快照被清掉後補建時可能帶到草稿值，meta 才是
+     報告數字真正用的那一組。 */
+  if(meta.capital>0) params.capital=meta.capital;
+  if(meta.holdingsCount>0)
+    params.holdingsCount=Math.round(meta.holdingsCount);
+  if(meta.rebalance) params.rebalance=meta.rebalance;
+  var period=optPeriodForRun(st,
+    meta.start!=null&&meta.start!==""?meta.start:params.start,
+    params.end);
+  var actualLong=!!period.actualLong;
+  var runStart=period.start||"", runEnd=period.end||"";
+  if(!actualLong&&applied&&applied.endDate)
+    runEnd=applied.endDate;
+  params.yearlyMode="comp";
+  params.start=runStart; params.end=runEnd;
+  var draftText="";
+  try{
+    draftText=appliedCondsText(researchOf(st).conditions,
+      st.params);
+  }catch(e){}
+  return {conditions:cloneCondList(basis.conditions),
+    params:params,basisKey:basis.key,basisText:basis.text,
+    draftText:draftText,
+    draftDiff:!!(draftText&&draftText!==basis.text),
+    reportCagr:applied?applied.cagr:null,
+    reportStart:applied?applied.startDate:null,
+    reportEnd:applied?applied.endDate:null,
+    reportGain:(applied&&applied.metrics&&
+      applied.metrics.realizedGain!=null)
+      ?applied.metrics.realizedGain:null,
+    periodStart:runStart,periodEnd:runEnd,
+    applyEnd:(basis.params&&basis.params.end)||"",
+    actualLong:actualLong,
+    initialAtStart:!!(meta.initialAtStart||
+      (st.isActual&&params.start)),
+    capital:params.capital>0?params.capital:1000000,
+    holdingsCount:Math.max(1,
+      Math.round(params.holdingsCount||10)),
+    universeCount:meta.universeCount||null};
 }
 function runParamTestSequence(st){
   if(ui.paramTest&&ui.paramTest.running){
@@ -50820,17 +50954,22 @@ function runParamTestSequence(st){
   }
   if(optIsBusy())
     return fail("現在有其他回測／尋優正在跑，參數測試先不開始；等它停下後再按「參數測試順序」。");
-  if(!twoEntryModeOf(st.params))
-    return fail("參數測試順序以兩大進場當主軸：目前還沒開啟兩種主要進場模式，先開啟大回檔進場模式＋上升趨勢小回檔進場模式再跑，不默默改你的策略。");
+  var basis=paramTestBasisOf(st);
+  if(!basis)
+    return fail("參數測試原版基準要跟報告套用組對帳：目前報告還沒有套用的條件組，不拿條件格草稿冒充原版。先把條件套用到報告跑出報告，再按「參數測試順序」。");
+  if(!twoEntryModeOf(basis.params))
+    return fail("參數測試順序以兩大進場當主軸：報告套用組還沒開啟兩種主要進場模式，先開啟大回檔進場模式＋上升趨勢小回檔進場模式、套用到報告再跑，不默默改你的策略。");
   if(!ui.priceDb||!ui.priceDb.count)
     return fail("尚未匯入股價資料庫，參數測試無法真跑，不會假裝有結果。先匯入股價資料庫再按。");
   if(priceCountTooSmall(ui.priceDb.count))
     return fail(priceTooSmallText(ui.priceDb.count));
-  var period=optPeriodForRun(st,st.params.start,st.params.end);
-  var baseParams=Object.assign(cloneJSON(st.params),
-    {yearlyMode:"comp",start:period.start,end:period.end});
   var variants=paramTestVariants(
-    researchOf(st).conditions,baseParams);
+    basis.conditions,basis.params);
+  /* 基準專用策略物件：btConfig 只合併這一組參數，
+     條件格草稿的殘留值不會漏進原版基準。 */
+  var basisSt={id:st.id,params:cloneJSON(basis.params),
+    research:{conditions:cloneCondList(basis.conditions),
+      chat:[]}};
   var need={chip:false,hist:false,extra:false,capital:false,
     director:false,dividend:false,cb:false};
   variants.forEach(function(v){
@@ -50843,8 +50982,15 @@ function runParamTestSequence(st){
     progress:"參數測試順序：載入全市場資料中…",
     done:0,total:variants.length,currentName:""};
   st.paramTestResults={at:Date.now(),rows:[],
-    periodStart:period.start||"",periodEnd:period.end||"",
-    actualLong:!!period.actualLong,running:true};
+    basisKey:basis.basisKey,basisText:basis.basisText,
+    draftDiff:basis.draftDiff,draftText:basis.draftText,
+    reportCagr:basis.reportCagr,
+    reportStart:basis.reportStart,reportEnd:basis.reportEnd,
+    reportGain:basis.reportGain,
+    periodStart:basis.periodStart||"",
+    periodEnd:basis.periodEnd||"",
+    capital:basis.capital,holdingsCount:basis.holdingsCount,
+    actualLong:basis.actualLong,running:true};
   renderContent();
   function setProgress(txt){
     if(ui.paramTest) ui.paramTest.progress=txt;
@@ -50862,8 +51008,10 @@ function runParamTestSequence(st){
         setProgress("參數測試順序進行中（"+(idx+1)+"／"+
           variants.length+"）："+v.name+" 真回測中…"+
           "切分頁／切 App 背景照跑，手機鎖屏系統可能暫停。");
-        return runVariantOnUniverse(st,uni,v.conditions,
-          v.params,optEvalCacheMap(),period.end,{
+        return runVariantOnUniverse(basisSt,uni,v.conditions,
+          v.params,optEvalCacheMap(),basis.applyEnd,{
+            initialAtStart:basis.initialAtStart,
+            wantReasons:true,
             onProgress:function(text){
               setProgress("參數測試順序進行中（"+(idx+1)+
                 "／"+variants.length+"）："+v.name+"・"+text);
@@ -50876,6 +51024,7 @@ function runParamTestSequence(st){
             params:cloneJSON(r.effectiveParams||v.params),
             metrics:paramTestSlimMetrics(r.metrics),
             metaLite:r.metaLite?cloneJSON(r.metaLite):null,
+            diag:r.diag?cloneJSON(r.diag):null,
             tradesTotal:r.tradesTotal||0,
             avgHoldDays:r.avgHoldDays});
           try{ save(); }catch(e){}
@@ -50894,7 +51043,7 @@ function runParamTestSequence(st){
       ?("參數測試已停止：跑完 "+ui.paramTest.done+"／"+
         ui.paramTest.total+" 版，結果在下方；策略與報告沒有被改動，也沒有自動套用。")
       :("參數測試順序跑完了：共 "+ui.paramTest.total+
-        " 版，每版只改一組，結果在下方。探索性結果、全部驗證期，策略與報告沒有被改動，也沒有自動套用；看哪一版好，再按那一版「套用這一版並回測」。");
+        " 版，原版基準照報告套用組真跑、每版只改一組，結果在下方。探索性結果、全部驗證期，策略與報告沒有被改動，也沒有自動套用；看哪一版好，再按那一版「套用這一版並回測」。");
     ui.paramTest.noteKind="";
     try{ save(); }catch(e){}
     renderContent();
@@ -50916,6 +51065,51 @@ function stopParamTestSequence(){
     renderContent();
   }
 }
+function paramTestDiagText(row){
+  var d=row&&row.diag;
+  if(!d) return "";
+  var parts=[];
+  var years=Object.keys(d.realizedByYear||{}).sort();
+  if(years.length){
+    var lose=years.filter(function(y){
+      return d.realizedByYear[y]<0; });
+    var win=years.filter(function(y){
+      return d.realizedByYear[y]>0; });
+    parts.push("逐年已實現（照賣出年）："+
+      years.map(function(y){
+        var v=d.realizedByYear[y];
+        return y+"年 "+(v>0?"+":"")+
+          fmtNum(Math.round(v))+" 元";
+      }).join("、")+"（賠錢年份 "+
+      (lose.length?lose.join("、"):"無")+"，賺錢年份 "+
+      (win.length?win.join("、"):"無")+"）");
+  }
+  var mc=d.modeCounts||{};
+  if((mc.m1||0)+(mc.m2||0)+(mc.both||0)>0)
+    parts.push("兩模式進場次數：大回檔 "+(mc.m1||0)+
+      " 次、上升趨勢小回檔 "+(mc.m2||0)+" 次、兩種都符合 "+
+      (mc.both||0)+" 次");
+  if(d.avgCashRatio!=null)
+    parts.push("平均現金比重 "+
+      fmtPct(d.avgCashRatio,1).replace("+","")+
+      "（現金閒置越高、資金使用率越低）");
+  if(d.avgHoldings!=null)
+    parts.push("平均持股 "+
+      (Math.round(d.avgHoldings*10)/10)+" 檔／上限 "+
+      (d.holdingsCount||"—")+" 檔");
+  var eb=d.entryBlocked||{};
+  var blocked=[];
+  if(eb.priceRange) blocked.push("股價硬限制擋下 "+
+    fmtNum(eb.priceRange)+" 次（候選日次，範圍外不買）");
+  if(eb.holdingsFull) blocked.push("持股已滿擋下 "+
+    fmtNum(eb.holdingsFull)+" 次");
+  if(eb.cash) blocked.push("現金不足擋下 "+
+    fmtNum(eb.cash)+" 次");
+  if(eb.rank) blocked.push("排名在後面 "+
+    fmtNum(eb.rank)+" 次");
+  if(blocked.length) parts.push("沒買原因："+blocked.join("、"));
+  return parts.join("。");
+}
 function paramTestHTML(st){
   var pt=ui.paramTest||{};
   var res=st.paramTestResults;
@@ -50926,25 +51120,85 @@ function paramTestHTML(st){
   function pctOrDash(v){
     return (v==null||!isFinite(v))?"—":fmtPct(v);
   }
+  var basisNow=null;
+  try{ basisNow=paramTestBasisOf(st); }catch(e){}
+  var basisHead="";
+  if(rows.length&&res&&res.basisKey){
+    var recon="";
+    if(res.actualLong)
+      recon="這是實際策略、開始日太短，參數測試照定版用長期間探索，原版年化不可與短期間報告年化直接比。";
+    else if(base!=null&&res.reportCagr!=null){
+      var rd=(base-res.reportCagr)*100;
+      recon=Math.abs(rd)<=0.1
+        ?"原版基準年化 "+fmtPct(base)+" 與報告年化 "+
+          fmtPct(res.reportCagr)+" 對帳一致（差 "+
+          (rd>0?"+":"")+rd.toFixed(2)+" 個百分點）。"
+        :"原版基準年化 "+fmtPct(base)+" 與報告年化 "+
+          fmtPct(res.reportCagr)+" 仍差 "+
+          (rd>0?"+":"")+rd.toFixed(1)+
+          " 個百分點，對帳不一致：先重跑報告再重跑參數測試（資料在報告後更新、或報告快照是舊條件時會這樣），不要拿這一版原版當報告績效。";
+    }
+    basisHead='<p class="small" style="margin:12px 0 0">'+
+      '<b>測試依據：報告套用組</b>（同條件、同參數、'+
+      '同期間、同本金、同持股上限，股價硬限制、熱門'+
+      '加分、停損停利全同時執行都照報告那組）'+
+      (res.periodStart||res.periodEnd
+        ?"・測試期間 "+esc(fmtFullDate(res.periodStart||res.reportStart))+
+         " 至 "+esc(fmtFullDate(res.periodEnd||res.reportEnd)):"")+
+      (res.capital?"・本金 "+fmtNum(res.capital)+" 元":"")+
+      (res.holdingsCount?"・持股上限 "+res.holdingsCount+" 檔":"")+
+      (res.reportCagr!=null?"・報告年化 "+fmtPct(res.reportCagr):"")+
+      (res.reportGain!=null?"・報告已實現 "+
+        fmtNum(Math.round(res.reportGain))+" 元":"")+
+      "。"+esc(recon)+
+      (res.draftDiff
+        ?"<b>條件格目前是另一組、還沒套用，這次沒有拿來跑：</b>"+
+         esc(res.draftText||"")+
+         "。要測條件格那組，先套用到報告再重跑參數測試。"
+        :"條件格與報告套用組相同。")+
+      (basisNow&&basisNow.basisKey!==res.basisKey
+        ?"<b>報告套用組已經換了，下面是舊依據的結果，請重跑參數測試。</b>"
+        :"")+'</p>';
+  }else if(rows.length){
+    basisHead='<p class="small" style="margin:12px 0 0">'+
+      '<b>下面是舊版參數測試結果</b>：舊版原版拿條件格'+
+      '草稿跑、不是報告套用組，年化可能與報告對不上'+
+      '（King 截圖原版 -8.7%、報告 -3.5% 就是這樣）。'+
+      '請重跑參數測試，新版原版照報告套用組對帳。</p>';
+  }
   var rowsHTML=rows.map(function(row,idx){
     var m=row.metrics;
+    var d=row.diag||{};
     var diff=(m&&m.cagr!=null&&base!=null&&idx>0)
       ?((m.cagr-base)*100):null;
     var metricsHTML;
     if(m){
+      var periodText=(d.periodStart||m.startDate)
+        ?fmtFullDate(d.periodStart||m.startDate)+" 至 "+
+         fmtFullDate(d.periodEnd||m.endDate):"—";
       var items=[
         ["年化",pctOrDash(m.cagr),cls(m.cagr)],
         ["與原版差異",idx===0?"基準":
           (diff==null?"—":((diff>0?"+":"")+
             diff.toFixed(1)+" 個百分點")),
           diff==null?"":cls(diff)],
+        ["已實現損益",m.realizedGain==null?"—":
+          fmtNum(Math.round(m.realizedGain))+" 元",
+          cls(m.realizedGain)],
         ["最大回撤",pctOrDash(m.maxDD),cls(m.maxDD)],
         ["勝率",m.winRate==null?"—":
           (Math.round(m.winRate*1000)/10)+"%",""],
         ["平均賺",pctOrDash(m.avgWinRet),cls(m.avgWinRet)],
         ["平均賠",pctOrDash(m.avgLossRet),cls(m.avgLossRet)],
         ["停損次數",fmtNum(m.stopCount||0)+" 次",""],
-        ["已平倉交易筆數",fmtNum(m.closedTrades||0)+" 筆",""]];
+        ["已平倉交易筆數",fmtNum(m.closedTrades||0)+" 筆",""],
+        ["交易筆數（買＋賣）",
+          fmtNum(row.tradesTotal||d.tradesTotal||0)+" 筆",""],
+        ["測試期間",periodText,""],
+        ["本金",d.capital?fmtNum(d.capital)+" 元":
+          (res&&res.capital?fmtNum(res.capital)+" 元":"—"),""],
+        ["持股上限",d.holdingsCount?d.holdingsCount+" 檔":
+          (res&&res.holdingsCount?res.holdingsCount+" 檔":"—"),""]];
       metricsHTML='<div style="display:grid;'+
         'grid-template-columns:repeat(auto-fit,minmax(118px,1fr));'+
         'gap:8px;margin-top:8px">'+
@@ -50959,6 +51213,7 @@ function paramTestHTML(st){
         esc(row.note||"這一版沒有跑出年化（無交易或資料不足），不編造數字。")+
         '</p>';
     }
+    var diagText=paramTestDiagText(row);
     var applyBtn=(m&&row.conditions&&row.params)
       ?versionApplyBtnHTML(st.id,
         {conditions:row.conditions,params:row.params,
@@ -50976,6 +51231,8 @@ function paramTestHTML(st){
       esc(row.name)+'</div>'+
       '<div class="small muted">'+esc(row.change)+'</div>'+
       metricsHTML+
+      (diagText?'<p class="small" style="margin:8px 0 0">'+
+        esc(diagText)+'。</p>':"")+
       (m&&row.note?'<p class="small muted" style="margin:8px 0 0">'+
         esc(row.note)+'</p>':"")+
       (applyBtn?'<div style="margin-top:10px">'+applyBtn+
@@ -50987,7 +51244,8 @@ function paramTestHTML(st){
     '<h4 style="margin:0 0 6px">參數測試順序</h4>'+
     '<p class="small" style="margin:0 0 10px">'+
     '兩大進場當主軸不變，照順序一鍵依序跑 12 版，每版只改一組：原版基準、大回檔 15%、大回檔 20%＋小回檔 5%、影線下限股價 1%、方法四確認K進場、關鍵K停損下 5%、固定停損 10%、固定停損 12%、移動停利（啟動 15%、回檔 10%）、保本停損（啟動 10%）、跌破 20 日 EMA 確認K出場、持股上限減少集中前段排名。'+
-    '<b>只測試比較、不覆蓋你的策略與報告、不可自動套用</b>，你選了哪一版才按那一版套用。全部驗證期、無訓練期，結果屬<b>探索性</b>；每版列年化、最大回撤、勝率、平均賺、平均賠、停損次數（出場理由含「停損」的已平倉筆數）、已平倉交易筆數與原版差異，不能只看年化。切分頁／切 App 背景照跑，手機鎖屏系統可能暫停。</p>'+
+    '<b>原版基準照報告套用組真跑</b>（同條件、同參數、同期間、同本金、同持股上限），年化應與報告對帳一致；條件格還沒套用的草稿不會拿來跑。'+
+    '<b>只測試比較、不覆蓋你的策略與報告、不可自動套用</b>，你選了哪一版才按那一版套用。全部驗證期、無訓練期，結果屬<b>探索性</b>；每版列年化、已實現損益、最大回撤、勝率、平均賺、平均賠、停損次數、交易筆數、測試期間、本金、持股上限與原版差異，並寫逐年已實現、兩模式進場次數、平均現金比重與沒買原因，不能只看年化。切分頁／切 App 背景照跑，手機鎖屏系統可能暫停。</p>'+
     '<div class="gemini-actions">'+
     '<button type="button" class="btn primary" id="runParamTest"'+
     (running?' aria-disabled="true"':"")+'>'+
@@ -51003,12 +51261,13 @@ function paramTestHTML(st){
         ?'<div class="auto-opt-warn" role="alert" style="margin-top:10px">'+esc(pt.note)+'</div>'
         :'<p class="small" role="status" style="margin:10px 0 0">'+esc(pt.note)+'</p>')
       :"")+
+    basisHead+
     (rows.length
       ?'<p class="small muted" style="margin:12px 0 0">探索性結果（全部驗證期、無訓練期）'+
        (res.actualLong?"・實際策略照長期間跑":"")+
        '・已跑 '+rows.length+'／12 版'+
        (res.stopped?"（已停止）":"")+
-       '。平均賺／平均賠是已平倉淨報酬率（含成本），與勝率、停損次數同一份明細對帳。</p>'+
+       '。平均賺／平均賠是已平倉淨報酬率（含成本），與勝率、停損次數、逐年已實現同一份明細對帳。</p>'+
        rowsHTML
       :"")+
     '</div>';
@@ -51325,6 +51584,194 @@ function paramTestTrailingBreakevenSyntheticTest(){
 }
 window.__wproParamTestTrailingBreakevenTest=
   paramTestTrailingBreakevenSyntheticTest;
+/* 合成測試（版次 2026.12.28-22）：條件格草稿與報告
+   套用組不同（本金／持股上限／條件都不同）時，
+   參數測試基準仍照報告套用組；原版基準真跑年化
+   與報告式逐檔真跑（指定日期建倉慢路徑）一致，
+   快路徑遮罩年化也一致；結果表寫測試期間／本金／
+   持股上限／逐年已實現／兩模式次數／草稿未套用。 */
+function paramTestBasisSyntheticTest(){
+  var dates=[],d=new Date(2018,0,1);
+  while(dates.length<900){
+    if(d.getDay()!==0&&d.getDay()!==6)
+      dates.push(d.getFullYear()*10000+(d.getMonth()+1)*100+
+        d.getDate());
+    d.setDate(d.getDate()+1);
+  }
+  function flatBar(price,vol){
+    return {c:price,o:price,h:price*1.002,l:price*0.998,
+      v:vol||1000};
+  }
+  function cycleCloses(seed){
+    var closes=[],price=100+seed,i;
+    for(i=0;i<200;i++){ closes.push(price); price+=1; }
+    var peak=closes[closes.length-1],low=peak*0.8;
+    for(i=1;i<=8;i++) closes.push(peak+(low-peak)*i/8);
+    for(i=0;i<3;i++) closes.push(low);
+    var p=low*1.12; closes.push(p);
+    for(i=0;i<80;i++){ p*=1.015; closes.push(p); }
+    for(i=0;i<40;i++){ p*=0.99; closes.push(p); }
+    while(closes.length<dates.length) closes.push(p);
+    return closes.slice(0,dates.length);
+  }
+  var stocks=[{symbol:"0050",name:"0050",dates:dates.slice(),
+    c:dates.map(function(_,i){ return 80*Math.pow(1.0002,i); }),
+    o:dates.map(function(_,i){ return 80*Math.pow(1.0002,i); }),
+    h:dates.map(function(_,i){ return 80*Math.pow(1.0002,i)*1.002; }),
+    l:dates.map(function(_,i){ return 80*Math.pow(1.0002,i)*0.998; }),
+    v:dates.map(function(){ return 9000000; })}]
+    .concat(["1111","2222","3333","4444","5555","6666"]
+      .map(function(sym,si){
+        var closes=cycleCloses(si*3);
+        return {symbol:sym,name:sym,dates:dates.slice(),
+          c:closes,
+          o:closes.map(function(x){ return x*0.9985; }),
+          h:closes.map(function(x){ return x*1.001; }),
+          l:closes.map(function(x){ return x*0.999; }),
+          v:closes.map(function(){ return 5000000; }),
+          amt:closes.map(function(x){ return x*5000000*1.7; })};
+      }));
+  var by={}; stocks.forEach(function(x){ by[x.symbol]=x; });
+  var uni={stocks:stocks,bySymbol:by,
+    calendarStock:by["0050"],_stamp:"pt22-basis"};
+  var lastDate=intToDateStr(dates[dates.length-1]);
+  var snapParams=Object.assign(defaultParams(),{
+    entryMode:"twoBonus",rebalance:"daily",
+    start:"2018-06-01",end:"",capital:2000000,
+    holdingsCount:10,minClose:0,rankDays:20,
+    main1DropPct:10,main2DropPct:3,
+    main1CrossDays:5,main2CrossDays:5,
+    main2TrendShortDays:25,main2TrendMaDays:60,
+    main2TrendLongDays:120,mainFixed:{},
+    priceMin:120,priceMax:0});
+  var snapConds=[{id:"hotAmount"},{id:"hotGain"},
+    {id:"hotVol"},
+    {id:"priceRange",fixed:{priceMin:120}}];
+  var st={id:"pt22-test",
+    params:Object.assign(defaultParams(),{
+      entryMode:"twoBonus",rebalance:"daily",
+      start:"2018-06-01",end:"",capital:999999,
+      holdingsCount:99}),
+    research:{conditions:[],chat:[]},
+    equity:[{date:"2018-06-01",value:1000000,bench:80},
+      {date:lastDate,value:900000,bench:100}],
+    trades:[{date:lastDate,symbol:"1111",side:"sell",
+      qty:1000,price:90,pnl:-100000,buyPrice:190,
+      reason:"停損"}],
+    holdings:[],
+    backtestMeta:{capital:1000000,holdingsCount:5,
+      rebalance:"daily",start:"2018-06-01",
+      periodStart:"2018-06-01",periodEnd:lastDate,
+      universeCount:stocks.length,initialAtStart:true,
+      tradesTotal:2},
+    appliedSnapshot:{conditions:cloneJSON(snapConds),
+      params:cloneJSON(snapParams),
+      metrics:{cagr:-0.01,sharpe:null,maxDD:-0.2},
+      avgHoldDays:null}};
+  var checks={},evidence={};
+  var basis=paramTestBasisOf(st);
+  checks.basisFromReport=!!basis&&
+    basis.capital===1000000&&basis.holdingsCount===5&&
+    basis.periodStart==="2018-06-01"&&
+    basis.periodEnd===lastDate&&basis.initialAtStart===true&&
+    basis.conditions.some(function(c){
+      return c.id==="priceRange"; })&&
+    basis.params.priceMin===120&&basis.draftDiff===true;
+  evidence.basis={capital:basis&&basis.capital,
+    holdingsCount:basis&&basis.holdingsCount,
+    periodStart:basis&&basis.periodStart,
+    periodEnd:basis&&basis.periodEnd,
+    reportCagr:basis&&basis.reportCagr,
+    draftDiff:basis&&basis.draftDiff};
+  var basisSt={id:st.id,params:cloneJSON(basis.params),
+    research:{conditions:cloneCondList(basis.conditions),
+      chat:[]}};
+  var variants=paramTestVariants(basis.conditions,basis.params);
+  var v0=variants[0];
+  return runVariantOnUniverse(basisSt,uni,v0.conditions,
+    v0.params,{},basis.applyEnd,
+    {initialAtStart:true,wantReasons:true})
+  .then(function(rBase){
+    evidence.base={status:rBase.status,
+      cagr:rBase.metrics&&rBase.metrics.cagr,
+      realizedGain:rBase.metrics&&rBase.metrics.realizedGain,
+      tradesTotal:rBase.tradesTotal,diag:rBase.diag};
+    var cfg=btConfig(basisSt,{conditions:v0.conditions,
+      params:v0.params});
+    cfg.initialAtStart=true;
+    return runBacktestCore({cfg:cfg,
+      calendarStock:uni.calendarStock,
+      benchStock:by["0050"],wantReasons:true,
+      onProgress:function(){},
+      forEachStock:function(cb){
+        stocks.forEach(function(x){ cb(x); });
+        return Promise.resolve(); },
+      getStock:function(sym){
+        return Promise.resolve(by[sym]||null); }
+    }).then(function(slow){
+      var mSlow=applyRealizedFromTrades(
+        computeMetrics(slow.equity),slow.trades,
+        slow.meta.capital);
+      evidence.slow={cagr:mSlow&&mSlow.cagr,
+        realizedGain:mSlow&&mSlow.realizedGain,
+        tradesTotal:slow.meta.tradesTotal};
+      checks.baselineEqualsReportRun=!!(rBase.metrics&&mSlow&&
+        Math.abs(rBase.metrics.cagr-mSlow.cagr)<1e-9&&
+        Math.abs(rBase.metrics.realizedGain-
+          mSlow.realizedGain)<0.01&&
+        rBase.tradesTotal===slow.meta.tradesTotal);
+      return runVariantOnUniverse(basisSt,uni,v0.conditions,
+        v0.params,{},basis.applyEnd,{wantReasons:true});
+    }).then(function(rFast){
+      evidence.fast={status:rFast.status,
+        cagr:rFast.metrics&&rFast.metrics.cagr,
+        tradesTotal:rFast.tradesTotal};
+      checks.fastEqualsSlow=!!(rFast.metrics&&rBase.metrics&&
+        Math.abs(rFast.metrics.cagr-rBase.metrics.cagr)<1e-9&&
+        rFast.tradesTotal===rBase.tradesTotal);
+      var diag=rBase.diag||{};
+      var yearSum=Object.keys(diag.realizedByYear||{})
+        .reduce(function(a,y){
+          return a+diag.realizedByYear[y]; },0);
+      checks.diagReconciles=!!(rBase.metrics&&
+        Math.abs(yearSum-rBase.metrics.realizedGain)<1&&
+        diag.capital===1000000&&diag.holdingsCount===5&&
+        diag.periodEnd===lastDate&&
+        diag.modeCounts&&
+        (diag.modeCounts.m1+diag.modeCounts.m2+
+         diag.modeCounts.both+diag.modeCounts.other)>0);
+      st.paramTestResults={at:Date.now(),running:false,
+        basisKey:basis.basisKey,basisText:basis.basisText,
+        draftDiff:true,draftText:basis.draftText,
+        reportCagr:rBase.metrics?rBase.metrics.cagr:null,
+        reportStart:"2018-06-01",reportEnd:lastDate,
+        reportGain:rBase.metrics?
+          rBase.metrics.realizedGain:null,
+        periodStart:basis.periodStart,
+        periodEnd:basis.periodEnd,capital:basis.capital,
+        holdingsCount:basis.holdingsCount,actualLong:false,
+        rows:[{name:v0.name,change:v0.change,status:rBase.status,
+          note:"",conditions:v0.conditions,
+          params:rBase.effectiveParams||v0.params,
+          metrics:paramTestSlimMetrics(rBase.metrics),
+          metaLite:rBase.metaLite||null,diag:diag,
+          tradesTotal:rBase.tradesTotal}]};
+      var html=paramTestHTML(st);
+      checks.htmlShowsBasis=html.indexOf("測試依據：報告套用組")>=0&&
+        html.indexOf("對帳一致")>=0&&
+        html.indexOf("測試期間")>=0&&
+        html.indexOf("本金")>=0&&
+        html.indexOf("持股上限")>=0&&
+        html.indexOf("逐年已實現")>=0&&
+        html.indexOf("兩模式進場次數")>=0&&
+        html.indexOf("條件格目前是另一組")>=0;
+      var ok=Object.keys(checks).every(function(k){
+        return checks[k]===true; });
+      return {ok:ok,checks:checks,evidence:evidence};
+    });
+  });
+}
+window.__wproParamTestBasisTest=paramTestBasisSyntheticTest;
 function aiOptPanelHTML(st){
   /* 上面條件有幾個、下面直接帶入（King 2026-12-26）：
      面板每次畫之前先對個數，進場／停損停利個數變了
@@ -64232,6 +64679,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       qty:Math.round(buyShares*10000)/10000,
       price:Math.round(price*10000)/10000,pnl:null,
       reason:reason,signalDate:intToDateStr(pos.signalDateInt),
+      mainScenario:pos.mainScenario||0,
+      mainMethod:pos.mainMethod||0,
       entryReason:entryReason,
       entryQty:Math.round(buyShares*10000)/10000,
       cashBefore:Math.round(cashBefore*100)/100,
@@ -64474,6 +64923,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       qty:Math.round(shares*10000)/10000,
       price:Math.round(price*10000)/10000,pnl:null,
       reason:"等權重加碼",
+      mainScenario:pos.mainScenario||0,
+      mainMethod:pos.mainMethod||0,
       signalDate:intToDateStr(dateInt),
       entryReason:pos.entryReason||null,
       entryQty:Math.round(pos.shares*10000)/10000,
@@ -64502,6 +64953,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     if(!lite) trades.push({date:dateStr,symbol:pos.symbol,name:pos.name,side:"sell",
       qty:Math.round(shares*10000)/10000,price:Math.round(price*10000)/10000,
       pnl:Math.round((proceeds-costPart)*100)/100,reason:reason,
+      mainScenario:pos.mainScenario||0,
+      mainMethod:pos.mainMethod||0,
       buyDate:pos.entryDateInt!=null?intToDateStr(pos.entryDateInt):null,
       signalDate:pos.signalDateInt!=null?intToDateStr(pos.signalDateInt):null,
       entryQty:pos.entryShares!=null?Math.round(pos.entryShares*10000)/10000:null,
@@ -72758,6 +73211,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+    ["2026.12.28-22","參數測試原版改照報告套用組對帳、負報酬證據寫清：原版 -8.7% 與報告 -3.5% 差 5.2 個百分點查修（King 2026-12-28 截圖參數測試全負、補原報告 2015/1/1–2026/12/23 實際年化 -3.5%、已實現 -349,564 元、本金 100 萬，先給 King 看、未推 GitHub）",
+    ["King 截圖參數測試順序全負（原版 -8.7%、大回檔15% -9.0%、大20小5 -4.7%、影線下限1% -7.9%、方法四 -8.7%、關鍵K停損5% -8.7%、固定停損10% -8.2%），補原報告截圖實際年化 -3.5%、已實現 -349,564 元、最多跌 -56.3%、12 年 5 年上漲、本金 100 萬、資料 2,947 檔。策略本身現在是負的、不是舊條件舊規則的 +15.9%，但原版基準與報告差 5.2 個百分點不應該。先盤點全部不一致路徑算清、一次補齊，其他進出場不動。一、根源：舊版參數測試原版拿條件格草稿＋目前參數跑，不是報告套用組，條件格改了還沒套用（熱門股、股價硬限制、停損停利、持股上限、期間、本金任一不同）原版就不是報告那一組；btConfig 又把目前參數墊在底下，草稿殘留值會漏進基準；報告指定日期建倉口徑參數測試沒帶；尋優精簡宇宙丟掉成交金額欄，熱門股排名跟報告逐檔真跑不同。二、修法：原版基準與每一版都以報告套用快照為基礎（與 AI 優化同一依據），同條件、同參數（含兩模式開關、固定參數、股價硬限制、熱門加分、停損停利全同時執行）、同期間鎖報告起訖、同本金、同持股上限、同指定日期建倉；本金／持股上限／換股以報告回測紀錄為準，基準專用參數不漏草稿；條件格是另一組就明說沒拿來跑、要測先套用到報告，沒有報告套用組擋下明說不拿草稿冒充；成交金額欄主畫面與背景 Worker 精簡宇宙都補帶；實際策略開始日太短照定版長期間探索並明說不可與短期間報告年化直接比。三、結果表與報告同口徑：表頭寫測試依據、測試期間、本金、持股上限、報告年化與已實現、原版與報告差異對帳（一致或仍差多少、要重跑哪個明說），舊版結果標明是草稿口徑請重跑；每版加已實現損益、交易筆數（買＋賣）、測試期間、本金、持股上限。四、負報酬證據每版寫清：逐年已實現（照賣出年、賠錢年份與賺錢年份）、兩模式進場次數、平均現金比重（現金閒置）、平均持股／上限、沒買原因（股價硬限制擋下、持股已滿、現金不足、排名在後面次數），停損次數與平均賺／平均賠照舊同一份明細；買賣紀錄補存進場模式與方法，次數才算得出來。五、合成實跑證明：條件格草稿本金／持股上限／條件都與報告不同時，基準仍照報告套用組，原版年化與報告式逐檔真跑完全相等、快路徑遮罩年化也相等，逐年已實現加總＝已實現損益，結果表對帳文字齊全。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-22。先給 King 看、未推 GitHub，King 本機真資料尚未驗證；更新後重跑參數測試，原版應與報告 -3.5% 對帳一致，全負若仍在就是策略本身負、看逐年與停損證據調參數，不硬改數字。"]],
     ["2026.12.28-21","股價限制卡小字改硬限制：範圍外不買（King 2026-12-28 截圖技術面卡片小字仍寫加分條件符合加分不擋進場，與 -20 硬限制矛盾；只改文字、邏輯不動，先給 King 看、未推 GitHub）",
     ["King 截圖技術面：股價限制（股價50元以上）卡小字寫「加分條件（自己選掛，符合加分、不擋進場）」，與 -20 已改硬限制矛盾。本版只改文字、進出場邏輯完全不動。一、股價限制卡小字改「硬限制（自己選掛，範圍外不買、不計分）」，不管兩種進場模式開或關都這樣寫；已選條件格與手動參數面板標籤同步改「硬限制・範圍外不買」。二、同類舊文字全部檢查改清：條件庫說明本來已寫硬限制（範圍外直接不買、不計加分）保留；AI 研究字卡下方說明、兩種進場範本說明、白話規則標題、本機解析說明、掛上條件提示、開啟兩種進場提示都補明股價限制例外是硬限制、範圍外不買；條件個數與空條件格改寫加分／硬限制，不再把股價限制算成加分；白話規則、條件分組、回測定義、Gemini 說明本來已把股價限制分開寫硬限制，逐處核對保留。三、熱門股三卡照舊加分不擋，文字不動。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-21。先給 King 看、未推 GitHub；邏輯沒改，舊報告與舊尋優不用因本版重跑。"]],
     ["2026.12.28-20","股價限制改硬限制：數字可自訂，收盤價不在範圍內直接不買（King 2026-12-28 截圖股價卡 50 元以上卻買進 10.80／5.13／11.50，定版改硬限制、五十要可以自訂數字，先給 King 看、未推 GitHub）",
