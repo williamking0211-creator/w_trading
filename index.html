@@ -1776,9 +1776,8 @@ td.row-no,th.row-no{text-align:right;padding-right:4px}
 .sp-readout b{color:var(--ink)}
 .sp-ema-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
 .sp-ema-row .ema-label{font-size:12.5px;font-weight:700;color:var(--muted)}
-.sp-ema-row button{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12.5px;font-weight:700;color:var(--faint);min-height:30px;background:#fff;opacity:.55}
-.sp-ema-row button.on{opacity:1;background:#fff}
-.sp-ema-row button .ema-val{font-weight:600;color:var(--muted)}
+.sp-ema-row .sp-ema-chip{display:inline-flex;align-items:center;gap:4px;border:1.5px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12.5px;font-weight:700;min-height:30px;background:#fff}
+.sp-ema-row .sp-ema-chip .ema-val{font-weight:600;color:var(--muted)}
 .sp-range{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}
 .sp-range button{border:1px solid var(--line);border-radius:999px;padding:5px 13px;font-size:13px;font-weight:600;color:var(--muted);min-height:32px;background:#fff}
 .sp-range button.on{background:var(--ink);border-color:var(--ink);color:#fff}
@@ -3113,7 +3112,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-23（移動停利與保本停損加進停損停利表兩列、與出場字卡同一參數同步；兩張字卡移到出場條件最後面，新字卡一律加在最後。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-23">2026.12.28-23</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-24（K線均線只顯示5EMA、20EMA、60EMA，條件參數中關鍵K的EMA另外標明關鍵K一定要顯示，其他EMA／MA／通道全部不顯示；股價限制舊報告標舊結果請重跑。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-24">2026.12.28-24</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3147,7 +3146,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-23（移動停利與保本停損加進停損停利表兩列、與出場字卡同一參數同步；兩張字卡移到出場條件最後面，新字卡一律加在最後。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-23">2026.12.28-23</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-24（K線均線只顯示5EMA、20EMA、60EMA，條件參數中關鍵K的EMA另外標明關鍵K一定要顯示，其他EMA／MA／通道全部不顯示；股價限制舊報告標舊結果請重跑。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-24">2026.12.28-24</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -11256,6 +11255,56 @@ function unitSettingHTML(id,showJump,st){
     '</div>'+
     '<div class="us-status" aria-live="polite">'+status+'</div></div>';
 }
+/* 舊報告股價限制標記（King 2026-12-28 截圖：買進
+   16.25／37.30，理由寫「加分沒符合不擋進場：股價
+   限制（收盤16.25，限制50元以上）」）：那是股價
+   限制改硬限制（版次 -20）之前跑的舊報告未重跑，
+   不是現在某條路徑還加分不擋——現在兩模式逐檔
+   真跑、非兩模式、尋優遮罩快路徑、AI候選全部
+   硬擋（合成測試 __wproHotPriceTest 真跑證明）。
+   舊明細不可看起來像新規則：理由標【舊結果・
+   請重跑回測】、股價限制段改寫明當時加分不擋、
+   現已改硬限制，交易紀錄上方加橫幅寫清幾筆、
+   例子與重跑方式。新理由股價段一律寫「股價限制
+   硬限制符合」，加分沒符合只列其他加分項。 */
+function stalePriceBonusInfo(text){
+  if(!text) return null;
+  var t=String(text);
+  var m=t.match(/股價限制（收盤([\d.]+)(?:元)?，限制([\d.]+)元(以上|以下)）/);
+  if(!m) return null;
+  var close=+m[1], limit=+m[2], above=m[3]==="以上";
+  return {close:close,limit:limit,above:above,
+    violates:above?close<limit:close>limit};
+}
+function entryReasonDisplay(text){
+  if(!text) return text;
+  var info=stalePriceBonusInfo(text);
+  if(!info) return text;
+  var cleaned=String(text)
+    .replace(/加分沒符合不擋進場：/g,
+      "其他加分項沒符合不擋進場（股價限制除外）：")
+    .replace(/股價限制（收盤([\d.]+)(?:元)?，限制([\d.]+)元(以上|以下)）/g,
+      "股價限制舊結果（收盤$1元，限制$2元$3，當時加分不擋、現已改硬限制）");
+  return "【舊結果・請重跑回測】"+cleaned;
+}
+function stalePriceReportNoteHTML(pairs){
+  var bad=(pairs||[]).filter(function(x){
+    var info=stalePriceBonusInfo(x&&x.entryReason);
+    return info&&info.violates; });
+  if(!bad.length) return "";
+  var first=bad[0], info=stalePriceBonusInfo(first.entryReason);
+  return '<p class="cash-check warn"><b>舊結果・請重跑回測：</b>'+
+    '這份交易明細有 '+fmtNum(bad.length)+
+    ' 筆買進價不在股價限制範圍內（例：'+
+    esc(first.name||first.symbol||"")+' 買進 '+
+    fmtPrice(first.buyPrice!=null?first.buyPrice:info.close)+
+    ' 元、限制 '+info.limit+' 元'+(info.above?"以上":"以下")+
+    '），是股價限制改硬限制之前跑的舊報告、還沒重跑，'+
+    '不是新規則的結果。現在股價限制是硬限制：'+
+    '套用參數後重跑回測，範圍外（例：50 元以下）'+
+    '不會再買進，理由會寫「股價限制硬限制符合」。'+
+    '重跑前不要把這份舊明細當新規則績效。</p>';
+}
 function tradesHTML(st){
   /* FinLab 版式（King 定版）：標題＋共 N 筆，清單正上方排序列
      （最近／賺最多／賠最多／金額／名稱／持有天數）；
@@ -11411,7 +11460,7 @@ function tradesHTML(st){
     (ui.monthFilter?"（全部 "+fmtNum(totalPairs)+" 筆）":"")+
     '</span></h2>'+
     (tradeLiveNote?'<span class="note">'+esc(tradeLiveNote)+'</span>':"")+
-    filterNote+'</div>'+checksPanel;
+    filterNote+'</div>'+stalePriceReportNoteHTML(allPairs)+checksPanel;
   if(!st.trades.length)
     return head+'<div class="card empty"><h3>尚無交易紀錄</h3><p>跑回測或匯入後顯示。</p>'+
       '<div class="row"><button type="button" class="btn primary" data-open-import="trades">匯入交易紀錄</button></div></div></section>';
@@ -11550,7 +11599,7 @@ function tradesHTML(st){
       x.ret<-(recLimit/100)-0.00005);
     var noReasonTxt=recMeta?"舊紀錄未存理由，請重跑回測"
       :((st.oos||st.seedId)?"範例紀錄未提供理由":"匯入紀錄未提供理由");
-    var entryTxt=x.entryReason?x.entryReason:noReasonTxt;
+    var entryTxt=x.entryReason?entryReasonDisplay(x.entryReason):noReasonTxt;
     var exitTxt;
     if(!x.sellDate) exitTxt="尚未觸發出場條件";
     else if(x.gapDown===true)
@@ -14147,17 +14196,98 @@ function hydrateStockLogos(root){
    不編數字。紅漲綠跌照台股慣例。 */
 var stockPanelState={sym:null,name:"",range:126,price:null,priceRaw:null,seq:0,
   chartMode:"marks",tvExch:"TWSE",focusBuy:null,focusSell:null,win:null,
-  tf:"D",view:null,
-  emaOn:{5:false,10:false,20:true,60:true,120:true,
-    12:true,144:true,169:true,576:true,676:true},
+  tf:"D",view:null,emaDefs:null,
   chart:null,queryIdx:null,queryPinned:false};
-var SP_EMA_DEFS=[[5,"#9333ea"],[10,"#0891b2"],[20,"#2563eb"],
-  [60,"#ea8c2a"],[120,"#8a5a2b"]];
-/* VEGAS 交易通道：EMA 12／144／169／576／676，144–169 與
-   576–676 兩組通道同色系並填半透明通道底 */
-var SP_VEGAS_DEFS=[[12,"#d97706"],[144,"#22c55e"],[169,"#15803d"],
-  [576,"#dc2626"],[676,"#991b1b"]];
-var SP_ALL_EMA_DEFS=SP_EMA_DEFS.concat(SP_VEGAS_DEFS);
+/* K 線均線顯示（King 2026-12-28 截圖定版）：只顯示
+   5EMA、20EMA、60EMA 三條，其他 EMA／MA／通道
+   （10／120／12／144／169／576／676 等）全部不顯示；
+   唯一例外是條件參數中關鍵K的 EMA 天數是多少就
+   一定要另外顯示那一條並標明關鍵K，與 5／20／60
+   重複時不重複畫、標籤註明關鍵K。EMA 算法與條件
+   判定同一套（spEMA：前 N 根簡單平均當種子、之後
+   指數平滑），圖例標籤顏色與線同色、不可開關關掉。 */
+var SP_EMA_DEFS=[[5,"#9333ea"],[20,"#2563eb"],[60,"#ea8c2a"]];
+var SP_KEY_EMA_COLORS=["#db2777","#0891b2","#0f766e",
+  "#b45309","#4d7c0f","#be123c"];
+/* 條件參數中關鍵K的 EMA 天數清單（純函式供合成測試）：
+   兩種進場模式的大回檔／小回檔關鍵K站上EMA
+   （main1CrossDays／main2CrossDays）、停利跌破EMA
+   （mainStopEmaDays，方法二直接平倉與方法三關鍵K
+   確認平倉同一條）、漲過EMA直接進場、跌破EMA
+   關鍵K低點確認K出場、跌破EMA直接出場；本筆交易
+   實際關鍵K的 EMA（keyEmaDays／理由寫站上・跌破・
+   漲過幾日EMA）也一定要顯示。趨勢／EMA多頭排列／
+   簡單均線等其他 EMA／MA 不在清單、不顯示。 */
+function spKeyEmaDaysFrom(conds,params,focus){
+  var p=params||{}, out=[], seen={};
+  function add(v){
+    var d=Math.round(+v);
+    if(isFinite(d)&&d>=2&&d<=1000&&!seen[d]){
+      seen[d]=1; out.push(d); }
+  }
+  function condVal(id,key,def){
+    var c=(conds||[]).filter(function(x){
+      return x&&x.id===id; })[0];
+    if(!c) return;
+    if(c.fixed&&c.fixed[key]!=null) add(c.fixed[key]);
+    else add(p[key]!=null?p[key]:def);
+  }
+  if(p.entryMode==="twoBonus"){
+    add(p.main1CrossDays!=null?p.main1CrossDays:20);
+    add(p.main2CrossDays!=null?p.main2CrossDays:20);
+    add(p.mainStopEmaDays!=null?p.mainStopEmaDays:20);
+  }
+  condVal("emaCrossUp","emaCrossDays",20);
+  condVal("exMaKeyConfirm","exMaKeyDays",5);
+  condVal("exEmaCrossDown","exEmaCrossDays",5);
+  if(focus){
+    if(focus.keyEmaDays!=null) add(focus.keyEmaDays);
+    var txt=String(focus.entryReason||"")+" "+
+      String(focus.reason||"");
+    var re=/(?:站上|跌破|漲過)(\d+)日EMA/g, m;
+    while((m=re.exec(txt))!==null) add(+m[1]);
+  }
+  return out;
+}
+/* 目前策略的關鍵K EMA：以報告套用組（appliedSnapshot）
+   為準，沒有套用組才看條件格目前選的條件與參數，
+   不把還沒套用的草稿混進已套用報告的圖。 */
+function spKeyEmaDaysFor(focus){
+  try{
+    var st=(typeof active==="function")?active():null;
+    if(!st) return spKeyEmaDaysFrom([],{},focus);
+    var snap=st.appliedSnapshot;
+    if(snap&&Array.isArray(snap.conditions))
+      return spKeyEmaDaysFrom(snap.conditions,
+        Object.assign(defaultParams(),snap.params||{}),focus);
+    var conds=(st.research&&st.research.conditions)||[];
+    return spKeyEmaDaysFrom(conds,
+      Object.assign(defaultParams(),st.params||{}),focus);
+  }catch(e){ return spKeyEmaDaysFrom([],{},focus); }
+}
+/* 圖上要畫的 EMA 清單：5／20／60 永遠在，關鍵K天數
+   重複就只在那條標籤註明關鍵K、不同就另外加一條
+   （天數由小到大排在三條後面），每條標籤與線同色。 */
+function spEmaDefsFrom(keyDays){
+  var keySet={};
+  (keyDays||[]).forEach(function(d){ keySet[d]=1; });
+  var defs=SP_EMA_DEFS.map(function(d){
+    return {days:d[0],color:d[1],key:!!keySet[d[0]],
+      label:d[0]+"EMA"+(keySet[d[0]]?"（關鍵K）":"")};
+  });
+  var extra=(keyDays||[]).filter(function(d){
+    return d!==5&&d!==20&&d!==60;
+  }).sort(function(a,b){ return a-b; });
+  extra.forEach(function(d,i){
+    defs.push({days:d,
+      color:SP_KEY_EMA_COLORS[i%SP_KEY_EMA_COLORS.length],
+      key:true,label:"關鍵K "+d+"EMA"});
+  });
+  return defs;
+}
+function spEmaDefsFor(focus){
+  return spEmaDefsFrom(spKeyEmaDaysFor(focus));
+}
 /* 時框：月／周由本機日K聚合；4H／1H／15分本機沒有盤中分K，
    按了明說無資料，不拿日K假裝盤中K */
 var SP_TF_DEFS=[["M","月K"],["W","周K"],["D","日K"],
@@ -14239,13 +14369,6 @@ function ensureStockPanel(){
     var xb=e.target.closest?e.target.closest("[data-sp-exch]"):null;
     if(xb){
       stockPanelState.tvExch=xb.getAttribute("data-sp-exch");
-      spRerenderPrice();
-      return;
-    }
-    var eb=e.target.closest?e.target.closest("[data-sp-ema]"):null;
-    if(eb){
-      var ep=+eb.getAttribute("data-sp-ema");
-      stockPanelState.emaOn[ep]=!stockPanelState.emaOn[ep];
       spRerenderPrice();
       return;
     }
@@ -14463,7 +14586,7 @@ function spRerenderPrice(){
    線時以正式 K 線為準、不蓋掉；缺當天 K 線才補一個點
    （只有已知價，開高低先等於該價、量 0，畫面明說來源
    與「K線待匯入」，不編造開高低量），買進箭頭落在
-   買進日那個點、橫軸到最新已知日，EMA／VEGAS、現價、
+   買進日那個點、橫軸到最新已知日，EMA、現價、
    持有中損益與持股頁同一口徑。未來日期不補。 */
 function spMergeLivePrice(price,sym){
   var aq=(ui.apiQuotes&&ui.apiQuotes[sym]&&ui.apiQuotes[sym].close>0&&
@@ -15022,15 +15145,16 @@ function spReadoutHTML(b){
   var dateTxt=b.d0!==b.d
     ?fmtFullDate(intToDateStr(b.d0))+" 至 "+fmtFullDate(intToDateStr(b.d))
     :fmtFullDate(intToDateStr(b.d));
-  var unit=stockPanelState.tf==="M"?"月":(stockPanelState.tf==="W"?"週":"日");
-  function emaLine(defs,label){
+  function emaLine(){
+    var defs=stockPanelState.emaDefs||
+      spEmaDefsFrom([]);
     var txt=defs.filter(function(d){
-        return stockPanelState.emaOn[d[0]]&&isFinite(b["ema"+d[0]]);
+        return isFinite(b["ema"+d.days]);
       }).map(function(d){
-        return '<span style="color:'+d[1]+'"><b>'+d[0]+unit+"EMA</b></span> "+
-          fmtNum(b["ema"+d[0]],2);
+        return '<span style="color:'+d.color+'"><b>'+
+          d.label+"</b></span> "+fmtNum(b["ema"+d.days],2);
       }).join("・");
-    return txt?"<br>"+label+txt:"";
+    return txt?"<br>"+txt:"";
   }
   if(b.live){
     var src=b.pointSource||"即時價";
@@ -15040,19 +15164,19 @@ function spReadoutHTML(b){
         (chg!=null?'　<span class="'+cls(chg)+'"><b>'+fmtPct(chg,2)+"</b></span>":"")+
         "（"+spFormalFreshText(b.dbLastInt,b.dbMarketLastInt,[b.d],false)+
         "；補匯入／同步方式在圖下方說明）"+
-        emaLine(SP_EMA_DEFS,"")+emaLine(SP_VEGAS_DEFS,"VEGAS ");
+        emaLine();
     return "<b>"+dateTxt+"</b>　"+src+" <b>"+fmtNum(b.c,2)+"</b>"+
       (chg!=null?'　<span class="'+cls(chg)+'"><b>'+fmtPct(chg,2)+"</b></span>":"")+
       (src==="即時價"?"（今天盤中即時價，開高低量待收盤匯入）"
         :"（當天正式K線還沒匯入，先以已知"+src+"標示，不編造開高低量）")+
-      emaLine(SP_EMA_DEFS,"")+emaLine(SP_VEGAS_DEFS,"VEGAS ");
+      emaLine();
   }
   return "<b>"+dateTxt+"</b>　開 "+fmtNum(b.o,2)+"・高 "+fmtNum(b.h,2)+
     "・低 "+fmtNum(b.l,2)+"・收 <b>"+fmtNum(b.c,2)+"</b>"+
     (chg!=null?'　<span class="'+cls(chg)+'"><b>'+fmtPct(chg,2)+"</b></span>":"")+
     (b.v>0?"　量 "+fmtNum(Math.round(b.v/1000))+" 張":"")+
     (b.liveUpdated?"（收盤為今天盤中即時價，正式開高低量待收盤匯入）":"")+
-    emaLine(SP_EMA_DEFS,"")+emaLine(SP_VEGAS_DEFS,"VEGAS ");
+    emaLine();
 }
 function spShowQuery(wrap,idx,vy){
   var ch=stockPanelState.chart;
@@ -15185,7 +15309,7 @@ function spTradeHeadHTML(focus,lastC,lastDateStr){
     (fpnl?' <b class="'+cls(pnlVal)+'">'+fpnl+"</b>"
       :' <span class="th-days">收益金額 —（缺股數，算不出金額）</span>')+
     "</div>"+
-    '<div class="sp-note">進場：'+esc(focus.entryReason||
+    '<div class="sp-note">進場：'+esc(entryReasonDisplay(focus.entryReason)||
       "未提供理由")+"</div>"+
     '<div class="sp-note">'+(focus.sellDate
       ?"出場："+esc(focus.gapDown===true
@@ -15294,7 +15418,7 @@ function spTvSectionHTML(){
     '所以會顯示「This symbol isn\'t available here」，這不是代號打錯，'+
     '換上市／上櫃也救不回來。FinLab 能在自己網頁顯示並標買賣，'+
     '用的是 TradingView 授權圖表庫接自己的行情資料，不是免費嵌入小工具。'+
-    '所以 W Pro 預設用本機資料畫「買賣標記」互動 K 線（可移動查詢、放大縮小、月／周／日K、EMA 與 VEGAS 通道）；'+
+    '所以 W Pro 預設用本機資料畫「買賣標記」互動 K 線（可移動查詢、放大縮小、月／周／日K、5EMA／20EMA／60EMA 與關鍵K的 EMA）；'+
     'TradingView 只留次要分頁，要看完整圖請點右上連結到 TradingView 本站，本站可看、嵌入不行。</div>'+
     tools+
     '<a class="sp-tv-open" href="'+esc(openUrl)+
@@ -15397,8 +15521,11 @@ function spPriceSectionHTML(price){
   var n=price.dates.length;
   var prevC2=n>1?price.c[n-2]:null;
   var chg=prevC2?lastC/prevC2-1:null;
-  /* 先聚合到目前時框，EMA／VEGAS 以該時框收盤計算；
-     期數大於根數時該線無值（例如月K的 676EMA），按鈕明說資料不足 */
+  /* 先聚合到目前時框，EMA 以該時框收盤計算；只算
+     5／20／60 加關鍵K那幾條，期數大於根數時該線
+     無值、標籤明說資料不足 */
+  var emaDefs=spEmaDefsFor(focus);
+  stockPanelState.emaDefs=emaDefs;
   var agg=spAggregate(price,tf);
   if(tf==="D")
     agg.forEach(function(b){
@@ -15413,9 +15540,9 @@ function spPriceSectionHTML(price){
   var total=agg.length;
   var closes=agg.map(function(b){ return b.c; });
   var emas={};
-  SP_ALL_EMA_DEFS.forEach(function(d){ emas[d[0]]=spEMA(closes,d[0]); });
+  emaDefs.forEach(function(d){ emas[d.days]=spEMA(closes,d.days); });
   agg.forEach(function(b,idx){
-    SP_ALL_EMA_DEFS.forEach(function(d){ b["ema"+d[0]]=emas[d[0]][idx]; });
+    emaDefs.forEach(function(d){ b["ema"+d.days]=emas[d.days][idx]; });
   });
   var range=stockPanelState.range;
   var win=(tf==="D")?stockPanelState.win:null;
@@ -15450,7 +15577,7 @@ function spPriceSectionHTML(price){
       dbLastInt:agg[j].dbLastInt||null,
       dbMarketLastInt:agg[j].dbMarketLastInt||null,
       pointSource:agg[j].pointSource||null};
-    SP_ALL_EMA_DEFS.forEach(function(d){ bar["ema"+d[0]]=emas[d[0]][j]; });
+    emaDefs.forEach(function(d){ bar["ema"+d.days]=emas[d.days][j]; });
     bars.push(bar);
   }
   /* 日期對到全資料（聚合後）的根索引，不受目前縮放畫面限制：
@@ -15531,9 +15658,8 @@ function spPriceSectionHTML(price){
   var min=Infinity,max=-Infinity,maxV=0;
   bars.forEach(function(b){
     min=Math.min(min,b.l); max=Math.max(max,b.h);
-    SP_ALL_EMA_DEFS.forEach(function(d){
-      if(!stockPanelState.emaOn[d[0]]) return;
-      var v=b["ema"+d[0]];
+    emaDefs.forEach(function(d){
+      var v=b["ema"+d.days];
       if(isFinite(v)){ min=Math.min(min,v); max=Math.max(max,v); }
     });
     if(b.v>maxV) maxV=b.v;
@@ -15629,32 +15755,19 @@ function spPriceSectionHTML(price){
   if(!(maxV>0))
     svg+='<text x="'+(plotL+52)+'" y="'+(volT+12)+'" font-size="10.5" '+
       'fill="#9aa09a">量待匯入（這段沒有成交量資料）</text>';
-  /* VEGAS 通道底：144–169、576–676 兩線之間半透明填色 */
-  [[144,169,"#22c55e"],[576,676,"#dc2626"]].forEach(function(pair){
-    if(!stockPanelState.emaOn[pair[0]]||!stockPanelState.emaOn[pair[1]]) return;
-    var upper=[],lower=[];
-    bars.forEach(function(b,idx){
-      var u=b["ema"+pair[0]],l=b["ema"+pair[1]];
-      if(isFinite(u)&&isFinite(l)){
-        upper.push(X(idx).toFixed(1)+","+Y(u).toFixed(1));
-        lower.unshift(X(idx).toFixed(1)+","+Y(l).toFixed(1));
-      }
-    });
-    if(upper.length>1)
-      svg+='<polygon points="'+upper.concat(lower).join(" ")+
-        '" fill="'+pair[2]+'" opacity="0.10" stroke="none"/>';
-  });
-  SP_ALL_EMA_DEFS.forEach(function(d){
-    if(!stockPanelState.emaOn[d[0]]) return;
+  /* 只畫 5／20／60EMA 加關鍵K那幾條（King 定版：
+     其他 EMA／MA／通道都不顯示），關鍵K那條畫粗
+     一點，顏色與上方標籤同色 */
+  emaDefs.forEach(function(d){
     var pts=[];
     bars.forEach(function(b,idx){
-      var v=b["ema"+d[0]];
+      var v=b["ema"+d.days];
       if(isFinite(v)) pts.push(X(idx).toFixed(1)+","+Y(v).toFixed(1));
     });
-    var isVegas=SP_VEGAS_DEFS.some(function(v){ return v[0]===d[0]; });
     if(pts.length>1)
-      svg+='<polyline points="'+pts.join(" ")+'" fill="none" stroke="'+
-        d[1]+'" stroke-width="'+(isVegas?"1.7":"1.4")+'"/>';
+      svg+='<polyline data-sp-ema-line="'+d.days+
+        '" points="'+pts.join(" ")+'" fill="none" stroke="'+
+        d.color+'" stroke-width="'+(d.key?"2.2":"1.4")+'"/>';
   });
   if(endExcl===total){
     svg+='<line x1="'+plotL+'" y1="'+Y(lastC).toFixed(1)+'" x2="'+plotR+
@@ -15863,26 +15976,26 @@ function spPriceSectionHTML(price){
     });
   }
   var unit=tf==="M"?"月":(tf==="W"?"週":"日");
-  function emaRowHTML(defs,label,aria){
-    return '<div class="sp-ema-row" role="group" aria-label="'+aria+'">'+
-      '<span class="ema-label">'+label+'</span>'+
-      defs.map(function(d){
-        var on=!!stockPanelState.emaOn[d[0]];
-        var v=emas[d[0]][total-1];
-        var enough=isFinite(v);
-        return '<button type="button" data-sp-ema="'+d[0]+'"'+
-          (on?' class="on" aria-pressed="true"':' aria-pressed="false"')+
-          ' style="border-color:'+(on?d[1]:"var(--line)")+
-          ';color:'+(on?d[1]:"var(--faint)")+'" title="切換 '+d[0]+unit+
-          ' EMA'+(enough?"":"（"+SP_TF_LABEL[tf]+"只有 "+fmtNum(total)+
-            " 根，不足 "+d[0]+" 根，這條線無值）")+'">'+d[0]+unit+
-          (on?(enough?' <span class="ema-val num">'+fmtNum(v,2)+"</span>"
-            :' <span class="ema-val">資料不足</span>'):"")+
-          "</button>";
-      }).join("")+"</div>";
-  }
-  var emaRow=emaRowHTML(SP_EMA_DEFS,"EMA","EMA 切換");
-  var vegasRow=emaRowHTML(SP_VEGAS_DEFS,"VEGAS通道","VEGAS 通道 EMA 切換");
+  /* 均線標籤只顯示 5EMA／20EMA／60EMA 與關鍵K那
+     幾條，標籤顏色與線同色、寫最新數值，不可開關
+     關掉（關鍵K那條一定要顯示） */
+  var emaRow='<div class="sp-ema-row" role="group" '+
+    'aria-label="K 線均線：5EMA、20EMA、60EMA'+
+    (emaDefs.some(function(d){ return d.key; })
+      ?'，含關鍵K的 EMA':"")+'">'+
+    emaDefs.map(function(d){
+      var v=emas[d.days][total-1];
+      var enough=isFinite(v);
+      return '<span class="sp-ema-chip" data-sp-ema-chip="'+
+        d.days+'" style="border-color:'+d.color+
+        ';color:'+d.color+'" title="'+d.label+
+        (enough?"":"（"+SP_TF_LABEL[tf]+"只有 "+fmtNum(total)+
+          " 根，不足 "+d.days+" 根，這條線無值）")+'">'+
+        d.label+(enough
+          ?' <span class="ema-val num">'+fmtNum(v,2)+"</span>"
+          :' <span class="ema-val">資料不足</span>')+
+        "</span>";
+    }).join("")+"</div>";
   var ranges=SP_TF_RANGES[tf]||SP_TF_RANGES.D;
   var zoomRow='<div class="sp-zoom-row" role="group" aria-label="K 線放大縮小">'+
     '<span class="ema-label">縮放</span>'+
@@ -15910,13 +16023,13 @@ function spPriceSectionHTML(price){
       '</p>'
     :"";
   return priceRow+spChartTabsHTML()+
-    spTradeHeadHTML(focus,lastC,lastDateStr)+spTfRowHTML()+emaRow+vegasRow+
+    spTradeHeadHTML(focus,lastC,lastDateStr)+spTfRowHTML()+emaRow+
     '<div class="sp-chart-wrap" tabindex="0" role="img" '+
     'aria-label="互動 K 線查詢區，點一下查詢，左右拖曳平移，滾輪或雙指放大縮小，左右方向鍵逐根移動">'+
     svg+"</div>"+keyNote+
     '<div class="sp-readout num" aria-live="polite">'+
     spReadoutHTML(bars[bars.length-1])+
-    '<br><span style="color:var(--faint)">座標：橫軸是日期（左舊右新），右側縱軸是股價（元），下方柱子是成交量。點一下查詢那一根；左右拖曳平移看前後 K 線（手機單指左右滑），上下滑捲動頁面；滾輪／雙指放大縮小，雙擊回預設；點上方按鈕開關 EMA 與 VEGAS 通道。</span></div>'+
+    '<br><span style="color:var(--faint)">座標：橫軸是日期（左舊右新），右側縱軸是股價（元），下方柱子是成交量。點一下查詢那一根；左右拖曳平移看前後 K 線（手機單指左右滑），上下滑捲動頁面；滾輪／雙指放大縮小，雙擊回預設；均線只顯示 5EMA、20EMA、60EMA，條件參數中關鍵K的 EMA 另外標明關鍵K一起顯示，其他 EMA／MA 不顯示。</span></div>'+
     zoomRow+
     '<div class="sp-range" role="group" aria-label="K 線區間">'+
     ranges.map(function(r){
@@ -15953,7 +16066,7 @@ function spPriceSectionHTML(price){
               :'（今天盤中，每 3 秒更新）'):"")+
           '</b>：今天正式 K 線要等收盤匯入日K才有開高低量，'+
           '盤中先以即時價補上今天這一根，日期到今天；'+
-          'EMA 與 VEGAS 通道已含這個即時價。</p>';
+          '5EMA／20EMA／60EMA 與關鍵K的 EMA 已含這個即時價。</p>';
       return html;
     })():"")+
     /* 圖的最新日不是今天就明說停在哪一天、為什麼還沒到
@@ -15971,15 +16084,15 @@ function spPriceSectionHTML(price){
               :'這台目前是非即時：電腦版要開著 W Pro 並連上富邦橋接，手機版靠電腦經共用資料庫轉送；連上後會自動補上今天這一根（開高低量待收盤匯入，不編造）。')))+
         '</p>':"")+
     (tf!=="D"?'<p class="sp-note">'+SP_TF_LABEL[tf]+'由本機日K聚合（'+
-      fmtNum(total)+' 根）；EMA 與 VEGAS 通道以'+unit+
-      '收盤計算，期數大於根數的線無值、按鈕標資料不足。'+
+      fmtNum(total)+' 根）；5EMA／20EMA／60EMA 與關鍵K的 EMA 以'+unit+
+      '收盤計算，期數大於根數的線無值、標籤標資料不足。'+
       '4H／1H／15分本機沒有盤中分K，點了會明說無資料。</p>':"")+
     (win?'<p class="sp-note">目前顯示本筆交易前後區間（'+
       fmtFullDate(intToDateStr(bars[0].d0))+' 至 '+
       fmtFullDate(intToDateStr(bars[bars.length-1].d))+
       '）；點區間按鈕或縮放回最近走勢。</p>':"")+
     (chunk>1?'<p class="sp-note">區間較長，K 線已合併顯示（每根約 '+
-      chunk+' 根'+SP_TF_LABEL[tf]+'），放大後自動變細；EMA 與 VEGAS 以'+
+      chunk+' 根'+SP_TF_LABEL[tf]+'），放大後自動變細；EMA 以'+
       unit+'收盤計算，查詢顯示合併區間的開高低收與總量；買賣標記位置依買賣日期對應到合併後的 K 線。</p>':"")+
     spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,
       {inside:marks.length,outside:outside,incomplete:incomplete,
@@ -18150,7 +18263,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.28-23";
+var APP_VERSION="2026.12.28-24";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -19366,7 +19479,7 @@ return '<div class="pair-row" data-stock-sym="'+esc(h.symbol)+'" data-stock-name
 '<span class="sym num">'+esc(h.symbol)+'</span>'+
 (r.continued?'<span class="hold-tag">續抱</span>':"")+'</div>'+
 '<div class="dt num" title="'+esc(title2)+'">'+line2+'</div>'+
-'<div class="dt reason-line"><b>進場：</b>'+esc(r.entryReason||
+'<div class="dt reason-line"><b>進場：</b>'+esc(entryReasonDisplay(r.entryReason)||
   (st.backtestMeta?"舊紀錄未存理由，請重跑回測":((st.oos||st.seedId)?"範例紀錄未提供理由":"匯入紀錄未提供理由")))+'</div>'+
 '<div class="dt reason-line"><b>續抱：</b>'+esc(r.continueReason?
   r.continueReason.replace(/^續抱：/,""):"尚未觸發出場條件")+'</div></div>'+
@@ -19448,7 +19561,7 @@ function holdingsExtrasHTML(st){
          sellCost:sellCalc.sellCost},false)):"")+
       '</div><div class="dt reason-line">'+
       (t.side==="buy"
-        ?"<b>進場：</b>"+esc(t.entryReason||"未提供理由")
+        ?"<b>進場：</b>"+esc(entryReasonDisplay(t.entryReason)||"未提供理由")
         :"<b>出場：</b>"+esc(t.gapDown===true
           ?(t.reason||"停損跳空出場")+"・開盤"+(t.exitOpen!=null?fmtPrice(t.exitOpen):"未記錄")
           :(t.reason||"未提供理由")))+
@@ -38716,6 +38829,32 @@ function hotPriceSyntheticTest(){
         return blankChain.then(function(blankOk){
         checks.aiBlankHardLimit=genBlank.candidates.length>0&&
           blankOk;
+        /* King 截圖舊明細（16.25／限制50元以上）：
+           標舊結果請重跑、理由不再寫加分不擋股價；
+           新理由不含舊句 */
+        var oldReason="大回檔進場模式成立、加分沒符合"+
+          "不擋進場：股價限制（收盤16.25，限制50元以上）、"+
+          "成交金額熱門股（近20日平均成交金額890萬元）、"+
+          "加分 0/2 分（分數高排序在前）";
+        var oldShown=entryReasonDisplay(oldReason);
+        var oldBanner=stalePriceReportNoteHTML(
+          [{name:"學習王",symbol:"6780",buyPrice:16.25,
+            entryReason:oldReason},
+           {name:"銘旺科",symbol:"2429",buyPrice:37.3,
+            entryReason:"加分沒符合不擋進場：股價限制"+
+              "（收盤37.3，限制50元以上）、加分 0/2 分"}]);
+        checks.stalePriceMarked=
+          oldShown.indexOf("【舊結果・請重跑回測】")===0&&
+          oldShown.indexOf("加分沒符合不擋進場：股價限制")<0&&
+          oldShown.indexOf("現已改硬限制")>=0&&
+          oldBanner.indexOf("舊結果・請重跑回測")>=0&&
+          oldBanner.indexOf("2 筆")>=0&&
+          oldBanner.indexOf("16.25")>=0&&
+          oldBanner.indexOf("限制 50 元以上")>=0&&
+          stalePriceReportNoteHTML(
+            [{entryReason:bSmall?bSmall.entryReason:""}])===""&&
+          (bSmall.entryReason||"")
+            .indexOf("加分沒符合不擋進場")<0;
         var ok=Object.keys(checks).every(function(k){
           return checks[k]===true; });
         return {ok:ok,checks:checks,evidence:{
@@ -38932,7 +39071,7 @@ function twoEntryBonusSyntheticTest(){
   checks.bonusNotBlock=sBig.pass&&sBig.bonus<cfg.bonusTotal;
   checks.detailPlain=sBig.detail.indexOf("大回檔進場模式")>=0&&
     sSmall.detail.indexOf("上升趨勢進場模式成立")>=0&&
-    sBig.detail.indexOf("加分沒符合不擋進場")>=0&&
+    sBig.detail.indexOf("其他加分項沒符合不擋進場")>=0&&
     sSmall.detail.indexOf("加分 2/2 分")>=0;
   /* 確認K可選：狀況一改等確認K，站上當天不買、
      下一根過關鍵K高點才買 */
@@ -51856,6 +51995,126 @@ function mainExitTableSyntheticTest(){
 }
 window.__wproMainExitTableTest=mainExitTableSyntheticTest;
 
+/* 合成測試（版次 2026.12.28-24，King 截圖K線均線
+   標籤一堆：5／10／20／60／120日、通道12／144／
+   169／576／676日）：K線只顯示5EMA、20EMA、60EMA，
+   條件參數中關鍵K的EMA（兩模式關鍵K、停利跌破、
+   漲過／跌破EMA進出場、本筆實際關鍵K）一定要另外
+   顯示並標明關鍵K，與5／20／60重複不重複畫；其他
+   EMA／MA（趨勢、EMA多頭排列、簡單均線）不顯示。
+   真畫一張合成K線圖驗標籤與線數。 */
+function spEmaDisplaySyntheticTest(){
+  var checks={};
+  function daysOf(defs){
+    return defs.map(function(d){ return d.days; }).join(",");
+  }
+  function labelsOf(defs){
+    return defs.map(function(d){ return d.label; }).join(",");
+  }
+  /* 關鍵K就是20EMA：只剩三條，20標籤註明關鍵K */
+  var d1=spEmaDefsFrom(spKeyEmaDaysFrom([],
+    {entryMode:"twoBonus",main1CrossDays:20,
+     main2CrossDays:20,mainStopEmaDays:20},null));
+  checks.baseOnlyKey20=daysOf(d1)==="5,20,60"&&
+    labelsOf(d1)==="5EMA,20EMA（關鍵K）,60EMA";
+  /* 兩模式關鍵K與停利跌破都是不同天數：全都要顯示 */
+  var d2=spEmaDefsFrom(spKeyEmaDaysFrom([],
+    {entryMode:"twoBonus",main1CrossDays:33,
+     main2CrossDays:44,mainStopEmaDays:55},null));
+  checks.keyExtrasShown=daysOf(d2)==="5,20,60,33,44,55"&&
+    labelsOf(d2)==="5EMA,20EMA,60EMA,關鍵K 33EMA,"+
+      "關鍵K 44EMA,關鍵K 55EMA";
+  /* 漲過／跌破EMA進出場卡的關鍵K EMA要顯示；
+     趨勢／EMA多頭排列／簡單均線卡不顯示 */
+  var d3=spEmaDefsFrom(spKeyEmaDaysFrom(
+    [{id:"emaCrossUp",fixed:{emaCrossDays:33}},
+     {id:"exMaKeyConfirm",fixed:{exMaKeyDays:7}},
+     {id:"exEmaCrossDown",fixed:{exEmaCrossDays:9}},
+     {id:"emaBull"},{id:"trendIn"},{id:"maBull"},
+     {id:"maKeyConfirmEntry"}],
+    {entryMode:"",emaBullShort:3,emaBullMid:13,
+     emaBullLong:99,trendShortDays:3,trendMaDays:13,
+     trendLongDays:99,maBullShort:3,maBullMid:13,
+     maBullLong:99,maKeyDays:33},null));
+  checks.cardKeyShownOthersHidden=
+    daysOf(d3)==="5,20,60,7,9,33";
+  /* 沒開兩模式時主要進場參數不算；本筆實際關鍵K
+     的EMA（紀錄欄位與理由）一定要顯示 */
+  var d4=spEmaDefsFrom(spKeyEmaDaysFrom([],
+    {entryMode:"",main1CrossDays:33,main2CrossDays:44,
+     mainStopEmaDays:55},
+    {keyEmaDays:13,reason:"停損方法三：跌破17日EMA那根是關鍵K"}));
+  checks.focusKeyShown=daysOf(d4)==="5,20,60,13,17";
+  /* 標籤顏色與線同色、每條顏色不同 */
+  checks.colorsDistinct=d2.every(function(d,i){
+    return d2.every(function(e,j){
+      return i===j||e.color!==d.color; }); });
+  /* 真畫合成K線：標籤只有5／20／60EMA（加目前策略
+     關鍵K那幾條），沒有10／120／通道那一堆，線數
+     等於標籤數 */
+  var saved={sym:stockPanelState.sym,tf:stockPanelState.tf,
+    range:stockPanelState.range,win:stockPanelState.win,
+    view:stockPanelState.view,
+    chartMode:stockPanelState.chartMode,
+    focusBuy:stockPanelState.focusBuy,
+    focusSell:stockPanelState.focusSell,
+    emaDefs:stockPanelState.emaDefs,
+    chart:stockPanelState.chart,
+    queryIdx:stockPanelState.queryIdx,
+    queryPinned:stockPanelState.queryPinned};
+  try{
+    var dates=[],o=[],h=[],l=[],c=[],v=[],
+      dt=new Date(2025,0,1),price=30;
+    while(dates.length<220){
+      if(dt.getDay()!==0&&dt.getDay()!==6){
+        dates.push(dt.getFullYear()*10000+
+          (dt.getMonth()+1)*100+dt.getDate());
+        price+=Math.sin(dates.length/9)*0.4+0.03;
+        o.push(price-0.1); h.push(price+0.3);
+        l.push(price-0.3); c.push(price); v.push(1000000);
+      }
+      dt.setDate(dt.getDate()+1);
+    }
+    stockPanelState.sym="__EMA_TEST__";
+    stockPanelState.tf="D"; stockPanelState.range=126;
+    stockPanelState.win=null; stockPanelState.view=null;
+    stockPanelState.chartMode="marks";
+    stockPanelState.focusBuy=null;
+    stockPanelState.focusSell=null;
+    stockPanelState.queryIdx=null;
+    stockPanelState.queryPinned=false;
+    var html=spPriceSectionHTML({dates:dates,o:o,h:h,l:l,
+      c:c,v:v});
+    var chips=(html.match(/data-sp-ema-chip=/g)||[]).length;
+    var lines=(html.match(/data-sp-ema-line=/g)||[]).length;
+    checks.chartChipsBase=html.indexOf(">5EMA ")>=0&&
+      html.indexOf("20EMA")>=0&&html.indexOf("60EMA")>=0;
+    checks.chartNoOtherMa=html.indexOf("VEGAS")<0&&
+      html.indexOf("通道")<0&&
+      html.indexOf('data-sp-ema-chip="10"')<0&&
+      html.indexOf('data-sp-ema-chip="120"')<0&&
+      html.indexOf('data-sp-ema-chip="12"')<0&&
+      html.indexOf('data-sp-ema-chip="144"')<0&&
+      html.indexOf('data-sp-ema-chip="169"')<0&&
+      html.indexOf('data-sp-ema-chip="576"')<0&&
+      html.indexOf('data-sp-ema-chip="676"')<0&&
+      html.indexOf('data-sp-ema-line="10"')<0&&
+      html.indexOf('data-sp-ema-line="120"')<0&&
+      html.indexOf('data-sp-ema-line="144"')<0&&
+      html.indexOf('data-sp-ema-line="676"')<0;
+    checks.chartLinesMatchChips=chips>=3&&lines===chips;
+    checks.chartReadoutEma=html.indexOf("<b>5EMA</b>")>=0&&
+      html.indexOf("60EMA</b>")>=0;
+  }finally{
+    Object.keys(saved).forEach(function(k){
+      stockPanelState[k]=saved[k]; });
+  }
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]===true; });
+  return {ok:ok,checks:checks};
+}
+window.__wproSpEmaDisplayTest=spEmaDisplaySyntheticTest;
+
 /* 合成測試（版次 2026.12.28-22）：條件格草稿與報告
    套用組不同（本金／持股上限／條件都不同）時，
    參數測試基準仍照報告套用組；原版基準真跑年化
@@ -63440,7 +63699,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
       parts.push("營收年增"+p1(revYoyValue())+"排序");
     if(info){
       if(info.bonusMissedNames.length)
-        parts.push("加分沒符合不擋進場："+
+        parts.push("其他加分項沒符合不擋進場："+
           info.bonusMissedNames.join("、"));
       parts.push("加分 "+info.bonus+"/"+info.bonusTotal+
         " 分（分數高排序在前）");
@@ -67904,7 +68163,7 @@ function runBacktestCore(opts){
             if(crossMet.length)
               add.push("加分符合："+crossMet.join("、"));
             if(crossMissed.length)
-              add.push("加分沒符合不擋進場："+crossMissed.join("、"));
+              add.push("其他加分項沒符合不擋進場："+crossMissed.join("、"));
             x.detail=x.detail.replace(
               /加分 \d+\/\d+ 分（分數高排序在前）$/,
               add.join("、")+(add.length?"、":"")+
@@ -68116,7 +68375,7 @@ function runBacktestCore(opts){
             var add=[];
             if(met.length) add.push("加分符合："+met.join("、"));
             if(missed.length)
-              add.push("加分沒符合不擋進場："+missed.join("、"));
+              add.push("其他加分項沒符合不擋進場："+missed.join("、"));
             if(add.length)
               p.detail=p.detail.replace(
                 /加分 \d+\/\d+ 分（分數高排序在前）$/,
@@ -73587,6 +73846,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+    ["2026.12.28-24","K線均線只顯示5EMA、20EMA、60EMA，關鍵K的EMA一定要顯示（King 2026-12-28 截圖K線上方標籤一堆：5／10／20／60／120日、通道12／144／169／576／676日，定版換成5EMA、20EMA、60EMA，條件參數中的EMA是關鍵K的EMA就一定要顯示，其他EMA或是MA都不要顯示，先給 King 看、未推 GitHub）",
+    ["King 截圖個股K線圖上方均線標籤一堆，定版這些K線顯示更換為5EMA、20EMA、60EMA，若條件參數中的EMA有多少且是關鍵K的EMA就一定要顯示出來，其他的EMA或是MA都不要顯示。先盤點全部K線圖位置：持股抽屜、交易明細、個股資訊是同一個個股抽屜K線圖，一次改齊，其他進出場不動。一、只留三條：K線圖只畫5EMA、20EMA、60EMA，標籤寫5EMA／20EMA／60EMA與最新數值，10日、120日、通道12／144／169／576／676日與通道填色全部拿掉，標籤不可點按關掉。二、關鍵K的EMA一定要顯示：目前策略條件參數中大回檔關鍵K站上EMA、小回檔關鍵K站上EMA、停利跌破EMA（直接平倉與確認K平倉同一條）、漲過EMA直接進場、跌破EMA關鍵K低點確認K出場、跌破EMA直接出場，天數是多少就另外畫那一條並標明「關鍵K 幾EMA」與數值；與5／20／60重複時不重複畫、那條標籤註明（關鍵K），例如目前參數20EMA就只剩三條、20EMA標籤寫20EMA（關鍵K）。本筆交易實際關鍵K的EMA（紀錄欄位或理由寫站上／跌破／漲過幾日EMA）也一定要顯示。以報告套用組參數為準、沒有套用組才看條件格，不混草稿。三、其他不顯示：趨勢短中長EMA、EMA多頭排列、簡單均線等其他EMA／MA不在圖上。EMA算法與條件判定同一套（前N根簡單平均當種子、之後指數平滑），標籤顏色與線同色、關鍵K那條畫粗一點，查詢框同步只寫這幾條，手機電腦同一張圖。四、合成實跑驗證：關鍵K是20EMA只剩三條且標籤註明關鍵K；兩模式與停利天數33／44／55三條關鍵K全顯示；漲過／跌破EMA卡顯示、趨勢與多頭排列與簡單均線不顯示；本筆實際關鍵K顯示；真畫合成K線標籤與線數一致、沒有10／120／通道那一堆。版次徽章桌機／手機、APP_VERSION與更新紀錄同步2026.12.28-24。先給King看、未推GitHub，King本機真資料尚未驗證；只改K線顯示、進出場邏輯不動。五、同日 King 截圖交易仍買16.25／37.30、理由寫加分沒符合不擋進場：股價限制（收盤16.25，限制50元以上），問怎麼還是沒有按照股價限制篩選。查明是股價限制改硬限制（-20）之前跑的舊報告未重跑，不是某條路徑還加分不擋：兩模式逐檔真跑、非兩模式、尋優遮罩快路徑、AI候選、參數測試全部硬擋，合成真跑證明50以下不買、等於50買、理由寫股價限制硬限制符合。舊明細標舊結果請重跑：交易紀錄上方橫幅寫幾筆買進價不在限制範圍內與例子，逐列理由標【舊結果・請重跑回測】並改寫股價段，新理由加分沒符合只列其他加分項、不再把股價限制寫成加分不擋。套用參數後重跑回測才是硬限制結果，重跑前不要把舊明細當新規則績效。"]],
     ["2026.12.28-23","移動停利與保本停損加進停損停利表兩列、字卡移到出場條件最後面（King 2026-12-28 截圖停損停利表問這裡嗎、定版新加字卡一律加在最後一個，先給 King 看、未推 GitHub）",
     ["King 截圖停損停利表只有固定停損8%、買進K低點1%、停利EMA20確認K平倉，下面股價限制，移動停利與保本停損不在這張表、找不到；又定版若是新加字卡都是加在最後一個比較好找。先盤點全部要改的地方一次補齊，其他進出場不動。一、停損停利表停利區新增兩列：移動停利（啟動%自訂、回檔%自訂、初始停損%自訂，可開關要用／不要用／AI選）、保本停損（啟動%自訂、初始停損%自訂，可開關要用／不要用／AI選），就在跌破EMA後那一列下面，截圖那張表直接看得到、直接填，改好按套用參數。二、與既有字卡同一份參數同步、不可兩套互相覆蓋：要用就是出場字卡 exTrailing／exBreakeven 在已選清單、全部停損停利同時執行任一先觸發就出場；不要用字卡不在清單且 AI 組合尋優不可加回；AI選字卡不在清單、AI 組合尋優可選可不選。啟動%／回檔%就是字卡的 exTrailArm／exTrailStop、保本啟動%就是 breakevenArmPct，空白交AI、填數字固定，填過的數字字卡移除後保留、AI 選到時照填的數字固定不被預設蓋掉；下方手動參數不再重複列這兩張卡欄位，點字卡加入／移除、點晶片移除都同步開關狀態。三、字卡位置照定版：移動停利與保本停損移到出場條件字卡最後兩張（條件庫與 AI 研究字卡區都最後），熱門股三種與股價限制照新增順序排在技術面最後，不插在中間；以後新加字卡一律加在最後一個。四、合成實跑驗證：表內兩列看得到且在跌破EMA後下面、每個欄位只出現一次、已填固定值顯示在表裡，要用／不要用／AI選三種開關與尋優池排除／進池、填數字同步字卡 fixed、AI 選到保留固定數字，出場字卡最後兩張與技術面新卡順序，全部通過。版次徽章桌機／手機、APP_VERSION與更新紀錄同步2026.12.28-23。先給King看、未推GitHub，King本機真資料尚未驗證；只是把既有兩張卡搬到表裡填、字卡移到最後，引擎算法不變，舊報告不用因這版重跑；改了開關或數字後重跑才是新設定結果。"]],
     ["2026.12.28-22","參數測試原版改照報告套用組對帳、負報酬證據寫清：原版 -8.7% 與報告 -3.5% 差 5.2 個百分點查修（King 2026-12-28 截圖參數測試全負、補原報告 2015/1/1–2026/12/23 實際年化 -3.5%、已實現 -349,564 元、本金 100 萬，先給 King 看、未推 GitHub）",
