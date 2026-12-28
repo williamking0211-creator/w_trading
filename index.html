@@ -3112,7 +3112,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-25（進場／平倉箭頭改小放在K棒外不擋K棒，進場關鍵K與出場關鍵K同一種標法分開標清、進出場確認K用字寫出來，標示放K棒與EMA外側；進出場理由實際%與條件%括號、EMA條件天數都寫出來；參數測試照畫面目前持股檔數／權重／排序跑。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-25">2026.12.28-25</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-26（關鍵K的EMA線在關鍵K那根加小箭頭與文字標天數EMA指到該EMA線，進場與出場關鍵K都標，顏色與該EMA線同色，不擋K棒與EMA線。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-26">2026.12.28-26</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3146,7 +3146,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-25（進場／平倉箭頭改小放在K棒外不擋K棒，進場關鍵K與出場關鍵K同一種標法分開標清、進出場確認K用字寫出來，標示放K棒與EMA外側；進出場理由實際%與條件%括號、EMA條件天數都寫出來；參數測試照畫面目前持股檔數／權重／排序跑。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-25">2026.12.28-25</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-26（關鍵K的EMA線在關鍵K那根加小箭頭與文字標天數EMA指到該EMA線，進場與出場關鍵K都標，顏色與該EMA線同色，不擋K棒與EMA線。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-26">2026.12.28-26</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -14346,6 +14346,8 @@ function spKeyEmaDaysFrom(conds,params,focus){
   condVal("exEmaCrossDown","exEmaCrossDays",5);
   if(focus){
     if(focus.keyEmaDays!=null) add(focus.keyEmaDays);
+    if(focus.entryKeyEmaDays!=null)
+      add(focus.entryKeyEmaDays);
     var txt=String(focus.entryReason||"")+" "+
       String(focus.reason||"");
     var re=/(?:站上|跌破|漲過)(\d+)日EMA/g, m;
@@ -15867,6 +15869,34 @@ function spPriceSectionHTML(price){
   marks.sort(function(a,b){ return (a.focus?1:0)-(b.focus?1:0); });
   var focusKey=(tf==="D")?spKeyCandleForPair(agg,closes,focus):null;
   var entryKey=(tf==="D")?spEntryKeyCandleForPair(agg,closes,focus):null;
+  /* 本筆進場／出場關鍵K實際用的 EMA 天數一定要有線
+     可指（King 2026-12-28 版次 -26 截圖鴻海：條件寫
+     20EMA、標籤有 20EMA（關鍵K），K圖裡卻沒有箭頭
+     指到那條線）：清單漏掉的天數在這裡補上線與標籤，
+     箭頭才指得到實線，不指空氣。 */
+  [entryKey,focusKey].forEach(function(kk){
+    if(!kk||kk.none||kk.missing||!kk.days) return;
+    var d=Math.round(+kk.days);
+    if(!isFinite(d)||d<2) return;
+    kk.days=d;
+    if(emaDefs.some(function(x){ return x.days===d; })){
+      emaDefs.forEach(function(x){
+        if(x.days===d) x.key=true; });
+      return;
+    }
+    var extraN=emaDefs.filter(function(x){
+      return x.days!==5&&x.days!==20&&x.days!==60;
+    }).length;
+    emaDefs.push({days:d,
+      color:SP_KEY_EMA_COLORS[extraN%SP_KEY_EMA_COLORS.length],
+      key:true,label:"關鍵K "+d+"EMA"});
+    emas[d]=spEMA(closes,d);
+    bars.forEach(function(b,idx){
+      var j=Math.min(endExcl-1,start+idx*chunk+chunk-1);
+      b["ema"+d]=emas[d][j];
+    });
+    stockPanelState.emaDefs=emaDefs;
+  });
   var min=Infinity,max=-Infinity,maxV=0;
   bars.forEach(function(b){
     min=Math.min(min,b.l); max=Math.max(max,b.h);
@@ -16234,7 +16264,17 @@ function spPriceSectionHTML(price){
      日期＋關鍵K文字放在低點下方（K棒與EMA外側）
      加細引線指向那根，不遮實體、影線與EMA線。
      進場確認K／出場確認K文字在買賣箭頭旁標清，
-     直接進場／直接平倉沒有確認K就不標。 */
+     直接進場／直接平倉沒有確認K就不標。
+     版次 -26（King 截圖鴻海 2317：出場條件寫
+     20EMA、圖上標籤有 20EMA（關鍵K），K圖裡卻
+     沒有箭頭指到 20EMA 那條線）：關鍵K那根位置
+     加小箭頭與文字「20EMA」直接指到該 EMA 線
+     在關鍵K那根的點，天數照條件參數，進場關鍵K
+     與出場關鍵K都標；箭頭與文字顏色與該 EMA 線
+     同色，文字放在關鍵K旁邊空側（進場放 EMA
+     下方、出場放 EMA 上方，靠右邊就翻左邊），
+     短箭頭斜指線上的點，不擋K棒實體與 EMA 線
+     本身（只有尖端碰線）。 */
   function drawKeyCandle(kk,color,labelWord,titleText){
     if(!kk||kk.none||kk.missing||!kk.date) return;
     var kAgg=aggIdxFor(kk.date);
@@ -16266,6 +16306,74 @@ function spPriceSectionHTML(price){
         'opacity="0.9"/>';
     svg+=keyLabel(kx,labelY,labelText,color,
       Y(kk.low)+2,kx+7);
+    /* 關鍵K的 EMA 箭頭（版次 -26）：尖端落在該 EMA
+       線在關鍵K那根的點上，文字寫天數 EMA（例
+       20EMA），顏色與線同色；data 屬性供合成測試
+       核對尖端與線同點、同色。 */
+    var emaDays=kk.days?Math.round(+kk.days):null;
+    if(!emaDays&&focus){
+      var rm=String(labelWord==="進場關鍵K"
+        ?(focus.entryReason||""):(focus.reason||""))
+        .match(/(?:站上|跌破)(\d+)日EMA/);
+      if(rm) emaDays=+rm[1];
+    }
+    var emaVal=(emaDays&&emas[emaDays])
+      ?emas[emaDays][kAgg]:null;
+    if(emaDays&&emaVal!=null&&isFinite(emaVal)){
+      var emaDef=emaDefs.filter(function(x){
+        return x.days===emaDays; })[0];
+      var emaColor=emaDef?emaDef.color:color;
+      var tipX=kx,tipY=Y(emaVal);
+      var isEntry=labelWord==="進場關鍵K";
+      /* 文字放空側：右邊夠寬放右邊，靠右翻左邊；
+         進場 EMA 在收盤下方、文字再往下放，出場
+         EMA 在收盤上方、文字再往上放，避開K棒實體 */
+      var toRight=kx<=plotR-86;
+      var dirY=isEntry?1:-1;
+      var textX=toRight?kx+30:kx-30;
+      /* 出場文字貼近線一點（上方還有賣出／確認K
+         標籤，拉太高會跟賣出文字重疊） */
+      var textY=tipY+dirY*(isEntry?17:11);
+      /* 與關鍵K文字標籤同側重疊時往外再推一行，
+         不互相蓋字 */
+      var keySpan=arrowLabelPos(kx,labelText).span;
+      var emaText=emaDays+"EMA";
+      var emaW=emaText.length*6.3;
+      var emaSpan=toRight?[textX,textX+emaW]
+        :[textX-emaW,textX];
+      if(Math.abs(textY-labelY)<14&&
+         emaSpan[0]<keySpan[1]&&emaSpan[1]>keySpan[0])
+        textY=labelY+14;
+      textY=Math.max(24,Math.min(volT-6,textY));
+      var tailX=toRight?textX-4:textX+4;
+      var tailY=textY-4;
+      /* 箭頭頭：沿尾巴到尖端方向的小三角 */
+      var ang=Math.atan2(tipY-tailY,tipX-tailX);
+      var headLen=7,headHalf=0.46;
+      var hx1=tipX-headLen*Math.cos(ang-headHalf);
+      var hy1=tipY-headLen*Math.sin(ang-headHalf);
+      var hx2=tipX-headLen*Math.cos(ang+headHalf);
+      var hy2=tipY-headLen*Math.sin(ang+headHalf);
+      svg+='<g data-sp-ema-arrow="'+labelWord+
+        '" data-ema-days="'+emaDays+
+        '" data-tip-x="'+tipX.toFixed(1)+
+        '" data-tip-y="'+tipY.toFixed(1)+
+        '" data-ema-y="'+tipY.toFixed(1)+
+        '" data-color="'+emaColor+'">'+
+        '<line x1="'+tailX.toFixed(1)+'" y1="'+
+        tailY.toFixed(1)+'" x2="'+tipX.toFixed(1)+
+        '" y2="'+tipY.toFixed(1)+'" stroke="'+emaColor+
+        '" stroke-width="1.6"/>'+
+        '<polygon points="'+tipX.toFixed(1)+","+
+        tipY.toFixed(1)+" "+hx1.toFixed(1)+","+
+        hy1.toFixed(1)+" "+hx2.toFixed(1)+","+
+        hy2.toFixed(1)+'" fill="'+emaColor+'"/>'+
+        '<text x="'+textX.toFixed(1)+'" y="'+
+        textY.toFixed(1)+'" font-size="11" '+
+        'font-weight="700" fill="'+emaColor+
+        '" text-anchor="'+(toRight?"start":"end")+'">'+
+        esc(emaText)+'</text></g>';
+    }
     svg+='</g>';
   }
   if(entryKey&&!entryKey.none&&!entryKey.missing)
@@ -16383,7 +16491,9 @@ function spPriceSectionHTML(price){
     entryKeyNote='<p class="sp-note"><b>進場關鍵K：'+
       esc(fmtShortDate(entryKey.date))+' 第一根收盤站上'+
       (entryKey.days?entryKey.days+'日EMA':'EMA')+
-      '那根</b>（圖上藍色標示）；高點 '+
+      '那根</b>（圖上藍色標示，'+
+      (entryKey.days?entryKey.days+'EMA 箭頭指到該 EMA 線':'EMA 箭頭指到該 EMA 線')+
+      '）；高點 '+
       fmtPrice(entryKey.high)+'、低點 '+
       fmtPrice(entryKey.low)+
       (entryKey.method===4
@@ -16396,7 +16506,8 @@ function spPriceSectionHTML(price){
     ?'<p class="sp-note"><b>出場關鍵K：'+
       esc(fmtShortDate(focusKey.date))+
       ' 第一次收盤跌破'+focusKey.days+
-      '日EMA那根，先不賣</b>（圖上紫色標示）；高點 '+
+      '日EMA那根，先不賣</b>（圖上紫色標示，'+
+      focusKey.days+'EMA 箭頭指到該 EMA 線）；高點 '+
       (focusKey.high!=null?fmtPrice(focusKey.high):'—')+
       '、低點 '+fmtPrice(focusKey.low)+
       '，之後收盤沒破低點就續抱，'+
@@ -18648,7 +18759,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.28-25";
+var APP_VERSION="2026.12.28-26";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -52580,8 +52691,9 @@ function spEmaDisplaySyntheticTest(){
   var d4=spEmaDefsFrom(spKeyEmaDaysFrom([],
     {entryMode:"",main1CrossDays:33,main2CrossDays:44,
      mainStopEmaDays:55},
-    {keyEmaDays:13,reason:"停損方法三：跌破17日EMA那根是關鍵K"}));
-  checks.focusKeyShown=daysOf(d4)==="5,20,60,13,17";
+    {keyEmaDays:13,entryKeyEmaDays:11,
+     reason:"停損方法三：跌破17日EMA那根是關鍵K"}));
+  checks.focusKeyShown=daysOf(d4)==="5,20,60,11,13,17";
   /* 標籤顏色與線同色、每條顏色不同 */
   checks.colorsDistinct=d2.every(function(d,i){
     return d2.every(function(e,j){
@@ -52749,6 +52861,36 @@ function spArrowKeySyntheticTest(){
     checks.keyNoteHighLow=html.indexOf("進場關鍵K：")>=0&&
       html.indexOf("高點")>=0&&html.indexOf("低點")>=0&&
       html.indexOf("出場關鍵K：")>=0;
+    /* 關鍵K的 EMA 箭頭（版次 -26，King 截圖鴻海
+       條件 20EMA 圖裡沒箭頭指線）：進場 20EMA、
+       出場 5EMA 箭頭都在，文字寫天數 EMA，尖端
+       與該 EMA 線在關鍵K那根同點、顏色與線同色 */
+    function emaArrowOf(src,word){
+      var m=src.match(new RegExp(
+        'data-sp-ema-arrow="'+word+
+        '" data-ema-days="(\\d+)" data-tip-x="([\\d.]+)" '+
+        'data-tip-y="([\\d.]+)" data-ema-y="([\\d.]+)" '+
+        'data-color="([^"]+)">[\\s\\S]*?>'+
+        '(\\d+EMA)</text>'));
+      if(!m) return null;
+      var lm=src.match(new RegExp(
+        'data-sp-ema-line="'+m[1]+
+        '" points="[^"]*" fill="none" stroke="([^"]+)"'));
+      return {days:+m[1],tipX:parseFloat(m[2]),
+        tipY:parseFloat(m[3]),emaY:parseFloat(m[4]),
+        color:m[5],text:m[6],
+        lineColor:lm?lm[1]:null};
+    }
+    var entryEmaA=emaArrowOf(html,"進場關鍵K");
+    var exitEmaA=emaArrowOf(html,"出場關鍵K");
+    checks.entryEmaArrow=!!entryEmaA&&
+      entryEmaA.days===20&&entryEmaA.text==="20EMA"&&
+      Math.abs(entryEmaA.tipY-entryEmaA.emaY)<0.05&&
+      entryEmaA.color===entryEmaA.lineColor;
+    checks.exitEmaArrow=!!exitEmaA&&
+      exitEmaA.days===5&&exitEmaA.text==="5EMA"&&
+      Math.abs(exitEmaA.tipY-exitEmaA.emaY)<0.05&&
+      exitEmaA.color===exitEmaA.lineColor;
     /* 直接進場（方法三關鍵K＝進場那根）＋直接平倉：
        不標確認K，理由寫直接進場／直接平倉 */
     if(st) st.trades=[
@@ -52773,6 +52915,14 @@ function spArrowKeySyntheticTest(){
       html2.indexOf("出場確認K</text>")<0&&
       html2.indexOf("直接進場")>=0&&
       html2.indexOf('data-sp-key="進場關鍵K"')>=0;
+    /* 直接進場關鍵K一樣要有 20EMA 箭頭指線；
+       直接平倉沒有出場關鍵K就不畫出場 EMA 箭頭 */
+    var directEmaA=emaArrowOf(html2,"進場關鍵K");
+    checks.directEmaArrow=!!directEmaA&&
+      directEmaA.days===20&&directEmaA.text==="20EMA"&&
+      Math.abs(directEmaA.tipY-directEmaA.emaY)<0.05&&
+      directEmaA.color===directEmaA.lineColor&&
+      html2.indexOf('data-sp-ema-arrow="出場關鍵K"')<0;
     /* 舊理由補實際／條件括號 */
     var oldEntry="上升趨勢進場模式成立（回檔約15.3%），"+
       "進場方法四：關鍵K站上20日EMA，成交金額熱門股"+
@@ -74865,6 +75015,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+    ["2026.12.28-26","關鍵K的EMA線加箭頭標明：20EMA箭頭指到20EMA線（King 2026-12-28 截圖鴻海2317：出場關鍵K條件寫20EMA、圖上標籤有20EMA（關鍵K），但K圖裡沒有標示20EMA的箭頭，先給 King 看、未推 GitHub）",
+    ["King 截圖鴻海 2317 出場關鍵K條件是 20EMA，K線圖上方標籤有 20EMA（關鍵K），圖裡卻沒有箭頭指到 20EMA 那條線，看不出哪條是條件的 EMA。先盤點全部要改的地方一次補齊，其他進出場不動。一、關鍵K的 EMA 箭頭：進場關鍵K與出場關鍵K都在關鍵K那根位置加小箭頭與文字標「幾EMA」（天數照條件參數，例如 20EMA、5EMA），箭頭尖端直接落在該 EMA 線在關鍵K那根的點上；箭頭與文字顏色與該 EMA 線同色（20EMA 藍色箭頭指藍線、5EMA 紫色箭頭指紫線），與上方標籤同色對得起來。二、不擋K棒與 EMA 線：文字放在關鍵K旁邊空側（進場放 EMA 下方、出場放 EMA 上方，靠圖右邊自動翻左邊），短箭頭斜指線上的點，只有尖端碰線，不遮K棒實體影線、不壓 EMA 線；與關鍵K日期文字重疊時自動往外推一行。三、本筆實際關鍵K的 EMA 一定要有線可指：進場關鍵K紀錄天數（entryKeyEmaDays）補進關鍵K EMA 清單，本筆進場／出場關鍵K天數不在清單時圖上自動補那條線與標籤，箭頭不指空氣；圖下進場／出場關鍵K說明同步寫明幾EMA箭頭指到該 EMA 線。四、合成實跑驗證：真畫合成K線進場關鍵K 20EMA、出場關鍵K 5EMA，兩支箭頭都在、文字寫 20EMA／5EMA、尖端與該 EMA 線在關鍵K那根同點、顏色與線同色；直接進場（方法三）一樣有 EMA 箭頭。版次徽章桌機／手機、APP_VERSION 與更新紀錄同步 2026.12.28-26。先給King看、未推 GitHub，King本機真資料尚未驗證；只改K線標示、進出場邏輯不動，舊報告不用因這版重跑。"]],
     ["2026.12.28-25","進場／平倉箭頭不擋K棒、關鍵K與確認K標清、理由寫實際與條件（King 2026-12-28：進場箭頭和平倉箭頭都會擋到K棒；理由這個%要把條件的%用()寫出來、實際%也要寫出來、提到EMA把條件的EMA寫出來；進場的關鍵K也要標出來、標示像出場關鍵K一樣同一種標法日期高低點都標、進場與出場分開標清；進出場的確認K也用字寫出來；標示不要擋到K棒和EMA。先給 King 看、未推 GitHub）",
     ["一、箭頭改小放K棒外：全部K線圖進場箭頭改小（寬8px）放在買進K低點下方指向上、平倉箭頭放在賣出K高點上方指向下，與K棒留間距不遮實體影線；買進K是全圖最低、賣出K是全圖最高時縱軸自動放寬留箭頭與標籤空間，不再把箭頭夾回K棒上。價格日期標籤同樣避開標籤範圍內的K棒與EMA線，手機電腦同一張圖。二、關鍵K與確認K標清：進場關鍵K（藍色）與出場關鍵K（紫色）同一種標法分開標——高低點水平短虛線標在K棒外側、日期＋進場關鍵K／出場關鍵K文字放在低點下方K棒與EMA外側加細引線指向那根，圖下寫日期、站上／跌破幾日EMA、高點、低點；進場確認K、出場確認K文字加日期標在買賣箭頭旁（方法四進場確認K是訊號那根、停損方法三出場確認K是賣出那根），直接進場／直接平倉沒有確認K不標、理由寫直接進場／直接平倉。方法一長下影線、方法二突破前K高點沒有關鍵K明說不亂標；新紀錄引擎直接存進場關鍵K日期高低點EMA天數，舊紀錄照圖上日K重算（站上EMA、破高進場、破低失效都對得上才標），對不上明說舊紀錄不可重算請重跑。三、理由實際%＋條件%：全部進場／出場理由凡提到%都寫實際%與條件%括號——回檔實際15.3%（條件至少5%）、成交金額排名實際前72.1%（條件排名前20%）（第幾名／共幾檔）、量比實際倍數（條件至少幾倍／條件區間）、漲幅排行實際漲幅與排名條件、影線實際倍數與下限%（條件倍數與下限）、股價限制實際收盤與條件限制、RSI／波動率／營收／殖利率／ROE等實際值與條件門檻；停損寫觸發價實際低於買進價%（條件停損%／低點下%／含成本淨賠上限%）、移動停利寫最高價實際漲幅與實際回檔%（條件啟動%／回檔%）、保本寫收盤實際漲到%啟動（條件啟動%）、停利寫實際漲幅（條件停利%）。提到EMA寫條件天數：站上20日EMA（條件20日EMA）、跌破5日EMA直接平倉（條件5日EMA），趨勢短中長EMA與EMA排列出場勾選天數都寫。舊紀錄理由參數可重算就補條件括號，補不到（例主要進場方法停損只寫低點下%、兩模式條件%不同）標舊結果請重跑。四、合成實跑驗證：真畫合成K線買進K全圖最低、賣出K全圖最高，箭頭尖端在K棒外間距至少3px、箭頭寬不超過8.5px，進場／出場關鍵K與確認K標籤都在，直接進場／直接平倉不出現確認K標籤，舊理由補實際／條件括號逐項驗。版次徽章桌機／手機、APP_VERSION與更新紀錄同步2026.12.28-25。先給King看、未推GitHub，King本機真資料尚未驗證；舊報告與舊尋優要重跑才有新理由與進場關鍵K紀錄，舊理由顯示會先補可重算的條件括號。五、同日 King 截圖持股檔數改1、排序依漲幅，按一鍵跑參數測試結果不變：根源-22參數測試照報告套用組、忽略畫面目前改的持股檔數／排序／權重。改參數測試照畫面目前設定跑（持股檔數、權重方式、排序方式、條件格與手動參數目前值），原版基準就是目前試跑這一組，改持股檔數結果跟著變；結果表寫明持股檔數／排序／權重，與報告套用組不同時逐項明說差異、年化與報告不同是設定不同不是對帳錯誤，沒有報告套用組也照畫面跑。合成真跑證明持股1檔與5檔買進檔數不同、basis讀畫面設定不讀報告。King同日追加把持股檔數和換股頻率加進去一起測：參數測試另外加持股1／3／5／10檔與換股頻率不定期逐日／每週／每月／每季各一版（與目前相同標目前），每版只改一項，結果表寫持股檔數與換股頻率，總版數由12版增為20版、按鈕文字同步。King定版持股檔數或換股頻率有改一鍵跑參數就要跟著改、就要重跑：畫面改這兩個設定舊參數測試結果立刻標【舊結果・請重跑】並寫改了哪一項，按一鍵照新設定真跑不可拿舊結果。六、同日 King 截圖條件組合複利掃描20種、已試10組、目前最高+2.8%低於原版+3.4%、紫線回測中年化—，問怎麼按複利沒跑，補充單利也沒有跑。查明尋優記憶格鍵沒含持股檔數／權重／排序／兩模式與手動參數，改了設定已試快取不作廢，掃描組合全被當試過跳過。AI研究條件組合單利與複利、AI優化單利與複利共用記憶格鍵改含全部參數指紋，改條件／持股／換股／參數已試作廢真跑新候選，進度與紫線即時顯示照舊；本輪0組新候選時明說有真掃描、都已試過、改設定後再按會真跑，跑完寫本輪幾組與目前最佳、沒找到更高明說。合成驗證改持股／換股／權重／排序／參數記憶格鍵都變、沒改不變。"]],
     ["2026.12.28-24","K線均線只顯示5EMA、20EMA、60EMA，關鍵K的EMA一定要顯示（King 2026-12-28 截圖K線上方標籤一堆：5／10／20／60／120日、通道12／144／169／576／676日，定版換成5EMA、20EMA、60EMA，條件參數中的EMA是關鍵K的EMA就一定要顯示，其他EMA或是MA都不要顯示，先給 King 看、未推 GitHub）",
