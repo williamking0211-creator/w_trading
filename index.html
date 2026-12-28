@@ -3114,7 +3114,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-33（回檔最底後幾天內判斷進場：兩模式表最後一列加天數欄位，預設1天只看下一根照舊，填2天最底後第1、2天都判斷、第一天量不足第二天放量長陽線可進，天數填數字固定、空白交AI尋優，同一段只進一次、收盤破最底低點失效；K線圖有回檔過的區段用淡黃色背景標示高點到最底那根，大回檔與小回檔都標、畫在K棒EMA標籤後面不擋。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-33">2026.12.28-33</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-34（參數測試加抱段版：固定停損放寬10／12%、買進K低點下3／5%、移動停利漲20%啟動回檔15／20%、保本漲15%才移、跌破60日EMA才出場、只用關鍵K低點停損，每版只改一組與原版同期間同本金真跑；結果表加勝率、平均持有天數、平均賺%、平均賠%、賺賠比、抱超過60天筆數；AI優化加學習記憶記已試組合勝率／平均持有／短單停損比例，挑組避開已證實短單停損組合、目標加勝率與持有天數權重，跑完有停損的參數組合記錄起來未來避開同一組。全部驗證期、訊號只用當天以前資料，探索性、不可自動套用，固定／鎖定不可改。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-34">2026.12.28-34</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3148,7 +3148,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-33（回檔最底後幾天內判斷進場：兩模式表最後一列加天數欄位，預設1天只看下一根照舊，填2天最底後第1、2天都判斷、第一天量不足第二天放量長陽線可進，天數填數字固定、空白交AI尋優，同一段只進一次、收盤破最底低點失效；K線圖有回檔過的區段用淡黃色背景標示高點到最底那根，大回檔與小回檔都標、畫在K棒EMA標籤後面不擋。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-33">2026.12.28-33</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.28-34（參數測試加抱段版：固定停損放寬10／12%、買進K低點下3／5%、移動停利漲20%啟動回檔15／20%、保本漲15%才移、跌破60日EMA才出場、只用關鍵K低點停損，每版只改一組與原版同期間同本金真跑；結果表加勝率、平均持有天數、平均賺%、平均賠%、賺賠比、抱超過60天筆數；AI優化加學習記憶記已試組合勝率／平均持有／短單停損比例，挑組避開已證實短單停損組合、目標加勝率與持有天數權重，跑完有停損的參數組合記錄起來未來避開同一組。全部驗證期、訊號只用當天以前資料，探索性、不可自動套用，固定／鎖定不可改。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.28-34">2026.12.28-34</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -3922,6 +3922,16 @@ function stopOverStatsFromTrades(trades,cfg){
      報酬率，含成本）與停損次數（出場理由含「停損」
      的已平倉筆數）與勝率同一份賣出明細算，數字對帳 */
   var losses=0,winRetSum=0,lossRetSum=0,stopCount=0;
+  /* 抱段版結果表（版次 2026.12.28-34，King 勝率低、
+     多短單停損、要賺錢抱一大段）：賺賠比＝平均賺
+     ÷平均賠絕對值，抱超過60天筆數與平均持有天數
+     照同一份已平倉賣出明細算（買進當天第1天），
+     與勝率／平均賺／平均賠對帳，不另算一套。 */
+  var holdOver60=0,holdDaySum=0,holdDayN=0;
+  /* 短單停損比例（版次 -34 學習記憶）：已平倉中
+     持有10天內就停損出場的比例，AI 優化記住哪種
+     參數組合短進短出、之後挑組避開 */
+  var shortStop=0;
   (trades||[]).forEach(function(tr){
     if(tr.side!=="sell"||tr.pnl==null||!(tr.buyPrice>0)||!(tr.qty>0)) return;
     var basis=tr.buyPrice*tr.qty*(1+((cfg&&cfg.costs)?cfg.costs.buy:0));
@@ -3932,6 +3942,14 @@ function stopOverStatsFromTrades(trades,cfg){
     if(tr.pnl>0){ wins++; winRetSum+=r; }
     else if(tr.pnl<0){ losses++; lossRetSum+=r; }
     if(String(tr.reason||"").indexOf("停損")>=0) stopCount++;
+    if(tr.buyDate&&tr.date){
+      var hd=Math.round((parseDate(tr.date)-
+        parseDate(tr.buyDate))/86400000)+1;
+      if(isFinite(hd)&&hd>0){ holdDaySum+=hd; holdDayN++;
+        if(hd>60) holdOver60++;
+        if(hd<=10&&String(tr.reason||"").indexOf("停損")>=0)
+          shortStop++; }
+    }
     if(limit!=null&&r<-(limit/100)-0.00005){
       over++;
       if(tr.gapDown===true) gapOver++;
@@ -3944,6 +3962,12 @@ function stopOverStatsFromTrades(trades,cfg){
     wins:wins,losses:losses,
     avgWinRet:wins?winRetSum/wins:null,
     avgLossRet:losses?lossRetSum/losses:null,
+    payoffRatio:(wins&&losses&&lossRetSum<0)
+      ?(winRetSum/wins)/Math.abs(lossRetSum/losses):null,
+    holdOver60Count:holdDayN?holdOver60:null,
+    avgHoldDaysClosed:holdDayN?holdDaySum/holdDayN:null,
+    shortStopCount:holdDayN?shortStop:null,
+    shortStopRatio:holdDayN?shortStop/holdDayN:null,
     stopCount:stopCount,
     overCap:over,gapOverCap:gapOver,nonGapOverCap:nonGapOver,
     unknownOverCap:unknownOver};
@@ -6019,7 +6043,9 @@ function storageUsageText(){
   return text;
 }
 /* 清除可重建的尋優歷史快取：已試組合與學習歷史清掉，
-   KEEP、最佳版、策略與設定全保留；之後尋優可能重試舊組合。 */
+   KEEP、最佳版、策略與設定全保留；之後尋優可能重試舊組合。
+   有停損避開清單不清（King 定版：有停損的參數組合
+   記錄起來、未來尋優避開同一組）。 */
 function clearOptHistoryCache(){
   var n=0;
   (state.strategies||[]).forEach(function(x){
@@ -18986,7 +19012,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.28-33";
+var APP_VERSION="2026.12.28-34";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -20428,7 +20454,7 @@ function aiHTML(st){
     '<div class="opt-hero-head"><h2>讓 AI 自動優化</h2>'+
     '<button type="button" class="opt-intro-toggle" id="optIntroToggle" aria-expanded="'+(!!ui.optIntroOpen)+'">'+(ui.optIntroOpen?"收摺說明 ▾":"展開說明 ▸")+'</button></div>'+
     (ui.optIntroOpen?
-    '<p class="opt-lead"><b>這一頁依報告套用中的條件組跑參數排列組合</b>（以報告那組為準，不是條件格還沒套用的那組；也不是條件組合優化）：AI 連續做 '+(loop.rounds||10)+' 回合，條件整組固定不增不減，先按第一顆<b>「單利優化」</b>：AI 用<b>貝氏＋遺傳混合引擎</b>挑參數組合逐回合只跑逐年單利（每年起始本金重來）、以完整年度單利平均挑最佳，<b>不跑複利、圖上只有單利曲線、複利曲線先隱藏</b>；確定參數後再按第二顆<b>「依單利最佳跑複利」</b>，才照單利最佳參數真跑複利看年化，不套用、不改報告；第三顆<b>「直接複利」</b>不先跑單利，同一套候選直接以複利年化挑最佳，記憶與門檻與單利分開、不混比。貝氏推測記住過去每組參數的單利平均好壞、遺傳演化把單利好的組合交叉變異，另留少量隨機探索；你輸入固定的參數不改，持股／出場／換股維持原本設定。每次按都配對沒試過的新參數組合，以上次最佳單利平均為門檻，高於它才留下成為新最佳。最佳版鎖定後跑驗證期對照，進行中上方即時走勢圖會跟著更新。尋優計算在背景執行，切到其他分頁或切 App 照原本速度跑；手機鎖屏後系統仍可能暫停、無法保證鎖屏全速，保持螢幕亮（可關）可避免鎖屏暫停。進度已保存不遺失；關掉頁面或重新整理就停止，再按接續沒試過的組合；可隨時按停止。條件組合優化（原條件固定、和其他條件組合優化）在「AI 研究」上方那一區；研究對話按「以這組為固定基礎，直接做 AI 優化」連的是那邊，就在 AI 研究原地開始，不會跳來這一頁。</p>'+
+    '<p class="opt-lead"><b>這一頁依報告套用中的條件組跑參數排列組合</b>（以報告那組為準，不是條件格還沒套用的那組；也不是條件組合優化）：AI 連續做 '+(loop.rounds||10)+' 回合，條件整組固定不增不減，先按第一顆<b>「單利優化」</b>：AI 用<b>貝氏＋遺傳混合引擎</b>挑參數組合逐回合只跑逐年單利（每年起始本金重來）、以完整年度單利平均挑最佳，<b>不跑複利、圖上只有單利曲線、複利曲線先隱藏</b>；確定參數後再按第二顆<b>「依單利最佳跑複利」</b>，才照單利最佳參數真跑複利看年化，不套用、不改報告；第三顆<b>「直接複利」</b>不先跑單利，同一套候選直接以複利年化挑最佳，記憶與門檻與單利分開、不混比。貝氏推測記住過去每組參數的單利平均好壞、遺傳演化把單利好的組合交叉變異，另留少量隨機探索；學習記憶另外記已試組合的勝率、平均持有天數與短單停損比例（持有10天內停損出場佔已平倉比例），挑組目標加勝率與持有天數權重、避開已證實短單停損的方向，跑完有停損的參數組合另外記錄起來、未來尋優避開同一組不重跑（最佳仍以單利平均／年化定，學習只影響挑下一組）；全部驗證期、無訓練期，訊號只用當天以前資料，屬探索性、不偷看答案。你輸入固定的參數不改，持股／出場／換股維持原本設定。每次按都配對沒試過的新參數組合，以上次最佳單利平均為門檻，高於它才留下成為新最佳。最佳版鎖定後跑驗證期對照，進行中上方即時走勢圖會跟著更新。尋優計算在背景執行，切到其他分頁或切 App 照原本速度跑；手機鎖屏後系統仍可能暫停、無法保證鎖屏全速，保持螢幕亮（可關）可避免鎖屏暫停。進度已保存不遺失；關掉頁面或重新整理就停止，再按接續沒試過的組合；可隨時按停止。條件組合優化（原條件固定、和其他條件組合優化）在「AI 研究」上方那一區；研究對話按「以這組為固定基礎，直接做 AI 優化」連的是那邊，就在 AI 研究原地開始，不會跳來這一頁。</p>'+
     '<p class="opt-sub">目前策略「'+esc(st.name)+'」，優化依據是報告套用中的條件組；條件格改了還沒套用，不會影響這一頁，要改依據先套用到報告。</p>'
     :"")+
     '<div class="opt-instruct-label">每回合交代 AI（選填・研究目標）</div>'+
@@ -20703,7 +20729,9 @@ function mainConfirmOf(params,n){
 function mainChoiceOf(params,key,def){
   var v=params?params[key]:null;
   if(v===""||v==null) return def;
-  return +v?1:0;
+  /* 停損方式 2＝只用關鍵K低點停損（版次 -34 抱段
+     版）；其他選擇只有 0／1，照原值回傳不壓成 1 */
+  return isFinite(+v)?+v:def;
 }
 function mainChoiceFixed(params,key){
   return !!(params&&params.mainFixed&&
@@ -20957,15 +20985,23 @@ function mainScenarioText(params,n){
     "不加這個限制）；實體%與量比填"+
     "數字固定、空白交AI尋優，填 0 該項不限制");
   parts.push("停損／停利（獨立區，全部條件同時執行、"+
-    "任一先觸發就出場）：進場方法停損與停損方法一（"+
+    "任一先觸發就出場）："+
+    (mainChoiceOf(p,"mainStopBaseMode",0)===2
+      ?"只用關鍵K低點停損（進場方法停損：關鍵K／訊號K"+
+       "低點下%，停損方法一與跌破EMA方法二／三都關閉，"+
+       "抱段版）；"
+      :"進場方法停損與停損方法一（"+
     (mainChoiceOf(p,"mainStopBaseMode",0)
       ?"買進K低點下"+mainParamValue(p,"mainStopBuyLowPct",1)+"%"
       :"固定停損"+mainParamValue(p,"mainStopFixedPct",8)+
        "%，含成本淨賠不超過"+
        mainParamValue(p,"mainStopFixedPct",8)+"%")+
     "，固定%或買進K低點二選一、空白交AI）一直執行、"+
-    "不因EMA超過買進價就關掉；"+
-    mainParamValue(p,"mainStopEmaDays",20)+"日EMA超過"+
+    "不因EMA超過買進價就關掉；")+
+    (mainChoiceOf(p,"mainStopBaseMode",0)===2
+      ?"跳空開盤跌破觸發價以開盤價出場、淨賠可超過"+
+       "並逐筆標跳空；"
+      :mainParamValue(p,"mainStopEmaDays",20)+"日EMA超過"+
     "買進價且買進後先收盤站上EMA（從沒站上不依EMA平倉、只用停損方法一）後再加依EMA操作，"+
     (mainChoiceOf(p,"mainStopKeyMode",0)
       ?"停損方法三：跌破EMA視為關鍵K取高低點，後續"+
@@ -20974,7 +21010,7 @@ function mainScenarioText(params,n){
       :"停損方法二：跌破EMA就平倉")+
     "（方法二／三整合選要不要關鍵K方式平倉、空白交AI，"+
     "EMA天數與%自訂或空白交AI；跳空開盤跌破觸發價以"+
-    "開盤價出場、淨賠可超過並逐筆標跳空）；"+
+    "開盤價出場、淨賠可超過並逐筆標跳空）；")+
     "移動停利與保本停損就在停損停利表停利區兩列選"+
     "要用／不要用／AI選（要用就是出場字卡在已選清單、"+
     "全部停損停利同時執行任一先觸發就出場，不要用"+
@@ -23986,10 +24022,59 @@ function optMemoryBucket(st,key,create){
   if(bucket&&!Array.isArray(bucket.tried)) bucket.tried=[];
   return bucket;
 }
-function optMemoryTriedSet(bucket){
+function optMemoryTriedSet(bucket,st){
   var set={};
   (bucket&&bucket.tried||[]).forEach(function(h){ set[h]=true; });
+  /* 有停損組合避開清單（King 2026-12-28 定版：尋優
+     跑完有停損的參數組合記錄起來，未來尋優避開同一
+     組）：不只同一個記憶格，換了設定換格也照樣避開
+     同一組參數組合，不重跑已證實會停損的那一組 */
+  (bucket&&bucket.avoidStop||[]).forEach(function(h){
+    set[h]=true; });
+  (st&&st.optMemory&&st.optMemory.avoidStop||[])
+    .forEach(function(h){ set[h]=true; });
   return set;
+}
+/* 學習記憶權重（版次 2026.12.28-34，King 問 AI 優化
+   為何沒學起短進短出停損參數未來避開）：以前學習
+   歷史只記基因＋年化，勝率低、抱不久、短單停損多
+   的組合只要年化不差就被當好方向繼續鑽。改記已試
+   組合的勝率／平均持有天數／短單停損比例（持有
+   10天內停損出場佔已平倉比例），學習值＝年化＋
+   勝率權重（勝率每高於50%一個百分點加0.1個百分
+   點）＋持有權重（平均抱滿120天加3個百分點、抱
+   越久加越多）−短單停損懲罰（短單停損比例每
+   10%扣1個百分點），調整封頂±8個百分點。學習值
+   只影響貝氏＋遺傳挑下一組試什麼、避開已證實短單
+   停損的方向；最佳／KEEP 仍照定版以年化（單利以
+   單利平均）定，不拿學習值冒充成績。全部驗證期、
+   無訓練期，訊號只用當天以前資料，屬探索性、不
+   偷看答案。 */
+function optLearnAdjust(metrics,avgHoldDays){
+  if(!metrics) return 0;
+  var adj=0;
+  if(metrics.winRate!=null&&isFinite(metrics.winRate))
+    adj+=(metrics.winRate-0.5)*0.10;
+  var hd=avgHoldDays!=null?avgHoldDays
+    :metrics.avgHoldDaysClosed;
+  if(hd!=null&&isFinite(hd)&&hd>0)
+    adj+=Math.min(hd,120)/120*0.03;
+  if(metrics.shortStopRatio!=null&&
+     isFinite(metrics.shortStopRatio))
+    adj-=metrics.shortStopRatio*0.10;
+  return Math.max(-0.08,Math.min(0.08,adj));
+}
+function optLearnFieldsOf(version){
+  var m=(version&&version.metrics)||{};
+  return {
+    w:(m.winRate!=null&&isFinite(m.winRate))
+      ?Math.round(m.winRate*1000)/1000:null,
+    hd:(version&&version.avgHoldDays!=null)
+      ?Math.round(version.avgHoldDays*10)/10
+      :(m.avgHoldDaysClosed!=null
+        ?Math.round(m.avgHoldDaysClosed*10)/10:null),
+    ss:(m.shortStopRatio!=null&&isFinite(m.shortStopRatio))
+      ?Math.round(m.shortStopRatio*1000)/1000:null};
 }
 /* 記錄一組已試組合；version 年化高於記憶最佳才更新最佳版。
    回傳 true 表示這組成為新最佳（下次的基礎）。 */
@@ -24002,6 +24087,33 @@ function optMemoryRecord(st,bucket,triedSet,sig,version,genome){
     bucket.tried.push(h);
     if(bucket.tried.length>4000)
       bucket.tried=bucket.tried.slice(bucket.tried.length-4000);
+  }
+  /* 有停損就記進避開清單（King 定版）：這一組跑完
+     有停損出場（停損次數>0 或短單停損比例>0），
+     參數組合簽章記起來，未來尋優避開同一組、不重
+     跑；清尋優歷史快取也不清這份清單 */
+  var hasStop=!!(version&&(version.avoidStop||
+    (version.metrics&&((version.metrics.stopCount||0)>0||
+      (version.metrics.shortStopRatio||0)>0))));
+  if(hasStop){
+    if(!Array.isArray(bucket.avoidStop)) bucket.avoidStop=[];
+    if(bucket.avoidStop.indexOf(h)<0){
+      bucket.avoidStop.push(h);
+      if(bucket.avoidStop.length>4000)
+        bucket.avoidStop=bucket.avoidStop.slice(
+          bucket.avoidStop.length-4000);
+    }
+    if(st&&st.optMemory){
+      if(!Array.isArray(st.optMemory.avoidStop))
+        st.optMemory.avoidStop=[];
+      if(st.optMemory.avoidStop.indexOf(h)<0){
+        st.optMemory.avoidStop.push(h);
+        if(st.optMemory.avoidStop.length>4000)
+          st.optMemory.avoidStop=st.optMemory.avoidStop.slice(
+            st.optMemory.avoidStop.length-4000);
+      }
+    }
+    if(triedSet) triedSet[h]=true;
   }
   if(version&&Array.isArray(version.conditions)){
     if(!bucket.condUsage) bucket.condUsage={};
@@ -24025,17 +24137,21 @@ function optMemoryRecord(st,bucket,triedSet,sig,version,genome){
       :(version&&version.metrics&&
         version.metrics.cagr!=null&&
         isFinite(version.metrics.cagr))
-        ?version.metrics.cagr
+        ?version.metrics.cagr+
+          optLearnAdjust(version.metrics,version.avgHoldDays)
         :(version&&(version.status==="notrade"||
             version.status==="invalid"))?-1
         :(version&&version.status==="skipped")?-0.5:null;
+    var lf=optLearnFieldsOf(version);
     var existing=null;
     bucket.history.forEach(function(e){
       if(e.h===h) existing=e; });
     if(existing){
       if(gy!=null) existing.y=gy;
+      existing.w=lf.w; existing.hd=lf.hd; existing.ss=lf.ss;
     }else{
-      bucket.history.push({h:h,g:genome,y:gy});
+      bucket.history.push({h:h,g:genome,y:gy,
+        w:lf.w,hd:lf.hd,ss:lf.ss});
       if(bucket.history.length>400){
         var keep={};
         bucket.history.slice().sort(function(a,b){
@@ -27838,7 +27954,7 @@ function runAiOptimizationOnce(st,direction,opts){
      entryCondCount(baseConds)===0)
     memKey=optHashText(memKey+"|twoEntryRun2");
   var bucket=optMemoryBucket(st,memKey,true);
-  var triedSet=optMemoryTriedSet(bucket);
+  var triedSet=optMemoryTriedSet(bucket,st);
   var prevBest=optMemoryBestVersion(bucket,baseConds,baseParams,goal);
   if(prevBest&&prevBest.splitDate!==(ALL_VALIDATION_SOURCE))
     prevBest=null;
@@ -28787,8 +28903,10 @@ function runAiOptimizationOnce(st,direction,opts){
               status:(row.status==="done"&&gateV)?"gated":row.status,
               learnY:(row.learnY!=null)?row.learnY
                 :(gateV&&row.metrics)?row.metrics.cagr-0.5
-                :(row.status==="done"&&row.metrics)
-                  ?row.metrics.cagr:null,
+                :null,
+              avoidStop:!!(row.metrics&&
+                ((row.metrics.stopCount||0)>0||
+                 (row.metrics.shortStopRatio||0)>0)),
               equityLite:row.equityLite||null,
               yearlyMillion:row.yearlyMillion||null,
               avgHoldDays:row.avgHoldDays,
@@ -29256,7 +29374,16 @@ function aiOptScore(metrics,avgHoldDays,goal){
   goal=goal||defaultGoal();
   var dd=Math.abs(metrics.maxDD||0);
   var sharpe=(metrics.sharpe==null?0:metrics.sharpe);
-  var holdBonus=avgHoldDays?Math.min(avgHoldDays,180)/180*0.02:0;
+  /* 勝率與持有權重（版次 -34）：平均持有抱滿180天
+     加5分、勝率高於50%加分低於扣分、短單停損比例
+     高扣分，目標不只年化、也要勝率高抱得久 */
+  var holdBonus=avgHoldDays?Math.min(avgHoldDays,180)/180*0.05:0;
+  var winBonus=(metrics.winRate!=null&&isFinite(metrics.winRate))
+    ?(metrics.winRate-0.5)*0.20:0;
+  var shortPenalty=(metrics.shortStopRatio!=null&&
+    isFinite(metrics.shortStopRatio))
+    ?metrics.shortStopRatio*0.10:0;
+  holdBonus+=winBonus-shortPenalty;
   var mode=goal.autoOptMode||goal.scoring||"最穩優先";
   var score;
   if(mode==="年化優先"){
@@ -29274,10 +29401,10 @@ function aiOptScore(metrics,avgHoldDays,goal){
 function aiOptScoreText(goal){
   var mode=(goal&&(goal.autoOptMode||goal.scoring))||"最穩優先";
   if(mode==="年化優先")
-    return "綜合評分（年化優先）＝年化−0.5×|最大回撤|＋0.1×夏普＋平均持有小幅加分，回撤超過可接受上限再扣分";
+    return "綜合評分（年化優先）＝年化−0.5×|最大回撤|＋0.1×夏普＋勝率與平均持有加分−短單停損比例扣分，回撤超過可接受上限再扣分";
   if(mode==="回撤優先")
-    return "綜合評分（回撤優先）＝−|最大回撤|＋0.25×夏普＋0.25×年化＋平均持有小幅加分，回撤超過可接受上限再扣分";
-  return "綜合評分＝夏普−|最大回撤|＋平均持有小幅加分（年化達目標再小幅加分、回撤超過可接受上限加倍扣分）";
+    return "綜合評分（回撤優先）＝−|最大回撤|＋0.25×夏普＋0.25×年化＋勝率與平均持有加分−短單停損比例扣分，回撤超過可接受上限再扣分";
+  return "綜合評分＝夏普−|最大回撤|＋勝率與平均持有加分−短單停損比例扣分（年化達目標再小幅加分、回撤超過可接受上限加倍扣分）";
 }
 function cloneCondList(list){
   return dedupeConds(stripDeletedConds(list).map(cloneOneCond));
@@ -41995,6 +42122,11 @@ function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
         worstRet:stopStats.worstRet,winRate:stopStats.winRate,
         closedTrades:stopStats.closedTrades,stopLimit:stopStats.stopLimit,
         avgWinRet:stopStats.avgWinRet,avgLossRet:stopStats.avgLossRet,
+        payoffRatio:stopStats.payoffRatio,
+        holdOver60Count:stopStats.holdOver60Count,
+        avgHoldDaysClosed:stopStats.avgHoldDaysClosed,
+        shortStopCount:stopStats.shortStopCount,
+        shortStopRatio:stopStats.shortStopRatio,
         stopCount:stopStats.stopCount,wins:stopStats.wins,
         losses:stopStats.losses,
         overCap:stopStats.overCap,gapOverCap:stopStats.gapOverCap,
@@ -43491,7 +43623,7 @@ function runAutoOptLoop(st,rounds,opts){
     var sup=condSupport(c.id);
     if(sup.ok&&need[sup.kind]!=null) need[sup.kind]=true;
   });
-  var cache={}, tried=optMemoryTriedSet(bucket), optUni=null;
+  var cache={}, tried=optMemoryTriedSet(bucket,st), optUni=null;
   function finish(note){
     /* 按停止立即停下後，載入／回測之後才回來不可復活
        這一趟或覆蓋已停止說明（King 2026-12-24 版次 -13） */
@@ -44226,6 +44358,9 @@ function runAutoOptLoop(st,rounds,opts){
                     learnY:(res.learnY!=null)?res.learnY
                       :(candGateV&&res.metrics
                         ?res.metrics.cagr-0.5:null),
+                    avoidStop:!!(res.metrics&&
+                      ((res.metrics.stopCount||0)>0||
+                       (res.metrics.shortStopRatio||0)>0)),
                     status:candGateV?"gated":res.status,
                     equityLite:res.equityLite||null,
                     yearlyMillion:res.yearlyMillion||null,
@@ -52357,19 +52492,24 @@ function aiOptCompoundCheckHTML(st){
         fmtPct(disp2.compoundCagr)+"）",
       "一鍵套用這一組並回測","bc-apply")+'</div></div>';
 }
-/* 參數測試順序（版次 2026.12.28-19，King 指定「都做」：
-   兩大進場當主軸不變，照順序一次只改一組參數測試
-   比較）：原版基準、大回檔 15%、大回檔 20%＋小回檔
-   5%、影線下限股價 1%、方法四確認K進場、關鍵K停損
-   下 5%、固定停損 10%、固定停損 12%、移動停利（啟動
-   15% 回檔 10%）、保本停損（啟動 10%）、跌破 20 日
-   EMA 確認K出場、持股上限減少集中前段排名。只測試
-   比較、不覆蓋使用者策略與報告、不可自動套用，King
-   選了才按該版套用。全部驗證期無訓練期，結果標探索
-   性。每版結果列年化、最大回撤、勝率、平均賺、平均
-   賠、停損次數、已平倉交易筆數與原版差異；可停止、
-   進度顯示、切分頁背景照跑（手機鎖屏系統可能暫停
-   照舊明說）。 */
+/* 參數測試順序（版次 2026.12.28-19，King 指定「都做」；
+   -34 加抱段版，King 勝率低、多短單停損、要賺錢抱
+   一大段）：兩大進場當主軸不變，照順序一次只改一組
+   參數測試比較：原版基準、大回檔 15%、大回檔 20%＋
+   小回檔 5%、影線下限股價 1%、方法四確認K進場、關
+   鍵K停損下 5%、抱段版固定停損放寬 10／12%、移動
+   停利（啟動 15% 回檔 10%）、保本停損（啟動 10%）、
+   跌破 20 日 EMA 確認K出場、抱段版買進K低點下
+   3／5%、抱段版移動停利（漲 20%啟動、回檔
+   15／20%）、抱段版保本漲 15%才移、抱段版跌破
+   60 日 EMA 才出場、抱段版只用關鍵K低點停損。
+   只測試比較、不覆蓋使用者策略與報告、不可自動套
+   用，King 選了才按該版套用。全部驗證期無訓練期、
+   訊號只用當天以前資料，結果標探索性。每版結果列
+   年化、最大回撤、勝率、平均持有天數、平均賺%、
+   平均賠%、賺賠比、抱超過60天筆數、停損次數、已
+   平倉交易筆數與原版差異；可停止、進度顯示、切分
+   頁背景照跑（手機鎖屏系統可能暫停照舊明說）。 */
 /* 參數測試尊重全部固定／鎖定（版次 2026.12.28-31，
    King 截圖換股方式已鎖定不定期逐日訊號、持股 5 檔、
    權重固定股數、排序依漲幅，明說「我這裡有固定的，
@@ -52397,6 +52537,9 @@ function paramTestFixedLabel(key){
     main1KeyStopPct:"大回檔關鍵K低點下%",
     main2KeyStopPct:"上升趨勢關鍵K低點下%",
     mainStopFixedPct:"固定停損%",
+    mainStopBaseMode:"停損方式選擇",
+    mainStopBuyLowPct:"買進K低點下%",
+    mainStopEmaDays:"跌破EMA天數",
     exFixedStop:"固定停損卡停損%",exBeStop:"保本停損卡初始停損%",
     exTrailInitStop:"移動停利卡初始停損%",
     exPartialStop:"分批停利卡初始停損%",
@@ -52527,8 +52670,8 @@ function paramTestPlan(baseConds,baseParams,opts){
     setCondFixed(conds,"exBreakeven","exBeStop",v);
     setCondFixed(conds,"exTrailing","exTrailInitStop",v);
     setCondFixed(conds,"exPartial","exPartialStop",v);
-    push("固定停損 "+v+"%",
-      "只改固定停損寬度為 "+v+"%（主要進場固定停損與已選出場卡初始停損同一組）",
+    push("抱段版：固定停損 "+v+"%（放寬）",
+      "抱段版・探索性：只改固定停損寬度放寬為 "+v+"%（主要進場固定停損與已選出場卡初始停損同一組），短單不容易被洗掉、賺錢的抱久一點",
       conds,p,["mainStopFixedPct","exFixedStop","exBeStop",
         "exTrailInitStop","exPartialStop"]);
   });
@@ -52559,6 +52702,67 @@ function paramTestPlan(baseConds,baseParams,opts){
       "只加跌破 20 日 EMA 關鍵K低點確認K出場（其他出場不拿掉）",
       conds,p,["exMaKeyDays"],
       exitAddReason("exMaKeyConfirm"));
+  })();
+  /* 抱段版變體（版次 2026.12.28-34，King 回測勝率
+     低、很多短單停損，要賺錢的可以抱一大段，問兩種
+     進場模式和停損停利怎麼配勝率比較高）：在既有
+     固定停損放寬 10／12% 之外再加買進K低點下
+     3／5%、移動停利漲20%啟動回檔15／20%、保本漲
+     15%才移、跌破60日EMA才出場、只用關鍵K低點
+     停損，每版只改一組、與原版同期間同本金真跑比
+     較。全部驗證期、無訓練期，訊號只用當天以前資
+     料不偷看答案，結果標探索性、不可自動套用，King
+     看勝率／平均持有／賺賠比／抱超過60天筆數選了
+     才按套用。固定／鎖定照舊不可改：填了數字的固
+     定參數、選不要用的移動停利／保本、已選出場卡
+     都擋下整版不跑並明說。 */
+  [3,5].forEach(function(v){
+    var p=cloneP();
+    setMain(p,"mainStopBaseMode",1);
+    setMain(p,"mainStopBuyLowPct",v);
+    push("抱段版：買進K低點下 "+v+"%停損",
+      "抱段版・探索性：只改停損方式為買進K棒低點下 "+v+"%（比固定%寬，進場後先震盪不容易短單停損）",
+      cloneC(),p,["mainStopBaseMode","mainStopBuyLowPct"]);
+  });
+  [15,20].forEach(function(v){
+    var p=cloneP(), conds=addCond(cloneC(),"exTrailing");
+    p.exTrailArm=20; p.exTrailStop=v;
+    setCondFixed(conds,"exTrailing","exTrailArm",20);
+    setCondFixed(conds,"exTrailing","exTrailStop",v);
+    push("抱段版：移動停利（漲 20%啟動、回檔 "+v+"%）",
+      "抱段版・探索性：只加移動停利，買進後最高價漲到 +20% 才啟動、自最高價回檔 "+v+"% 出場，小漲先不急著出場、賺一大段再鎖",
+      conds,p,["exTrailArm","exTrailStop"],
+      exitAddReason("exTrailing"));
+  });
+  (function(){
+    var p=cloneP(), conds=addCond(cloneC(),"exBreakeven");
+    p.breakevenArmPct=15;
+    setCondFixed(conds,"exBreakeven","breakevenArmPct",15);
+    push("抱段版：保本停損（漲 15%才移保本）",
+      "抱段版・探索性：只加保本停損，收盤漲到 +15% 後才把停損移到含成本保本價（比漲10%就移晚一點，不容易被正常回檔洗掉）",
+      conds,p,["breakevenArmPct"],
+      exitAddReason("exBreakeven"));
+  })();
+  (function(){
+    var p=cloneP();
+    setMain(p,"mainStopEmaDays",60);
+    push("抱段版：跌破 60 日 EMA 才出場",
+      "抱段版・探索性：只改停損EMA天數為60日，EMA超過買進價且收盤站上後跌破60日EMA才依方法二／三出場（其他停損照舊同時執行），趨勢沒壞就抱著",
+      cloneC(),p,["mainStopEmaDays"]);
+  })();
+  (function(){
+    var p=cloneP();
+    setMain(p,"mainStopBaseMode",2);
+    var exitSel=(baseConds||[]).filter(function(c){
+      return c&&isExitCondId(c.id); });
+    var reason="";
+    if(exitSel.length)
+      reason="已選出場卡「"+exitSel.map(function(c){
+        var d=condById(c.id); return d?d.name:c.id;
+      }).join("、")+"」不可拿掉，只用關鍵K低點停損就不是只用這一條";
+    push("抱段版：只用關鍵K低點停損",
+      "抱段版・探索性：只用進場方法停損（關鍵K／訊號K低點下%，照兩模式各自填的%），停損方法一（固定%／買進K低點）與跌破EMA方法二／三都關閉，進場點沒被跌破就抱著",
+      cloneC(),p,["mainStopBaseMode"],reason);
   })();
   /* 持股檔數固定不改（King 截圖持股 5 檔）：持股
      上限減少與持股 1／3／5／10 檔變體全部不跑，
@@ -52618,6 +52822,13 @@ function paramTestSlimMetrics(m){
     startDate:m.startDate,endDate:m.endDate,
     winRate:m.winRate,closedTrades:m.closedTrades,
     avgWinRet:m.avgWinRet,avgLossRet:m.avgLossRet,
+    payoffRatio:(m.payoffRatio!=null?m.payoffRatio:null),
+    holdOver60Count:(m.holdOver60Count!=null
+      ?m.holdOver60Count:null),
+    avgHoldDaysClosed:(m.avgHoldDaysClosed!=null
+      ?m.avgHoldDaysClosed:null),
+    shortStopRatio:(m.shortStopRatio!=null
+      ?m.shortStopRatio:null),
     stopCount:m.stopCount,wins:m.wins,losses:m.losses,
     worstRet:m.worstRet};
 }
@@ -53091,8 +53302,23 @@ function paramTestHTML(st){
         ["最大回撤",pctOrDash(m.maxDD),cls(m.maxDD)],
         ["勝率",m.winRate==null?"—":
           (Math.round(m.winRate*1000)/10)+"%",""],
-        ["平均賺",pctOrDash(m.avgWinRet),cls(m.avgWinRet)],
-        ["平均賠",pctOrDash(m.avgLossRet),cls(m.avgLossRet)],
+        ["平均持有天數",
+          (row.avgHoldDays!=null?row.avgHoldDays
+            :m.avgHoldDaysClosed)!=null
+            ?(Math.round((row.avgHoldDays!=null
+              ?row.avgHoldDays:m.avgHoldDaysClosed)*10)/10)+" 天"
+            :"—",""],
+        ["平均賺%",pctOrDash(m.avgWinRet),cls(m.avgWinRet)],
+        ["平均賠%",pctOrDash(m.avgLossRet),cls(m.avgLossRet)],
+        ["賺賠比（平均賺÷平均賠）",
+          (m.payoffRatio!=null?m.payoffRatio
+            :(m.avgWinRet!=null&&m.avgLossRet)
+              ?m.avgWinRet/Math.abs(m.avgLossRet):null)!=null
+            ?(Math.round((m.payoffRatio!=null?m.payoffRatio
+              :m.avgWinRet/Math.abs(m.avgLossRet))*100)/100)+" 倍"
+            :"—",""],
+        ["抱超過60天筆數",m.holdOver60Count==null?"—":
+          fmtNum(m.holdOver60Count)+" 筆",""],
         ["停損次數",fmtNum(m.stopCount||0)+" 次",""],
         ["已平倉交易筆數",fmtNum(m.closedTrades||0)+" 筆",""],
         ["交易筆數（買＋賣）",
@@ -53180,7 +53406,7 @@ function paramTestHTML(st){
     (planNow&&planNow.skipped.length
       ?esc(paramTestSkippedText(planNow.skipped)):"")+
     '<b>原版基準照畫面目前設定真跑</b>（條件格、手動參數、持股檔數、權重方式、排序方式目前值），改持股檔數／排序／權重後重跑結果跟著變；與報告套用組不同時結果表逐項明說差異，年化與報告不同是設定不同、不是對帳錯誤。'+
-    '<b>只測試比較、不覆蓋你的策略與報告、不可自動套用</b>，你選了哪一版才按那一版套用。全部驗證期、無訓練期，結果屬<b>探索性</b>；每版列年化、已實現損益、最大回撤、勝率、平均賺、平均賠、停損次數、交易筆數、測試期間、本金、持股檔數、權重方式、排序方式、換股頻率與原版差異，並寫逐年已實現、兩模式進場次數、平均現金比重與沒買原因，不能只看年化。切分頁／切 App 背景照跑，手機鎖屏系統可能暫停。</p>'+
+    '<b>只測試比較、不覆蓋你的策略與報告、不可自動套用</b>，你選了哪一版才按那一版套用。全部驗證期、無訓練期，訊號只用當天以前資料、不偷看答案，結果屬<b>探索性</b>；<b>抱段版</b>（固定停損放寬10／12%、買進K低點下3／5%、移動停利漲20%啟動回檔15／20%、保本漲15%才移、跌破60日EMA才出場、只用關鍵K低點停損）是給勝率低、短單停損多、要賺錢抱一大段的配法比較，每版只改一組、與原版同期間同本金真跑。每版列年化、已實現損益、最大回撤、勝率、平均持有天數、平均賺%、平均賠%、賺賠比（平均賺÷平均賠）、抱超過60天筆數、停損次數、交易筆數、測試期間、本金、持股檔數、權重方式、排序方式、換股頻率與原版差異，並寫逐年已實現、兩模式進場次數、平均現金比重與沒買原因，不能只看年化：勝率高但賺賠比低、抱不久，不一定比勝率低但抱一大段賺。切分頁／切 App 背景照跑，手機鎖屏系統可能暫停。</p>'+
     '<div class="gemini-actions">'+
     '<button type="button" class="btn primary" id="runParamTest"'+
     (running?' aria-disabled="true"':"")+'>'+
@@ -53203,7 +53429,7 @@ function paramTestHTML(st){
        '・已跑 '+rows.length+'／'+
        ((res&&res.totalVariants)||rows.length)+' 版'+
        (res.stopped?"（已停止）":"")+
-       '。平均賺／平均賠是已平倉淨報酬率（含成本），與勝率、停損次數、逐年已實現同一份明細對帳。</p>'+
+       '。平均賺%／平均賠%是已平倉淨報酬率（含成本），賺賠比＝平均賺÷平均賠絕對值，抱超過60天筆數照買進當天第1天算，與勝率、停損次數、逐年已實現同一份明細對帳。抱段版結果屬探索性、不可自動套用，看哪一版勝率、賺賠比與抱段筆數合你，再按那一版套用。</p>'+
        rowsHTML
       :"")+
     '</div>';
@@ -53394,12 +53620,22 @@ function paramTestTrailingBreakevenSyntheticTest(){
     var variants=paramTestVariants([],baseParams);
     var names=variants.map(function(v){ return v.name; });
     /* 版次 -31：換股已鎖定逐日、持股固定 10 檔，
-       持股與換股頻率變體不跑，只剩 11 版 */
-    checks.variantNames=variants.length===11&&
+       持股與換股頻率變體不跑；-34 加抱段版 7 版
+       （固定停損放寬 10／12% 原有改名抱段版），共 18 版 */
+    checks.variantNames=variants.length===18&&
       names[0]==="原版基準（目前試跑這一組）"&&
       names[1]==="大回檔 15%"&&
+      names[6]==="抱段版：固定停損 10%（放寬）"&&
+      names[7]==="抱段版：固定停損 12%（放寬）"&&
       names[8]==="移動停利（啟動 15%、回檔 10%）"&&
       names[10]==="跌破 20 日 EMA 確認K出場"&&
+      names[11]==="抱段版：買進K低點下 3%停損"&&
+      names[12]==="抱段版：買進K低點下 5%停損"&&
+      names[13]==="抱段版：移動停利（漲 20%啟動、回檔 15%）"&&
+      names[14]==="抱段版：移動停利（漲 20%啟動、回檔 20%）"&&
+      names[15]==="抱段版：保本停損（漲 15%才移保本）"&&
+      names[16]==="抱段版：跌破 60 日 EMA 才出場"&&
+      names[17]==="抱段版：只用關鍵K低點停損"&&
       !names.some(function(n){
         return /持股|換股頻率/.test(n); })&&
       variants.every(function(v){
@@ -53428,7 +53664,14 @@ function paramTestTrailingBreakevenSyntheticTest(){
        "exTrailInitStop","exPartialStop","stopLoss",
        "mainFixed"],
       ["exTrailArm","exTrailStop"],
-      ["breakevenArmPct"],["exMaKeyDays"]];
+      ["breakevenArmPct"],["exMaKeyDays"],
+      ["mainStopBaseMode","mainStopBuyLowPct","mainFixed"],
+      ["mainStopBaseMode","mainStopBuyLowPct","mainFixed"],
+      ["exTrailArm","exTrailStop"],
+      ["exTrailArm","exTrailStop"],
+      ["breakevenArmPct"],
+      ["mainStopEmaDays","mainFixed"],
+      ["mainStopBaseMode","mainFixed"]];
     checks.variantOnlyOneGroup=variants.every(function(v,idx){
       var dk=diffKeys(v.params);
       return dk.every(function(k){
@@ -53439,6 +53682,75 @@ function paramTestTrailingBreakevenSyntheticTest(){
         return x.id==="exBreakeven"; })&&
       variants[10].conditions.some(function(x){
         return x.id==="exMaKeyConfirm"; });
+    /* 抱段版參數真寫進變體（-34）：買進K 3／5、
+       移動 20啟動回檔15／20、保本15、60EMA、只用
+       關鍵K baseMode 2 且 btConfig 真帶進引擎；
+       賺賠比／抱超過60天照已平倉明細算 */
+    var holdCfg=btConfig({params:variants[17].params,
+      research:{conditions:[],chat:[]}},
+      {conditions:variants[17].conditions,
+       params:variants[17].params});
+    var holdStats=stopOverStatsFromTrades([
+      {side:"sell",pnl:20000,buyPrice:100,qty:1000,
+       buyDate:"2020-01-01",date:"2020-04-01",
+       reason:"移動停利出場"},
+      {side:"sell",pnl:-5000,buyPrice:100,qty:1000,
+       buyDate:"2020-01-01",date:"2020-01-10",
+       reason:"停損方法一：固定停損"}],{costs:{buy:0}});
+    checks.holdVariants=
+      variants[11].params.mainStopBaseMode===1&&
+      variants[11].params.mainStopBuyLowPct===3&&
+      variants[12].params.mainStopBuyLowPct===5&&
+      variants[13].params.exTrailArm===20&&
+      variants[13].params.exTrailStop===15&&
+      variants[14].params.exTrailStop===20&&
+      variants[15].params.breakevenArmPct===15&&
+      variants[16].params.mainStopEmaDays===60&&
+      variants[17].params.mainStopBaseMode===2&&
+      holdCfg.mainStop&&holdCfg.mainStop.baseMode===2&&
+      Math.abs(holdStats.payoffRatio-4)<1e-9&&
+      holdStats.holdOver60Count===1&&
+      holdStats.winRate===0.5&&
+      holdStats.shortStopRatio===0.5&&
+      optLearnAdjust({winRate:0.7,shortStopRatio:0},120)>
+        optLearnAdjust({winRate:0.3,shortStopRatio:0.6},5)&&
+      aiOptScore({cagr:0.1,maxDD:-0.2,sharpe:1,
+        winRate:0.7,shortStopRatio:0},120,null)>
+        aiOptScore({cagr:0.1,maxDD:-0.2,sharpe:1,
+        winRate:0.3,shortStopRatio:0.6},5,null);
+    /* 學習記憶真寫進歷史：勝率／持有／短單停損比例
+       與調整後學習值都記住，短單停損組合學習值低於
+       同年化抱段組合，貝氏＋遺傳挑組避開 */
+    var learnSt={optMemory:null};
+    var learnBucket=optMemoryBucket(learnSt,"learntest34",true);
+    optMemoryRecord(learnSt,learnBucket,{},"sig-short",
+      {status:"done",conditions:[],params:{},
+       avgHoldDays:5,
+       metrics:{cagr:0.10,winRate:0.3,shortStopRatio:0.6}},
+      [0,1]);
+    optMemoryRecord(learnSt,learnBucket,{},"sig-hold",
+      {status:"done",conditions:[],params:{},
+       avgHoldDays:120,
+       metrics:{cagr:0.10,winRate:0.7,shortStopRatio:0}},
+      [1,0]);
+    var lh=learnBucket.history;
+    checks.learnMemory=lh.length===2&&
+      lh[0].w===0.3&&lh[0].hd===5&&lh[0].ss===0.6&&
+      lh[1].w===0.7&&lh[1].hd===120&&lh[1].ss===0&&
+      lh[1].y>lh[0].y&&lh[0].y<0.10&&lh[1].y>0.10;
+    /* 有停損組合避開同一組（King 定版）：sig-short
+       短單停損比例>0 記進避開清單，換新記憶格未來
+       尋優的已試集合仍含它、同一組不重跑；沒停損的
+       sig-hold 不進避開清單 */
+    var learnBucket2=optMemoryBucket(learnSt,"learntest34b",true);
+    var avoidSet=optMemoryTriedSet(learnBucket2,learnSt);
+    checks.avoidStopCombo=
+      (learnSt.optMemory.avoidStop||[]).indexOf(
+        optHashText("sig-short"))>=0&&
+      (learnSt.optMemory.avoidStop||[]).indexOf(
+        optHashText("sig-hold"))<0&&
+      avoidSet[optHashText("sig-short")]===true&&
+      !avoidSet[optHashText("sig-hold")];
     /* 合成宇宙：漲後大回檔再漲，兩大進場有訊號 */
     function cycleCloses(seed){
       var closes=[],price=100+seed,i;
@@ -53458,12 +53770,17 @@ function paramTestTrailingBreakevenSyntheticTest(){
       .concat(["1111","2222","3333","4444","5555","6666"]
         .map(function(sym,si){
           var closes=cycleCloses(si*3);
+          /* 突破根（第211根跳漲）要長陽線＋放量才進
+             得了（-31 突破限制）：開盤在前收、量放大
+             10倍，不然18版全無交易、結果表欄位驗不到 */
           return {symbol:sym,name:sym,
             dates:dates.slice(),c:closes,
-            o:closes.map(function(x){ return x*0.9985; }),
+            o:closes.map(function(x,i){
+              return i===211?closes[i-1]:x*0.9985; }),
             h:closes.map(function(x){ return x*1.001; }),
             l:closes.map(function(x){ return x*0.999; }),
-            v:closes.map(function(){ return 5000000; })};
+            v:closes.map(function(x,i){
+              return i===211?50000000:5000000; })};
         }));
     var by2={}; stocks2.forEach(function(x){ by2[x.symbol]=x; });
     var uni2={stocks:stocks2,bySymbol:by2,
@@ -53491,18 +53808,22 @@ function paramTestTrailingBreakevenSyntheticTest(){
           cagr:r.metrics?r.metrics.cagr:null,
           closed:r.metrics?r.metrics.closedTrades:null,
           note:r.note}; });
-      checks.variantsAllRan=rows.length===11&&
+      checks.variantsAllRan=rows.length===18&&
         rows.every(function(r){
           return r.status==="done"||r.status==="notrade"; })&&
         rows.filter(function(r){
-          return r.status==="done"&&r.metrics; }).length>=8;
+          return r.status==="done"&&r.metrics; }).length>=10;
       checks.variantMetricsReconcile=rows.every(function(r){
         if(!r.metrics) return true;
         var m=r.metrics;
         return m.closedTrades!=null&&
           (m.wins||0)+(m.losses||0)<=m.closedTrades&&
           (m.stopCount||0)<=m.closedTrades&&
-          (m.winRate==null||(m.winRate>=0&&m.winRate<=1));
+          (m.winRate==null||(m.winRate>=0&&m.winRate<=1))&&
+          (m.payoffRatio==null||m.payoffRatio>0)&&
+          (m.holdOver60Count==null||
+            (m.holdOver60Count>=0&&
+             m.holdOver60Count<=m.closedTrades));
       });
       st2.paramTestResults={at:Date.now(),rows:rows,
         running:false};
@@ -53510,8 +53831,12 @@ function paramTestTrailingBreakevenSyntheticTest(){
       checks.resultsTableHTML=
         html.indexOf("參數測試順序")>=0&&
         html.indexOf("探索性")>=0&&
-        html.indexOf("平均賺")>=0&&
-        html.indexOf("平均賠")>=0&&
+        html.indexOf("平均賺%")>=0&&
+        html.indexOf("平均賠%")>=0&&
+        html.indexOf("平均持有天數")>=0&&
+        html.indexOf("賺賠比")>=0&&
+        html.indexOf("抱超過60天筆數")>=0&&
+        html.indexOf("抱段版")>=0&&
         html.indexOf("停損次數")>=0&&
         html.indexOf("已平倉交易筆數")>=0&&
         html.indexOf("與原版差異")>=0&&
@@ -53563,8 +53888,10 @@ function paramTestFixedLockSyntheticTest(){
   checks.fixedParamsNotChanged=
     names.indexOf("大回檔 15%")<0&&
     names.indexOf("大回檔 20%＋小回檔 5%")<0&&
-    names.indexOf("固定停損 10%")<0&&
-    names.indexOf("固定停損 12%")<0&&
+    names.indexOf("抱段版：固定停損 10%（放寬）")<0&&
+    names.indexOf("抱段版：固定停損 12%（放寬）")<0&&
+    names.indexOf("抱段版：移動停利（漲 20%啟動、回檔 15%）")<0&&
+    names.indexOf("抱段版：移動停利（漲 20%啟動、回檔 20%）")<0&&
     plan.variants.every(function(v){
       return v.params.main1DropPct===30&&
         v.params.mainStopFixedPct===8; })&&
@@ -54750,7 +55077,7 @@ function paramTestScreenBasisSyntheticTest(){
   var vNames=v5.map(function(v){ return v.name; });
   /* 版次 -31：持股固定、換股鎖定，變體不改這兩項 */
   checks.variantsHoldingsRebalance=
-    v5.length===11&&
+    v5.length===18&&
     vNames.indexOf("持股 1 檔")<0&&
     !vNames.some(function(n){
       return n.indexOf("換股頻率")===0; })&&
@@ -56737,7 +57064,9 @@ function researchHTML(st){
         '<div class="main-zone-title">停損</div>'+
         '<div class="small muted">全部停損條件同時執行、'+
         '任一先觸發就出場；固定停損%含成本淨賠不超過'+
-        '這個%，EMA超過買進價後方法一也不關掉。</div>'+
+        '這個%，EMA超過買進價後方法一也不關掉。'+
+        '選「只用關鍵K低點停損」則方法一與跌破EMA'+
+        '出場都關閉、只剩進場方法停損（抱段版）。</div>'+
         mainRow("","停損方式（全部同時執行）：","",
           '<div class="main-stop-label">固定停損%</div>'+
           numField("mainStopFixedPct","固定自訂%","AI選%")+
@@ -56748,6 +57077,7 @@ function researchHTML(st){
           choiceGroup("mainStopBaseMode",
             "停損方式（全部同時執行）",
             [["0","固定停損%"],["1","買進K棒低點%"],
+             ["2","只用關鍵K低點停損"],
              ["","AI二擇一"]]))+
         '<div class="main-zone-title">停利</div>'+
         mainRow("","若EMA超過買進價，就依EMA線操作，"+
@@ -69415,11 +69745,14 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
             (pos.mainStopPct!=null?pos.mainStopPct:"—")+
             "%））";
         }
-        var baseTrig=cfg.mainStop.baseMode
+        /* 只用關鍵K低點停損（baseMode 2，版次 -34）：
+           方法一不進競逐，只剩進場方法停損 pos.mainStop */
+        var baseTrig=cfg.mainStop.baseMode===2?null
+          :(cfg.mainStop.baseMode
           ?pos.entryLow*(1-cfg.mainStop.buyLowPct/100)
           :pos.entryPrice*(1+buyCost)*
-            (1-cfg.mainStop.fixedPct/100)/(1-sellCost);
-        if(baseTrig>topStopPrice){
+            (1-cfg.mainStop.fixedPct/100)/(1-sellCost));
+        if(baseTrig!=null&&baseTrig>topStopPrice){
           topStopPrice=baseTrig;
           topStopReason=cfg.mainStop.baseMode
             ?"停損方法一：買進K低點停損（"+
@@ -69771,14 +70104,16 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
          三；從沒站上前只用停損方法一（與進場方法停
          損）保護。站上日期與收盤價記下來寫進出場理
          由，讓King對得出來是哪一天站上的。 */
-      if(cfg.mainStop&&pos.mainScenario&&hasBar&&
+      if(cfg.mainStop&&cfg.mainStop.baseMode!==2&&
+          pos.mainScenario&&hasBar&&
           mainEmaNow!=null&&mainEmaNow>pos.entryPrice&&
           price>mainEmaNow&&!pos.mainEmaArmed){
         pos.mainEmaArmed=true;
         pos.mainEmaAboveDateInt=dateInt;
         pos.mainEmaAboveClose=price;
       }
-      if(!reason&&cfg.mainStop&&pos.mainScenario&&hasBar&&
+      if(!reason&&cfg.mainStop&&cfg.mainStop.baseMode!==2&&
+          pos.mainScenario&&hasBar&&
           pos.mainEmaArmed&&mainEmaNow!=null&&
           mainEmaPrev!=null){
         if(!cfg.mainStop.keyMode){
@@ -77296,6 +77631,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+    ["2026.12.28-34","參數測試加抱段版＋結果表勝率／持有／賺賠比／抱超過60天＋AI優化學習記憶避開短單停損（King 2026-12-28：回測勝率很低、很多短單停損，要賺錢的可以抱一大段，問兩種進場模式和停損停利方法怎麼配勝率比較高；追問AI優化為何沒學起短進短出停損參數未來避開。先給 King 看、未推 GitHub）",
+    ["一、抱段版變體加進參數測試順序：固定停損放寬10／12%（原有兩版改名抱段版）、買進K低點下3／5%停損、移動停利漲20%啟動回檔15／20%、保本停損漲15%才移保本、跌破60日EMA才出場、只用關鍵K低點停損（停損方式新增第三選項，方法一與跌破EMA方法二／三關閉、只剩進場方法停損，停損停利表看得到可改回），每版只改一組、與原版基準同期間同本金同持股真跑比較，兩種進場模式不變。二、結果表每版列勝率、平均持有天數、平均賺%、平均賠%、賺賠比（平均賺÷平均賠）、抱超過60天筆數，照同一份已平倉明細算（買進當天第1天、含成本），與年化、停損次數、逐年已實現對帳；勝率高但賺賠比低抱不久，不一定比勝率低但抱一大段賺，表上一起看。三、不偷看答案：全部驗證期、無訓練期，訊號只用當天以前資料，抱段版結果標探索性、不可自動套用，King 選了哪一版才按套用；固定／鎖定照舊不可改，填了數字的固定參數、選不要用的移動停利／保本、已選出場卡（只用關鍵K那版）、鎖定換股與持股檔數都擋下整版不跑並明說。四、AI優化學習記憶：以前學習歷史只記基因＋年化，勝率低抱不久短單停損多的組合年化不差就被當好方向繼續鑽；改記已試組合勝率、平均持有天數、短單停損比例（持有10天內停損出場佔已平倉比例），學習值＝年化＋勝率權重＋持有權重−短單停損懲罰（封頂±8個百分點），貝氏＋遺傳挑組避開已證實短單停損方向，跑完有停損的參數組合另外記錄進避開清單、未來尋優避開同一組不重跑（換設定換記憶格、清歷史快取都不清這份清單），綜合評分同步加勝率與持有權重、扣短單停損比例；最佳／KEEP仍以年化（單利以單利平均）定，學習只影響挑下一組。五、合成實跑驗證：抱段版9版名稱與參數真寫進變體、只用關鍵K baseMode真進引擎、賺賠比與抱超過60天照明細算、18版逐版真跑、結果表新欄位都在、固定停損8%與不要用移動停利時抱段版對應變體不跑、學習記憶同年化短單停損組合學習值低於抱段組合且勝率／持有／短單比例真寫進歷史、有停損組合進避開清單換格仍避開同一組沒停損不進清單。版次徽章桌機／手機、APP_VERSION與更新紀錄同步2026.12.28-34。先給King看、未推GitHub，King本機真資料尚未驗證；舊參數測試結果要重跑才有抱段版與新欄位，舊報告不用因這版重跑（停損方式沒選只用關鍵K時判定不變）。"]],
     ["2026.12.28-33","回檔最底後幾天內判斷進場（天數自訂或交AI）＋K線圖回檔區段淡黃色背景（King 2026-12-28 光環3234截圖：2/3最底、2/4長陽線量不足沒買、2/5放量長陽線也沒買，定版先加這個判斷式、天數可以自己輸入或是交給AI；追加有回檔過的區段在K線圖用淡黃色背景標示高點到最底那根，大回檔與小回檔都標、不擋K棒EMA標籤。先給 King 看、未推 GitHub）",
     ["一、判斷式：大回檔與上升趨勢兩模式表最後一列加「回檔最底後幾天內判斷進場」天數欄位（main1JudgeDays／main2JudgeDays），預設1天＝只看最底那根緊接下一根、與舊版同一判定照舊；填2天最底後第1、2天都判斷方法一至四，第一天量不足沒進、第二天再突破前K高點或還在EMA之上＋放量長陽線可進（光環2/5第二天放量長陽線，填2天可進）；方法四關鍵K必須在最底後天數內第一根站上EMA。天數填數字固定AI不可改、空白交AI尋優（空白軸檔位1／2／3／5天），兩模式各填各的。同一段只進一次（前面判斷日已成立後面不重複給訊號），收盤破最底低點這段失效、破低那根是新的最底重新判斷，漲回原高點失效照舊，過了天數沒進場這段作廢不重用舊回檔。二、K線圖淡黃色背景：有回檔過的區段（高點到最底那根，照引擎口徑最底前60日最高收盤跌到最低收盤達到大回檔%或小回檔%）用淡黃色背景標示，大回檔與小回檔都標、重疊合併，畫在格線後、持有陰影與K棒EMA標籤前，只當背景不擋K棒EMA標籤，圖下說明同步寫明。三、文字同步：兩模式說明、表格回檔列與最後一列、進場理由（寫最底後第幾天進場判斷、條件天數）、回測定義、產生程式碼與AI說明、零交易原因都改最底後幾天內判斷；尋優簽章帶判斷天數（預設1天簽章不變、已試不重置，填2天以上新組合重跑）。四、合成實跑驗證照光環情境：最底第一天長陽線量不足不進、判斷天數1天第二天放量不進、填2天第二天放量長陽線進且理由寫最底後第2天、填3天第三天不重複進，上升趨勢模式同理1天不進2天進，空白天數在AI軸、填數字固定不在軸、欄位在表最後；K圖合成驗淡黃色區段在K棒與EMA前面、大回檔與小回檔區段都標。版次徽章桌機／手機、APP_VERSION與更新紀錄同步2026.12.28-33。先給King看、未推GitHub，King本機真資料尚未驗證；判斷天數預設1天舊報告結果不變，填2天以上或空白交AI尋優要重跑才是新規則。"]],
     ["2026.12.28-32","候選零交易查修：方法一／二拿掉多加的EMA閘門、長陽線量比聯合尋優、逐組交易筆數與零交易原因（King 2026-12-28 截圖複利尋優73組最佳+0.2%、紫線已算至2015/1/30年化0.0%，明說測那麼多組都是0%不正確，先給 King 看、未推 GitHub）",
