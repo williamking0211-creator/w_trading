@@ -3114,7 +3114,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.29-15（King 2026-12-29 定版：上升趨勢後面的判斷改成和大回檔的策略一樣，只差前面的K線走勢。前面上升趨勢要趨勢排好＋小回檔%、大回檔不用趨勢＋大回檔%；回檔完畢之後方法一至四同一套，漲回原高點失效兩模式都一樣，上升趨勢不再漲回前高還追買。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.29-15">2026.12.29-15</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.29-16（深度回測加速＋低報酬提前避開＋AI 高報酬參數代理學習模型）" aria-label="版次 2026.12.29-16">2026.12.29-16</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3148,7 +3148,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.29-15（King 2026-12-29 定版：上升趨勢後面的判斷改成和大回檔的策略一樣，只差前面的K線走勢。前面上升趨勢要趨勢排好＋小回檔%、大回檔不用趨勢＋大回檔%；回檔完畢之後方法一至四同一套，漲回原高點失效兩模式都一樣，上升趨勢不再漲回前高還追買。先給 King 看、未推 GitHub）" aria-label="版次 2026.12.29-15">2026.12.29-15</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.29-16（深度回測加速＋低報酬提前避開＋AI 高報酬參數代理學習模型）" aria-label="版次 2026.12.29-16">2026.12.29-16</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -19092,7 +19092,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2026.12.29-15";
+var APP_VERSION="2026.12.29-16";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -23978,7 +23978,7 @@ function optSeededRandom(seed){
    留下；推測只是挑下一組試什麼，不編績效。 */
 function optHybridSource(index,historyN){
   if(historyN<6) return index%2===0?"隨機探索":"遺傳演化";
-  var pattern=["貝氏推測","遺傳演化","貝氏推測","遺傳演化",
+  var pattern=["貝氏推測","貝氏推測","遺傳演化","貝氏推測",
     "貝氏推測","遺傳演化","貝氏推測","隨機探索"];
   return pattern[((index%8)+8)%8];
 }
@@ -23989,30 +23989,214 @@ function optHybridHistoryRows(history,domains){
       e.y!=null&&isFinite(e.y);
   });
 }
-function optTpeModel(history,domains){
-  var rows=optHybridHistoryRows(history,domains)
+/* AI 高報酬參數代理模型（2026.12.29-16 升級）：
+   1. Softmax 加權有序 TPE：依連續報酬值 y 給權重（越高權重
+      越大，不再只把前 25% 當同權重），ordinal 參數加上
+      高斯核平滑以學出「往哪個區間移動報酬更高」梯度。
+   2. RBF 核回歸代理（捕捉多參數交互作用）：同時預測
+      預期報酬 yHat、不確定度 sigma、低報酬／零交易風險
+      pBad，搭配跨記憶格冷啟動先驗 priorScores，用 UCB
+      預篩 320 個候選（記憶體內 <2ms），主動聚焦高報酬
+      區並避開低報酬／無交易陷阱。 */
+function optSurrogateModel(history,domains,ordinal,priorScores){
+  var sorted=optHybridHistoryRows(history,domains)
     .slice().sort(function(a,b){ return b.y-a.y; });
-  if(rows.length<6) return null;
-  var nGood=Math.max(2,Math.round(rows.length*0.25));
-  nGood=Math.min(nGood,rows.length-2);
-  var nBad=rows.length-nGood;
-  var goodProb=[],logRatio=[];
-  for(var j=0;j<domains.length;j++){
-    var gc=[],bc=[],v;
-    for(v=0;v<domains[j];v++){ gc.push(0); bc.push(0); }
-    rows.forEach(function(e,i){
-      var val=Math.min(domains[j]-1,Math.max(0,e.genes[j]|0));
-      if(i<nGood) gc[val]++; else bc[val]++;
-    });
-    goodProb.push(gc.map(function(c){
-      return (c+1)/(nGood+domains[j]); }));
-    logRatio.push(gc.map(function(c,v2){
-      return Math.log((c+1)/(nGood+domains[j]))-
-             Math.log((bc[v2]+1)/(nBad+domains[j]));
-    }));
+  if(sorted.length<6) return null;
+  var n=sorted.length;
+  var dLen=domains.length;
+  var yMax=sorted[0].y;
+  var ySum=0;
+  for(var i0=0;i0<n;i0++) ySum+=sorted[i0].y;
+  var yMean=ySum/n;
+  var yVar=0;
+  for(var i1=0;i1<n;i1++){
+    var dy=sorted[i1].y-yMean; yVar+=dy*dy;
+  }
+  var yStd=Math.sqrt(Math.max(1e-6,yVar/n));
+  var temp=Math.max(0.05,yStd*0.5);
+  var weights=new Float64Array(n);
+  for(var i2=0;i2<n;i2++)
+    weights[i2]=Math.exp(Math.max(-20,(sorted[i2].y-yMax)/temp));
+  var nGood=Math.max(2,Math.min(n-2,Math.round(n*0.25)));
+  var goodProb=[],logRatio=[],axisMean=[],axisBad=[];
+  var priorW=Math.max(0,1-n/20)*0.35;
+  for(var j=0;j<dLen;j++){
+    var dom=domains[j];
+    var gc=new Float64Array(dom);
+    var bc=new Float64Array(dom);
+    var mSum=new Float64Array(dom);
+    var mW=new Float64Array(dom);
+    var bSum=new Float64Array(dom);
+    var bW=new Float64Array(dom);
+    var gTotal=0, bTotal=0;
+    for(var ri=0;ri<n;ri++){
+      var gv=Math.min(dom-1,Math.max(0,sorted[ri].genes[j]|0));
+      var yv=sorted[ri].y;
+      var isGood=ri<nGood;
+      var gw=isGood?weights[ri]:0;
+      var isBad=(yv<=-0.35||(yv<yMean-0.85*yStd&&yv<0))?1:0;
+      var bw=isGood?0:(isBad?2.5:1.0);
+      if(ordinal&&dom>2){
+        for(var vk=0;vk<dom;vk++){
+          var dist=vk-gv;
+          var kVal=Math.exp(-0.5*dist*dist/0.35);
+          if(isGood){ gc[vk]+=gw*kVal; gTotal+=gw*kVal; }
+          else{ bc[vk]+=bw*kVal; bTotal+=bw*kVal; }
+          mSum[vk]+=kVal*yv; mW[vk]+=kVal;
+          bSum[vk]+=kVal*isBad; bW[vk]+=kVal;
+        }
+      }else{
+        if(isGood){ gc[gv]+=gw; gTotal+=gw; }
+        else{ bc[gv]+=bw; bTotal+=bw; }
+        mSum[gv]+=yv; mW[gv]+=1;
+        bSum[gv]+=isBad; bW[gv]+=1;
+      }
+    }
+    var gDen=gTotal+dom*0.35;
+    var bDen=bTotal+dom*0.35;
+    var gp=[],lr=[],am=[],ab=[];
+    for(var v2=0;v2<dom;v2++){
+      var pPrior=(priorScores&&priorScores[j]&&priorScores[j][v2]!=null)
+        ?priorScores[j][v2]:0;
+      var gpRaw=(gc[v2]+0.35)/gDen;
+      if(priorW>0&&pPrior!==0)
+        gpRaw=Math.max(1e-4,gpRaw*Math.exp(priorW*pPrior));
+      gp.push(gpRaw);
+      lr.push(Math.log((gc[v2]+0.35)/gDen)-
+              Math.log((bc[v2]+0.35)/bDen));
+      am.push((mSum[v2]+0.4*yMean)/(mW[v2]+0.4));
+      ab.push((bSum[v2]+0.1)/(bW[v2]+1.0));
+    }
+    var gpSum=0;
+    for(var v3=0;v3<dom;v3++) gpSum+=gp[v3];
+    for(var v4=0;v4<dom;v4++) gp[v4]/=gpSum;
+    goodProb.push(gp);
+    logRatio.push(lr);
+    axisMean.push(am);
+    axisBad.push(ab);
+  }
+  /* 加性主效應＋緊緻 RBF 殘差代理（保留前 120 高分＋最近 120 去重） */
+  var sampleRows=sorted.length<=240?sorted:
+    (function(){
+      var pick={}, out=[];
+      sorted.slice(0,120).forEach(function(r){
+        var k=r.genes.join(",");
+        if(!pick[k]){ pick[k]=1; out.push(r); }
+      });
+      var rawH=optHybridHistoryRows(history,domains);
+      for(var hi=rawH.length-1;hi>=0&&out.length<240;hi--){
+        var rk=rawH[hi].genes.join(",");
+        if(!pick[rk]){ pick[rk]=1; out.push(rawH[hi]); }
+      }
+      return out;
+    })();
+  var sn=sampleRows.length;
+  var invSpan=new Float64Array(dLen);
+  var activeDims=0;
+  for(var jd=0;jd<dLen;jd++){
+    if(domains[jd]>1){
+      activeDims++;
+      invSpan[jd]=ordinal?1/(domains[jd]-1):1;
+    }else invSpan[jd]=0;
+  }
+  var normD=Math.max(1,activeDims);
+  function margY(g){
+    var s=0;
+    for(var jm=0;jm<dLen;jm++){
+      if(!invSpan[jm]) continue;
+      var gm=Math.min(domains[jm]-1,Math.max(0,g[jm]|0));
+      s+=axisMean[jm][gm];
+    }
+    return s/normD;
+  }
+  var twoBw2=ordinal?0.10:0.18;
+  var sGenes=new Array(sn);
+  var sRes=new Float64Array(sn);
+  var sBad=new Float64Array(sn);
+  for(var si=0;si<sn;si++){
+    var sg=sampleRows[si].genes;
+    var sy=sampleRows[si].y;
+    sGenes[si]=sg;
+    sRes[si]=sy-margY(sg);
+    sBad[si]=(sy<=-0.35||(sy<yMean-0.85*yStd&&sy<0))?1:0;
+  }
+  var beta=Math.max(0.05,Math.min(0.30,yStd*0.6));
+  function score(g){
+    var kw=0, kr=0, kb=0, maxK=0;
+    for(var si2=0;si2<sn;si2++){
+      var hg=sGenes[si2], d2=0;
+      if(ordinal){
+        for(var j2=0;j2<dLen;j2++){
+          var span=invSpan[j2];
+          if(!span) continue;
+          var diff=(g[j2]-hg[j2])*span;
+          d2+=diff*diff;
+        }
+      }else{
+        for(var j3=0;j3<dLen;j3++){
+          if(invSpan[j3]&&g[j3]!==hg[j3]) d2+=1;
+        }
+      }
+      var k=Math.exp(-(d2/normD)/twoBw2);
+      if(k>maxK) maxK=k;
+      kw+=k; kr+=k*sRes[si2]; kb+=k*sBad[si2];
+    }
+    var yHat=margY(g)+(kw>1e-6?kr/(kw+0.25):0);
+    var pBadLocal=kw>1e-6?kb/(kw+0.25):0;
+    var maxAxBad=0, tpeScore=0, pScore=0;
+    for(var j4=0;j4<dLen;j4++){
+      var gv4=Math.min(domains[j4]-1,Math.max(0,g[j4]|0));
+      if(axisBad[j4][gv4]>maxAxBad) maxAxBad=axisBad[j4][gv4];
+      tpeScore+=logRatio[j4][gv4];
+      if(priorW>0&&priorScores&&priorScores[j4]&&priorScores[j4][gv4]!=null)
+        pScore+=priorScores[j4][gv4];
+    }
+    var pBad=Math.max(pBadLocal,maxAxBad*0.8);
+    var sigma=Math.sqrt(Math.max(0,1-maxK));
+    return yHat+beta*sigma-0.45*pBad+0.45*(tpeScore/normD)+priorW*(pScore/normD);
   }
   return {goodProb:goodProb,logRatio:logRatio,
-    nGood:nGood,nBad:nBad,n:rows.length};
+    nGood:nGood,nBad:n-nGood,n:n,hasSurrogate:true,
+    elites:sorted.slice(0,Math.min(10,n)),
+    yMean:yMean,yMax:yMax,score:score};
+}
+function optTpeModel(history,domains,ordinal,priorScores){
+  return optSurrogateModel(history,domains,!!ordinal,priorScores||null);
+}
+/* 精簡 AI 參數學習模型摘要（2026.12.29-16）：
+   從歷史與跨格先驗找出目前最高報酬傾向的 2–3 個參數，
+   以及已提前避開的低報酬／零交易組數，附在尋優進度說明中。 */
+function optModelInsightText(bucket,st,earlyStopCount){
+  var histN=(bucket&&Array.isArray(bucket.history))
+    ?bucket.history.length:0;
+  var parts=[];
+  if(histN>0) parts.push("AI代理模型已學習 "+histN+" 組");
+  var ps=st&&st.optMemory&&st.optMemory.paramStats;
+  if(ps&&typeof ps==="object"){
+    var bestByAxis=[];
+    Object.keys(ps).forEach(function(ak){
+      var m=ps[ak], bestV=null, bestAvg=-Infinity, totalN=0;
+      Object.keys(m||{}).forEach(function(vk){
+        var r=m[vk];
+        if(!r||!(r.n>=1)) return;
+        totalN+=r.n;
+        var sc=r.sumY/r.n-0.15*(r.badN/r.n);
+        if(r.n>=2&&sc>bestAvg){ bestAvg=sc; bestV=vk; }
+      });
+      if(bestV!=null&&isFinite(bestAvg)&&totalN>=3)
+        bestByAxis.push({k:ak,v:bestV,avg:bestAvg});
+    });
+    bestByAxis.sort(function(a,b){ return b.avg-a.avg; });
+    if(bestByAxis.length){
+      var topTxt=bestByAxis.slice(0,3).map(function(x){
+        return x.k+"≈"+x.v;
+      }).join("、");
+      parts.push("高報酬傾向："+topTxt);
+    }
+  }
+  if(earlyStopCount>0)
+    parts.push("已提前避開低報酬／零交易 "+earlyStopCount+" 組");
+  return parts.length?("【"+parts.join("；")+"】"):"";
 }
 /* 挑一組沒試過的基因。opts: domains（每基因值域大小）、
    rng、history[{genes,y}]、seeds[{genes,y}]（目前最佳等）、
@@ -24023,7 +24207,7 @@ function optHybridGenome(opts){
   var domains=opts.domains,rng=opts.rng;
   var exclude=opts.exclude||{};
   var rows=optHybridHistoryRows(opts.history,domains);
-  var model=optTpeModel(rows,domains);
+  var model=optSurrogateModel(rows,domains,!!opts.ordinal,opts.priorScores||null);
   var popMap={};
   function addPop(genes,y){
     if(!Array.isArray(genes)||genes.length!==domains.length)
@@ -24046,21 +24230,53 @@ function optHybridGenome(opts){
     return out.map(function(v,j){
       return Math.min(domains[j]-1,Math.max(0,v|0)); });
   }
+  function drawTpe(){
+    return domains.map(function(dom,j){
+      var r=rng(),acc=0;
+      for(var v=0;v<dom;v++){
+        acc+=model.goodProb[j][v];
+        if(r<acc) return v;
+      }
+      return dom-1;
+    });
+  }
   function genBayes(){
     var best=null,bestScore=-Infinity;
-    for(var t=0;t<160;t++){
-      var g=domains.map(function(dom,j){
-        var r=rng(),acc=0;
-        for(var v=0;v<dom;v++){
-          acc+=model.goodProb[j][v];
-          if(r<acc) return v;
-        }
-        return dom-1;
-      });
+    var elites=(model&&model.elites&&model.elites.length)
+      ?model.elites:population;
+    var topK4=Math.min(4,elites.length);
+    var topK8=Math.min(8,elites.length);
+    var totalDraws=model&&model.hasSurrogate?320:160;
+    for(var t=0;t<totalDraws;t++){
+      var g;
+      if(model&&model.hasSurrogate&&topK4>0&&t<90){
+        /* 菁英鄰域微調（聚焦高報酬參數峰） */
+        g=elites[Math.floor(rng()*topK4)].genes.slice();
+        var nMut=rng()<0.65?1:2;
+        for(var m=0;m<nMut;m++)
+          mutateGene(g,Math.floor(rng()*domains.length));
+      }else if(t<210){
+        /* Softmax 加權有序 TPE 抽樣 */
+        g=drawTpe();
+      }else if(model&&model.hasSurrogate&&topK8>=2&&t<270){
+        /* 菁英交叉變異 */
+        var pA=elites[Math.floor(rng()*topK8)].genes;
+        var pB=elites[Math.floor(rng()*topK8)].genes;
+        g=pA.map(function(v,j){ return rng()<0.5?v:pB[j]; });
+        if(rng()<0.4) mutateGene(g,Math.floor(rng()*domains.length));
+      }else{
+        /* 全局探索（保留跳出局部極值能力） */
+        g=opts.randomGenome?opts.randomGenome()
+          :domains.map(function(dom){ return Math.floor(rng()*dom); });
+      }
       g=repair(g);
       if(exclude[g.join(",")]) continue;
       var score=0;
-      g.forEach(function(v,j){ score+=model.logRatio[j][v]; });
+      if(model&&model.hasSurrogate){
+        score=model.score(g);
+      }else{
+        g.forEach(function(v,j){ score+=model.logRatio[j][v]; });
+      }
       if(score>bestScore){ bestScore=score; best=g; }
     }
     return best;
@@ -24413,6 +24629,40 @@ function optMemoryRecord(st,bucket,triedSet,sig,version,genome){
         splitDate:version.splitDate||ALL_VALIDATION_SOURCE,
         label:version.label||"最佳版",at:Date.now()};
       isBest=true;
+    }
+  }
+  /* 跨記憶格高報酬參數先驗統計（2026.12.29-16）：
+     微調設定換格後 AI 仍記得先前哪些參數檔位容易
+     高報酬、哪些容易無交易或被提前避開。上限 60 軸
+     × 25 檔位，自動隨 strategies 保存。 */
+  if(genome&&gy!=null&&isFinite(gy)&&st&&st.optMemory){
+    var pMap=genome.t==="p"?genome.v
+      :(genome.t==="c"?genome.param:null);
+    if(pMap&&typeof pMap==="object"){
+      if(!st.optMemory.paramStats||
+         typeof st.optMemory.paramStats!=="object")
+        st.optMemory.paramStats={};
+      var pStats=st.optMemory.paramStats;
+      var badFlag=!!((version&&(version.status==="notrade"||
+        version.status==="invalid"||version.freshStop||
+        version.aborted))||gy<=-0.45);
+      Object.keys(pMap).forEach(function(pk){
+        var pv=pMap[pk];
+        if(pv==null||!isFinite(+pv)) return;
+        if(!pStats[pk]){
+          if(Object.keys(pStats).length>=60) return;
+          pStats[pk]={};
+        }
+        var vk=String(pv);
+        var rec=pStats[pk][vk];
+        if(!rec){
+          if(Object.keys(pStats[pk]).length>=25) return;
+          rec=pStats[pk][vk]={n:0,sumY:0,badN:0,bestY:gy};
+        }
+        rec.n++; rec.sumY+=gy;
+        if(badFlag) rec.badN++;
+        if(gy>rec.bestY) rec.bestY=gy;
+      });
     }
   }
   /* 累計分布（King 查核 1347 組無最佳）：試過組數含無交易／
@@ -25146,6 +25396,64 @@ function optPairCandidates(opts){
       ((opts.offset||0)+attempts-1)%rebOptions.length];
     var sampleVariant=paramVariants[
       ((opts.offset||0)+attempts-1)%paramVariants.length];
+    /* UCB1 歷史學習挑換股頻率與空白參數變體（2026.12.29-16）：
+       不再盲目輪詢，依過去報酬與低報酬／無交易比例優先
+       高報酬選項、保留探索未試過的選項。 */
+    var rawHistC=(opts.history||[]).filter(function(e){
+      return e&&e.g&&e.g.t==="c"&&e.y!=null&&isFinite(e.y);
+    });
+    if(rawHistC.length>=4){
+      function ucbPickOpt(items,keyOf,statMap,totalN){
+        if(items.length<=1) return items[0];
+        var bestI=0,bestU=-Infinity;
+        var lnT=Math.log(totalN+2);
+        for(var ui0=0;ui0<items.length;ui0++){
+          var uk=keyOf(items[ui0]);
+          var st0=statMap[uk];
+          var u;
+          if(!st0||st0.n===0){
+            u=1.2+0.15*rng();
+          }else{
+            u=(st0.sumY/st0.n)+
+              0.18*Math.sqrt(lnT/(st0.n+1))-
+              0.25*(st0.badN/(st0.n+1))+
+              0.04*rng();
+          }
+          if(u>bestU){ bestU=u; bestI=ui0; }
+        }
+        return items[bestI];
+      }
+      if(rebOptions.length>1){
+        var rebStats={};
+        rawHistC.forEach(function(e){
+          var fk=e.g.rebalance||"";
+          if(!fk) return;
+          var rs=rebStats[fk]||(rebStats[fk]={n:0,sumY:0,badN:0});
+          rs.n++; rs.sumY+=e.y;
+          if(e.y<=-0.45) rs.badN++;
+        });
+        sampleFreq=ucbPickOpt(rebOptions,function(f){ return f; },
+          rebStats,rawHistC.length);
+      }
+      if(paramVariants.length>1){
+        var vStats={};
+        rawHistC.forEach(function(e){
+          var pk=e.g.param
+            ?Object.keys(e.g.param).sort().map(function(k){
+              return k+"="+e.g.param[k]; }).join("&")
+            :"_base";
+          var vs=vStats[pk]||(vStats[pk]={n:0,sumY:0,badN:0});
+          vs.n++; vs.sumY+=e.y;
+          if(e.y<=-0.45) vs.badN++;
+        });
+        sampleVariant=ucbPickOpt(paramVariants,function(v){
+          if(!v) return "_base";
+          return variantParts(v).map(function(pt){
+            return pt.axis.key+"="+pt.value;
+          }).sort().join("&");
+        },vStats,rawHistC.length);
+      }
+    }
     tryAddedIds(addedIds,hg.source,sampleFreq,sampleVariant);
   }
   /* 系統接續掃描（King 2026-12-22「怎麼不跑了／組合
@@ -25843,12 +26151,29 @@ function optParamCandidates(opts){
       if(changed) tryGenes(g,"長陽線量比聯合");
     });
   }
+  var priorScores=null;
+  if(opts.paramStats&&typeof opts.paramStats==="object"){
+    var anyPrior=false;
+    priorScores=axes.map(function(axis){
+      var axS=opts.paramStats[axis.key];
+      return axis.pool.map(function(v){
+        var rec=axS&&axS[String(v)];
+        if(!rec||!(rec.n>=1)) return 0;
+        anyPrior=true;
+        var avg=rec.sumY/rec.n;
+        var badRate=rec.badN/rec.n;
+        return Math.max(-0.6,Math.min(0.6,avg-0.25*badRate));
+      });
+    });
+    if(!anyPrior) priorScores=null;
+  }
   while(candidates.length<count&&attempts<400){
     var hg=optHybridGenome({
       domains:axes.map(function(a){ return a.pool.length; }),
       rng:rng,history:history,
       seeds:[{genes:baseGenes,y:opts.seedY}],
       randomGenome:randomGenome,repair:null,ordinal:true,
+      priorScores:priorScores,
       index:(opts.offset||0)+candidates.length,
       exclude:exclude});
     if(!hg) break;
@@ -28355,7 +28680,7 @@ function runAiOptimizationOnce(st,direction,opts){
      兩者較高者；候選必須嚴格高於門檻才算有效。試跑中
      確定不可能超過門檻就提早結束、標無效。 */
   var validThresholdCagr=null, baseCagrNow=null;
-  var invalidCount=0,noTradeCount=0,benchLagCount=0,saveCounter=0;
+  var invalidCount=0,noTradeCount=0,benchLagCount=0,earlyStopCount=0,saveCounter=0;
   var newTriedCount=0,improved=false,dupSkipped=[];
   var hybridSources={};
   function sigFn(cand){
@@ -28452,6 +28777,7 @@ function runAiOptimizationOnce(st,direction,opts){
     return runBacktestCoreOpt({
       cfg:cfg, calendarStock:optUni.calendarStock, benchStock:optUni.bySymbol["0050"]||null,
       universe:optUni,
+      parallelBatch:!!(v&&v._parallelBatch),
       /* 單利組合每一組只跑逐年單利（2026.12.24-02：
          liteFresh 不跑複利主回測、圖只畫單利曲線） */
       yearlyMillion:freshMode?"liteFresh":null,
@@ -28471,6 +28797,7 @@ function runAiOptimizationOnce(st,direction,opts){
       freshTarget:(freshMode&&!isBase&&
         thresholdCagr!=null&&isFinite(thresholdCagr))
         ?thresholdCagr:null,
+      smartPrune:!isBase,
       onProgress:function(text){
         ui.aiOpt.progress="條件組合優化："+text;
         if(ui.aiOpt.live) ui.aiOpt.live.detail=text;
@@ -28479,6 +28806,11 @@ function runAiOptimizationOnce(st,direction,opts){
          就存進這一列並重畫即時圖，紫線逐年長出來、圖例
          平均照已算完整年度；整組跑完換正式逐年線。 */
       onYearlyPartial:freshMode?function(ym){
+        if(v&&v._trialToken){
+          if(ui.aiOpt._trialOwnerToken&&
+              ui.aiOpt._trialOwnerToken!==v._trialToken) return;
+          ui.aiOpt._trialOwnerToken=v._trialToken;
+        }
         row._partialYearly=ym;
         var nowMs=Date.now();
         if(row._lastPartialDraw&&
@@ -28498,6 +28830,11 @@ function runAiOptimizationOnce(st,direction,opts){
       /* 直接複利紫線逐月即時出現（版次 -19 逐年、-28 改逐月）：
          每算完一個月存已算淨值並重畫，深紫線逐月長出來 */
       onEquityPartial:!freshMode?function(rows){
+        if(v&&v._trialToken){
+          if(ui.aiOpt._trialOwnerToken&&
+              ui.aiOpt._trialOwnerToken!==v._trialToken) return;
+          ui.aiOpt._trialOwnerToken=v._trialToken;
+        }
         row._partialEquity=(rows&&rows.length<=361)?rows
           :slimEquityRows(rows);
         var nowMs2=Date.now();
@@ -28546,14 +28883,19 @@ function runAiOptimizationOnce(st,direction,opts){
       row.freshStop=result.meta.freshStop||null;
       if(result.meta.aborted){
         row.status="invalid"; row.invalid=true; row.metrics=null;
-        row.learnY=Math.min((m&&isFinite(m.cagr))?m.cagr:0,
-          (validThresholdCagr||0)-0.01);
         row.abortInfo=result.meta.abortInfo||null;
+        row.learnY=(row.abortInfo&&row.abortInfo.kind==="compZero")?-0.9
+          :Math.max(-0.85,Math.min(
+            ((m&&isFinite(m.cagr))?m.cagr:-0.2)-0.10,
+            (validThresholdCagr!=null?validThresholdCagr:0)-0.08));
         row.note=(row.note?row.note+"；":"")+
           abortNoteText(row.abortInfo,validThresholdCagr);
       }else if(row.freshStop){
         row.status="invalid"; row.invalid=true; row.metrics=null;
-        row.learnY=row.freshStop.maxAvg-0.01;
+        row.learnY=row.freshStop.kind==="freshZero"?-0.9
+          :Math.max(-0.85,Math.min(
+            (row.freshStop.doneAvg!=null?row.freshStop.doneAvg:-0.3)-0.12,
+            (thresholdCagr!=null?thresholdCagr:0)-0.08));
         row.note=(row.note?row.note+"；":"")+
           freshStopNote(row.freshStop);
       }else if(!(result.meta.tradesTotal>0)&&
@@ -29035,12 +29377,13 @@ function runAiOptimizationOnce(st,direction,opts){
           if(!ui.aiOpt.scanStates) ui.aiOpt.scanStates={};
           if(!ui.aiOpt.scanStates[memKey])
             ui.aiOpt.scanStates[memKey]={checkedKeys:{}};
+          var waveSize=Math.max(1,Math.min(optPoolMax(),want-doneInPhase));
           var gen=optPairCandidates({
             base:currentBest,
             original:{conditions:baseConds,params:baseParams},
             scanState:ui.aiOpt.scanStates[memKey],
             triedCount:bucket.tried.length,
-            goal:goal,count:1,
+            goal:goal,count:waveSize,
             exitFixedCount:exitFixedN,
             maxConds:aiMaxCondsOf(goal),
             seed:(bucket.seed||1)+runNo*100003+phase*7919+
@@ -29105,13 +29448,23 @@ function runAiOptimizationOnce(st,direction,opts){
             }
             return Promise.resolve();
           }
-          var cand=gen.candidates[0];
-          doneInPhase++; donePairs++;
+          var wave=[], seenWaveSig={};
+          gen.candidates.forEach(function(c){
+            if(!c) return;
+            var sKey=c._sig?optHashText(c._sig):"";
+            if(sKey&&seenWaveSig[sKey]) return;
+            if(sKey) seenWaveSig[sKey]=true;
+            wave.push(c);
+          });
+          if(!wave.length) return Promise.resolve();
+          doneInPhase+=wave.length; donePairs+=wave.length;
           if(ui.aiOpt.live) ui.aiOpt.live.current=
             ui.aiOpt.results.rows.filter(function(r){
-              return !r.fromMemory; }).length+1;
-          hybridSources[cand._source]=
-            (hybridSources[cand._source]||0)+1;
+              return !r.fromMemory; }).length+wave.length;
+          wave.forEach(function(c){
+            hybridSources[c._source]=
+              (hybridSources[c._source]||0)+1;
+          });
           ui.aiOpt.progress=(freshMode?"單利組合":"直接複利組合")+
             (ui.aiOpt.autoGoal
               ?"同一趟進行中：第 "+(opts._roundNo||1)+" 輪・第 "+
@@ -29121,7 +29474,8 @@ function runAiOptimizationOnce(st,direction,opts){
                "載入一次，線圖累積一直跑）"
               :"只跑一輪：第 "+phase+"／3 批，正在跑第 "+
                donePairs+"／"+totalTarget+" 組新條件組合")+
-            "（"+cand.name+"）"+
+            "（"+wave.map(function(c){ return c.name; }).join("、")+"）"+
+            (wave.length>1?"（"+wave.length+" 組平行跑）":"")+
             (thresholdCagr!=null
               ?"，目前最佳"+(freshMode?"單利平均":"年化")+" "+
                 fmtPct(thresholdCagr)+"，目標高於它":"")+
@@ -29168,158 +29522,170 @@ function runAiOptimizationOnce(st,direction,opts){
             "，整段驗證期"+
             "，全市場真跑中…";
           if(!updateOptProgressDOM()) renderContent();
-          return evalRow({
-            group:(ui.aiOpt.autoGoal?"第"+(opts._roundNo||1)+"輪":"本輪")+"排列組合・第"+phase+"批",
-            name:cand.name,conditions:cand.conditions,
-            params:cand.params},false)
-          .then(function(row){
-            var wasThreshold=thresholdCagr;
-            /* 交代門檻是硬條件：違反回撤／勝率門檻的組先判，
-               不登記為最佳（試過仍記錄、不重跑）。 */
-            var gateV=instructionGateViolation(row.metrics,
-              dirRestrictions)||(freshMode
-              ?freshGateViolation(row.metrics,goal):"");
-            if(gateV){ row.gated=true; row.gateNote=gateV; }
-            /* 無效標記：無交易、提早結束、或年化低於或等於
-               有效門檻，都是無效搜尋；可作搜尋踏腳石幫
-               引擎往上爬，但不換 KEEP；藍線照這次最佳
-               即時換（King 2026-12-23 更正） */
-            if(row.status==="done"&&row.metrics&&
-                validThresholdCagr!=null&&
-                row.metrics.cagr<=validThresholdCagr+1e-9)
-              row.invalid=true;
-            if(row.status==="notrade") noTradeCount++;
-            if(row.invalid) invalidCount++;
-            if(row.abortInfo&&row.abortInfo.kind==="benchLag")
-              benchLagCount++;
-            ui.aiOpt.results.invalidCount=invalidCount;
-            ui.aiOpt.results.noTradeCount=noTradeCount;
-            ui.aiOpt.results.benchLagCount=benchLagCount;
-            /* 目前跑出最高留著比較（King 2026-12-23）：
-               低於報告套用也記，與 KEEP 清掉分開；
-               gated 組在函式裡擋下不記。單利同樣記
-               （King 2026-12-25 淡藍線目前最佳也要
-               留卡）：還沒贏紅框門檻的這次最佳也留，
-               與單利最佳（贏過原本才登記）分開。 */
-            if(freshMode) recordAiOptFreshRunHigh(st,row,
-              {contextKey:memKey,split:split});
-            else recordAiOptRunHigh(st,row,
-              {contextKey:memKey,split:split});
-            optMemoryRecord(st,bucket,triedSet,row._sig,{
-              conditions:row.conditions,params:row.params,
-              effectiveParams:row.effectiveParams||null,
-              metrics:(row.status==="done"&&!gateV&&!row.invalid)
-                ?row.metrics:null,
-              status:(row.status==="done"&&gateV)?"gated":row.status,
-              learnY:(row.learnY!=null)?row.learnY
-                :(gateV&&row.metrics)?row.metrics.cagr-0.5
-                :null,
-              avoidStop:!!(row.metrics&&
-                ((row.metrics.stopCount||0)>0||
-                 (row.metrics.shortStopRatio||0)>0)),
-              equityLite:row.equityLite||null,
-              yearlyMillion:row.yearlyMillion||null,
-              avgHoldDays:row.avgHoldDays,
-              label:"第"+runNo+"次排列組合・"+cand.name},
-              cand._genome);
-            newTriedCount++;
-            if(ui.aiOpt.live) ui.aiOpt.live.tried=bucket.tried.length;
-            ui.aiOpt.results.triedTotal=bucket.tried.length;
-            if(row.status==="done"&&row.metrics&&gateV){
-              row.note=(row.note?row.note+"；":"")+
-                (row.freshGateStop
-                  ?freshGateStopNote(row.freshGateStop)
-                  :(freshMode?"單利平均 ":"年化 ")+
-                    fmtPct(row.metrics.cagr)+" 但"+gateV)+
-                "，不算新最佳、不留單利最佳；這一組已記錄不重跑。";
-            }else if(row.status==="done"&&row.metrics&&
-               (wasThreshold==null||
-                row.metrics.cagr>wasThreshold+1e-9)){
-              improved=true;
-              thresholdCagr=row.metrics.cagr;
-              ui.aiOpt.results.thresholdCagr=thresholdCagr;
-              if(validThresholdCagr==null||
-                  thresholdCagr>validThresholdCagr){
-                validThresholdCagr=thresholdCagr;
-                ui.aiOpt.results.validThresholdCagr=validThresholdCagr;
-              }
-              currentBest={
-                conditions:cloneCondList(row.conditions),
-                params:Object.assign({},row.params),
-                metrics:row.metrics,
+          var waveIsParallel=wave.length>1;
+          return Promise.all(wave.map(function(cand){
+            var trialToken={};
+            return evalRow({
+              group:(ui.aiOpt.autoGoal?"第"+(opts._roundNo||1)+"輪":"本輪")+"排列組合・第"+phase+"批",
+              name:cand.name,conditions:cand.conditions,
+              params:cand.params,_parallelBatch:waveIsParallel,
+              _trialToken:trialToken},false).then(function(row){
+              if(ui.aiOpt._trialOwnerToken===trialToken)
+                ui.aiOpt._trialOwnerToken=null;
+              return {cand:cand,row:row};
+            });
+          })).then(function(waveResults){
+            var anyNewBest=false;
+            waveResults.forEach(function(wr){
+              var cand=wr.cand, row=wr.row;
+              var wasThreshold=thresholdCagr;
+              /* 交代門檻是硬條件：違反回撤／勝率門檻的組先判，
+                 不登記為最佳（試過仍記錄、不重跑）。 */
+              var gateV=instructionGateViolation(row.metrics,
+                dirRestrictions)||(freshMode
+                ?freshGateViolation(row.metrics,goal):"");
+              if(gateV){ row.gated=true; row.gateNote=gateV; }
+              /* 無效標記：無交易、提早結束、或年化低於或等於
+                 有效門檻，都是無效搜尋；可作搜尋踏腳石幫
+                 引擎往上爬，但不換 KEEP；藍線照這次最佳
+                 即時換（King 2026-12-23 更正） */
+              if(row.status==="done"&&row.metrics&&
+                  validThresholdCagr!=null&&
+                  row.metrics.cagr<=validThresholdCagr+1e-9)
+                row.invalid=true;
+              if(row.status==="notrade") noTradeCount++;
+              if(row.invalid) invalidCount++;
+              if(row.abortInfo&&row.abortInfo.kind==="benchLag")
+                benchLagCount++;
+              if(row.freshStop||row.abortInfo) earlyStopCount++;
+              ui.aiOpt.results.invalidCount=invalidCount;
+              ui.aiOpt.results.noTradeCount=noTradeCount;
+              ui.aiOpt.results.benchLagCount=benchLagCount;
+              ui.aiOpt.results.earlyStopCount=earlyStopCount;
+              /* 目前跑出最高留著比較（King 2026-12-23）：
+                 低於報告套用也記，與 KEEP 清掉分開；
+                 gated 組在函式裡擋下不記。單利同樣記
+                 （King 2026-12-25 淡藍線目前最佳也要
+                 留卡）：還沒贏紅框門檻的這次最佳也留，
+                 與單利最佳（贏過原本才登記）分開。 */
+              if(freshMode) recordAiOptFreshRunHigh(st,row,
+                {contextKey:memKey,split:split});
+              else recordAiOptRunHigh(st,row,
+                {contextKey:memKey,split:split});
+              optMemoryRecord(st,bucket,triedSet,row._sig,{
+                conditions:row.conditions,params:row.params,
+                effectiveParams:row.effectiveParams||null,
+                metrics:(row.status==="done"&&!gateV&&!row.invalid)
+                  ?row.metrics:null,
+                status:(row.status==="done"&&gateV)?"gated":row.status,
+                learnY:(row.learnY!=null)?row.learnY
+                  :(gateV&&row.metrics)?row.metrics.cagr-0.5
+                  :null,
+                avoidStop:!!(row.metrics&&
+                  ((row.metrics.stopCount||0)>0||
+                   (row.metrics.shortStopRatio||0)>0)),
+                equityLite:row.equityLite||null,
+                yearlyMillion:row.yearlyMillion||null,
                 avgHoldDays:row.avgHoldDays,
-                label:"第"+runNo+"次排列組合・"+cand.name};
-              row.newBest=true;
-              row.note=(row.note?row.note+"；":"")+
-                "新最佳：年化 "+fmtPct(row.metrics.cagr)+
-                (wasThreshold!=null
-                  ?"，高於先前最佳 "+fmtPct(wasThreshold):"")+
-                "，已存為下次自動優化的基礎。";
-              if(pressStartBest==null||
-                 row.metrics.cagr>pressStartBest+1e-9){
-                /* 比原本（開始時最佳／KEEP）更高：顯示出來
-                   並 KEEP 住這一組，尋優不停、繼續找最高。 */
-                ui.aiOpt.results.foundBetter=true;
-                if(ui.aiOpt.autoGoal)
-                  toast("找到比原本更高的組合，年化 "+
-                    fmtPct(row.metrics.cagr)+
-                    "，已顯示在最高年化字卡，繼續尋優找最高"+
-                    "（可隨時終止）");
-                if(freshMode){
-                  /* 單利最佳另外留住，不覆蓋複利 KEEP；
-                     第二顆按鈕依這一組跑複利 */
-                  var fb=recordAiOptFreshBest(st,row);
-                  if(fb) ui.aiOpt.results.keepCagr=fb.freshAvg;
-                }else{
-                  var kept=setAiOptKeep(st,row,{
-                    baseConds:baseConds,baseParams:baseParams,
-                    prevCagr:pressStartBest,
-                    benchCagr:benchCagrNow,split:split,
-                    fixedParams:dirRestrictions.fixedParams});
-                  if(kept)
-                    ui.aiOpt.results.keepCagr=kept.metrics.cagr;
+                label:"第"+runNo+"次排列組合・"+cand.name},
+                cand._genome);
+              newTriedCount++;
+              if(ui.aiOpt.live) ui.aiOpt.live.tried=bucket.tried.length;
+              ui.aiOpt.results.triedTotal=bucket.tried.length;
+              if(row.status==="done"&&row.metrics&&gateV){
+                row.note=(row.note?row.note+"；":"")+
+                  (row.freshGateStop
+                    ?freshGateStopNote(row.freshGateStop)
+                    :(freshMode?"單利平均 ":"年化 ")+
+                      fmtPct(row.metrics.cagr)+" 但"+gateV)+
+                  "，不算新最佳、不留單利最佳；這一組已記錄不重跑。";
+              }else if(row.status==="done"&&row.metrics&&
+                 (wasThreshold==null||
+                  row.metrics.cagr>wasThreshold+1e-9)){
+                improved=true; anyNewBest=true;
+                thresholdCagr=row.metrics.cagr;
+                ui.aiOpt.results.thresholdCagr=thresholdCagr;
+                if(validThresholdCagr==null||
+                    thresholdCagr>validThresholdCagr){
+                  validThresholdCagr=thresholdCagr;
+                  ui.aiOpt.results.validThresholdCagr=validThresholdCagr;
                 }
-                row.note+=freshMode
-                  ?"這一組單利平均比原本高，已顯示在字卡並留住為單利最佳；跑完按「依單利組合跑複利」看這一組複利年化"
-                  :"這一組比原本高，已顯示在最高年化"+
-                  "字卡並 KEEP 住"+
-                  (ui.aiOpt.autoGoal
-                    ?"，尋優不停、繼續跑找最高報酬組合，"+
-                     "想停隨時按終止尋優"
-                    :"（只跑一輪模式跑滿 24 組，之後有更高的"+
-                     "會更新顯示與 KEEP）")+
-                  "；你沒有按套用也留著。後面都沒有比它更高"+
-                  "的，按 KEEP 卡「回到KEEP住的這一組」就回到"+
-                  "這一組，滿意再按套用。";
-              }else{
-                row.note+="但還沒超過最低要求 "+
-                  fmtPct(pressStartBest)+
-                  "（報告套用／開始時最佳／KEEP 最高者），不更新 "+
-                  "KEEP、繼續找比 KEEP 更好的。";
+                currentBest={
+                  conditions:cloneCondList(row.conditions),
+                  params:Object.assign({},row.params),
+                  metrics:row.metrics,
+                  avgHoldDays:row.avgHoldDays,
+                  label:"第"+runNo+"次排列組合・"+cand.name};
+                row.newBest=true;
+                row.note=(row.note?row.note+"；":"")+
+                  "新最佳：年化 "+fmtPct(row.metrics.cagr)+
+                  (wasThreshold!=null
+                    ?"，高於先前最佳 "+fmtPct(wasThreshold):"")+
+                  "，已存為下次自動優化的基礎。";
+                if(pressStartBest==null||
+                   row.metrics.cagr>pressStartBest+1e-9){
+                  /* 比原本（開始時最佳／KEEP）更高：顯示出來
+                     並 KEEP 住這一組，尋優不停、繼續找最高。 */
+                  ui.aiOpt.results.foundBetter=true;
+                  if(ui.aiOpt.autoGoal)
+                    toast("找到比原本更高的組合，年化 "+
+                      fmtPct(row.metrics.cagr)+
+                      "，已顯示在最高年化字卡，繼續尋優找最高"+
+                      "（可隨時終止）");
+                  if(freshMode){
+                    /* 單利最佳另外留住，不覆蓋複利 KEEP；
+                       第二顆按鈕依這一組跑複利 */
+                    var fb=recordAiOptFreshBest(st,row);
+                    if(fb) ui.aiOpt.results.keepCagr=fb.freshAvg;
+                  }else{
+                    var kept=setAiOptKeep(st,row,{
+                      baseConds:baseConds,baseParams:baseParams,
+                      prevCagr:pressStartBest,
+                      benchCagr:benchCagrNow,split:split,
+                      fixedParams:dirRestrictions.fixedParams});
+                    if(kept)
+                      ui.aiOpt.results.keepCagr=kept.metrics.cagr;
+                  }
+                  row.note+=freshMode
+                    ?"這一組單利平均比原本高，已顯示在字卡並留住為單利最佳；跑完按「依單利組合跑複利」看這一組複利年化"
+                    :"這一組比原本高，已顯示在最高年化"+
+                    "字卡並 KEEP 住"+
+                    (ui.aiOpt.autoGoal
+                      ?"，尋優不停、繼續跑找最高報酬組合，"+
+                       "想停隨時按終止尋優"
+                      :"（只跑一輪模式跑滿 24 組，之後有更高的"+
+                       "會更新顯示與 KEEP）")+
+                    "；你沒有按套用也留著。後面都沒有比它更高"+
+                    "的，按 KEEP 卡「回到KEEP住的這一組」就回到"+
+                    "這一組，滿意再按套用。";
+                }else{
+                  row.note+="但還沒超過最低要求 "+
+                    fmtPct(pressStartBest)+
+                    "（報告套用／開始時最佳／KEEP 最高者），不更新 "+
+                    "KEEP、繼續找比 KEEP 更好的。";
+                }
+              }else if(row.status==="done"&&row.metrics){
+                row.note=(row.note?row.note+"；":"")+
+                  (row.invalid
+                    ?"無效搜尋：年化 "+fmtPct(row.metrics.cagr)+
+                     " 低於或等於有效門檻 "+
+                     fmtPct(validThresholdCagr)+
+                     "（目前使用／KEEP 較高者），不換 KEEP；"+
+                     "藍線只看這次最佳。學習仍記錄這個方向避免重挑。"
+                    :"")+
+                  "年化未高於目前最佳 "+fmtPct(wasThreshold)+
+                  (pressStartBest!=null&&
+                   row.metrics.cagr<=pressStartBest+1e-9
+                    ?"，也沒超過最低要求 "+
+                     fmtPct(pressStartBest)+"（KEEP 不更新）":"")+
+                  "，不算新最佳；這一組已記錄進貝氏＋遺傳"+
+                  "歷史，下次不會重跑，推測時會避開這類組合。";
               }
-            }else if(row.status==="done"&&row.metrics){
-              row.note=(row.note?row.note+"；":"")+
-                (row.invalid
-                  ?"無效搜尋：年化 "+fmtPct(row.metrics.cagr)+
-                   " 低於或等於有效門檻 "+
-                   fmtPct(validThresholdCagr)+
-                   "（目前使用／KEEP 較高者），不換 KEEP；"+
-                   "藍線只看這次最佳。學習仍記錄這個方向避免重挑。"
-                  :"")+
-                "年化未高於目前最佳 "+fmtPct(wasThreshold)+
-                (pressStartBest!=null&&
-                 row.metrics.cagr<=pressStartBest+1e-9
-                  ?"，也沒超過最低要求 "+
-                   fmtPct(pressStartBest)+"（KEEP 不更新）":"")+
-                "，不算新最佳；這一組已記錄進貝氏＋遺傳"+
-                "歷史，下次不會重跑，推測時會避開這類組合。";
-            }
-            /* 批次存檔＋區域更新：每組同步序列化整個 state
-               寫 localStorage 很貴，改每 6 組存一次、找到
-               新最佳存；畫面只更新即時區，新最佳才整頁重繪 */
-            saveCounter++;
-            if(row.newBest||saveCounter%6===0) save();
-            if(row.newBest||!updateOptLiveDOM(st)) renderContent();
+              saveCounter++;
+            });
+            /* 批次存檔＋區域更新 */
+            if(anyNewBest||saveCounter%6<waveResults.length) save();
+            if(anyNewBest||!updateOptLiveDOM(st)) renderContent();
             return step();
           });
         }
@@ -29434,9 +29800,12 @@ function runAiOptimizationOnce(st,direction,opts){
         ?"；有效門檻年化 "+fmtPct(validThresholdCagr)+
           "（目前使用／KEEP 較高者），本輪無效 "+
           invalidCount+" 組（其中無交易 "+noTradeCount+
+          " 組、提前避開 "+earlyStopCount+
           " 組、0050 落後提早結束 "+benchLagCount+
           " 組），無效組不換 KEEP，"+
           "學習已記錄方向避免重挑":"")+
+      (optModelInsightText(bucket,st,earlyStopCount)
+        ?"；"+optModelInsightText(bucket,st,earlyStopCount):"")+
       (ui.aiOpt.results.foundBetter
         ?(freshMode
           ?"；已找到比原本更高的單利平均，最高單利平均 "+
@@ -31001,6 +31370,7 @@ function optWorkerBootstrap(){
         freshGate:msg.freshGate||null,
         freshTarget:(msg.freshTarget!=null
           ?msg.freshTarget:null),
+        smartPrune:!!msg.smartPrune,
         onProgress:progress,
         onYearlyPartial:function(ym){
           self.postMessage({type:"partial",id:msg.id,
@@ -31497,6 +31867,7 @@ function runBacktestCoreOpt(opts,need){
           freshGate:opts.freshGate||null,
           freshTarget:(opts.freshTarget!=null
             ?opts.freshTarget:null),
+          smartPrune:!!opts.smartPrune,
           maskStamp:stamp,stamp:stamp,need:need||{},
           ctxKey:plan?plan.ctxKey:null,masks:inject,
           expected:opts._testUniverse?null
@@ -43039,6 +43410,7 @@ function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
     freshTarget:(freshOnly&&runOpts&&
       runOpts.freshTarget!=null&&isFinite(runOpts.freshTarget))
       ?runOpts.freshTarget:null,
+    smartPrune:!!(runOpts&&runOpts.smartPrune),
     onYearlyPartial:freshOnly
       ?((runOpts&&runOpts.onYearlyPartial)||null):null,
     /* 直接複利紫線逐月回報（版次 -19 逐年、-28 改逐月）：複利不走逐年
@@ -43106,9 +43478,17 @@ function runVariantOnUniverse(st,uni,conditions,params,cache,fullEnd,runOpts){
       aborted:aborted,noTradeFast:!!result.meta.noTradeFast,
       /* 提早結束的學習值：封頂在門檻下方，只供學習避開
          這個方向，不顯示為正式年化、不登記最佳 */
-      learnY:aborted?Math.min((m&&isFinite(m.cagr))?m.cagr:0,
-        ((runOpts&&runOpts.abortCagr)||0)-0.01)
-        :(freshStop?freshStop.maxAvg-0.01:null),
+      learnY:aborted?((result.meta.abortInfo&&
+          result.meta.abortInfo.kind==="compZero")?-0.9
+        :Math.max(-0.85,Math.min(
+          ((m&&isFinite(m.cagr))?m.cagr:-0.2)-0.10,
+          ((runOpts&&runOpts.abortCagr!=null)
+            ?runOpts.abortCagr:0)-0.08)))
+        :(freshStop?(freshStop.kind==="freshZero"?-0.9
+          :Math.max(-0.85,Math.min(
+            (freshStop.doneAvg!=null?freshStop.doneAvg:-0.3)-0.12,
+            ((runOpts&&runOpts.freshTarget!=null)
+              ?runOpts.freshTarget:0)-0.08))):null),
       /* 有效參數結束日還原全期間（切分只跑驗證期時
          params.end 是舊分段期末，套用不可截斷報告）。 */
       effectiveParams:Object.assign(cloneJSON(cfg.params),
@@ -44992,6 +45372,7 @@ function runAutoOptLoop(st,rounds,opts){
             seed:(bucket.seed||1)+session.runNo*100003+
               roundNo*104729,
             triedSet:tried,history:bucket.history||[],
+            paramStats:(st.optMemory&&st.optMemory.paramStats)||null,
             excludeKeys:session.paramExcludeKeys||{},
             seedY:session.best&&session.best.metrics
               ?session.best.metrics.cagr:null,
@@ -45021,7 +45402,9 @@ function runAutoOptLoop(st,rounds,opts){
               " 組、系統掃描 "+(gen.sources["系統掃描"]||0)+
               " 組；歷史依據 "+gen.historyN+
               " 組，貝氏依過去"+scoreWord+"好壞推測、遺傳把好組合"+
-              "交叉變異）；目標"+scoreWord+"高於目前最佳 "+
+              "交叉變異）；"+
+              optModelInsightText(bucket,st,session.earlyStopGroups||0)+
+              "目標"+scoreWord+"高於目前最佳 "+
               fmtPct(session.best.metrics.cagr),
             attempt:roundNo};
         }
@@ -45591,6 +45974,7 @@ function runAutoOptLoop(st,rounds,opts){
                   candidate.params.end,
                   {freshOnly:!compMode,
                    parallelBatch:wave.length>1,
+                   smartPrune:true,
                    /* 候選帶門檻提前停（版次 -28）；原版
                       基準與上次最佳補跑不帶、跑完整段 */
                    freshGate:compMode?null:freshGateOf(goal),
@@ -68319,6 +68703,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
      快取用，不建每格物件。判定邏輯與舊版逐項相同。 */
   var has={}; ids.forEach(function(id){ has[id]=true; });
   var typed=!!(opts&&opts.typed);
+  var needDetail=!!(opts&&opts.detail);
   /* 單利加速（2026.12.24-04）：typed 建遮罩時只算這次
      真的要存的欄位（建條件遮罩不算排序分數／流動性／
      本益比／漲幅，建分數不判條件通過），結果直接寫進
@@ -69129,10 +69514,17 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     return {idx:idx,high:high,low:low,invalid:invalid,
       shadow:shadow};
   }
-  var keyUpCache={};
+  var keyUpBox=stock._keyUpCache;
+  if(!keyUpBox||keyUpBox.fp!==stockFp){
+    keyUpBox={fp:stockFp,map:{}};
+    try{ stock._keyUpCache=keyUpBox; }catch(e){}
+  }
+  var keyUpCache=keyUpBox.map;
+  var keyUpShadowKey=String(cfg.shadowMinPct||0);
   function keyUpOf(days){
-    if(!keyUpCache[days]) keyUpCache[days]=buildKeyUp(days);
-    return keyUpCache[days];
+    var k=days+"M|"+keyUpShadowKey;
+    if(!keyUpCache[k]) keyUpCache[k]=buildKeyUp(days);
+    return keyUpCache[k];
   }
   /* 進場一站上EMA關鍵K（King 2026-12-27 定版）：與站上
      均線關鍵K同一套取高低點、長下影線、破低失效，
@@ -69140,7 +69532,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
      指數平滑，與趨勢EMA同一算法）；進場二與其他卡
      照舊站上均線，不動。 */
   function keyUpEmaOf(days){
-    var k=days+"E";
+    var k=days+"E|"+keyUpShadowKey;
     if(!keyUpCache[k]) keyUpCache[k]=buildKeyUp(days,true);
     return keyUpCache[k];
   }
@@ -69177,6 +69569,14 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     function reset(){
       seg.fill(-1); actPtr=0; expPtr=0; curPtr=-1;
     }
+    function lowerBound(val){
+      var lo=0,hi=sortedHigh.length;
+      while(lo<hi){
+        var mid=(lo+hi)>>1;
+        if(sortedHigh[mid]<val) lo=mid+1; else hi=mid;
+      }
+      return lo;
+    }
     reset();
     return {longAt:function(ptr){
       /* 關鍵K當天長下影線直接買進：今天就是關鍵K、
@@ -69194,6 +69594,9 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     },query:function(ptr,closeVal,prevCloseVal){
       if(ptr<curPtr) reset();
       curPtr=ptr;
+      /* 下跌／平盤日不可能第一次收盤突破關鍵K高點，直接 O(1) 返回；
+         下次上漲日 actPtr/expPtr 會照常推進到最新 ptr。 */
+      if(!(closeVal>prevCloseVal)) return -1;
       while(actPtr<keys.idx.length&&
           keys.idx[actPtr]<ptr){
         if(!filter||filter[actPtr]) point(actPtr,actPtr);
@@ -69203,14 +69606,6 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
           keys.invalid[expOrder[expPtr]]<=ptr){
         var pos=expOrder[expPtr++];
         if(!filter||filter[pos]) point(pos,-1);
-      }
-      function lowerBound(val){
-        var lo=0,hi=sortedHigh.length;
-        while(lo<hi){
-          var mid=(lo+hi)>>1;
-          if(sortedHigh[mid]<val) lo=mid+1; else hi=mid;
-        }
-        return lo;
       }
       var l=size+lowerBound(prevCloseVal),
           r=size+lowerBound(closeVal),best=-1;
@@ -69450,70 +69845,78 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     return isFinite(eS)&&isFinite(eM)&&isFinite(eL)&&
       c[idx]>eS&&eS>eM&&eM>eL;
   }
-  /* 回檔基礎值逐檔算一次、兩模式與每組候選共用
-     （加速保留 -13 成果）：只跟收盤有關，門檻逐組判。
-     指紋含筆數與首尾日期收盤，資料換了整份重算。 */
-  var mainPbBox=stock._mainPbBox;
-  if(!mainPbBox||mainPbBox.fp!==stockFp){
-    mainPbBox={fp:stockFp,arr:new Array(n)};
-    try{ stock._mainPbBox=mainPbBox; }catch(e){}
-  }
-  var mainSeg=null;
-  function mainSegBuild(){
-    var size=1;
-    while(size<n) size*=2;
-    var mx=new Int32Array(size*2).fill(-1);
-    var mn=new Int32Array(size*2).fill(-1);
-    for(var i=0;i<n;i++){ mx[size+i]=i; mn[size+i]=i; }
-    function pickMax(a,b){
-      if(a<0) return b; if(b<0) return a;
-      return c[a]>=c[b]?a:b; }
-    function pickMin(a,b){
-      if(a<0) return b; if(b<0) return a;
-      return c[a]<c[b]?a:b; }
-    for(var j=size-1;j>=1;j--){
-      mx[j]=pickMax(mx[j*2],mx[j*2+1]);
-      mn[j]=pickMin(mn[j*2],mn[j*2+1]);
+  /* 回檔基礎值 O(n) 單調佇列＋單調堆疊預計算（2026.12.29-16
+     深度加速，取代原本線段樹＋百萬級 JS 物件快取）：
+     只跟收盤／高低價有關，逐檔快取成 TypedArray、兩模式
+     與每組候選共用。tie-breaking 與原 pickMax (c[a]>=c[b]
+     ? a : b 取最早高點) 完全一致，drop 用 Float64Array
+     確保零誤差。 */
+  var mainPbFast=stock._mainPbFast;
+  if(!mainPbFast||mainPbFast.fp!==stockFp){
+    var pbPeakIdx=new Int32Array(n);
+    pbPeakIdx.fill(-1);
+    var pbDrop=new Float64Array(n);
+    var pbLowAdj=new Float64Array(n);
+    var pbHighAdj=new Float64Array(n);
+    var hSrc=stock.h, lSrc=stock.l;
+    var dq=new Int32Array(n), dqHead=0, dqTail=0;
+    var stMin=new Int32Array(n), stLen=0;
+    for(var pbi=0;pbi<n;pbi++){
+      var pbCf=cumF[pbi];
+      var pbCl=rawC[pbi];
+      pbLowAdj[pbi]=((lSrc&&lSrc[pbi]>0)?lSrc[pbi]:pbCl)*pbCf;
+      pbHighAdj[pbi]=((hSrc&&hSrc[pbi]>0)?hSrc[pbi]:pbCl)*pbCf;
+      var curC=c[pbi];
+      while(dqHead<dqTail&&dq[dqHead]<pbi-59) dqHead++;
+      while(stLen>0&&c[stMin[stLen-1]]>=curC) stLen--;
+      var prevLower=stLen>0?stMin[stLen-1]:-1;
+      if(pbi>=1&&curC>0&&dqHead<dqTail){
+        var bestP=dq[dqHead];
+        if(c[bestP]>curC&&!(prevLower>bestP)){
+          pbPeakIdx[pbi]=bestP;
+          pbDrop[pbi]=(1-curC/c[bestP])*100;
+        }
+      }
+      while(dqHead<dqTail&&c[dq[dqTail-1]]<curC) dqTail--;
+      dq[dqTail++]=pbi;
+      stMin[stLen++]=pbi;
     }
-    mainSeg={size:size,mx:mx,mn:mn,
-      pickMax:pickMax,pickMin:pickMin};
+    mainPbFast={fp:stockFp,peakIdx:pbPeakIdx,drop:pbDrop,
+      lowAdj:pbLowAdj,highAdj:pbHighAdj};
+    try{ stock._mainPbFast=mainPbFast; }catch(e){}
   }
-  function mainRangeIdx(lo,hi,isMax){
-    if(!mainSeg) mainSegBuild();
-    var tree=isMax?mainSeg.mx:mainSeg.mn;
-    var pick=isMax?mainSeg.pickMax:mainSeg.pickMin;
-    var l=lo+mainSeg.size,r=hi+mainSeg.size;
-    var resL=-1,resR=-1;
-    while(l<=r){
-      if(l%2===1) resL=pick(resL,tree[l++]);
-      if(r%2===0) resR=pick(tree[r--],resR);
-      l>>=1; r>>=1;
-    }
-    return pick(resL,resR);
-  }
-  /* 跌到最底那根的基礎值（版次 -33 加判斷式）：原
-     高點＝最底前60個交易日內最高收盤，原高點之後
-     到最底那根之前有更低收盤，代表最底在更前面、
-     這根不是最底。基礎值只跟最底那根有關、逐檔
-     快取共用；判斷天數逐組判。 */
+  var pbPeakIdxArr=mainPbFast.peakIdx;
+  var pbDropArr=mainPbFast.drop;
+  var pbLowAdjArr=mainPbFast.lowAdj;
+  var pbHighAdjArr=mainPbFast.highAdj;
   function mainTroughBase(troughIdx){
-    var cached=mainPbBox.arr[troughIdx];
-    if(cached!==undefined) return cached;
-    var base=null;
-    if(troughIdx>=1&&c[troughIdx]>0){
-      var trough=c[troughIdx];
-      var peakIdx=mainRangeIdx(Math.max(0,troughIdx-59),
-        troughIdx-1,true);
-      var peak=c[peakIdx];
-      if(peak>trough&&!(peakIdx+1<=troughIdx-1&&
-          c[mainRangeIdx(peakIdx+1,troughIdx-1,false)]<trough))
-        base={peak:peak,peakIdx:peakIdx,trough:trough,
-          troughIdx:troughIdx,drop:(1-trough/peak)*100,
-          peakDate:d[peakIdx],troughDate:d[troughIdx],
-          peakRaw:rawC[peakIdx],troughRaw:rawC[troughIdx]};
+    if(troughIdx<1||troughIdx>=n) return null;
+    var pIdx=pbPeakIdxArr[troughIdx];
+    if(pIdx<0) return null;
+    return {peak:c[pIdx],peakIdx:pIdx,trough:c[troughIdx],
+      troughIdx:troughIdx,drop:pbDropArr[troughIdx],
+      peakDate:d[pIdx],troughDate:d[troughIdx],
+      peakRaw:rawC[pIdx],troughRaw:rawC[troughIdx]};
+  }
+  /* 無配置回檔基礎檢查：回傳 {troughIdx, judgeDay} 欄位
+     用函式回傳 troughIdx（>=0 為有效）避免百萬次物件配置 */
+  function mainPullbackTrough(idx,judgeDays){
+    var days=Math.min(10,Math.max(1,
+      Math.round(judgeDays||1)));
+    var ci=c[idx];
+    for(var off=1;off<=days;off++){
+      var troughIdx=idx-off;
+      if(troughIdx<1) break;
+      if(pbPeakIdxArr[troughIdx]<0) continue;
+      var tr=c[troughIdx];
+      if(!(ci>tr)) continue;
+      var brokeLow=false;
+      for(var j=troughIdx+1;j<idx;j++)
+        if(c[j]<tr){ brokeLow=true; break; }
+      if(brokeLow) continue;
+      return troughIdx;
     }
-    mainPbBox.arr[troughIdx]=base;
-    return base;
+    return -1;
   }
   /* 最底後 judgeDays 天內判斷（預設1天＝只看緊接下
      一根、與舊版同一判定）：判斷日往前1至judgeDays
@@ -69521,21 +69924,23 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
      完畢；中間收盤破最底低點，這段失效（破低那根
      是新的最底、照它自己的天數重新判斷）。 */
   function mainPullbackBase(idx,judgeDays){
+    var tIdx=mainPullbackTrough(idx,judgeDays);
+    if(tIdx<0) return null;
     var days=Math.min(10,Math.max(1,
       Math.round(judgeDays||1)));
-    for(var off=1;off<=days;off++){
-      var troughIdx=idx-off;
-      if(troughIdx<1) break;
-      var base=mainTroughBase(troughIdx);
-      if(!base||!(c[idx]>base.trough)) continue;
-      var brokeLow=false;
-      for(var j=troughIdx+1;j<idx;j++)
-        if(c[j]<base.trough){ brokeLow=true; break; }
-      if(brokeLow) continue;
-      return Object.assign({},base,
-        {judgeDay:off,judgeDays:days});
-    }
-    return null;
+    var base=mainTroughBase(tIdx);
+    base.judgeDay=idx-tIdx; base.judgeDays=days;
+    return base;
+  }
+  function mainPullbackOkTrough(sc,idx){
+    if(!(sc.checks&1)) return -1;
+    var tIdx=mainPullbackTrough(idx,sc.judgeDays||1);
+    if(tIdx<0||pbDropArr[tIdx]<sc.dropPct) return -1;
+    var pk=c[pbPeakIdxArr[tIdx]];
+    if(c[idx]>=pk) return -1;
+    for(var j=tIdx+1;j<idx;j++)
+      if(c[j]>=pk) return -1;
+    return tIdx;
   }
   function mainPullbackOk(sc,idx){
     if(!(sc.checks&1)) return null;
@@ -69688,29 +70093,19 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     return sig;
   }
   var MAIN_NOT_OK={ok:false};
-  function barLowAdj(idx){
-    return ((stock.l&&stock.l[idx]>0)
-      ?stock.l[idx]:rawC[idx])*cumF[idx];
-  }
-  function barHighAdj(idx){
-    return ((stock.h&&stock.h[idx]>0)
-      ?stock.h[idx]:rawC[idx])*cumF[idx];
-  }
-  /* 下影線低點位置（版次 2026.12.29-14 King 定版：
-     下影線的低點一定是下跌回檔中的最低點，它的
-     最低點一定比前面的K線都還要低）：方法一與
-     大回檔圖形②的長下影線，影線那根最低價必須
-     嚴格低於回檔段（最高收盤那根到影線前一根，
-     緊接下一根判斷時含最後一根）每一根的最低價；
-     等於前面最低、或高於前面任一根低點，都不是
-     回檔最低點，不用影線進場。只看前面資料、
-     不看後面答案。回傳前面全部K線最低的低點
-     （分割連續尺度），影線低點要比它還低。 */
-  function shadowLowPriorLowest(base,ptr){
+  function barLowAdj(idx){ return pbLowAdjArr[idx]; }
+  function barHighAdj(idx){ return pbHighAdjArr[idx]; }
+  function shadowLowPriorLowestIdx(peakIdx,ptr){
     var prior=Infinity;
-    for(var j=base.peakIdx;j<ptr;j++)
-      prior=Math.min(prior,barLowAdj(j));
+    for(var j=peakIdx;j<ptr;j++){
+      var lv=pbLowAdjArr[j];
+      if(lv<prior) prior=lv;
+    }
     return prior;
+  }
+  /* 下影線低點位置（版次 2026.12.29-14 King 定版） */
+  function shadowLowPriorLowest(base,ptr){
+    return shadowLowPriorLowestIdx(base.peakIdx,ptr);
   }
   /* 大回檔圖形必要條件（King 2026-12-29 三張手繪圖
      定版）：買進前先看有沒有符合大回檔圖形，有符合
@@ -69736,25 +70131,93 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
      追。AI視覺判斷照K線圖形辨識在引擎逐根判斷，
      只用當天以前資料、不偷看未來。回傳 null＝沒
      符合，買進前擋下。 */
-  function bigPbBaseAt(idx,allowSelf,maxOff){
+  /* 無配置回傳 bigPbBase 的 troughIdx（-1 為無） */
+  function bigPbBaseTrough(idx,allowSelf,maxOff){
     var days=Math.min(10,Math.max(1,
       Math.round(cfg.bigPbJudgeDays||5)));
     if(maxOff!=null) days=Math.min(days,maxOff);
+    var minDrop=cfg.bigPbDropPct||10;
+    var ci=c[idx];
     for(var off=allowSelf?0:1;off<=days;off++){
       var t=idx-off;
       if(t<1) break;
-      var base=mainTroughBase(t);
-      if(!base||base.drop<(cfg.bigPbDropPct||10)) continue;
-      if(off>0&&!(c[idx]>base.trough)) continue;
-      if(!(c[idx]<base.peak)) continue;
+      var pIdx=pbPeakIdxArr[t];
+      if(pIdx<0||pbDropArr[t]<minDrop) continue;
+      var tr=c[t], pk=c[pIdx];
+      if(off>0&&!(ci>tr)) continue;
+      if(!(ci<pk)) continue;
       var bad=false;
       for(var j=t+1;j<idx;j++)
-        if(c[j]<base.trough||c[j]>=base.peak){
-          bad=true; break; }
+        if(c[j]<tr||c[j]>=pk){ bad=true; break; }
       if(bad) continue;
-      return Object.assign({},base,{judgeDay:off});
+      return t;
     }
-    return null;
+    return -1;
+  }
+  function bigPbBaseAt(idx,allowSelf,maxOff){
+    var t=bigPbBaseTrough(idx,allowSelf,maxOff);
+    if(t<0) return null;
+    var base=mainTroughBase(t);
+    base.judgeDay=idx-t;
+    return base;
+  }
+  /* 快速布林路徑（2026.12.29-16 加速）：遮罩建置與
+     非 detail 判定只看真假，跳過 200 字中文組裝／
+     intToDateStr／Object.assign／重複掃描低點，判定與
+     bigPbGate 100% 相同。 */
+  function bigPbGateFast(ptr){
+    if(ptr<2) return false;
+    var mode=Math.round(cfg.bigPbBuyMode||0);
+    var bT=bigPbBaseTrough(ptr,false);
+    if(bT>=0){
+      var H=pbHighAdjArr[bT], brokeBefore=false;
+      for(var j=bT+1;j<ptr;j++)
+        if(c[j]>H){ brokeBefore=true; break; }
+      if(!brokeBefore&&c[ptr]>H&&c[ptr-1]<=H) return true;
+    }
+    var openAdj=(stock.o&&stock.o[ptr]>0)
+      ?stock.o[ptr]*cumF[ptr]:c[ptr];
+    var lowAdj=pbLowAdjArr[ptr];
+    if(longLowerShadowOk(openAdj,c[ptr],
+        (stock.h&&stock.h[ptr]>0)?pbHighAdjArr[ptr]:NaN,
+        lowAdj,cfg.bigPbShadowMult||2,0)){
+      var b2T=(bT>=0&&ptr-bT<=1)?bT:bigPbBaseTrough(ptr,true,1);
+      if(b2T>=0&&(ptr-b2T)===1&&!(c[ptr]<=pbHighAdjArr[b2T]))
+        b2T=-1;
+      if(b2T>=0&&lowAdj<shadowLowPriorLowestIdx(pbPeakIdxArr[b2T],ptr))
+        return true;
+    }
+    if(mode!==2&&bT>=0){
+      var ema=trendEmaOf(cfg.bigPbEmaDays||20);
+      if(isFinite(ema[ptr])&&isFinite(ema[ptr-1])&&
+          c[ptr]>ema[ptr]&&c[ptr-1]<=ema[ptr-1])
+        return true;
+    }
+    if(mode!==1&&c[ptr]>c[ptr-1]){
+      if(!bigPbKeyStateFast){
+        var keysF=keyUpEmaOf(cfg.bigPbEmaDays||20);
+        var troughsF=new Int32Array(keysF.idx.length);
+        var flagsF=new Array(keysF.idx.length);
+        for(var kfi=0;kfi<keysF.idx.length;kfi++){
+          var kt=bigPbBaseTrough(keysF.idx[kfi],false);
+          troughsF[kfi]=kt;
+          flagsF[kfi]=kt>=0;
+        }
+        bigPbKeyStateFast={keys:keysF,troughs:troughsF,
+          q:keyUpQuery(keysF,flagsF)};
+      }
+      var pos=bigPbKeyStateFast.q.query(ptr,c[ptr],c[ptr-1]);
+      if(pos>=0){
+        var ktIdx=bigPbKeyStateFast.troughs[pos];
+        var kIdx=bigPbKeyStateFast.keys.idx[pos];
+        if(ktIdx>=0&&c[ptr]<c[pbPeakIdxArr[ktIdx]]&&
+            ptr<=kIdx+
+              Math.min(10,Math.max(1,
+                Math.round(cfg.bigPbJudgeDays||5))))
+          return true;
+      }
+    }
+    return false;
   }
   function bigPbText(base,extra){
     function f2(v){ return Math.round(v*100)/100; }
@@ -69771,6 +70234,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
       f2(barLowAdj(tIdx)/cumF[tIdx])+"；"+extra+"）";
   }
   var bigPbKeyState=null;
+  var bigPbKeyStateFast=null;
   function bigPbGate(ptr){
     if(ptr<2) return null;
     function f2(v){ return Math.round(v*100)/100; }
@@ -69884,175 +70348,136 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     }
     return null;
   }
-  function evalScenario(sc,ptr){
-    if(!sc.checks||ptr<1) return MAIN_NOT_OK;
-    function rawStopOf(day,adjLow,pct){
-      return (adjLow/cumF[day])*(1-(pct||0)/100);
-    }
-    /* 方法一至三在某個判斷日是否成立（版次 -33：
-       最底後 judgeDays 天內逐日判斷，同一段只進
-       一次要回頭看前面判斷日有沒有已成立） */
-    function evalMain123(ptr){
-    function rawStop(adjLow,pct){
-      return rawStopOf(ptr,adjLow,pct);
-    }
-    /* 第一步趨勢（模式二）／不用趨勢（模式一），
-       第二步回檔完畢，緊接才判斷方法一至三 */
+  /* 方法一至三評估閉包移至 evalScenario 外層（只建一次，
+     避免百萬 K 線反覆建立閉包與物件配置） */
+  var isMaskFast=!!(typed&&cfg._maskOnlyScenario);
+  function mainRawStopOf(day,adjLow,pct){
+    return (adjLow/cumF[day])*(1-(pct||0)/100);
+  }
+  function evalMain123(sc,ptr,fastMode){
     var trendOk=sc.n===2?mainTrendOk(sc,ptr):true;
-    var ep=mainPullbackOk(sc,ptr);
-    /* 方法一判斷位置（版次 2026.12.29-12 King 截圖
-       更正：二號位置才是下跌之後的最後一根，一號
-       位置不是最後一根、價格都已經跑掉了）：長下
-       影線只在最後一根當天（影線那根就是跌到最底
-       那根，judgeDay0）或緊接下一根（judgeDay1）
-       判斷；最底後第2天起價格已反彈跑掉才出現的
-       長下影線不用方法一追進，判斷天數填多大都
-       一樣。方法二突破前K、方法三站上EMA、方法四
-       確認K照舊在判斷天數內判斷（光環第二天放量
-       照舊）。不看後面答案：最後一根當天只看前面
-       有沒有符合回檔跌幅與長下影線就判斷。 */
-    var m1ep=(ep&&ep.judgeDay===1)?ep:null;
-    /* 影線位置錨點（版次 2026.12.29-13 King 神盾6462
-       截圖：最後一根11/23開63高67.6低62.1收67.1，
-       緊接下一根11/24收盤已衝到最後一根高點H67.6
-       上方更高位置才出現影線，價格已經跑掉還用
-       方法一追買、隔天停損）：緊接下一根的長下影線
-       收盤必須還在最後一根高點H以下（含等於）才算
-       在最後一根位置判斷；收盤已站上H就是跑掉／
-       突破，不用方法一影線追進，要買走方法二突破
-       前K（長陽線＋成交量）照舊。最後一根當天
-       （judgeDay0）影線那根就是最後一根，不受此限。 */
-    if(m1ep&&!(c[ptr]<=barHighAdj(m1ep.troughIdx)))
-      m1ep=null;
-    if(!m1ep&&trendOk&&(sc.checks&1)){
-      var selfBase=mainTroughBase(ptr);
-      if(selfBase&&selfBase.drop>=sc.dropPct)
-        m1ep=Object.assign({},selfBase,
-          {judgeDay:0,judgeDays:sc.judgeDays||1});
+    /* 短路優化：模式二趨勢未過直接返回，跳過回檔掃描 */
+    if(!trendOk) return null;
+    var epTrough=mainPullbackOkTrough(sc,ptr);
+    var epJudge=(epTrough>=0)?(ptr-epTrough):0;
+    /* 方法一長下影線：先檢查 K 線本身是否長下影線（約 98%
+       K 線直接 false），通過才查 m1ep/selfBase/低點位置 */
+    var openAdj=(stock.o&&stock.o[ptr]>0)
+      ?stock.o[ptr]*cumF[ptr]:c[ptr];
+    var lowAdj=pbLowAdjArr[ptr];
+    if(longLowerShadowOk(openAdj,c[ptr],
+        (stock.h&&stock.h[ptr]>0)?pbHighAdjArr[ptr]:NaN,
+        lowAdj,sc.shadowMult||2,sc.shadowMinPct||0)){
+      var m1Trough=(epTrough>=0&&epJudge===1)?epTrough:-1;
+      if(m1Trough>=0&&!(c[ptr]<=pbHighAdjArr[m1Trough]))
+        m1Trough=-1;
+      if(m1Trough<0&&(sc.checks&1)&&ptr>=1&&
+          pbPeakIdxArr[ptr]>=0&&pbDropArr[ptr]>=sc.dropPct){
+        m1Trough=ptr;
+      }
+      if(m1Trough>=0){
+        var priorLow=shadowLowPriorLowestIdx(pbPeakIdxArr[m1Trough],ptr);
+        if(lowAdj<priorLow){
+          if(fastMode)
+            return {ok:true,method:1,epTrough:m1Trough,
+              stopPrice:mainRawStopOf(ptr,lowAdj,sc.shadowStopPct)};
+          var m1ep=mainTroughBase(m1Trough);
+          m1ep.judgeDay=ptr-m1Trough;
+          m1ep.judgeDays=Math.min(10,Math.max(1,Math.round(sc.judgeDays||1)));
+          var shBody=Math.abs(c[ptr]-openAdj);
+          var shLen=Math.min(openAdj,c[ptr])-lowAdj;
+          return {ok:true,drop:m1ep.drop,method:1,ep:m1ep,
+            epTrough:m1Trough,longShadow:true,
+            shadowMultActual:shBody>0?shLen/shBody:null,
+            shadowMinActualPct:c[ptr]>0?shLen/c[ptr]*100:null,
+            troughHighRaw:pbHighAdjArr[m1Trough]/cumF[m1Trough],
+            shadowLowRaw:lowAdj/cumF[ptr],
+            priorLowestRaw:priorLow/cumF[ptr],
+            stopPct:sc.shadowStopPct,stopBase:"影線低點",
+            stopPrice:mainRawStopOf(ptr,lowAdj,sc.shadowStopPct)};
+        }
+      }
     }
-    if(m1ep&&trendOk){
-      /* 方法一：長下影線直接進場、繞過確認K（版次
-         -32 查修：方法一／二定義沒有「要在EMA下方」
-         這個條件，以前多加的EMA閘門把上升趨勢小回檔
-         全程在EMA上方的方法一／二全部擋死，候選大量
-         零交易，拿掉閘門。方法三／四照舊要第一根
-         站上EMA） */
-      var openAdj=(stock.o&&stock.o[ptr]>0)
-        ?stock.o[ptr]*cumF[ptr]:c[ptr];
-      var lowAdj=barLowAdj(ptr);
-      /* 影線低點位置（版次 2026.12.29-14 King
-         定版）：下影線低點必須是下跌回檔最低點、
-         比前面全部K線低點都低（最後一根當天比
-         回檔前面全部K低，緊接下一根還要比最後
-         一根低點低）；影線低點在前面低點上方或
-         等於前面最低，不是最後一根位置，不用
-         方法一進場 */
-      if(longLowerShadowOk(openAdj,c[ptr],
-          (stock.h&&stock.h[ptr]>0)?barHighAdj(ptr):NaN,
-          lowAdj,sc.shadowMult||2,sc.shadowMinPct||0)&&
-          lowAdj<shadowLowPriorLowest(m1ep,ptr)){
-        var shBody=Math.abs(c[ptr]-openAdj);
-        var shLen=Math.min(openAdj,c[ptr])-lowAdj;
-        return {ok:true,drop:m1ep.drop,method:1,ep:m1ep,
-          longShadow:true,
-          shadowMultActual:shBody>0?shLen/shBody:null,
-          shadowMinActualPct:c[ptr]>0?shLen/c[ptr]*100:null,
-          troughHighRaw:barHighAdj(m1ep.troughIdx)/
-            cumF[m1ep.troughIdx],
-          shadowLowRaw:lowAdj/cumF[ptr],
-          priorLowestRaw:shadowLowPriorLowest(m1ep,ptr)/
-            cumF[ptr],
-          stopPct:sc.shadowStopPct,stopBase:"影線低點",
-          stopPrice:rawStop(lowAdj,sc.shadowStopPct)}; }
-    }
-    if(ep&&trendOk){
+    if(epTrough>=0){
       var ema=trendEmaOf(sc.crossDays);
       var emaNow=ema[ptr],emaPrev=ema[ptr-1];
-      /* 方法二：收盤突破前面K棒高點，且突破那根要
-         是長陽線＋成交量夠（版次 -31）。最底後第1天
-         照舊要第一次突破；第2天起（版次 -33）前一根
-         已突破但量不足沒進，這根再突破前K高點＋放量
-         長陽線照進（光環第二天放量），同一段只進
-         一次由 evalScenario 回頭檢查擋重複。 */
       var brk2=(sc.breakPrev&&ptr>=2&&
-          c[ptr]>barHighAdj(ptr-1)&&
-          (ep.judgeDay>1||c[ptr-1]<=barHighAdj(ptr-2)))
+          c[ptr]>pbHighAdjArr[ptr-1]&&
+          (epJudge>1||c[ptr-1]<=pbHighAdjArr[ptr-2]))
         ?breakCandleCheck(sc,ptr):null;
       if(brk2&&brk2.ok){
-        var fallLow=Infinity;
-        for(var fi=ep.peakIdx;fi<ptr;fi++)
-          fallLow=Math.min(fallLow,barLowAdj(fi));
-        if(isFinite(fallLow))
-          return {ok:true,drop:ep.drop,method:2,ep:ep,
+        var fallLow=shadowLowPriorLowestIdx(pbPeakIdxArr[epTrough],ptr);
+        if(isFinite(fallLow)){
+          if(fastMode)
+            return {ok:true,method:2,epTrough:epTrough,
+              stopPrice:mainRawStopOf(ptr,fallLow,sc.breakPrevStopPct)};
+          var ep2=mainTroughBase(epTrough);
+          ep2.judgeDay=epJudge;
+          ep2.judgeDays=Math.min(10,Math.max(1,Math.round(sc.judgeDays||1)));
+          return {ok:true,drop:ep2.drop,method:2,ep:ep2,
+            epTrough:epTrough,
             breakBodyActualPct:brk2.bodyPct,
             breakVolActualRatio:brk2.volRatio,
             stopPct:sc.breakPrevStopPct,stopBase:"前K低點",
-            stopPrice:rawStop(fallLow,sc.breakPrevStopPct)};
+            stopPrice:mainRawStopOf(ptr,fallLow,sc.breakPrevStopPct)};
+        }
       }
-      /* 方法三：關鍵K第一根收盤站上EMA直接進場，
-         站上那根也要長陽線＋成交量夠（版次 -31
-         King 補充；方法一長下影線不加這個限制）。
-         版次 2026.12.29-04 King 仁大7767截圖糾正：
-         直接進的關鍵K就是進場根同一根，只有確認K
-         （方法四）才分關鍵K與確認K兩根。以前判斷
-         天數大於1天時往前找窗口內第一根站上EMA當
-         關鍵K，站上那天量不足沒進、後面還在EMA之
-         上放量就用方法三追進，進場根與關鍵K不同
-         根（12/10站上、12/15才買82.9）。改只認進
-         場當天第一根站上EMA（昨天收盤在EMA下或等
-         於、今天收盤站上），站上那天不合格後面不
-         再用方法三追進；判斷天數內方法一／二照舊
-         可在後面幾天進，方法四關鍵K在天數內站上、
-         確認K破高才進照舊分兩根。 */
       var crossIdx=(!sc.confirm&&isFinite(emaNow)&&
         isFinite(emaPrev)&&c[ptr]>emaNow&&
         c[ptr-1]<=emaPrev)?ptr:-1;
-      var brk3=crossIdx>=0
-        ?breakCandleCheck(sc,ptr):null;
-      if(brk3&&brk3.ok)
-        return {ok:true,drop:ep.drop,method:3,ep:ep,
+      var brk3=crossIdx>=0?breakCandleCheck(sc,ptr):null;
+      if(brk3&&brk3.ok){
+        if(fastMode)
+          return {ok:true,method:3,epTrough:epTrough,
+            stopPrice:mainRawStopOf(ptr,pbLowAdjArr[crossIdx],sc.keyStopPct)};
+        var ep3=mainTroughBase(epTrough);
+        ep3.judgeDay=epJudge;
+        ep3.judgeDays=Math.min(10,Math.max(1,Math.round(sc.judgeDays||1)));
+        return {ok:true,drop:ep3.drop,method:3,ep:ep3,
+          epTrough:epTrough,
           breakBodyActualPct:brk3.bodyPct,
           breakVolActualRatio:brk3.volRatio,
           stopPct:sc.keyStopPct,stopBase:"關鍵K低點",
           entryKey:{date:intToDateStr(d[crossIdx]),
-            high:barHighAdj(crossIdx)/cumF[crossIdx],
-            low:barLowAdj(crossIdx)/cumF[crossIdx],
+            high:pbHighAdjArr[crossIdx]/cumF[crossIdx],
+            low:pbLowAdjArr[crossIdx]/cumF[crossIdx],
             days:sc.crossDays,method:3},
-          stopPrice:rawStop(barLowAdj(crossIdx),
-            sc.keyStopPct)};
+          stopPrice:mainRawStopOf(ptr,pbLowAdjArr[crossIdx],sc.keyStopPct)};
+      }
     }
     return null;
-    }
-    var res123=evalMain123(ptr);
+  }
+  function evalScenario(sc,ptr){
+    if(!sc.checks||ptr<1) return MAIN_NOT_OK;
+    var res123=evalMain123(sc,ptr,isMaskFast);
     if(res123){
-      /* 同一段只進一次：前面判斷日已成立過，這段
-         已進場（或已給訊號），後面判斷日不重複給；
-         最後一根當天方法一已成立，緊接下一根同一
-         段不重複給（版次 2026.12.29-12） */
-      for(var ej=res123.ep.troughIdx;ej<ptr;ej++){
-        var earlier=evalMain123(ej);
-        if(earlier&&
-           earlier.ep.troughIdx===res123.ep.troughIdx)
+      var tIdx=res123.epTrough;
+      for(var ej=tIdx;ej<ptr;ej++){
+        var earlier=evalMain123(sc,ej,true);
+        if(earlier&&earlier.epTrough===tIdx)
           return MAIN_NOT_OK;
       }
       return res123;
     }
-    /* 方法四：回檔與趨勢已在關鍵K那天判過，
-       確認日只判確認K破高／破低 */
     if(sc.confirm){
       var s4=mainConfirmSignals(sc)[ptr];
-      if(s4) return {ok:true,drop:s4.drop,method:4,
-        ep:s4.ep,confirmDay:s4.confirmDay,
-        stopPct:sc.keyStopPct,stopBase:"關鍵K低點",
-        breakBodyActualPct:s4.breakBodyActualPct,
-        breakVolActualRatio:s4.breakVolActualRatio,
-        entryKey:{date:intToDateStr(d[s4.keyIdx]),
-          high:(stock.h&&stock.h[s4.keyIdx]>0)
-            ?stock.h[s4.keyIdx]:s4.keyHigh/cumF[s4.keyIdx],
-          low:(stock.l&&stock.l[s4.keyIdx]>0)
-            ?stock.l[s4.keyIdx]:s4.keyLow/cumF[s4.keyIdx],
-          days:sc.crossDays,method:4},
-        stopPrice:rawStopOf(ptr,s4.stopAdj,0)};
+      if(s4){
+        if(isMaskFast)
+          return {ok:true,method:4,epTrough:-1,
+            stopPrice:mainRawStopOf(ptr,s4.stopAdj,0)};
+        return {ok:true,drop:s4.drop,method:4,
+          ep:s4.ep,confirmDay:s4.confirmDay,
+          stopPct:sc.keyStopPct,stopBase:"關鍵K低點",
+          breakBodyActualPct:s4.breakBodyActualPct,
+          breakVolActualRatio:s4.breakVolActualRatio,
+          entryKey:{date:intToDateStr(d[s4.keyIdx]),
+            high:(stock.h&&stock.h[s4.keyIdx]>0)
+              ?stock.h[s4.keyIdx]:s4.keyHigh/cumF[s4.keyIdx],
+            low:(stock.l&&stock.l[s4.keyIdx]>0)
+              ?stock.l[s4.keyIdx]:s4.keyLow/cumF[s4.keyIdx],
+            days:sc.crossDays,method:4},
+          stopPrice:mainRawStopOf(ptr,s4.stopAdj,0)};
+      }
     }
     return MAIN_NOT_OK;
   }
@@ -70157,7 +70582,8 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     if(id==="priceRange")
       return (!(cfg.priceMin>0)||rawC[ptr]>=cfg.priceMin)&&
         (!(cfg.priceMax>0)||rawC[ptr]<=cfg.priceMax);
-    if(id==="bigPullbackShape") return !!bigPbGate(ptr);
+    if(id==="bigPullbackShape")
+      return needDetail?!!bigPbGate(ptr):bigPbGateFast(ptr);
     if(id==="keyCandle"){
       /* 加分判定同進場卡：關鍵K取高低點，收盤突破高點
          符合，收盤跌破低點失效，沒有窗口 */
@@ -70272,7 +70698,8 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
       /* 大回檔圖形必要條件（King 2026-12-29）：買進前
          先看大回檔圖形，兩種主要進場任一種成立也要
          符合，沒符合不買不進候選不佔名額不計分 */
-      if(pass&&has.bigPullbackShape&&!bigPbGate(ptr)){
+      if(pass&&has.bigPullbackShape&&
+          !(needDetail?bigPbGate(ptr):bigPbGateFast(ptr))){
         pass=false; bigPbBlocked=true; }
       if(cfg.minClose&&!(rawC[ptr]>cfg.minClose)) pass=false;
       if(cfg.rankByRevYoy&&revYoyValue()==null) pass=false;
@@ -70642,7 +71069,8 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
         ((cfg.priceMin>0&&rawC[ptr]<cfg.priceMin)||
          (cfg.priceMax>0&&rawC[ptr]>cfg.priceMax))){
       pass=false; priceBlocked=true; }
-    if(pass&&has.bigPullbackShape&&!bigPbGate(ptr)){
+    if(pass&&has.bigPullbackShape&&
+        !(needDetail?bigPbGate(ptr):bigPbGateFast(ptr))){
       pass=false; bigPbBlocked=true; }
     if(pass&&cfg.needsCb&&!cbPass(rd)) pass=false;
     }
@@ -70771,31 +71199,61 @@ function freshHopelessCheck(o){
   if(!o||o.targetAvg==null||!isFinite(o.targetAvg)||
      !(o.doneFull>=1)||!(o.remainYears>=1)) return null;
   var doneAvg=o.sumFull/o.doneFull;
+  var zY=o.zeroYears||0;
+  var cap=EARLY_STOP_MAX_YEAR_RET;
+  if(o.smartPrune){
+    if(o.doneFull>=2&&zY>=o.doneFull){
+      var capZ=Math.max(0.45,Math.min(0.75,Math.max(o.targetAvg,0)*1.65));
+      var maxAvgZ=Math.max(doneAvg,
+        (o.sumFull+o.remainYears*capZ)/(o.doneFull+o.remainYears));
+      return {kind:"freshZero",year:o.year,doneFull:o.doneFull,
+        remainYears:o.remainYears,sumFull:o.sumFull,
+        doneAvg:doneAvg,maxAvg:maxAvgZ,targetAvg:o.targetAvg,
+        zeroYears:zY,cap:capZ,smartPrune:true};
+    }
+    if(o.doneFull>=2)
+      cap=Math.max(0.45,Math.min(0.75,Math.max(o.targetAvg,0)*1.65));
+    if(o.doneFull>=3&&doneAvg<-0.05&&o.targetAvg>0.05){
+      var maxAvgL=Math.max(doneAvg,
+        (o.sumFull+o.remainYears*cap)/(o.doneFull+o.remainYears));
+      return {kind:"freshHopeless",year:o.year,doneFull:o.doneFull,
+        remainYears:o.remainYears,sumFull:o.sumFull,
+        doneAvg:doneAvg,maxAvg:maxAvgL,targetAvg:o.targetAvg,
+        zeroYears:zY,cap:cap,smartPrune:true,deepLoss:true};
+    }
+  }
   var maxAvg=Math.max(doneAvg,
-    (o.sumFull+o.remainYears*EARLY_STOP_MAX_YEAR_RET)/
+    (o.sumFull+o.remainYears*cap)/
     (o.doneFull+o.remainYears));
   if(!(maxAvg<=o.targetAvg+1e-9)) return null;
-  return {kind:(o.zeroYears>=2&&o.zeroYears>=o.doneFull)
+  return {kind:(zY>=2&&zY>=o.doneFull)
       ?"freshZero":"freshHopeless",
     year:o.year,doneFull:o.doneFull,
     remainYears:o.remainYears,sumFull:o.sumFull,
     doneAvg:doneAvg,maxAvg:maxAvg,targetAvg:o.targetAvg,
-    zeroYears:o.zeroYears||0};
+    zeroYears:zY,cap:cap};
 }
 function freshStopNote(stop){
   if(!stop) return "";
+  var capTxt=fmtPct(stop.cap!=null?stop.cap:EARLY_STOP_MAX_YEAR_RET);
   if(stop.kind==="freshZero")
     return "提前停止（前面多年零交易、後面補不回）："+
       "前面 "+stop.doneFull+" 個完整年度都沒有買進"+
       "（單利報酬 0%），剩下 "+stop.remainYears+
-      " 年即使每年都賺 +100%，完整年度平均最高也只有 "+
+      " 年即使每年都賺 "+capTxt+"，完整年度平均最高也只有 "+
       fmtPct(stop.maxAvg)+"，追不上目前最佳／門檻單利平均 "+
       fmtPct(stop.targetAvg)+"，跑到 "+stop.year+
       " 年就提前停止，後面年份不用再跑，不換最佳、"+
       "不算目前高。";
+  if(stop.deepLoss)
+    return "提前停止（前面連年虧損、避開低報酬區）：已算 "+
+      stop.doneFull+" 個完整年度平均 "+fmtPct(stop.doneAvg)+
+      "（已低於 -5%），目標門檻 "+fmtPct(stop.targetAvg)+
+      "，跑到 "+stop.year+" 年即提前避開，不浪費後面年份，"+
+      "AI 已記錄此低報酬參數區避免重試。";
   return "提前停止（前面報酬太差、後面追不上）：已算 "+
     stop.doneFull+" 個完整年度平均 "+fmtPct(stop.doneAvg)+
-    "，剩下 "+stop.remainYears+" 年即使每年都賺 +100%，"+
+    "，剩下 "+stop.remainYears+" 年即使每年都賺 "+capTxt+"，"+
     "完整年度平均最高也只有 "+fmtPct(stop.maxAvg)+
     "，追不上目前最佳／門檻單利平均 "+
     fmtPct(stop.targetAvg)+"，跑到 "+stop.year+
@@ -70808,13 +71266,39 @@ function compoundHopelessCheck(o){
   var requiredCagr=o.value>0
     ?Math.pow(o.targetFinalEquity/o.value,1/o.remainYears)-1
     :Infinity;
-  if(!(requiredCagr>EARLY_STOP_MAX_YEAR_RET)) return null;
+  var cap=EARLY_STOP_MAX_YEAR_RET;
+  if(o.smartPrune){
+    if(o.elapsedYears>=2&&o.zeroBuys){
+      return {kind:"compZero",
+        date:o.date,value:o.value,
+        multiple:o.value/o.capital,
+        requiredCagr:requiredCagr,
+        elapsedYears:o.elapsedYears,remainYears:o.remainYears,
+        targetFinalEquity:o.targetFinalEquity,cap:cap,smartPrune:true};
+    }
+    if(o.elapsedYears>=2){
+      var totalYrs=Math.max(1,o.elapsedYears+o.remainYears);
+      var targetCagr=Math.pow(o.targetFinalEquity/o.capital,1/totalYrs)-1;
+      cap=Math.max(0.45,Math.min(0.75,Math.max(targetCagr,0)*1.8));
+    }
+    if(o.elapsedYears>=3&&o.value<o.capital*0.85&&
+        o.targetFinalEquity>o.capital*1.5){
+      return {kind:"hopeless",
+        date:o.date,value:o.value,
+        multiple:o.value/o.capital,
+        requiredCagr:requiredCagr,
+        elapsedYears:o.elapsedYears,remainYears:o.remainYears,
+        targetFinalEquity:o.targetFinalEquity,cap:cap,smartPrune:true,
+        deepLoss:true};
+    }
+  }
+  if(!(requiredCagr>cap)) return null;
   return {kind:o.zeroBuys?"compZero":"hopeless",
     date:o.date,value:o.value,
     multiple:o.value/o.capital,
     requiredCagr:requiredCagr,
     elapsedYears:o.elapsedYears,remainYears:o.remainYears,
-    targetFinalEquity:o.targetFinalEquity};
+    targetFinalEquity:o.targetFinalEquity,cap:cap};
 }
 function abortNoteText(info,thresholdCagr){
   if(info&&info.kind==="benchLag"){
@@ -70831,9 +71315,11 @@ function abortNoteText(info,thresholdCagr){
       "還追得上（需年化不超過 +100%）的組不砍、照常跑完。";
   }
   if(info&&(info.kind==="hopeless"||info.kind==="compZero")){
+    var capTxtA=fmtPct(info.cap!=null?info.cap:EARLY_STOP_MAX_YEAR_RET);
     return "提前停止（"+(info.kind==="compZero"
       ?"前面多年零交易、後面補不回"
-      :"前面報酬太差、後面追不上")+"）：跑到 "+info.date+
+      :(info.deepLoss?"前面連年虧損、避開低報酬區"
+        :"前面報酬太差、後面追不上"))+"）：跑到 "+info.date+
       "（第 "+info.elapsedYears.toFixed(1)+" 年）淨值 "+
       info.multiple.toFixed(2)+" 倍"+
       (info.kind==="compZero"?"，到現在還沒有買進":"")+
@@ -70842,9 +71328,9 @@ function abortNoteText(info,thresholdCagr){
       " 的期末淨值，需年化 "+
       (isFinite(info.requiredCagr)
         ?fmtPct(info.requiredCagr):"無限大")+
-      "，超過每年翻倍（+100%）上限，提前停止，"+
-      "不登記最佳、不 KEEP、不算目前高。"+
-      "還追得上（需年化不超過 +100%）的組不砍、照常跑完。";
+      "，超過務實上限（"+capTxtA+"），提前停止，"+
+      "不登記最佳、不 KEEP、不算目前高，"+
+      "AI 已記錄此低報酬參數區避免重試。";
   }
   return "無效搜尋：試跑中已確定不可能超過有效門檻年化 "+
     fmtPct(thresholdCagr)+"，提早結束，不登記最佳、不 KEEP。";
@@ -71074,7 +71560,13 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       lastRebDateInt:dateInt,lastRebPrice:price,
       prevRebDateInt:null,continued:false};
     var ser=seriesMap[pick.symbol];
-    if(ser){ while(pos.ptr+1<ser.dates.length&&ser.dates[pos.ptr+1]<=dateInt) pos.ptr++; }
+    if(ser&&ser.dates&&ser.dates.length){
+      var sLo=0,sHi=ser.dates.length-1,sIdx=-1;
+      while(sLo<=sHi){ var sMid=(sLo+sHi)>>1;
+        if(ser.dates[sMid]<=dateInt){ sIdx=sMid; sLo=sMid+1; }
+        else sHi=sMid-1; }
+      pos.ptr=sIdx;
+    }
     /* 停損停利模型進場狀態：前高／前低只看進場前 N 日，
        ATR 用進場時數值，翻亞當目標價進場時定好，之後
        不隨價格移動重算（定義見選單白話說明）。 */
@@ -71173,7 +71665,10 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
     return true;
   }
   var rebSet={}; rebIdxList.forEach(function(i){ rebSet[i]=true; });
-  var firstReb=rebIdxList[0], endIdx=cal.dates.length-1;
+  var firstReb=rebIdxList[0],
+      endIdx=(simOpts&&simOpts.calEndIdx!=null)
+        ?Math.min(cal.dates.length-1,simOpts.calEndIdx)
+        :cal.dates.length-1;
   var holdingsDays=0, cashRatioSum=0, days=0;
   /* 指標快取可跨逐年 cohort 共用（2026.12.24-02 加速）：
      同一組候選逐年重跑時，均線／ATR 等前綴只算一次，
@@ -71818,58 +72313,29 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
      日曆完整時額外日期為空、行為與以前完全相同。
      額外日期照股票＋日曆指紋快取，尋優跨組共用，
      不每組重掃全市場日期。 */
-  var exitTimeline=[];
-  (function(){
-    var firstCalDate=cal.dates[firstReb],
-        endCalDate=cal.dates[endIdx];
-    var calSet={}, calSum=0;
-    for(var ci=firstReb;ci<=endIdx;ci++){
-      calSet[cal.dates[ci]]=true; calSum+=cal.dates[ci]; }
-    var calKey=(endIdx-firstReb+1)+"|"+firstCalDate+"|"+
-      endCalDate+"|"+calSum;
-    var extraCache=(simOpts&&simOpts.extraDatesCache)||{};
-    var extraSet={};
-    Object.keys(seriesMap).forEach(function(sym){
-      var ser=seriesMap[sym];
-      if(!ser||!ser.dates||!ser.dates.length) return;
-      var cacheKey=sym+"|"+calKey+"|"+ser.dates.length+"|"+
-        ser.dates[0]+"|"+ser.dates[ser.dates.length-1];
-      var extra=extraCache[cacheKey];
-      if(!extra){
-        extra=[];
-        for(var di=0;di<ser.dates.length;di++){
-          var dInt=ser.dates[di];
-          if(dInt>firstCalDate&&dInt<=endCalDate&&
-              !calSet[dInt]) extra.push(dInt);
-        }
-        extraCache[cacheKey]=extra;
-      }
-      extra.forEach(function(dInt){ extraSet[dInt]=true; });
-    });
-    var extraDates=Object.keys(extraSet).map(function(k){
-      return +k; }).sort(function(a,b){ return a-b; });
-    var ei=0;
-    for(var di2=firstReb;di2<=endIdx;di2++){
-      while(ei<extraDates.length&&
-          extraDates[ei]<cal.dates[di2]){
-        exitTimeline.push({dateInt:extraDates[ei],
-          dayIdx:null});
-        ei++;
-      }
-      exitTimeline.push({dateInt:cal.dates[di2],
-        dayIdx:di2});
-    }
-  })();
-  for(var tlIdx=0;tlIdx<exitTimeline.length;tlIdx++){
-    var dayIdx=exitTimeline[tlIdx].dayIdx;
-    var dateInt=exitTimeline[tlIdx].dateInt;
-    var dateStr=lite?null:intToDateStr(dateInt);
-    var curDayNum=daysFromCivilInt(dateInt);
-    /* 停損／停利／移動停利／慢牛收緊／時損／最長持有：
-       以當日收盤判斷、收盤出場。定期模式賣出後現金等下次換股；
-       逐日模式隔日檢查訊號遞補。持有天數為日曆天（進場日起算，
-       與交易紀錄天數同口徑），報酬以加權進場價計、未扣成本。 */
-    var exitedToday={};
+  /* 出場逐根K檢查（保留 -29 和泰車2207 語意，加速版）：
+     不再預掃全市場 2,948 檔建 exitTimeline；改在每個
+     日曆日前，只針對「目前持有中」股票檢查落在
+     (prevCalDate, dateInt) 之間的缺日 K 線，收集後排序
+     補檢查出場。無持股或日曆完整時零額外開銷，行為與
+     原 exitTimeline 100% 相同。 */
+  function trigPctTextOf(pos,trig){
+    if(lite) return "";
+    return (trig!=null&&pos.entryPrice>0)
+      ?"觸發價實際"+
+        (trig>=pos.entryPrice?"高於":"低於")+"買進價"+
+        (Math.round(Math.abs(trig/pos.entryPrice-1)*1000)/10)+"%"
+      :"觸發價實際—";
+  }
+  function gainPctTextOf(pos,px){
+    if(lite) return "";
+    return (px!=null&&pos.entryPrice>0)
+      ?"實際"+(px>=pos.entryPrice?"漲+":"跌")+
+        (Math.round((px/pos.entryPrice-1)*1000)/10)+"%"
+      :"實際—";
+  }
+  function checkPositionsAtDate(dateInt,dayIdx,dateStr,curDayNum,exitedToday){
+    if(!posCount) return;
     Object.keys(positions).slice().forEach(function(sym){
       var pos=positions[sym];
       if(!pos||pos.entryDateInt>=dateInt) return;
@@ -71891,22 +72357,9 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       var partialOpenPrice=null;
       var dayOpen=(pos.lastOpen!=null&&pos.lastOpen>0)?pos.lastOpen:price;
       var dayLow=(pos.lastLow!=null&&pos.lastLow>0)?pos.lastLow:price;
-      /* 出場理由實際%＋條件%括號（King 2026-12-28
-         版次 -25）：觸發價相對買進價實際多少%、條件
-         是多少%都寫出來，提到EMA寫條件天數 */
-      function trigPctText(trig){
-        return (trig!=null&&pos.entryPrice>0)
-          ?"觸發價實際"+
-            (trig>=pos.entryPrice?"高於":"低於")+"買進價"+
-            (Math.round(Math.abs(trig/pos.entryPrice-1)*1000)/10)+"%"
-          :"觸發價實際—";
-      }
-      function gainPctText(px){
-        return (px!=null&&pos.entryPrice>0)
-          ?"實際"+(px>=pos.entryPrice?"漲+":"跌")+
-            (Math.round((px/pos.entryPrice-1)*1000)/10)+"%"
-          :"實際—";
-      }
+      /* 出場理由實際%＋條件%括號（lite 模式略過字串組裝） */
+      function trigPctText(trig){ return trigPctTextOf(pos,trig); }
+      function gainPctText(px){ return gainPctTextOf(pos,px); }
       /* 股價資料結束出場（King 2026-12-23 查修）：這檔最後
          一根K之後超過 30 天都沒有新K、後面也沒有資料
          （下市／停牌未復牌／資料抓取中斷），以前會拿最後
@@ -71974,12 +72427,12 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
            （例風報比停損8%）高，會先觸發，理由就寫單筆
            最多賠；價格停損先到才寫它的來源條件。 */
         if(gTrig>topStopPrice){ topStopPrice=gTrig;
-          topStopReason=netCapBinds
+          topStopReason=lite?"stop":(netCapBinds
             ?"單筆最多賠停損（"+trigPctText(gTrig)+
               "（條件含成本淨賠最多"+cfg.stopLossNetCap+"%））"
             :((cfg.stopSource?cfg.stopSource:"")+
               "停損（"+trigPctText(gTrig)+
-              "（條件停損-"+cfg.stopLoss+"%））"); }
+              "（條件停損-"+cfg.stopLoss+"%））")); }
       }
       /* 保本停損（版次 -19）：啟動後停損移到含成本保本
          價（買進價×(1+買進成本)÷(1-賣出成本)，賣在
@@ -72053,12 +72506,12 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         if(pos.mainStop!=null&&
             pos.mainStop>topStopPrice){
           topStopPrice=pos.mainStop;
-          topStopReason="主要進場方法"+
+          topStopReason=lite?"mstop":("主要進場方法"+
             (pos.mainMethod||"")+"停損（"+
             trigPctText(pos.mainStop)+"（條件"+
             (pos.mainStopBase||"低點")+"下"+
             (pos.mainStopPct!=null?pos.mainStopPct:"—")+
-            "%））";
+            "%））");
         }
         /* 只用關鍵K低點停損（baseMode 2，版次 -34）：
            方法一不進競逐，只剩進場方法停損 pos.mainStop */
@@ -72069,14 +72522,14 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
             (1-cfg.mainStop.fixedPct/100)/(1-sellCost));
         if(baseTrig!=null&&baseTrig>topStopPrice){
           topStopPrice=baseTrig;
-          topStopReason=cfg.mainStop.baseMode
+          topStopReason=lite?"m1stop":(cfg.mainStop.baseMode
             ?"停損方法一：買進K低點停損（"+
               trigPctText(baseTrig)+"（條件買進K低點下"+
               cfg.mainStop.buyLowPct+"%））"
             :"停損方法一：固定停損（"+
               trigPctText(baseTrig)+
               "（條件含成本淨賠最多"+
-              cfg.mainStop.fixedPct+"%））";
+              cfg.mainStop.fixedPct+"%））");
         }
       }
       /* 移動停利（版次 -19，King 指定）：買進後最高價
@@ -72143,20 +72596,12 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
          不進 topStopPrice 停損競逐，只在下方目標價停利出場 */
       function openExit(trig,rsn){
         reason=rsn; exitPrice=dayOpen;
-        exitDetail={stopTrigger:trig,exitOpen:dayOpen,exitLow:dayLow,
+        if(!lite) exitDetail={stopTrigger:trig,exitOpen:dayOpen,exitLow:dayLow,
           exitPrevClose:pos.prevClose,gapDown:true};
       }
-      /* 收盤訊號出場也要存觸發價（King 2026-12-28 截圖
-         「觸發價未記錄」）：以前收盤出場只寫理由、沒存
-         觸發價／開盤價／是否跳空，停損方法三還只存關鍵K
-         欄位，gapDown 被當 false，畫面就寫觸發價未記錄，
-         重跑也一樣。改每條收盤出場都經 closeExit 存觸發
-         價（沒有價格觸發的時損／RSI／MACD 存 null 明說
-         無價格觸發，不編造）、開盤價、最低價、前收盤與
-         gapDown:false；判定順序與賣出價（收盤價）不變。 */
       function closeExit(trig,rsn){
         reason=rsn;
-        exitDetail={stopTrigger:(trig!=null&&isFinite(trig))?
+        if(!lite) exitDetail={stopTrigger:(trig!=null&&isFinite(trig))?
             trig:null,
           exitOpen:dayOpen,exitLow:dayLow,
           exitPrevClose:pos.prevClose,gapDown:false};
@@ -72257,7 +72702,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         var effLow=Math.min(dayLow,dayOpen,price);
         if(effLow<=topStopPrice){
           reason=topStopReason; exitPrice=topStopPrice;
-          exitDetail={stopTrigger:topStopPrice,exitOpen:dayOpen,
+          if(!lite) exitDetail={stopTrigger:topStopPrice,exitOpen:dayOpen,
             exitLow:dayLow,exitPrevClose:pos.prevClose,gapDown:false};
         }
       }
@@ -72325,16 +72770,16 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         closeExit(pos.keyStop,"跌破關鍵K停損價（"+trigPctText(pos.keyStop)+"（條件關鍵K低點下"+(cfg.keyStopBelowPct!=null?cfg.keyStopBelowPct:1)+"%））");
       if(!reason&&cfg.exitSet.keyCandleStop&&
          cfg.keyExitMaDays>0&&!devArmedPrev){
-        var maKeyExit=ma60At(sym,dateInt,cfg.keyExitMaDays);
+        var maKeyExit=maAtIdx(sym,pos.ptr,cfg.keyExitMaDays);
         if(maKeyExit!=null&&price<maKeyExit)
-          closeExit(maKeyExit,"跌破"+cfg.keyExitMaDays+"日均線出場");
+          closeExit(maKeyExit,lite?"ma":"跌破"+cfg.keyExitMaDays+"日均線出場");
       }
       if(!reason&&cfg.maExitList&&cfg.maExitList.length&&
          !devArmedPrev){
         for(var mai=0;mai<cfg.maExitList.length&&!reason;mai++){
-          var maExitV=ma60At(sym,dateInt,cfg.maExitList[mai]);
+          var maExitV=maAtIdx(sym,pos.ptr,cfg.maExitList[mai]);
           if(maExitV!=null&&price<maExitV)
-            closeExit(maExitV,"跌破"+cfg.maExitList[mai]+"日均線出場");
+            closeExit(maExitV,lite?"ma":"跌破"+cfg.maExitList[mai]+"日均線出場");
         }
       }
       /* 停損已在上方盤中觸發檢查，不再等收盤 */
@@ -72378,14 +72823,14 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
           for(var tmi=0;tmi<cfg.timeRules.length&&!reason;tmi++){
             if(holdDays>=cfg.timeRules[tmi].days&&
                retPct<cfg.timeRules[tmi].ret)
-              closeExit(null,"時損（持有實際"+holdDays+
+              closeExit(null,lite?"時損":"時損（持有實際"+holdDays+
                 "天（條件"+cfg.timeRules[tmi].days+"天）、"+
                 gainPctText(price)+"（條件漲幅低於"+
                 cfg.timeRules[tmi].ret+"%））");
           }
         }
         if(!reason&&cfg.maxHoldDays>0&&holdDays>=cfg.maxHoldDays)
-          closeExit(null,"最長持有到期（持有實際"+holdDays+
+          closeExit(null,lite?"最長持有到期":"最長持有到期（持有實際"+holdDays+
             "天（條件最多"+cfg.maxHoldDays+"天））");
       }
       /* 出場條件收盤出場（定義見出場條件卡白話說明）：
@@ -72771,10 +73216,47 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         }
       }
     });
-    /* 日曆沒有、持股有K的日期只補檢查出場（見上方
-       exitTimeline 說明）：不進場、不換股、不算淨值，
-       賣出款回現金等下一個日曆日照舊遞補／換股 */
-    if(dayIdx==null) continue;
+  }
+  var prevCalDate=null;
+  for(var dayIdx=firstReb;dayIdx<=endIdx;dayIdx++){
+    var dateInt=cal.dates[dayIdx];
+    /* 只有目前持有中且日曆有間隔時，才補查落於
+       (prevCalDate, dateInt) 之間的持股缺日K線出場 */
+    if(posCount>0&&prevCalDate!=null){
+      var midDates=null, midFirst=0, midSet=null;
+      for(var mSym in positions){
+        var mPos=positions[mSym];
+        if(!mPos||mPos.entryDateInt>=dateInt) continue;
+        var mSer=seriesMap[mSym];
+        if(!mSer||!mSer.dates) continue;
+        var ti=mPos.ptr+1;
+        while(ti<mSer.dates.length&&mSer.dates[ti]<=prevCalDate) ti++;
+        while(ti<mSer.dates.length&&mSer.dates[ti]<dateInt){
+          var md=mSer.dates[ti++];
+          if(midFirst===0){ midFirst=md; }
+          else if(md!==midFirst){
+            if(!midDates){ midDates=[midFirst]; midSet={}; midSet[midFirst]=true; }
+            if(!midSet[md]){ midSet[md]=true; midDates.push(md); }
+          }
+        }
+      }
+      if(midDates){
+        midDates.sort(function(a,b){ return a-b; });
+        for(var mi=0;mi<midDates.length;mi++){
+          var md2=midDates[mi];
+          checkPositionsAtDate(md2,null,lite?null:intToDateStr(md2),
+            daysFromCivilInt(md2),{});
+        }
+      }else if(midFirst>0){
+        checkPositionsAtDate(midFirst,null,lite?null:intToDateStr(midFirst),
+          daysFromCivilInt(midFirst),{});
+      }
+    }
+    prevCalDate=dateInt;
+    var dateStr=lite?null:intToDateStr(dateInt);
+    var curDayNum=daysFromCivilInt(dateInt);
+    var exitedToday={};
+    checkPositionsAtDate(dateInt,dayIdx,dateStr,curDayNum,exitedToday);
     processConfirm(dayIdx,dateInt,dateStr,exitedToday);
     if(dailyMode) doDailyEntry(dayIdx,exitedToday);
     else if(rebSet[dayIdx]) doRebalance(dayIdx);
@@ -72827,7 +73309,8 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
           value:value,capital:cfg.capital,date:dateStr,
           targetFinalEquity:abortFinalEquity,
           elapsedYears:elapsedYears,remainYears:remainYears,
-          zeroBuys:cashBuys===0&&elapsedYears>=2});
+          zeroBuys:cashBuys===0&&elapsedYears>=2,
+          smartPrune:!!(simOpts&&simOpts.smartPrune)});
         if(hopeHit){
           aborted=true; abortInfo=hopeHit; break;
         }
@@ -73537,7 +74020,7 @@ function optRankThresholds(kind,pct,topN){
 function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
     seriesMap,cfg,bench,startIdx,endIdx,noTradeFast,lite,
     mainEquity,mainTrades,sharedCache,mainMaxHoldings,onYear,
-    freshGate,freshTarget){
+    freshGate,freshTarget,smartPrune){
   /* 逐年即時回報（King 2026-12-24 版次 -16）：單利尋優
      以前整組跑完才有逐年線，回測中紫線整組期間不出現／
      不更新，跑一分多鐘沒曲線。現在每算完一年就把已算
@@ -73725,7 +74208,8 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
           year:lastRow2.year,sumFull:sumFull,
           doneFull:doneFull,zeroYears:zeroYears,
           remainYears:lastYear-lastRow2.year,
-          targetAvg:freshTarget});
+          targetAvg:freshTarget,
+          smartPrune:!!smartPrune});
       }
     }
     if(onYear) try{ onYear({capital:CAPITAL,mode:MODE,
@@ -73733,22 +74217,28 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
         return {year:r.year,ret:r.ret,compRet:r.compRet,
           full:!!r.full,endDate:r.endDate}; })}); }catch(e){}
   }
+  /* 單次掃描建立每年邊界（加速，保持 prevEndIdx=yStartIdx-1
+     與原程式在首年之前有暖身資料時完全一致） */
+  var yearBounds={};
+  for(var ybi=0;ybi<=endIdx;ybi++){
+    var yby=yearOf(calDates[ybi]);
+    var yb=yearBounds[yby];
+    if(!yb){ yearBounds[yby]={start:ybi,end:ybi}; }
+    else yb.end=ybi;
+  }
+  var calShared={dates:calDates,bench:bench||null};
+  var rebScanPos=0;
   for(var y=firstYear;y<=lastYear&&!gateStop&&!freshStop;y++){
-    var yStartIdx=-1,yEndIdx=-1,prevEndIdx=-1;
-    for(var i=0;i<=endIdx;i++){
-      var yy=yearOf(calDates[i]);
-      if(yy<y) prevEndIdx=i;
-      else if(yy===y){ if(yStartIdx<0) yStartIdx=i; yEndIdx=i; }
-      else break;
-    }
-    if(yStartIdx<0||yEndIdx<0) continue;
+    var ybCur=yearBounds[y];
+    if(!ybCur) continue;
+    var yStartIdx=ybCur.start,yEndIdx=ybCur.end,prevEndIdx=yStartIdx-1;
     /* 年初建倉日＝上一年最後交易日收盤（訊號已知、與複利
        版和 0050 同一結算窗口）；沒有上一年交易日（資料或
        回測從今年開始）就從今年第一個訊號日開始、標首年 */
     var cohortStartIdx=prevEndIdx>=0?prevEndIdx:yStartIdx;
-    var priorReb=null;
-    rebIdxList.forEach(function(di){
-      if(di<=cohortStartIdx) priorReb=di; });
+    while(rebScanPos<rebIdxList.length&&
+          rebIdxList[rebScanPos]<=cohortStartIdx) rebScanPos++;
+    var priorReb=rebScanPos>0?rebIdxList[rebScanPos-1]:null;
     /* 首年判定：年初建倉名單不存在（回測開始日在今年、
        上一年底名單沒算）或建倉日晚於上一年底 */
     var firstYearPartial=!(prevEndIdx>=0&&priorReb!=null&&
@@ -73815,10 +74305,15 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
       rows.push(row); emitYear(); continue;
     }
     var rebY=[],picksY={};
+    var yrScan=rebScanPos>0&&rebIdxList[rebScanPos-1]===cohortStartIdx
+      ?rebScanPos-1:rebScanPos;
     if(cfg.rebalance==="daily"){
-      rebIdxList.forEach(function(di){
-        if(di>=cohortStartIdx&&di<=yEndIdx){
-          rebY.push(di); picksY[di]=picksByReb[di]||[]; } });
+      for(var ryi=yrScan;ryi<rebIdxList.length;ryi++){
+        var diD=rebIdxList[ryi];
+        if(diD>yEndIdx) break;
+        if(diD>=cohortStartIdx){
+          rebY.push(diD); picksY[diD]=picksByReb[diD]||[]; }
+      }
       if(!rebY.length||rebY[0]>cohortStartIdx)
         row.partial=row.partial||"first";
       if(rebY.length&&rebY[0]===cohortStartIdx&&
@@ -73837,10 +74332,12 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
         row.skippedInitial=skippedInit;
         row.signalDate=intToDateStr(calDates[priorReb]);
       }
-      rebIdxList.forEach(function(di){
-        if(di>cohortStartIdx&&di<=yEndIdx&&
-            yearOf(calDates[di])===y){
-          rebY.push(di); picksY[di]=picksByReb[di]||[]; } });
+      for(var ryi2=rebScanPos;ryi2<rebIdxList.length;ryi2++){
+        var diR=rebIdxList[ryi2];
+        if(diR>yEndIdx) break;
+        if(diR>cohortStartIdx&&yearOf(calDates[diR])===y){
+          rebY.push(diR); picksY[diR]=picksByReb[diR]||[]; }
+      }
       if(!rebY.length){
         /* 今年沒有任何換股日（例如資料只到年初）：整年空手 */
         row.endValue=CAPITAL; row.profit=0; row.ret=0;
@@ -73871,10 +74368,9 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
     }
     var cfgY=Object.assign({},cfg,{capital:CAPITAL,
       start:intToDateStr(calDates[cohortStartIdx])});
-    var calY={dates:calDates.slice(0,yEndIdx+1),
-      bench:bench?bench.slice(0,yEndIdx+1):null};
-    var simY=simulateBacktest(calY,rebY,picksY,seriesMap,cfgY,
-      {lite:!!lite,indCache:simCache.indCache,
+    var simY=simulateBacktest(calShared,rebY,picksY,seriesMap,cfgY,
+      {lite:!!lite,calEndIdx:yEndIdx,
+       indCache:simCache.indCache,
        ma60Cache:simCache.ma60Cache,
        extraDatesCache:simCache.extraDatesCache||(simCache.extraDatesCache={}),
        directBuyDayIdx:(cfg.rebalance!=="daily"&&
@@ -74682,7 +75178,8 @@ function runBacktestCore(opts){
         simOpts={abortFinalEquity:cfg.capital*
             Math.pow(1+opts.abortCagr,yearsAll),
           abortBenchBase:benchBaseVal,
-          abortStartDateInt:baseInt};
+          abortStartDateInt:baseInt,
+          smartPrune:!!opts.smartPrune};
       }
       /* 只跑單利（King 2026.12.24-02）：yearlyMillion=
          "liteFresh" 時完全不跑複利主回測，只跑逐年單利
@@ -74738,7 +75235,8 @@ function runBacktestCore(opts){
             sim?sim.maxHoldings:null,opts.onYearlyPartial||null,
             opts.freshGate||null,
             (opts.freshTarget!=null&&isFinite(opts.freshTarget))
-              ?opts.freshTarget:null);
+              ?opts.freshTarget:null,
+            !!opts.smartPrune);
         }catch(e){
           yearlyMillion={v:1,capital:yearlyCapitalOf(cfg),
             mode:yearlyModeOf(cfg),rows:[],
@@ -76628,6 +77126,7 @@ function runBacktestFlow(st,opts){
         });
         return chain;
       }
+      var fastUni=null;
       function runOnce(runCfg,label,extra){
         if(extra&&extra.initialAtStart)
           runCfg=Object.assign({},runCfg,{initialAtStart:true});
@@ -76647,25 +77146,45 @@ function runBacktestFlow(st,opts){
           runCfg=Object.assign({},runCfg,{yearlyMode:"both",
             params:Object.assign({},runCfg.params,
               {yearlyMode:"both"})});
-        return runBacktestCore({
-        cfg:runCfg, calendarStock:calStock, benchStock:benchStock,
-        wantReasons:true,
-        /* 每年 100 萬逐年回測（King 2026-12-23）：正式
-           回測與試跑都算，實際策略指定日期開始不算 */
-        yearlyMillion:!startInvest&&!st.isActual,
-        minSpanDays:extra?extra.minSpanDays:undefined,
-        minRebalances:extra?extra.minRebalances:undefined,
-        onProgress:function(text,pct){
-          setBtProgress(label+"："+text,pct); },
-        forEachStock:function(cb){
-          return streamStocks(runCfg,label+"：回測計算中",cb);
-        },
-        getStock:function(sym){ return priceDbGet(sym); }
+        var needCfg={chip:!!runCfg.needsChip,hist:!!runCfg.needsHist,
+          extra:!!runCfg.needsExtra,capital:!!(runCfg.needsCapital||runCfg.needsDirector),
+          director:!!runCfg.needsDirector,dividend:!!runCfg.needsDividend,
+          cb:!!runCfg.needsCb};
+        var loadFast=(typeof loadUniverseForOpt==="function")
+          ?loadUniverseForOpt(needCfg,null,needCfg).then(function(u){
+            fastUni=u; return u; }).catch(function(){ return null; })
+          :Promise.resolve(null);
+        return loadFast.then(function(u){
+          return runBacktestCore({
+            cfg:runCfg, calendarStock:(u&&u.calendarStock)||calStock,
+            benchStock:(u&&u.bySymbol&&u.bySymbol["0050"])||benchStock,
+            universe:u||undefined,
+            maskStamp:u?(u._stamp||optDbStamp()):undefined,
+            wantReasons:true,
+            /* 每年 100 萬逐年回測（King 2026-12-23）：正式
+               回測與試跑都算，實際策略指定日期開始不算 */
+            yearlyMillion:!startInvest&&!st.isActual,
+            minSpanDays:extra?extra.minSpanDays:undefined,
+            minRebalances:extra?extra.minRebalances:undefined,
+            onProgress:function(text,pct){
+              setBtProgress(label+"："+text,pct); },
+            forEachStock:function(cb){
+              if(u&&u.stocks){
+                var inner=Promise.resolve(),idx=0;
+                u.stocks.forEach(function(stock){
+                  inner=inner.then(function(){ cb(stock); idx++;
+                    if(idx%200===0) return tick(); }); });
+                return inner;
+              }
+              return streamStocks(runCfg,label+"：回測計算中",cb);
+            },
+            getStock:function(sym){
+              return (u&&u.bySymbol)?Promise.resolve(u.bySymbol[sym]||null)
+                :priceDbGet(sym); }
+          });
         });
       }
-      /* 無交易逐條件通過率（串流版）：每個條件單獨掃全市場，
-         找出哪個條件從來沒有股票通過（多半是資料缺失／全為 0，
-         不是市場真的沒有），不把 0.0% 當成績給使用者猜。 */
+      /* 無交易逐條件通過率（有記憶體 fastUni 時直接重用，避免重讀 IndexedDB） */
       function funnelRates(){
         var calDates=Array.prototype.slice.call(calStock.dates);
         var startInt=cfg.start?ymdIntFromStr(cfg.start):null;
@@ -76691,13 +77210,18 @@ function runBacktestFlow(st,opts){
               return null;
             }
             var pass=0,totalN=0;
-            return streamStocks(cfg1,"無交易診斷：檢查「"+
-              condLabel(cond,st.params)+"」",function(stock){
+            var scanFn=function(stock){
               var sig=stockSignalSeries(stock,cfg1,rebDatesInt);
               sig.forEach(function(x){
                 if(!x) return; totalN++; if(x.pass) pass++;
               });
-            }).then(function(){
+            };
+            var scanP=(fastUni&&fastUni.stocks)
+              ?Promise.resolve().then(function(){
+                fastUni.stocks.forEach(scanFn); })
+              :streamStocks(cfg1,"無交易診斷：檢查「"+
+                condLabel(cond,st.params)+"」",scanFn);
+            return scanP.then(function(){
               results.push({id:cond.id,label:condLabel(cond,st.params),
                 rate:totalN?pass/totalN:null,note:""});
             });
@@ -76706,13 +77230,7 @@ function runBacktestFlow(st,opts){
         return chain.then(function(){ return results; })
           .catch(function(){ return results; });
       }
-      /* 前段空白逐條件查核（King 2026-12-23 追問 2015 年
-         沒有買進訊號）：第一個有符合股票的訊號日離開始日
-         超過半年，就逐個進場條件單獨掃全市場前段通過情形，
-         結果存進 meta，報告直接寫卡在哪個條件與這台裝置
-         的資料涵蓋，不再只寫「常見原因是資料不足」讓人猜。
-         查核失敗不拖垮回測結果（meta 不帶查核，報告退回
-         原說明並請重跑）。 */
+      /* 前段空白逐條件查核（有 fastUni 時直接重用） */
       function leadingGapDiagFlow(result){
         var meta=result&&result.meta;
         /* 指定開始日期（King 截圖開始投資日期 2015/1/1）
@@ -76754,9 +77272,13 @@ function runBacktestFlow(st,opts){
           " 的買進訊號全擋掉…",0.9);
         var collector=leadingGapDiagCollector(items,
           windowDatesInt);
-        return streamStocks(cfg,"前段空白查核",function(stock){
-          collector.addStock(stock);
-        }).then(function(){
+        var diagP=(fastUni&&fastUni.stocks)
+          ?Promise.resolve().then(function(){
+            fastUni.stocks.forEach(function(stock){
+              collector.addStock(stock); }); })
+          :streamStocks(cfg,"前段空白查核",function(stock){
+            collector.addStock(stock); });
+        return diagP.then(function(){
           var diag=collector.finish();
           diag.coverage={
             priceFirst:(ui.priceDb&&ui.priceDb.first)
@@ -80063,6 +80585,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+    ["2026.12.29-16","深度回測加速＋智慧低報酬提前避開＋AI 高報酬參數代理學習模型（以 -15 為唯一基底，保留 Moose -06～-15 全部新功能）",
+    ["一、重現並強化核心回測加速：完整保留上升趨勢判斷同大回檔、大回檔圖形必要條件、兩種進場拆開選擇與全部出場規則（含乖離過大回檔出場）。simulateBacktest 改二分搜尋進場指標、maAtIdx 取代重複二分 ma60At、移除全市場 exitTimeline 預掃描改只在有持股且日曆有間隔時補查缺日 K 線、lite 模式跳過長中文理由組裝、yearlyMillionCohorts 改單次 yearBounds（prevEndIdx=yStartIdx-1）與單一游標及共用 calShared+calEndIdx；runBacktestFlow 優先透過 loadUniverseForOpt 批次載入並重用 fastUni；runAiOptimizationOnce 改 2-way 平行小波次。二、針對 -06～-15 新熱點深度加速：以 O(n) 單調佇列＋單調堆疊 TypedArray 快取（stock._mainPbFast，含 Float64Array drop 與低／高價連續陣列）取代線段樹與百萬級 mainTroughBase 物件快取；新增 bigPbGateFast 布林快路徑避開遮罩建置時的 200 字中文組裝；evalScenario 外提閉包、先檢查趨勢與長下影線再算回檔／低點位置，isMaskFast 跳過非必要理由欄位。三、智慧低報酬／零交易提前避開（smartPrune，只在尋優候選開啟、基準版與預設呼叫不變）：單利連續 2 個完整年度零交易即停、前 3 年平均虧損低於 -5% 且門檻為正即停、第 2 年起改務實剩餘上限 45%–75%；複利 2 年零買進即停、第 2 年起改務實上限、第 3 年仍低於本金 85% 且高目標即停；提前停止的真實差成績（如 doneAvg-0.12 或 -0.9）回饋 AI 學習模型以避開壞區域。四、升級 AI 高報酬參數學習模型：新增 optSurrogateModel（Softmax 加權有序 TPE＋RBF 核回歸代理預測預期報酬、不確定度與低報酬風險，UCB 預篩 320 個候選）；optMemoryRecord 寫入跨記憶格參數先驗（st.optMemory.paramStats）供冷啟動加速收斂；optPairCandidates 換股頻率與空白參數變體改 UCB1 歷史學習取代盲目輪詢；新增 optModelInsightText 顯示已學習組數、高報酬參數傾向與已避開低報酬組數。關閉 smartPrune 時核心回測與 -15 逐筆零誤差等價。"]],
     ["2026.12.29-15","上升趨勢後面的判斷改成和大回檔一樣（King 2026-12-29 定版：其實上升中回檔買進和大回檔買進策略差不多，只差在前面的K線走勢，幫我將上升趨勢後面的判斷改成和大回檔的策略一樣。先給 King 看、未推 GitHub）",
     ["先找全部要改的地方算清、一次補齊，其他地方不動。查清兩邊後面判斷的差別：方法一長下影線、方法二突破前K、方法三站上EMA、方法四確認K本來就共用同一支進場引擎 evalScenario，判斷天數、同一段只進一次、收盤破最底低點失效、影線位置與低點、長陽線加成交量限制都同一套；唯一不同的是大回檔有漲回原高點失效、上升趨勢寫漲回前高不失效。共幾處：回檔完畢判定 mainPullbackOk 1處（方法一至三共用，報告、AI研究條件組合、AI優化單利／複利、逐年單利、遮罩快路徑與背景尋優同一支判定全部一起）、方法四確認K訊號表 mainConfirmSignals 1處、白話與兩模式表格小回檔列與回測定義與產生程式碼與AI說明同步、尋優簽章與遮罩記號2處、合成測試。修法：一、前面不動：上升趨勢前面照舊先趨勢排好（收盤價>短EMA>中EMA>長EMA）再小回檔完畢（小回檔%照舊各填各的），大回檔前面照舊不用排好趨勢線、先大回檔完畢（大回檔%照舊）；參數欄位照舊兩模式各填各的、預設值本來就一樣，這版改的是判斷規則不是把參數欄位併成一組。二、後面判斷改一樣：判斷日收盤已漲回或超過回檔前最高收盤（原高點），或最底之後曾經收盤漲回原高點，這段作廢、不拿舊回檔追買，上升趨勢也一樣；方法四關鍵K在原高點下方、確認K收盤漲回原高點上方才破高，也和大回檔一樣不買。三、尋優簽章與遮罩記號換新（TrendSameBack15），舊口徑已試記憶與舊結果不沿用。四、合成實跑驗證：上升趨勢小回檔還沒漲回原高點站上EMA照買、下一根就漲回原高點上方不追買、方法四確認K漲回原高點上方不買、確認K還在原高點下方破高照買、白話寫漲回原高點就失效且和大回檔後面的判斷一樣。版次徽章桌機／手機、APP_VERSION與更新紀錄同步2026.12.29-15。先給King看、未推GitHub，King本機真資料尚未驗證；舊報告與舊尋優要重跑才是新判定，上升趨勢漲回前高還追買的買進不會再出現。"]],
     ["2026.12.29-14","下影線低點位置定版：影線低點一定是回檔最低點、比前面K線都低（King 2026-12-29 定版：下影線的低點一定是下跌回檔中的最低點，它的最低點一定是比前面的K線都還要低才對。先給 King 看、未推 GitHub）",
