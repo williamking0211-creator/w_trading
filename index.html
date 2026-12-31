@@ -3114,7 +3114,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.31-01（賺賠拆解診斷報告＋0050 大盤多空濾網＋不偷看答案 AI Purged Walk-Forward 滾動訓練與樣本外驗證）" aria-label="版次 2026.12.31-01">2026.12.31-01</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.31-01（新增技術面字卡「0050在20EMA之上才買進、跌破賣出」加在技術面最後一張：0050收盤在EMA之上才買進、跌破EMA全部賣出，硬性大盤濾網不計分；沒勾舊報告不用重跑，勾了舊報告舊尋優要重跑）" aria-label="版次 2026.12.31-01">2026.12.31-01</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3148,7 +3148,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.31-01（賺賠拆解診斷報告＋0050 大盤多空濾網＋不偷看答案 AI Purged Walk-Forward 滾動訓練與樣本外驗證）" aria-label="版次 2026.12.31-01">2026.12.31-01</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2026.12.31-01（新增技術面字卡「0050在20EMA之上才買進、跌破賣出」加在技術面最後一張：0050收盤在EMA之上才買進、跌破EMA全部賣出，硬性大盤濾網不計分；沒勾舊報告不用重跑，勾了舊報告舊尋優要重跑）" aria-label="版次 2026.12.31-01">2026.12.31-01</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -4682,7 +4682,10 @@ function defaultParams(){
        填數字固定。 */
     bigPbDropPct:10, bigPbJudgeDays:5, bigPbEmaDays:20,
     bigPbBuyMode:0, bigPbShadowMult:2,
-    marketEmaDays:60,
+    /* 0050大盤濾網（King 2026-12-31）：0050收盤在
+       幾日EMA之上才買進、跌破全部賣出，預設20日，
+       填數字固定、空白交AI尋優挑天數 */
+    market0050EmaDays:20,
     lowVolDays:60, lowVolMaxPct:35,
     liquidityDays:60, exitMaDays:60, rankDays:126,
     /* 排序只留排序列（King 2026-12-26 整理）：sortMode
@@ -12009,7 +12012,7 @@ function rulesBarHTML(st){
       (mainSelCount(p)===2
         ?"大回檔進場與上升趨勢進場兩個都選、各自獨立、條件互不干擾"
         :"只選"+mainSelNames(p)+"、沒選的另一種不進場")+
-      "）＋加分條件（股價限制例外是硬限制、範圍外不買；大回檔圖形必要條件買進前先看圖形、沒符合不買）。"+
+      "）＋加分條件（股價限制例外是硬限制、範圍外不買；大回檔圖形必要條件買進前先看圖形、沒符合不買；0050在20EMA之上才買進、跌破賣出例外是硬性大盤濾網、0050收盤在EMA之上才買、跌破全部賣出）。"+
       (p.rebalance==="daily"
         ?"不定期（逐日訊號）：每個交易日收盤檢查，"
         :freqLabel(p.rebalance)+"選股：")+
@@ -12023,7 +12026,7 @@ function rulesBarHTML(st){
       (entryCondsOf(r.conditions).filter(function(c){
         return c.id!=="priceRange"&&
           c.id!=="bigPullbackShape"&&
-          c.id!=="marketTrend0050"&&
+          c.id!=="market0050Ema"&&
           !isSnapshotCondId(c.id); }).map(function(c){
         return condLabel(c,p); }).join("、")||"還沒掛加分項")+
       "），符合一張加 1 分、分數高排序在前先買，"+
@@ -12050,8 +12053,8 @@ function rulesBarHTML(st){
         ?"大回檔圖形必要條件：買進前先看有沒有符合大回檔圖形，有符合再做買進判斷，沒符合不買、不進候選、不佔持股名額、不計加分（判斷從大回檔最後一根開始、最後一根高點H低點L先定，圖形①收盤突破H、圖形②只有下影線、非綠K的長下影線（只認最後一根當天或緊接下一根、且緊接下一根收盤不超過最後一根高點H，收盤站上H價格已跑掉不算圖形②、下影線低點必須比回檔前面全部K線低點都低（是回檔最低點））、圖形③站上"+(p.bigPbEmaDays||20)+"日EMA的Buy1或確認K在關鍵K後判斷天數內突破關鍵K高點H的Buy2（過了關鍵K作廢不追），Buy1／Buy2設定二選一或空白交AI調整；大回檔至少"+(p.bigPbDropPct||10)+"%、最後一根後"+(p.bigPbJudgeDays||5)+"天內判斷，參數空白交AI、填數字固定）。"
         :"")+
       (entryCondsOf(r.conditions).some(function(c){
-        return c.id==="marketTrend0050"; })
-        ?"大盤多空濾網：訊號日 0050 基準收盤必須大於 0050 的 "+(p.marketEmaDays||60)+" 日 EMA 才允許開新倉，大盤在均線下方（空頭）時停止買進新股、不計加分；既有持股照原本停損停利續抱出場。"
+        return c.id==="market0050Ema"; })
+        ?"0050大盤濾網是硬性濾網、不計加分：訊號日0050收盤價大於0050的"+(p.market0050EmaDays||20)+"日EMA才買進，收盤小於或等於EMA不買、不進候選、不佔持股名額；持有中0050收盤跌到EMA之下全部持股同日收盤賣出（EMA天數填數字固定、空白交AI尋優；缺0050資料或EMA算不出來擋下明說、不默默放行）。"
         :"")+
       "照這個排序"+
       "取前 "+p.holdingsCount+" 檔買，持股已滿 "+
@@ -12086,6 +12089,10 @@ function rulesBarHTML(st){
         (p.trailingArm?"（漲到 +"+p.trailingArm+"% 後啟動）":""):"")+
       (timeStopText(p)?"；"+timeStopText(p):"")+
       (hasExitCond?"；出場照上面出場條件逐日檢查，任一觸發就賣、不等換股日，賣出後空位才遞補新訊號":"")+
+      (r.conditions.some(function(c){
+        return c.id==="market0050Ema"; })
+        ?"；0050大盤濾網：0050收盤大於"+(p.market0050EmaDays||20)+"日EMA才買進、小於或等於不買，持有中0050收盤跌到EMA之下全部同日收盤賣出（缺0050擋下明說）"
+        :"")+
       (!hasKey&&!hasExitCond&&!p.stopLoss&&!p.trailingStop&&!p.exitBelowQuarter&&!timeStopText(p)?(p.rebalance==="daily"?"；沒有固定出場，進場後持有到期末、空位才遞補新訊號":"；沒有固定停損，靠換股淘汰"):"")+"。"+
       (isOldSizingMeta(meta)?"（舊紀錄已依每筆 1,000 股顯示，淨值曲線重跑回測後更新。）":"");
   }else if(st.oos){
@@ -14104,683 +14111,6 @@ document.addEventListener("click",function(e){
   }
 });
 
-/* ---------- 賺賠拆解診斷報告（2026.12.31-01） ----------
-   直接從已完成回測的 st.trades 與 st.equity 拆解賺賠來源
-   （零額外回測開銷），含大盤多頭/空頭（純因果 0050 60EMA）、
-   進場模式與方法、出場原因、持有天數、買進股價區間五個維度，
-   並產生白話對症建議與「一鍵加入 0050 濾網試跑」按鈕。 */
-function buildBenchEmaLookup(equity,emaDays){
-  emaDays=emaDays||60;
-  var map={};
-  if(!Array.isArray(equity)||!equity.length) return map;
-  var rows=equity.filter(function(r){
-    return r&&r.date&&r.bench!=null&&isFinite(+r.bench)&&+r.bench>0;
-  }).slice().sort(function(a,b){
-    return a.date<b.date?-1:(a.date>b.date?1:0);
-  });
-  if(!rows.length) return map;
-  var arr=new Float64Array(rows.length);
-  for(var i=0;i<rows.length;i++) arr[i]=+rows[i].bench;
-  var ema=emaBullSeries(arr,emaDays);
-  for(var j=0;j<rows.length;j++){
-    var ret20=(j>=20&&arr[j-20]>0)?(arr[j]/arr[j-20]-1):null;
-    var e=ema[j];
-    map[rows[j].date]={
-      close:arr[j],
-      ema:(e!=null&&isFinite(e))?e:null,
-      bias:(e!=null&&isFinite(e)&&e>0)?(arr[j]/e-1):null,
-      bull:(e!=null&&isFinite(e))?(arr[j]>e):null,
-      ret20:ret20
-    };
-  }
-  return map;
-}
-function summarizeAttrBucket(list){
-  var n=list.length, wins=0, losses=0, winSum=0, lossSum=0, pnlSum=0, retSum=0;
-  for(var i=0;i<n;i++){
-    var t=list[i];
-    pnlSum+=t.pnl; retSum+=t.ret;
-    if(t.pnl>0){ wins++; winSum+=t.ret; }
-    else if(t.pnl<0){ losses++; lossSum+=t.ret; }
-  }
-  var avgWin=wins?winSum/wins:null;
-  var avgLoss=losses?lossSum/losses:null;
-  var payoff=(wins&&losses&&lossSum<0)?(winSum/wins)/Math.abs(lossSum/losses):null;
-  return {
-    n:n, wins:wins, losses:losses,
-    winRate:n?wins/n:null,
-    avgWin:avgWin, avgLoss:avgLoss,
-    payoff:payoff,
-    expectancy:n?retSum/n:null,
-    pnl:Math.round(pnlSum)
-  };
-}
-function exitReasonGroupOf(tr){
-  var r=String(tr.reason||"");
-  if(tr.gapDown===true||r.indexOf("跳空")>=0) return "跳空停損出場";
-  if(r.indexOf("乖離過大")>=0) return "乖離過大回檔停利";
-  if(r.indexOf("移動停利")>=0||r.indexOf("吊燈")>=0||r.indexOf("分批停利")>=0||
-     r.indexOf("翻亞當")>=0||r.indexOf("到壓力停利")>=0||r.indexOf("停利出場")>=0)
-    return "停利／移動停利";
-  if(r.indexOf("保本停損")>=0) return "保本停損";
-  if(r.indexOf("單筆最多賠")>=0||r.indexOf("固定停損")>=0||r.indexOf("停損方法一")>=0)
-    return "固定／單筆上限停損";
-  if(r.indexOf("主要進場方法")>=0||r.indexOf("關鍵K停損")>=0||r.indexOf("訊號K停損")>=0)
-    return "進場低點停損";
-  if(r.indexOf("EMA")>=0||r.indexOf("均線")>=0||r.indexOf("停損方法二")>=0||
-     r.indexOf("停損方法三")>=0||r.indexOf("破關鍵K低點")>=0)
-    return "均線／EMA 轉弱出場";
-  if(r.indexOf("時損")>=0||r.indexOf("最長持有")>=0) return "時間停損／到期";
-  if(r.indexOf("換股未入選")>=0||r.indexOf("等權重減碼")>=0) return "換股／再平衡";
-  return "其他出場";
-}
-function entryMethodGroupOf(tr){
-  var sc=tr.mainScenario||0, md=tr.mainMethod||0;
-  if(!sc&&!md) return "一般進場條件";
-  var scTxt=sc===3?"雙模式同時符合":(sc===2?"上升趨勢(模式二)":(sc===1?"大回檔(模式一)":"主要進場"));
-  var mdMap={1:"方法一・長下影線",2:"方法二・突破前K",3:"方法三・站上EMA",4:"方法四・確認K"};
-  return scTxt+(mdMap[md]?(" / "+mdMap[md]):"");
-}
-function analyzeTradeAttribution(st){
-  if(!st||!Array.isArray(st.trades)||!st.trades.length) return null;
-  var benchMap=buildBenchEmaLookup(st.equity||[],60);
-  var closed=[];
-  var cfgBuy=(st.backtestMeta&&st.backtestMeta.buyCostPct!=null)
-    ?(+st.backtestMeta.buyCostPct/100):0.001355;
-  st.trades.forEach(function(tr){
-    if(!tr||tr.side!=="sell"||tr.pnl==null||!isFinite(+tr.pnl)) return;
-    if(!(tr.buyPrice>0)||!(tr.qty>0)) return;
-    var basis=tr.buyPrice*tr.qty*(1+cfgBuy);
-    if(!(basis>0)) return;
-    var ret=+tr.pnl/basis;
-    var hd=null;
-    if(tr.buyDate&&tr.date){
-      var bD=parseDate(tr.buyDate), sD=parseDate(tr.date);
-      if(bD&&sD) hd=Math.max(1,Math.round((sD-bD)/86400000)+1);
-    }
-    var bm=tr.buyDate?benchMap[tr.buyDate]:null;
-    closed.push({
-      tr:tr, pnl:+tr.pnl, ret:ret, holdDays:hd,
-      buyDate:tr.buyDate||"", exitDate:tr.date||"",
-      buyPrice:+tr.buyPrice,
-      regime:(bm&&bm.bull===true)?"大盤多頭（0050 > 60EMA）"
-        :((bm&&bm.bull===false)?"大盤空頭（0050 ≤ 60EMA）":"大盤資訊缺"),
-      regimeBull:bm?bm.bull:null,
-      entryGrp:entryMethodGroupOf(tr),
-      exitGrp:exitReasonGroupOf(tr),
-      holdGrp:hd==null?"未知天數"
-        :(hd<=5?"1–5 天（極短單）"
-        :(hd<=10?"6–10 天（短單）"
-        :(hd<=30?"11–30 天"
-        :(hd<=60?"31–60 天":"61 天以上（抱波段）")))),
-      priceGrp:(tr.buyPrice<30?"30 元以下"
-        :(tr.buyPrice<100?"30–100 元"
-        :(tr.buyPrice<300?"100–300 元":"300 元以上")))
-    });
-  });
-  if(closed.length<3) return null;
-  function groupBy(field,order){
-    var map={};
-    closed.forEach(function(x){
-      var k=x[field];
-      if(!map[k]) map[k]=[];
-      map[k].push(x);
-    });
-    var keys=Object.keys(map);
-    if(order){
-      keys.sort(function(a,b){
-        var ia=order.indexOf(a), ib=order.indexOf(b);
-        if(ia<0&&ib<0) return a<b?-1:1;
-        if(ia<0) return 1; if(ib<0) return -1;
-        return ia-ib;
-      });
-    }else{
-      keys.sort(function(a,b){
-        return summarizeAttrBucket(map[b]).pnl-summarizeAttrBucket(map[a]).pnl;
-      });
-    }
-    return keys.map(function(k){
-      return Object.assign({label:k},summarizeAttrBucket(map[k]));
-    });
-  }
-  var total=summarizeAttrBucket(closed);
-  var byRegime=groupBy("regime",["大盤多頭（0050 > 60EMA）","大盤空頭（0050 ≤ 60EMA）","大盤資訊缺"]);
-  var byEntry=groupBy("entryGrp");
-  var byExit=groupBy("exitGrp");
-  var byHold=groupBy("holdGrp",["1–5 天（極短單）","6–10 天（短單）","11–30 天","31–60 天","61 天以上（抱波段）","未知天數"]);
-  var byPrice=groupBy("priceGrp",["30 元以下","30–100 元","100–300 元","300 元以上"]);
-
-  /* 自動白話診斷建議 */
-  var advices=[];
-  var bullRow=byRegime.filter(function(r){ return r.label.indexOf("大盤多頭")===0; })[0];
-  var bearRow=byRegime.filter(function(r){ return r.label.indexOf("大盤空頭")===0; })[0];
-  var recommendMarketFilter=false;
-  if(bearRow&&bearRow.n>=3&&(bearRow.pnl<0||(bullRow&&bullRow.winRate!=null&&
-      bearRow.winRate!=null&&bullRow.winRate-bearRow.winRate>=0.08))){
-    recommendMarketFilter=true;
-    advices.push("空頭環境開倉（0050 ≤ 60EMA）共 "+bearRow.n+" 筆，勝率 "+
-      (bearRow.winRate!=null?(bearRow.winRate*100).toFixed(1)+"%":"—")+
-      "、總損益 "+fmtNum(bearRow.pnl)+" 元。建議開啟「0050 大盤多空濾網」，空頭期停止買進新股。");
-  }
-  var shortLossPnl=closed.filter(function(x){
-    return x.holdDays!=null&&x.holdDays<=10&&x.pnl<0;
-  }).reduce(function(a,x){ return a+x.pnl; },0);
-  var allLossPnl=closed.filter(function(x){ return x.pnl<0; })
-    .reduce(function(a,x){ return a+x.pnl; },0);
-  if(allLossPnl<0&&shortLossPnl/allLossPnl>=0.35){
-    advices.push("10 天內短單虧損佔全部總虧損 "+
-      Math.round(shortLossPnl/allLossPnl*100)+"%（"+fmtNum(Math.round(shortLossPnl))+
-      " 元）。多半是多重緊停損疊加或剛起漲就被震出，建議保留波動自適應／8% 底線，不要同時疊 1% 低點停損與 5 日線出場。");
-  }
-  var sc1Row=byEntry.filter(function(r){ return r.label.indexOf("大回檔(模式一)")===0; });
-  var sc1Pnl=sc1Row.reduce(function(a,r){ return a+r.pnl; },0);
-  var sc1N=sc1Row.reduce(function(a,r){ return a+r.n; },0);
-  if(sc1N>=5&&sc1Pnl<0){
-    advices.push("「大回檔（模式一）」共 "+sc1N+" 筆合計虧損 "+fmtNum(sc1Pnl)+
-      " 元（易接飛刀）。建議先試試單選「上升趨勢（模式二）」，或搭配基本面／大盤濾網。");
-  }
-  if(total.payoff!=null&&total.payoff<1.5){
-    advices.push("目前賺賠比為 "+total.payoff.toFixed(2)+"（低於 1.5），賺的幅度不夠蓋住賠的次數。建議拉長獲利端（改用 20EMA 或乖離過大回檔鎖利），讓賺錢單抱得更久。");
-  }
-  var hiPrice=byPrice.filter(function(r){ return r.label==="300 元以上"; })[0];
-  if(hiPrice&&hiPrice.n>=3&&hiPrice.pnl<0&&!(st.backtestMeta&&st.backtestMeta.equalWeight)){
-    advices.push("300 元以上高價股共 "+hiPrice.n+" 筆合計虧損 "+fmtNum(hiPrice.pnl)+
-      " 元。固定 1 張會讓高價股主導整體虧損，建議改用「等權重」分配資金。");
-  }
-  if(!advices.length){
-    advices.push("整體賺賠結構相對均衡（賺賠比 "+
-      (total.payoff!=null?total.payoff.toFixed(2):"—")+"、勝率 "+
-      (total.winRate!=null?(total.winRate*100).toFixed(1)+"%":"—")+
-      "），建議繼續搭配下方「AI 不偷看答案滾動訓練」確認樣本外是否穩定。");
-  }
-  var hasFilter=(((st.research&&st.research.conditions)||[])).some(function(c){
-    return c.id==="marketTrend0050";
-  });
-  return {
-    total:total, byRegime:byRegime, byEntry:byEntry,
-    byExit:byExit, byHold:byHold, byPrice:byPrice,
-    advices:advices, recommendMarketFilter:recommendMarketFilter&&!hasFilter,
-    hasMarketFilter:hasFilter
-  };
-}
-function attrTableHTML(title,rows){
-  if(!rows||!rows.length) return "";
-  var body=rows.map(function(r){
-    var cls=r.pnl>0?"pos":(r.pnl<0?"neg":"");
-    return '<tr><td>'+esc(r.label)+'</td>'+
-      '<td class="num">'+fmtNum(r.n)+'</td>'+
-      '<td class="num">'+(r.winRate!=null?(r.winRate*100).toFixed(1)+"%":"—")+'</td>'+
-      '<td class="num pos">'+(r.avgWin!=null?("+"+(r.avgWin*100).toFixed(1)+"%"):"—")+'</td>'+
-      '<td class="num neg">'+(r.avgLoss!=null?((r.avgLoss*100).toFixed(1)+"%"):"—")+'</td>'+
-      '<td class="num">'+(r.payoff!=null?r.payoff.toFixed(2):"—")+'</td>'+
-      '<td class="num '+cls+'">'+(r.pnl>0?"+":"")+fmtNum(r.pnl)+'</td></tr>';
-  }).join("");
-  return '<div style="margin-top:12px"><div class="small muted" style="font-weight:600;margin-bottom:4px">'+esc(title)+'</div>'+
-    '<div style="overflow-x:auto"><table class="tbl" style="width:100%;font-size:12.5px"><thead><tr>'+
-    '<th>分組</th><th class="num">筆數</th><th class="num">勝率</th>'+
-    '<th class="num">平均賺</th><th class="num">平均賠</th><th class="num">賺賠比</th>'+
-    '<th class="num">總損益（元）</th></tr></thead><tbody>'+body+'</tbody></table></div></div>';
-}
-function tradeDiagHTML(st){
-  var diag=analyzeTradeAttribution(st);
-  if(!diag) return "";
-  var t=diag.total;
-  var adviceItems=diag.advices.map(function(a){
-    return '<li style="margin:4px 0;line-height:1.55">'+esc(a)+'</li>';
-  }).join("");
-  var filterBtn=diag.recommendMarketFilter
-    ?('<div style="margin-top:10px"><button type="button" class="btn primary" id="diagAddMarketFilter">一鍵加入「0050 大盤多空濾網」並試跑比較</button></div>')
-    :(diag.hasMarketFilter?'<div class="small muted" style="margin-top:8px">✅ 此策略已啟用「0050 大盤多空濾網」。</div>':"");
-  return '<section class="block"><div class="block-head"><h2>賺賠拆解診斷報告</h2>'+
-    '<span class="note">從已平倉 '+fmtNum(t.n)+' 筆交易即時拆解（零額外耗時）</span></div>'+
-    '<div class="card" style="padding:14px 16px">'+
-    '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px;font-size:13px">'+
-    '<span>勝率 <b>'+(t.winRate!=null?(t.winRate*100).toFixed(1)+"%":"—")+'</b></span>'+
-    '<span>平均賺 <b class="pos">'+(t.avgWin!=null?("+"+(t.avgWin*100).toFixed(1)+"%"):"—")+'</b></span>'+
-    '<span>平均賠 <b class="neg">'+(t.avgLoss!=null?((t.avgLoss*100).toFixed(1)+"%"):"—")+'</b></span>'+
-    '<span>賺賠比 <b>'+(t.payoff!=null?t.payoff.toFixed(2):"—")+'</b></span>'+
-    '<span>單筆期望值 <b class="'+(t.expectancy>0?"pos":(t.expectancy<0?"neg":""))+'">'+(t.expectancy!=null?((t.expectancy>=0?"+":"")+(t.expectancy*100).toFixed(2)+"%"):"—")+'</b></span>'+
-    '</div>'+
-    '<div style="background:rgba(37,99,235,0.06);border-radius:8px;padding:10px 14px;font-size:13px">'+
-    '<div style="font-weight:600;margin-bottom:4px">診斷重點與改善建議</div>'+
-    '<ul style="margin:0;padding-left:18px">'+adviceItems+'</ul>'+filterBtn+'</div>'+
-    '<details style="margin-top:10px" open><summary style="cursor:pointer;font-size:13px;font-weight:600">展開五大維度賺賠明細（大盤多空／進場／出場／持有天數／股價）</summary>'+
-    attrTableHTML("1. 大盤多頭 vs 空頭（依買進日 0050 相對 60EMA，純因果）",diag.byRegime)+
-    attrTableHTML("2. 進場模式與方法",diag.byEntry)+
-    attrTableHTML("3. 出場原因歸類",diag.byExit)+
-    attrTableHTML("4. 持有天數區間",diag.byHold)+
-    attrTableHTML("5. 買進股價區間",diag.byPrice)+
-    '</details></div></section>';
-}
-
-/* ---------- AI 不偷看答案：Purged Walk-Forward 滾動訓練（2026.12.31-01） ----------
-   四條防偷看未來鐵律：
-   1. 預測第 Y 年交易時，只能用 exitDate < Y-01-01 已平倉完成的歷史交易訓練（跨年底未平倉排除）。
-   2. 每個特徵嚴格只用 buyDate 當日及以前的收盤／量／0050 計算。
-   3. 特徵標準化（mean/std）只用該期訓練集計算，絕不碰測試集。
-   4. 最終績效只統計滾動樣本外（OOS）預測結果，訓練集分數不當成績。 */
-var WF_FEATURE_NAMES_FULL=[
-  "0050 相對 60EMA 乖離",
-  "0050 近 20 日報酬",
-  "個股近 60 日回檔深度",
-  "個股近 20 日波動率",
-  "個股相對 20EMA 乖離",
-  "近 60 日相對 0050 強弱",
-  "買進日量比（log）",
-  "股價位階（log）",
-  "上升趨勢（模式二）"
-];
-var WF_FEATURE_NAMES_BASIC=[
-  "0050 相對 60EMA 乖離",
-  "0050 近 20 日報酬",
-  "股價位階（log）",
-  "上升趨勢（模式二）"
-];
-function extractWfFeatures(trades,equity,stockBySym){
-  var benchMap=buildBenchEmaLookup(equity||[],60);
-  var benchList=(equity||[]).filter(function(r){
-    return r&&r.date&&r.bench!=null&&isFinite(+r.bench)&&+r.bench>0;
-  }).slice().sort(function(a,b){ return a.date<b.date?-1:(a.date>b.date?1:0); });
-  var benchIdxMap={};
-  for(var bi=0;bi<benchList.length;bi++) benchIdxMap[benchList[bi].date]=bi;
-  var hasStockDb=!!(stockBySym&&Object.keys(stockBySym).length>0);
-  var samples=[];
-  var ema20Cache={};
-  function stockEma20(sym,ser){
-    if(ema20Cache[sym]) return ema20Cache[sym];
-    var adj=splitAdjClose(ser);
-    var e=emaBullSeries(adj,20);
-    ema20Cache[sym]={adj:adj,ema:e};
-    return ema20Cache[sym];
-  }
-  (trades||[]).forEach(function(tr){
-    if(!tr||tr.side!=="sell"||tr.pnl==null||!isFinite(+tr.pnl)) return;
-    if(!tr.buyDate||!tr.date||!(tr.buyPrice>0)||!(tr.qty>0)) return;
-    var basis=tr.buyPrice*tr.qty*1.001355;
-    if(!(basis>0)) return;
-    var ret=+tr.pnl/basis;
-    var buyInt=ymdIntFromStr(tr.buyDate), exitInt=ymdIntFromStr(tr.date);
-    if(!buyInt||!exitInt) return;
-    var bm=benchMap[tr.buyDate]||{bias:0,ret20:0};
-    var bBias=(bm.bias!=null&&isFinite(bm.bias))?bm.bias:0;
-    var bRet20=(bm.ret20!=null&&isFinite(bm.ret20))?bm.ret20:0;
-    var logPx=Math.log(Math.max(1,+tr.buyPrice));
-    var isSc2=(tr.mainScenario===2)?1:0;
-    var feats;
-    if(hasStockDb&&stockBySym[tr.symbol]){
-      var ser=stockBySym[tr.symbol];
-      var dArr=ser.dates||[];
-      var lo=0,hi=dArr.length-1,idx=-1;
-      while(lo<=hi){ var mid=(lo+hi)>>1;
-        if(dArr[mid]<=buyInt){ idx=mid; lo=mid+1; } else hi=mid-1; }
-      var pb60=0,vol20=0,emaBias=0,rs60=0,vrLog=0;
-      if(idx>=5){
-        var cache=stockEma20(tr.symbol,ser);
-        var cAdj=cache.adj, e20=cache.ema;
-        var curC=cAdj[idx];
-        var hi60=curC;
-        for(var k=Math.max(0,idx-59);k<=idx;k++) if(cAdj[k]>hi60) hi60=cAdj[k];
-        if(hi60>0) pb60=Math.max(0,1-curC/hi60);
-        var rSum=0,rSq=0,rN=0;
-        for(var kv=Math.max(1,idx-19);kv<=idx;kv++){
-          if(cAdj[kv-1]>0){
-            var dr=cAdj[kv]/cAdj[kv-1]-1;
-            rSum+=dr; rSq+=dr*dr; rN++;
-          }
-        }
-        if(rN>=2){
-          var rm=rSum/rN;
-          vol20=Math.sqrt(Math.max(0,rSq/rN-rm*rm))*Math.sqrt(252);
-        }
-        if(isFinite(e20[idx])&&e20[idx]>0) emaBias=curC/e20[idx]-1;
-        var stRet60=(idx>=60&&cAdj[idx-60]>0)?(curC/cAdj[idx-60]-1):0;
-        var bIdx=benchIdxMap[tr.buyDate];
-        var bRet60=(bIdx!=null&&bIdx>=60&&benchList[bIdx-60].bench>0)
-          ?(benchList[bIdx].bench/benchList[bIdx-60].bench-1):0;
-        rs60=stRet60-bRet60;
-        if(ser.v&&idx>=20){
-          var vs=0;
-          for(var mv=idx-20;mv<idx;mv++) vs+=(ser.v[mv]||0);
-          var vAvg=vs/20;
-          if(vAvg>0) vrLog=Math.log(1+Math.min(20,(ser.v[idx]||0)/vAvg));
-        }
-      }
-      feats=[bBias,bRet20,pb60,vol20,emaBias,rs60,vrLog,logPx,isSc2];
-    }else{
-      feats=[bBias,bRet20,logPx,isSc2];
-    }
-    samples.push({
-      symbol:tr.symbol||"", name:tr.name||"",
-      buyDate:tr.buyDate, exitDate:tr.date,
-      buyDateInt:buyInt, exitDateInt:exitInt,
-      buyYear:Math.floor(buyInt/10000),
-      pnl:+tr.pnl, ret:ret, label:(ret>0.02?1:0),
-      feats:feats
-    });
-  });
-  samples.sort(function(a,b){
-    return a.buyDateInt-b.buyDateInt||(a.exitDateInt-b.exitDateInt);
-  });
-  return {
-    samples:samples,
-    featureNames:hasStockDb?WF_FEATURE_NAMES_FULL:WF_FEATURE_NAMES_BASIC
-  };
-}
-function walkForwardAiEvaluate(samples,opts){
-  opts=opts||{};
-  var minTrain=opts.minTrain||30;
-  var lam=opts.lambda!=null?opts.lambda:1.0;
-  var steps=opts.steps||120;
-  var lr=opts.lr||0.15;
-  var thr=opts.threshold!=null?opts.threshold:0.50;
-  if(!Array.isArray(samples)||samples.length<minTrain+5)
-    return {ok:false,reason:"已平倉樣本數不足（目前 "+(samples?samples.length:0)+
-      " 筆，至少需要 "+(minTrain+5)+" 筆才能做滾動樣本外驗證）"};
-  var yearsMap={};
-  samples.forEach(function(s){ yearsMap[s.buyYear]=true; });
-  var years=Object.keys(yearsMap).map(function(y){ return +y; }).sort(function(a,b){ return a-b; });
-  var dim=samples[0].feats.length;
-  function sigmoid(z){
-    if(z>20) return 1; if(z<-20) return 0;
-    return 1/(1+Math.exp(-z));
-  }
-  function fitLogReg(train){
-    var n=train.length;
-    var mean=new Float64Array(dim), std=new Float64Array(dim);
-    for(var j=0;j<dim;j++){
-      var s=0;
-      for(var i=0;i<n;i++) s+=train[i].feats[j];
-      mean[j]=s/n;
-      var v=0;
-      for(var i2=0;i2<n;i2++){ var d=train[i2].feats[j]-mean[j]; v+=d*d; }
-      std[j]=Math.sqrt(v/n);
-      if(std[j]<1e-6) std[j]=1;
-    }
-    var w=new Float64Array(dim), b=0;
-    var grad=new Float64Array(dim);
-    var wtArr=new Float64Array(n);
-    var wtSum=0;
-    for(var iw=0;iw<n;iw++){
-      var wt=1+Math.min(3,Math.abs(train[iw].ret)*8);
-      wtArr[iw]=wt; wtSum+=wt;
-    }
-    for(var stp=0;stp<steps;stp++){
-      for(var gj=0;gj<dim;gj++) grad[gj]=0;
-      var gb=0;
-      for(var ii=0;ii<n;ii++){
-        var x=train[ii].feats;
-        var z=b;
-        for(var jj=0;jj<dim;jj++) z+=w[jj]*((x[jj]-mean[jj])/std[jj]);
-        var err=(sigmoid(z)-train[ii].label)*wtArr[ii];
-        gb+=err;
-        for(var jk=0;jk<dim;jk++) grad[jk]+=err*((x[jk]-mean[jk])/std[jk]);
-      }
-      for(var ju=0;ju<dim;ju++)
-        w[ju]-=lr*(grad[ju]/wtSum+lam*w[ju]/n);
-      b-=lr*(gb/wtSum);
-    }
-    return {w:Array.prototype.slice.call(w),b:b,
-      mean:Array.prototype.slice.call(mean),std:Array.prototype.slice.call(std)};
-  }
-  function predict(model,x){
-    var z=model.b;
-    for(var j=0;j<dim;j++) z+=model.w[j]*((x[j]-model.mean[j])/model.std[j]);
-    return sigmoid(z);
-  }
-  var oosPreds=[], yearly=[], lastModel=null, purgedTotal=0;
-  for(var yi=0;yi<years.length;yi++){
-    var Y=years[yi];
-    var cutoff=Y*10000+101;
-    /* 嚴格不偷看未來：訓練集只取 Y-01-01 之前已經平倉的交易 */
-    var train=[], purged=0, test=[];
-    for(var si=0;si<samples.length;si++){
-      var smp=samples[si];
-      if(smp.buyYear<Y){
-        if(smp.exitDateInt<cutoff) train.push(smp);
-        else purged++;
-      }else if(smp.buyYear===Y){
-        test.push(smp);
-      }
-    }
-    if(train.length<minTrain||!test.length) continue;
-    purgedTotal+=purged;
-    var model=fitLogReg(train);
-    lastModel=model;
-    var testOut=test.map(function(smp){
-      var p=predict(model,smp.feats);
-      return {sample:smp,pWin:p,year:Y,pnl:smp.pnl,ret:smp.ret};
-    });
-    oosPreds=oosPreds.concat(testOut);
-    var allStat=summarizeAttrBucket(testOut);
-    var keep50=testOut.filter(function(o){ return o.pWin>=thr; });
-    var keep50Stat=summarizeAttrBucket(keep50);
-    yearly.push({
-      year:Y, trainN:train.length, purgedN:purged,
-      all:allStat, ai:keep50Stat,
-      weights:model.w.slice(), bias:model.b
-    });
-  }
-  if(!oosPreds.length)
-    return {ok:false,reason:"滿足至少 "+minTrain+" 筆已平倉訓練樣本的樣本外年份不足（無法構成滾動驗證）"};
-  var keep50All=oosPreds.filter(function(o){ return o.pWin>=thr; });
-  var keep55All=oosPreds.filter(function(o){ return o.pWin>=0.55; });
-  return {
-    ok:true, threshold:thr, purgedTotal:purgedTotal,
-    oosAll:summarizeAttrBucket(oosPreds),
-    oosAi50:summarizeAttrBucket(keep50All),
-    oosAi55:summarizeAttrBucket(keep55All),
-    yearly:yearly,
-    preds:oosPreds,
-    lastWeights:lastModel?lastModel.w:null,
-    featureNames:opts.featureNames||null
-  };
-}
-function runWalkForwardAiTrain(st){
-  if(!st||!Array.isArray(st.trades)||!st.trades.length){
-    ui.wfAi={running:false,error:"請先執行回測取得交易紀錄後，再執行 AI 滾動訓練。",result:null};
-    renderContent(); return Promise.resolve();
-  }
-  ui.wfAi={running:true,progress:"正在讀取已平倉交易標的之歷史 K 線特徵…",error:"",result:null};
-  renderContent();
-  var symsMap={};
-  st.trades.forEach(function(tr){
-    if(tr&&tr.side==="sell"&&tr.symbol) symsMap[tr.symbol]=true;
-  });
-  var syms=Object.keys(symsMap);
-  var stockBySym={};
-  var loadP=Promise.resolve();
-  if(ui.priceDb&&ui.priceDb.count&&typeof priceDbGet==="function"){
-    loadP=Promise.all(syms.map(function(sym){
-      return priceDbGet(sym).then(function(rec){
-        if(rec&&rec.dates&&rec.c) stockBySym[sym]=rec;
-      }).catch(function(){});
-    }));
-  }
-  return loadP.then(function(){
-    var ext=extractWfFeatures(st.trades,st.equity||[],stockBySym);
-    var res=walkForwardAiEvaluate(ext.samples,{
-      minTrain:30,lambda:1.0,steps:140,lr:0.15,threshold:0.50,
-      featureNames:ext.featureNames
-    });
-    res.usedStockDb=Object.keys(stockBySym).length;
-    res.totalSymbols=syms.length;
-    ui.wfAi={running:false,progress:"",error:res.ok?"":res.reason,
-      result:res.ok?res:null,strategyId:st.id};
-    renderContent();
-  }).catch(function(e){
-    ui.wfAi={running:false,progress:"",
-      error:"訓練失敗："+String((e&&e.message)||e||"未知錯誤"),result:null};
-    renderContent();
-  });
-}
-function walkForwardAiHTML(st){
-  var wf=ui.wfAi||{};
-  var mine=(wf.strategyId===st.id||!wf.strategyId);
-  var res=mine?wf.result:null;
-  var head='<section class="block"><div class="block-head"><h2>AI 不偷看答案：滾動訓練與樣本外驗證</h2>'+
-    '<span class="note">Purged Walk-Forward・絕不洩漏未來資料</span></div>'+
-    '<div class="card" style="padding:14px 16px">'+
-    '<p class="small muted" style="margin:0 0 10px;line-height:1.6">'+
-    '把你的歷史回測交易拿來訓練輕量正規化羅吉斯模型，嚴格遵守 4 條鐵律：'+
-    '① 預測第 Y 年時只用 <b>Y/1/1 前已平倉</b> 的交易訓練（跨年底未平倉剔除）；'+
-    '② 所有特徵只用買進日<b>當日以前</b>的資料；'+
-    '③ 標準化均值／標準差只用訓練期計算；'+
-    '④ 績效表<b>只顯示樣本外（模型沒看過的未來年份）</b>對比結果。</p>'+
-    '<button type="button" class="btn primary" id="runWfAiBtn"'+
-    (wf.running?' disabled':'')+'>'+
-    (wf.running?'訓練計算中…':'執行 AI 不偷看答案滾動訓練（Walk-Forward）')+'</button>';
-  if(wf.running&&wf.progress)
-    head+='<div class="small muted" style="margin-top:8px">'+esc(wf.progress)+'</div>';
-  if(mine&&wf.error)
-    head+='<div class="small neg" style="margin-top:8px">'+esc(wf.error)+'</div>';
-  if(res){
-    function statRow(label,s){
-      if(!s||!s.n) return '<tr><td>'+esc(label)+'</td><td class="num">0</td><td colspan="5" class="muted">無符合交易</td></tr>';
-      var cls=s.pnl>0?"pos":(s.pnl<0?"neg":"");
-      return '<tr><td>'+esc(label)+'</td><td class="num">'+fmtNum(s.n)+'</td>'+
-        '<td class="num">'+(s.winRate!=null?(s.winRate*100).toFixed(1)+"%":"—")+'</td>'+
-        '<td class="num pos">'+(s.avgWin!=null?("+"+(s.avgWin*100).toFixed(1)+"%"):"—")+'</td>'+
-        '<td class="num neg">'+(s.avgLoss!=null?((s.avgLoss*100).toFixed(1)+"%"):"—")+'</td>'+
-        '<td class="num">'+(s.payoff!=null?s.payoff.toFixed(2):"—")+'</td>'+
-        '<td class="num '+cls+'">'+(s.pnl>0?"+":"")+fmtNum(s.pnl)+'</td></tr>';
-    }
-    var featHTML="";
-    if(res.lastWeights&&res.featureNames){
-      var pairs=res.featureNames.map(function(nm,i){
-        return {name:nm,w:res.lastWeights[i]||0};
-      }).sort(function(a,b){ return Math.abs(b.w)-Math.abs(a.w); });
-      featHTML='<div style="margin-top:10px;font-size:12.5px"><b>最新期 AI 學到的特徵影響力（正＝加分偏會賺、負＝扣分偏會賠）：</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">'+
-        pairs.map(function(p){
-          var c=p.w>=0?"pos":"neg";
-          return '<span style="padding:2px 8px;border-radius:12px;background:rgba(100,116,139,0.1)">'+
-            esc(p.name)+' <b class="'+c+'">'+(p.w>=0?"+":"")+p.w.toFixed(2)+'</b></span>';
-        }).join("")+'</div></div>';
-    }
-    var yrRows=res.yearly.map(function(y){
-      var aP=y.all.pnl, iP=y.ai.pnl;
-      return '<tr><td class="num">'+y.year+'</td>'+
-        '<td class="num">'+y.trainN+'（剔除'+y.purgedN+'）</td>'+
-        '<td class="num">'+y.all.n+' / '+(y.all.winRate!=null?(y.all.winRate*100).toFixed(0)+"%":"—")+'</td>'+
-        '<td class="num '+(aP>0?"pos":(aP<0?"neg":""))+'">'+(aP>0?"+":"")+fmtNum(aP)+'</td>'+
-        '<td class="num">'+y.ai.n+' / '+(y.ai.winRate!=null?(y.ai.winRate*100).toFixed(0)+"%":"—")+'</td>'+
-        '<td class="num '+(iP>0?"pos":(iP<0?"neg":""))+'">'+(iP>0?"+":"")+fmtNum(iP)+'</td></tr>';
-    }).join("");
-    head+='<div style="margin-top:12px;overflow-x:auto"><table class="tbl" style="width:100%;font-size:12.5px"><thead><tr>'+
-      '<th>樣本外（OOS）比較</th><th class="num">筆數</th><th class="num">勝率</th>'+
-      '<th class="num">平均賺</th><th class="num">平均賠</th><th class="num">賺賠比</th>'+
-      '<th class="num">總損益（元）</th></tr></thead><tbody>'+
-      statRow("原策略（全部 OOS 交易）",res.oosAll)+
-      statRow("AI 過濾（預測勝率 ≥ 50%）",res.oosAi50)+
-      statRow("AI 嚴選（預測勝率 ≥ 55%）",res.oosAi55)+
-      '</tbody></table></div>'+
-      '<div class="small muted" style="margin-top:6px">特徵來源：'+(res.usedStockDb>0
-        ?("完整 9 維（已載入 "+res.usedStockDb+"／"+res.totalSymbols+" 檔 K 線）")
-        :"基礎 4 維（未載入個股 K 線，僅用 0050 大盤與策略欄位）")+
-      '；共排除 '+res.purgedTotal+' 筆跨年度未平倉交易以防標籤洩漏。</div>'+
-      featHTML+
-      '<details style="margin-top:10px"><summary style="cursor:pointer;font-size:12.5px;font-weight:600">展開逐年樣本外（OOS）對照表</summary>'+
-      '<div style="overflow-x:auto;margin-top:6px"><table class="tbl" style="width:100%;font-size:12px"><thead><tr>'+
-      '<th class="num">年份</th><th class="num">訓練筆數</th><th class="num">原筆數/勝率</th><th class="num">原損益</th>'+
-      '<th class="num">AI≥50%筆數/勝率</th><th class="num">AI損益</th></tr></thead><tbody>'+yrRows+'</tbody></table></div></details>';
-  }
-  return head+'</div></section>';
-}
-function marketTrend0050SyntheticTest(){
-  var checks={};
-  var dates=[], benchC=[], stkC=[], o=[], h=[], l=[], v=[];
-  var d=new Date(Date.UTC(2019,0,2));
-  for(var i=0;i<360;i++){
-    while(d.getUTCDay()===0||d.getUTCDay()===6) d.setUTCDate(d.getUTCDate()+1);
-    dates.push(d.getUTCFullYear()*10000+(d.getUTCMonth()+1)*100+d.getUTCDate());
-    /* 前 200 天多頭上漲，後 160 天空頭下跌 */
-    var bPx=i<200?(100+i*0.3):(160-(i-200)*0.45);
-    benchC.push(Math.round(bPx*100)/100);
-    var sPx=50+Math.sin(i/12)*3+i*0.02;
-    stkC.push(Math.round(sPx*100)/100);
-    o.push(sPx); h.push(sPx+0.5); l.push(sPx-0.5); v.push(1000000);
-    d.setUTCDate(d.getUTCDate()+1);
-  }
-  var benchStock={symbol:"0050",name:"0050",dates:dates,c:benchC,o:benchC,h:benchC,l:benchC,v:v};
-  var stk={symbol:"2330",name:"測試股",dates:dates,c:stkC,o:o,h:h,l:l,v:v};
-  var uni={stocks:[benchStock,stk],bySymbol:{"0050":benchStock,"2330":stk},calendarStock:benchStock,benchStock:benchStock,_stamp:"MKT_TEST"};
-  var baseSt={id:"m1",name:"m1",conditions:[{id:"rsiStrong"}],params:{rsiDays:14,rsiMin:40,rebalance:"monthly",holdingsCount:5,capital:1000000,start:"2019-07-01",end:"2020-06-30"}};
-  var filtSt={id:"m2",name:"m2",conditions:[{id:"rsiStrong"},{id:"marketTrend0050"}],params:{rsiDays:14,rsiMin:40,marketEmaDays:20,rebalance:"monthly",holdingsCount:5,capital:1000000,start:"2019-07-01",end:"2020-06-30"}};
-  var cfgBase=btConfig(baseSt,{conditions:baseSt.conditions,params:baseSt.params});
-  var cfgFilt=btConfig(filtSt,{conditions:filtSt.conditions,params:filtSt.params});
-  checks.registered=!!condById("marketTrend0050")&&cfgFilt.marketEmaDays===20;
-  checks.sigDiff=cfgSignature(cfgBase)!==cfgSignature(cfgFilt);
-  checks.descHasRole=condRoleText({id:"marketTrend0050"},filtSt.params)==="大盤濾網";
-  return runBacktestCore({
-    cfg:cfgFilt,calendarStock:benchStock,benchStock:benchStock,universe:uni,maskStamp:"MKT_TEST",
-    forEachStock:function(cb){ uni.stocks.forEach(cb); return Promise.resolve(); },
-    getStock:function(sym){ return Promise.resolve(uni.bySymbol[sym]||null); },
-    onProgress:function(){}
-  }).then(function(res){
-    checks.blockedBearDays=!!(res.meta&&res.meta.entryBlocked&&res.meta.entryBlocked.marketTrend0050>0);
-    checks.blockedTextOk=entryBlockedText(res.meta.entryBlocked).indexOf("0050 大盤多空濾網擋下")>=0;
-    /* 確認沒有在空頭日（0050 <= 20EMA）開新買單 */
-    var emaB=emaBullSeries(new Float64Array(benchC),20);
-    var bearMap={};
-    for(var j=0;j<dates.length;j++){
-      if(isFinite(emaB[j])&&!(benchC[j]>emaB[j])) bearMap[intToDateStr(dates[j])]=true;
-    }
-    var bearBuys=(res.trades||[]).filter(function(t){ return t.side==="buy"&&bearMap[t.date]; });
-    checks.zeroBearBuys=bearBuys.length===0;
-    var ok=Object.keys(checks).every(function(k){ return !!checks[k]; });
-    return {ok:ok,checks:checks};
-  });
-}
-function walkForwardNoLeakSyntheticTest(){
-  var checks={};
-  function makeSamples(corruptFuture){
-    var s=42;
-    function rng(){ s=(s*1664525+1013904223)>>>0; return s/4294967296; }
-    var out=[];
-    for(var yr=2018;yr<=2023;yr++){
-      for(var i=0;i<30;i++){
-        var f0=rng()*2-1, f1=rng()*2-1, f2=rng()*2-1;
-        /* 真實訊號：f0>0 且 f1>0 傾向大賺，否則虧損 */
-        var score=1.8*f0+1.1*f1-0.2*f2+(rng()-0.5)*0.6;
-        var ret=score>0?0.12:-0.07;
-        var m=Math.min(11,Math.floor(i/3)+1);
-        var bInt=yr*10000+m*100+5;
-        var eInt=(i===29&&yr<2023)?((yr+1)*10000+110):(yr*10000+m*100+25);
-        if(corruptFuture&&yr>=2022){
-          ret=-ret*5;
-          f0=-f0*10; f1=-f1*10;
-        }
-        out.push({
-          symbol:"T"+i,name:"T"+i,
-          buyDate:intToDateStr(bInt),exitDate:intToDateStr(eInt),
-          buyDateInt:bInt,exitDateInt:eInt,buyYear:yr,
-          pnl:ret*100000,ret:ret,label:ret>0.02?1:0,
-          feats:[f0,f1,f2]
-        });
-      }
-    }
-    return out;
-  }
-  var r1=walkForwardAiEvaluate(makeSamples(false),{minTrain:30,lambda:1.0,steps:120,lr:0.2,threshold:0.5});
-  var r2=walkForwardAiEvaluate(makeSamples(true),{minTrain:30,lambda:1.0,steps:120,lr:0.2,threshold:0.5});
-  checks.okBoth=!!(r1.ok&&r2.ok);
-  /* 未來兩年（2022–2023）劇烈竄改後，2020 與 2021 的 OOS 預測與權重必須逐位元完全一致 */
-  var earlyExact=true;
-  var p1=r1.preds.filter(function(x){ return x.year<=2021; });
-  var p2=r2.preds.filter(function(x){ return x.year<=2021; });
-  if(p1.length!==p2.length||p1.length===0) earlyExact=false;
-  else{
-    for(var k=0;k<p1.length;k++){
-      if(p1[k].pWin!==p2[k].pWin){ earlyExact=false; break; }
-    }
-  }
-  checks.zeroFutureLeak=earlyExact;
-  checks.purgedCrossYear=r1.purgedTotal>0;
-  checks.improvesOos=r1.oosAi50.winRate>r1.oosAll.winRate&&
-    r1.oosAi50.expectancy>r1.oosAll.expectancy;
-  var ok=Object.keys(checks).every(function(k){ return !!checks[k]; });
-  return {ok:ok,checks:checks};
-}
-
 /* ---------- 報告頁籤 ---------- */
 function reportHTML(st){
   var eqRows=filteredEquity(st);
@@ -14829,7 +14159,7 @@ function reportHTML(st){
     ?'<section class="block"><div class="card" role="status">'+
       '<b>舊進出場資料已刪除，請重跑回測。</b>'+
       esc(st.resultsClearedNote)+'</div></section>':"";
-  return clearedNote+reportLiveStatusHTML(st)+hero+startInvestHTML(st)+privateSyncHTML()+rulesBarHTML(st)+splitReportHTML(st)+fixedSignalReportHTML(st)+checkupHTML(st,m)+tradeDiagHTML(st)+walkForwardAiHTML(st)+monteCarloHTML(m)+monthlyHTML(st,m)+yearlyMillionHTML(st,m)+tradesHTML(st)+
+  return clearedNote+reportLiveStatusHTML(st)+hero+startInvestHTML(st)+privateSyncHTML()+rulesBarHTML(st)+splitReportHTML(st)+fixedSignalReportHTML(st)+checkupHTML(st,m)+monteCarloHTML(m)+monthlyHTML(st,m)+yearlyMillionHTML(st,m)+tradesHTML(st)+
     (ui.reportPro?oosExplainHTML(st,m)+backtestMetaHTML(st):"")+
     '<div class="pro-toggle"><button type="button" class="btn" id="proToggle">'+
     (ui.reportPro?"換回簡易版":"換成專業版")+'</button></div>'+
@@ -21460,7 +20790,7 @@ function condRoleText(c,params){
   if(isExitCondId(c.id)) return "出場條件";
   if(c.id==="priceRange") return "硬限制";
   if(c.id==="bigPullbackShape") return "必要條件";
-  if(c.id==="marketTrend0050") return "大盤濾網";
+  if(c.id==="market0050Ema") return "硬性大盤濾網";
   if(!twoEntryModeOf(params)) return "進場條件";
   if(isMainAbsorbedId(c.id)) return "主要進場（已併入）";
   return "加分條件";
@@ -21888,7 +21218,7 @@ function groupedCondsText(conds,params){
       return condLabel(c,params); }).join("、")||"（無條件）";
   var bonus=entryCondsOf(list).filter(function(c){
     return !isMainAbsorbedId(c.id)&&c.id!=="priceRange"&&
-      c.id!=="bigPullbackShape"&&c.id!=="marketTrend0050";
+      c.id!=="bigPullbackShape"&&c.id!=="market0050Ema";
   }).map(function(c){ return condLabel(c,params); })
     .join("、")||"（還沒掛加分項）";
   var hard=entryCondsOf(list).filter(function(c){
@@ -21899,8 +21229,8 @@ function groupedCondsText(conds,params){
     return c.id==="bigPullbackShape";
   }).map(function(c){ return condLabel(c,params); })
     .join("、");
-  var mkt0050=entryCondsOf(list).filter(function(c){
-    return c.id==="marketTrend0050";
+  var mkt=entryCondsOf(list).filter(function(c){
+    return c.id==="market0050Ema";
   }).map(function(c){ return condLabel(c,params); })
     .join("、");
   var exits=exitCondsOf(list).map(function(c){
@@ -21917,7 +21247,8 @@ function groupedCondsText(conds,params){
       "不進候選、不計分）："+hard:"")+
     (bigPb?"；必要條件（買進前先看大回檔圖形，沒符合"+
       "不買、不進候選、不計分）："+bigPb:"")+
-    (mkt0050?"；大盤濾網（0050 空頭不開新倉、不計分）："+mkt0050:"")+
+    (mkt?"；硬性大盤濾網（0050收盤在EMA之上才買進、"+
+      "跌破EMA全部賣出、不計分）："+mkt:"")+
     (exits?"；出場條件（任一觸發就賣）："+exits:"");
 }
 /* 已刪除字卡清掉（King 2026-12-28 技術面只留兩張，
@@ -22067,6 +21398,7 @@ var CONDITIONS=[
  {id:"hotGain", name:"漲幅排行熱門股", cats:["技術面"], desc:"熱門股加分：近 N 日漲幅在全市場排名前 X%（預設近 20 日、前 20%），近期漲勢排前面的股票排序往前；漲幅排行最容易追高，配主要進場回檔判斷一起看。選的主要進場共用加分：符合加 1 分、沒符合不擋進場；參數空白交 AI、填數字固定，你選了 AI 不可拿掉。排名逐訊號日用當天收盤後可得資料算，只用當天以前資料、不偷看未來", icon:"M3 18l6-6 4 3 7-8M15 7h5v5"},
  {id:"priceRange", name:"股價限制", cats:["技術面"], desc:"股價限制硬限制：訊號日收盤價在「股價多少以上」到「股價多少以下」之間才進候選，範圍外直接不買、不進候選、不佔持股名額（預設 10 元以上、最高不限制；數字可自訂，例如填 50 就是 50 元以下不買，50 不是寫死的）。只想要多少價格以上：最低填數字、最高留空白不限制；只想要多少價格以下：最低留空白不限制、最高填數字；兩個都填看範圍內。兩欄都留空白交 AI 尋優選範圍（AI 選的範圍也是硬限制）、填數字固定 AI 不可改，沒選這張卡就不限制。不計加分分數，熱門股三卡照舊加分不擋；你選了 AI 不可拿掉。進場理由會寫明當時股價與限制範圍，沒買原因可查股價不符合硬限制", icon:"M4 7h16M4 17h16M8 7v10M16 7v10"},
  {id:"bigPullbackShape", name:"大回檔圖形必要條件", cats:["技術面"], desc:"大回檔圖形必要條件（King 2026-12-29 三張手繪圖定版：買進前先看有沒有符合大回檔的圖形，有符合再做判斷）：判斷從大回檔最後一根開始——先有大回檔（前面最高收盤跌到最後一根最低收盤至少大回檔%），最後一根的高點H、低點L先定出來，最後一根後判斷天數內三種圖形任一成立才算符合：圖形①收盤第一次突破最後一根高點H；圖形②只有下影線、非綠K的長下影線（只認最後一根當天或緊接下一根、且緊接下一根收盤不超過最後一根高點H，收盤站上H價格已跑掉不算圖形②、下影線低點必須比回檔前面全部K線低點都低（是回檔最低點）、走圖形①突破H照舊；實體必須大於0、實體0不算，下影線至少實體倍數倍、不能有上影線、不能是綠K（收盤必須大於開盤））；圖形③回檔跌破EMA後第一根收盤站上EMA是關鍵K，Buy1＝站上那根買、Buy2＝等後面收盤突破關鍵K高點H才買、確認K必須在關鍵K後判斷天數內突破、過了關鍵K作廢不追、收盤跌破關鍵K低點L失效（Buy1／Buy2是設定二選一、不是買兩筆：填1只用Buy1、填2只用Buy2、空白交AI調整選1或2，直接跑報告空白時任一成立都算、理由明寫）。AI視覺判斷照K線圖形辨識在回測引擎逐根判斷，不逐根送圖片給AI看（全市場回測跑不完、也防偷看未來）。選了這張卡就是必要條件、不計加分：選的主要進場（大回檔進場／上升趨勢進場，可單選也可兩個都選）成立也要先符合大回檔圖形，沒符合直接不買、不進候選、不佔持股名額，上升趨勢小回檔成立也一樣；沒選這張卡就不擋。沒選主要進場時是一般必要條件，單選這張卡圖形確認那天就給買進訊號。大回檔至少跌幅%、最後一根後幾天內判斷、圖形③站上幾日EMA、Buy1／Buy2、下影線倍數空白交AI、填數字固定，你選了AI不可拿掉。進場理由寫最高／最低收盤日期價格、回檔實際%對條件%、最後一根H／L與哪種圖形，沒買原因可查不符合大回檔圖形擋下幾次", icon:"M3 5l6 9 3-3 3 3 6-8M9 14h6M12 17v4"},
+ {id:"market0050Ema", name:"0050在20EMA之上才買進、跌破賣出", cats:["技術面"], desc:"0050大盤濾網（King 2026-12-31 指定和0050比）：勾選後是硬性大盤濾網、不是加分項。訊號日0050收盤價大於0050的EMA（預設20日）才允許新買進；0050收盤小於或等於EMA不買、不進候選、不佔持股名額、不計分，等於EMA也不買（之上才買）。持有中某日0050收盤跌到EMA之下，全部持股同日以各自收盤價賣出（照既有收盤出場口徑，理由寫清同日收盤賣出與實際賣出價）；全部停損停利照舊同時盯、任一先觸發出場，盤中停損先觸發照觸發價或開盤價賣、理由附0050同日跌破的實際數字，不改成收盤價假裝成交。EMA天數預設20、可填數字固定AI不可改、空白交AI尋優挑5／10／20／30／60日，你選了AI不可拿掉。0050資料來自股價資料庫0050日K，只用訊號日當天以前含當天收盤算EMA、不偷看未來，分割連續收盤算EMA避免分割假跌；缺0050資料、訊號日當天缺0050或天數不足算不出EMA時擋下明說、不默默放行買進。兩種主要進場成立也要先過這條；沒選主要進場時是一般必要條件，單選這張卡0050在EMA之上就給買進訊號。進場理由寫0050日期、實際收盤價、EMA天數與EMA值，出場理由寫訊號日期、0050實際收盤、EMA天數與值和實際賣出價，沒買原因可查0050不在EMA之上擋下幾次。沒勾這張卡舊策略完全不變、舊報告不用重跑；勾了舊報告舊尋優要重跑", icon:"M3 17l6-6 4 3 8-8M4 20h16"},
  {id:"foreignBuy", name:"外資買超", cats:["籌碼"], desc:"外資法人買進多於賣出，代表國際資金看好；單日買超雜訊大，看連續性比較準。需匯入籌碼資料庫才能回測。", icon:"M4 17l5-5 4 3 7-7M15 8h5v5"},
  {id:"trustBuy", name:"投信買超", cats:["籌碼"], desc:"投信法人買進多於賣出，常是內資作帳與認養的訊號；看連續性比較準。需匯入籌碼資料庫才能回測。", icon:"M4 17l5-5 4 3 7-7M15 8h5v5"},
  {id:"instBuy", name:"法人買超", cats:["籌碼"], desc:"外資、投信、自營商合計買超，籌碼往有研究資源的手裡集中。需匯入籌碼資料庫才能回測。", icon:"M12 4l8 4-8 4-8-4 8-4zM4 13l8 4 8-4"},
@@ -22080,7 +21412,6 @@ var CONDITIONS=[
  {id:"liquidityTop50", name:"流動性門檻", cats:["風險"], desc:"成交值（價格×成交量）期間平均排在全市場前幾%，前%自己填：填50是嚴版、填70是寬版（原流動性嚴/寬兩張合一）", icon:"M4 20v-6M9 20V10M14 20V6M19 20V3"},
  {id:"netGrowth", name:"稅後淨利成長", cats:["獲利"], desc:"近 N 季稅後淨利合計比前 N 季合計成長（預設四季，季數是參數可調；前段合計須為正），代表最終獲利真的在往上走。需匯入歷史基本面資料庫，未匯入會明說未納入；財報公布日以季底＋45 天、年報＋90 天估計，防偷看未來。", icon:"M3 17l6-6 4 4 8-8M15 7h6v6"},
  {id:"lowDebt", name:"負債比低", cats:["風險"], desc:"最近一季總負債占總資產不到門檻（預設 50%，門檻是參數可調），借錢比例低，景氣反轉時比較不會被利息與還款壓垮。需匯入補充資料庫才能回測；財報依公布期限估可用日，訊號日到了才用該季。", icon:"M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6l7-3z"},
- {id:"marketTrend0050", name:"0050 大盤多空濾網", cats:["風險"], desc:"大盤多空硬門檻（防空頭連環停損）：訊號日 0050 基準收盤必須大於 0050 的 N 日 EMA（預設 60 日，可自訂或空白交 AI 挑 20／40／60／90／120 日）才允許開新倉；大盤在均線下方（空頭）時停止買進新股，已持有部位照原本停損停利規則續抱出場。只用當日以前 0050 收盤計算、絕不偷看未來；兩種進場模式下屬硬門檻不計加分，沒選這張卡則不限制。", icon:"M3 17l5-5 4 3 9-10M3 20h18"},
  /* 停損停利出場條件：不篩選買進股票，要搭配
     買進條件；可多選，任一先觸發就出場。參數在條件清單
     下方「手動輸入參數」調整，空白交給 AI 尋優、輸入
@@ -22269,7 +21600,8 @@ function skippedNonBlocking(x,params){
   if(x.nonBlocking||x.kind==="snapshot"||
      isSnapshotCondId(x.cond.id)) return true;
   return !!(params&&twoEntryModeOf(params)&&
-    !isExitCondId(x.cond.id)&&x.cond.id!=="priceRange");
+    !isExitCondId(x.cond.id)&&x.cond.id!=="priceRange"&&
+    x.cond.id!=="market0050Ema");
 }
 function blockingSkippedOf(skipped,params){
   return (skipped||[]).filter(function(x){
@@ -23313,7 +22645,7 @@ var COND_PARAMS={
             {key:"bigPbEmaDays",label:"圖形③站上幾日EMA（日）",def:20,min:2,max:250,step:1,store:"params"},
             {key:"bigPbBuyMode",label:"圖形③用Buy1還是Buy2（1＝Buy1站上EMA買／2＝Buy2突破關鍵K高點H買，空白交AI）",def:0,min:0,max:2,step:1,store:"params"},
             {key:"bigPbShadowMult",label:"圖形②下影線至少實體幾倍",def:2,min:0.5,max:10,step:0.5,store:"params"}],
-  marketTrend0050:[{key:"marketEmaDays",label:"0050 大盤 EMA 天數（日）",def:60,min:5,max:250,step:1,store:"params"}],
+  market0050Ema:[{key:"market0050EmaDays",label:"0050的EMA天數（日，空白交AI尋優）",def:20,min:2,max:250,step:1,store:"params"}],
   lowVol:[{key:"lowVolDays",label:"波動期間（日）",def:60,min:10,max:250,step:1,store:"params"},
           {key:"lowVolMaxPct",label:"年化波動上限（%）",def:35,min:5,max:100,step:1,store:"params"}],
   volEnough:[{key:"volEnoughDays",label:"均量天數（日）",def:20,min:3,max:120,step:1,store:"params"},
@@ -23480,8 +22812,7 @@ function condParamSummary(c,params){
           :"Buy1／Buy2空白交AI調整")+
         "・圖形②下影線至少實體"+vals.bigPbShadowMult+"倍";
     }
-    case "marketTrend0050":
-      return "0050 收盤 > "+vals.marketEmaDays+"日EMA";
+    case "market0050Ema": return "0050收盤>"+vals.market0050EmaDays+"日EMA才買・跌破全部賣";
     case "lowVol": return vals.lowVolDays+"日・≤"+vals.lowVolMaxPct+"%";
     case "volEnough": return vals.volEnoughDays+"日・≥"+Math.round(vals.volEnoughMin/10000)+"萬股";
     case "peRankLow": return "前"+vals.peRankPct+"%低・為正";
@@ -23873,7 +23204,7 @@ function fixedBlankSummaryText(conds,params){
     parts.push("加分條件由你自己選掛、選的主要進場共用，"+
       "符合加分排序往前、不擋進場；股價限制是硬限制"+
       "（範圍外直接不買、不計分，數字可自訂、填了"+
-      "固定、空白交 AI 選的範圍也是硬限制）；AI 新加"+
+      "固定、空白交 AI 選的範圍也是硬限制）；0050大盤濾網是硬性濾網（0050收盤在EMA之上才買、跌破全部賣出、不計分，EMA天數填了固定、空白交AI）；AI 新加"+
       "的進場條件只當加分，不改你選的主要進場、"+
       "也不把沒選的另一種加回來");
   }
@@ -24136,6 +23467,7 @@ var PARAM_OPT_CATEGORY={
   bigPbDropPct:"均線天數",bigPbJudgeDays:"均線天數",
   bigPbEmaDays:"均線天數",bigPbBuyMode:"均線天數",
   bigPbShadowMult:"均線天數",
+  market0050EmaDays:"均線天數",
   lowVolDays:"波動天數",lowVolMaxPct:"波動天數",
   liquidityPct:"流動性門檻",liquidityDays:"流動性門檻",
   sortRevMonths:"排序鍵",revNewHighMonths:"營收期間",
@@ -25546,13 +24878,12 @@ function aiOptDirectionBias(direction){
   var cats=[
     ["波段",["volRatio","rsiStrong"]],
     ["趨勢",["volRatio","rsiStrong"]],
-    ["技術面",["rsiStrong","volRatio","hotAmount","hotVol","hotGain","priceRange","bigPullbackShape"]],
+    ["技術面",["rsiStrong","volRatio","hotAmount","hotVol","hotGain","priceRange","bigPullbackShape","market0050Ema"]],
+    ["0050",["market0050Ema"]],
+    ["大盤濾網",["market0050Ema"]],
+    ["大盤",["market0050Ema"]],
     ["大回檔圖形",["bigPullbackShape"]],
     ["大回檔",["bigPullbackShape"]],
-    ["大盤濾網",["marketTrend0050"]],
-    ["0050濾網",["marketTrend0050"]],
-    ["0050多空",["marketTrend0050"]],
-    ["大盤多空",["marketTrend0050"]],
     ["熱門股",["hotAmount","hotVol","hotGain"]],
     ["股價限制",["priceRange"]],
     ["股價",["priceRange"]],
@@ -26493,11 +25824,11 @@ var OPT_PARAM_VALUE_POOLS={
   priceMin:[0,10,20,30,50,100],
   priceMax:[0,50,100,200,500,1000],
   bigPbDropPct:[8,10,15,20,30],
-  marketEmaDays:[20,40,60,90,120],
   bigPbJudgeDays:[1,2,3,5],
   bigPbEmaDays:[5,10,20,30,60],
   bigPbBuyMode:[1,2],
   bigPbShadowMult:[1.5,2,2.5,3],
+  market0050EmaDays:[5,10,20,30,60],
   lowVolDays:[20,60,120],lowVolMaxPct:[20,25,35,50],
   volEnoughDays:[5,10,20,60],
   volEnoughMin:[100000,300000,500000,1000000,2000000],
@@ -30766,8 +30097,8 @@ function cfgSignature(cfg){
     sigExtra.push("bigPullbackShape11:"+
       [cfg.bigPbDropPct,cfg.bigPbJudgeDays,cfg.bigPbEmaDays,
        cfg.bigPbBuyMode,cfg.bigPbShadowMult].join("-"));
-  if(cfg.ids&&cfg.ids.indexOf("marketTrend0050")>=0)
-    sigExtra.push("mkt0050v1:"+cfg.marketEmaDays);
+  if(cfg.ids&&cfg.ids.indexOf("market0050Ema")>=0)
+    sigExtra.push("market0050Ema1:"+cfg.market0050EmaDays);
   if(sigExtra.length) sigObj.x2=sigExtra;
   return JSON.stringify(sigObj);
 }
@@ -32129,6 +31460,8 @@ function buildOptWorkerCode(){
     "directorDbGet","dividendDbGet","cbDbGet","btDefinitions",
     "rebalanceIndices","scratchArr","rollingMaxClose","rollingMinClose",
     "revMapOf","splitFactorsOf","splitCumOf","splitAdjClose",
+    "market0050Attach","market0050At","market0050Text",
+    "market0050CopyCfg",
     "stockSignalSeries","benchLagAbortCheck",
     "freshHopelessCheck","freshStopNote",
     "compoundHopelessCheck",
@@ -41552,7 +40885,7 @@ function techOnlySyntheticTest(){
   checks.techOnlyTwo=CONDITIONS.filter(function(c){
       return c.cats[0]==="技術面"; }).map(function(c){
       return c.id; }).join(",")===
-      "rsiStrong,volRatio,hotAmount,hotVol,hotGain,priceRange,bigPullbackShape"&&
+      "rsiStrong,volRatio,hotAmount,hotVol,hotGain,priceRange,bigPullbackShape,market0050Ema"&&
     ENTRY_COND_GROUPS[0]==="技術面"&&
     ENTRY_COND_GROUPS.indexOf("動能")<0;
   checks.deletedGone=deleted.every(function(id){
@@ -41578,7 +40911,8 @@ function techOnlySyntheticTest(){
     pool.indexOf("hotVol")>=0&&
     pool.indexOf("hotGain")>=0&&
     pool.indexOf("priceRange")>=0&&
-    pool.indexOf("bigPullbackShape")>=0;
+    pool.indexOf("bigPullbackShape")>=0&&
+    pool.indexOf("market0050Ema")>=0;
   checks.favClean=migrateFavoriteIds(["trendIn",
       "breakout","rsiStrong","exConfirmK"]).join(",")===
     "rsiStrong,exConfirmKStop";
@@ -41606,7 +40940,7 @@ function techOnlySyntheticTest(){
   var html=researchHTML(active());
   ui.researchCat=prevCat;
   checks.htmlTech=
-    html.indexOf("技術面<small>9 張進場條件</small>")>=0&&
+    html.indexOf("技術面<small>10 張進場條件</small>")>=0&&
     html.indexOf('data-main-card="1"')>=0&&
     html.indexOf('data-main-card="2"')>=0&&
     html.indexOf("大回檔進場")>=0&&
@@ -41617,7 +40951,8 @@ function techOnlySyntheticTest(){
     html.indexOf('data-cond="hotVol"')>=0&&
     html.indexOf('data-cond="hotGain"')>=0&&
     html.indexOf('data-cond="priceRange"')>=0&&
-    html.indexOf('data-cond="bigPullbackShape"')>=0;
+    html.indexOf('data-cond="bigPullbackShape"')>=0&&
+    html.indexOf('data-cond="market0050Ema"')>=0;
   checks.htmlNoDeletedCards=deleted.every(function(id){
     return html.indexOf('data-cond="'+id+'"')<0; });
   checks.htmlNoOldTemplates=
@@ -43352,7 +42687,7 @@ function condCleanupSyntheticTest(){
     CONDITIONS.filter(function(c){
       return c.cats[0]==="技術面"; }).map(function(c){
       return c.id; }).join(",")===
-      "rsiStrong,volRatio,hotAmount,hotVol,hotGain,priceRange,bigPullbackShape"&&
+      "rsiStrong,volRatio,hotAmount,hotVol,hotGain,priceRange,bigPullbackShape,market0050Ema"&&
     ENTRY_COND_GROUPS[0]==="技術面"&&
     ENTRY_COND_GROUPS.indexOf("動能")<0&&
     !condById("trendIn")&&!condById("maPullback");
@@ -43452,7 +42787,7 @@ function condCleanupSyntheticTest(){
   checks.confirmStopNoDelay=!cfg3.confirmEntry&&
     !!cfg3.exitSet.confirmKStop;
   var html=researchHTML(active());
-  checks.tabsShown=html.indexOf("進場條件（37）")>=0&&
+  checks.tabsShown=html.indexOf("進場條件（36）")>=0&&
     html.indexOf("出場條件（24）")>=0;
   var ok=Object.keys(checks).every(function(k){
     return checks[k]; });
@@ -44751,7 +44086,7 @@ var OPT_PARAM_RANGES={
   bigPbDropPct:[1,95],bigPbJudgeDays:[1,10],
   bigPbEmaDays:[2,250],bigPbBuyMode:[1,2],
   bigPbShadowMult:[0.5,10],
-  marketEmaDays:[5,250],
+  market0050EmaDays:[2,250],
   volEnoughDays:[3,120],volEnoughMin:[0,20000000],
   lowVolDays:[10,250],lowVolMaxPct:[5,100],liquidityDays:[5,250],
   exitMaDays:[5,250],rankDays:[21,504],
@@ -44801,7 +44136,8 @@ var OPT_INT_PARAMS={holdingsCount:1,momentumMonths:1,breakoutDays:1,maDays:1,maC
   timeStopDays:1,maxHoldDays:1,slowDays:1,
   chipBuyStreak:1,holderCompareDays:1,growthQuarters:1,roeQuarters:1,
   main1JudgeDays:1,main2JudgeDays:1,
-  bigPbJudgeDays:1,bigPbEmaDays:1,bigPbBuyMode:1,marketEmaDays:1};
+  bigPbJudgeDays:1,bigPbEmaDays:1,bigPbBuyMode:1,
+  market0050EmaDays:1};
 /* 參數只在對應條件存在時才有作用；提案改了無關參數會正規化回
    基準值，避免拿「看起來不同、回測其實一樣」的組合浪費回合。 */
 var OPT_PARAM_CONDITIONS={
@@ -44843,7 +44179,7 @@ var OPT_PARAM_CONDITIONS={
   bigPbEmaDays:["bigPullbackShape"],
   bigPbBuyMode:["bigPullbackShape"],
   bigPbShadowMult:["bigPullbackShape"],
-  marketEmaDays:["marketTrend0050"],
+  market0050EmaDays:["market0050Ema"],
   volEnoughDays:["volEnough"],volEnoughMin:["volEnough"],
   lowVolDays:["lowVol"],lowVolMaxPct:["lowVol"],
   liquidityDays:["liquidityTop50"],
@@ -45049,7 +44385,7 @@ function optProposalPrompt(st,session,baseVersion,roundNo,rounds,goal,restrictio
     (rebalanceLockedOf(baseVersion.params)
       ?"（但換股方式已鎖定為 "+freqSwap(baseVersion.params.rebalance)+"，這次不可改、params 不要給 rebalance）":"")+"；"+
     "fourDigitOnly（四碼普通股）是 true／false；跌破均線出場用出場條件 exMaBull 只勾收盤跌破短均線，不要用 exitBelowQuarter。"+
-    "條件已整理成進場與出場兩區：技術面七張進場卡（RSI 強勢 rsiStrong、量比區間 volRatio、熱門股三種加分 hotAmount 成交金額熱門股／hotVol 量比放大熱門股／hotGain 漲幅排行熱門股、股價限制硬限制 priceRange、大回檔圖形必要條件 bigPullbackShape（bigPbDropPct 大回檔至少跌幅%／bigPbJudgeDays 最後一根後幾天內判斷／bigPbEmaDays 圖形③站上幾日EMA／bigPbBuyMode 1只用Buy1站上EMA買或2只用Buy2突破關鍵K高點H買、空白交AI選1或2／bigPbShadowMult 圖形②下影線至少實體幾倍；判斷從大回檔最後一根開始、最後一根高點H低點L先定，圖形①收盤突破H、圖形②只有下影線、非綠K的長下影線（下影線低點必須比回檔前面全部K線低點都低、是回檔最低點）、圖形③Buy1或Buy2任一成立才符合，買進前先看圖形、沒符合不買不進候選不計分，上升趨勢小回檔成立也一樣先看）（priceMin 股價多少以上／priceMax 股價多少以下，數字可自訂不可寫死50，只填最低最高留空白不限制、只填最高最低留空白不限制，兩欄都空白才交AI尋優且AI選的範圍也是硬限制，兩欄都0或最低不小於最高的不自洽組合不可提案）；熱門股三卡在有選的主要進場下是加分項、符合加1分排序在前不擋進場，股價限制是硬限制、收盤價不在範圍內直接不買不進候選不計分，參數空白可尋優、使用者填數字固定不可改、使用者選了不可拿掉，AI條件組合可選可不選，排名逐訊號日只用當天以前資料），原動能其他進場卡（突破高點、關鍵K突破進場、趨勢中、回檔檢查、突破均線進場、確認K進場、均線／EMA多頭排列等）已全部刪除、不可提案；成交量放大併入量比區間（上限0不限）、流動性門檻只有 liquidityTop50 一張（value 前%）、風報比併入固定停損停利、均線出場併入均線排列出場、品質分數高已移除不可提案。"+
+    "條件已整理成進場與出場兩區：技術面八張進場卡（RSI 強勢 rsiStrong、量比區間 volRatio、熱門股三種加分 hotAmount 成交金額熱門股／hotVol 量比放大熱門股／hotGain 漲幅排行熱門股、股價限制硬限制 priceRange、大回檔圖形必要條件 bigPullbackShape（bigPbDropPct 大回檔至少跌幅%／bigPbJudgeDays 最後一根後幾天內判斷／bigPbEmaDays 圖形③站上幾日EMA／bigPbBuyMode 1只用Buy1站上EMA買或2只用Buy2突破關鍵K高點H買、空白交AI選1或2／bigPbShadowMult 圖形②下影線至少實體幾倍；判斷從大回檔最後一根開始、最後一根高點H低點L先定，圖形①收盤突破H、圖形②只有下影線、非綠K的長下影線（下影線低點必須比回檔前面全部K線低點都低、是回檔最低點）、圖形③Buy1或Buy2任一成立才符合，買進前先看圖形、沒符合不買不進候選不計分，上升趨勢小回檔成立也一樣先看）、0050在20EMA之上才買進、跌破賣出 market0050Ema（market0050EmaDays 0050的EMA天數預設20、空白交AI尋優挑5／10／20／30／60、填數字固定不可改；硬性大盤濾網不計分：訊號日0050收盤>EMA才買進、收盤<=EMA不買不進候選不佔名額，持有中0050收盤<EMA全部持股同日收盤賣出，缺0050資料或EMA算不出來擋下明說不可默默放行，使用者選了不可拿掉）（priceMin 股價多少以上／priceMax 股價多少以下，數字可自訂不可寫死50，只填最低最高留空白不限制、只填最高最低留空白不限制，兩欄都空白才交AI尋優且AI選的範圍也是硬限制，兩欄都0或最低不小於最高的不自洽組合不可提案）；熱門股三卡在有選的主要進場下是加分項、符合加1分排序在前不擋進場，股價限制是硬限制、收盤價不在範圍內直接不買不進候選不計分，參數空白可尋優、使用者填數字固定不可改、使用者選了不可拿掉，AI條件組合可選可不選，排名逐訊號日只用當天以前資料），原動能其他進場卡（突破高點、關鍵K突破進場、趨勢中、回檔檢查、突破均線進場、確認K進場、均線／EMA多頭排列等）已全部刪除、不可提案；成交量放大併入量比區間（上限0不限）、流動性門檻只有 liquidityTop50 一張（value 前%）、風報比併入固定停損停利、均線出場併入均線排列出場、品質分數高已移除不可提案。"+
     "選股順序在排序列：params.sortMode 空字串依近 rankDays 日漲幅、revYoy 依營收年增、revYoy3m 依近 sortRevMonths 月平均營收年增、priceHigh 股價高優先（訊號日收盤價由高到低）；排序不占進場名額，不要提案其他排序方式。"+
     "長抱低報酬改善方向（持股天數太長又沒什麼賺錢的慢牛佔位）參數：timeStopDays＋timeStopReturn（持有達天數且報酬低於此%出場）、maxHoldDays（最長持有上限天數、到期不論報酬出場）、slowDays＋slowGainMax＋slowTrailingStop（慢牛收緊停利：持有達 slowDays 天且報酬不超過 slowGainMax% 時自持有期高點回落 slowTrailingStop% 出場）；0 表示不設，時損／最長持有出場後須等訊號曾不符合才可再進場；此方向也含資金周轉，可同時調 holdingsCount（例如時損 365 天／報酬低於 10%＋持股 20 檔，出場空位遞補新訊號；每訊號仍買 "+fmtNum(entrySharesOf(baseVersion.params))+" 股）。"+
     "參數只在對應條件存在時才有作用，改無關參數會被正規化回基準值。\n\n"+
@@ -49829,6 +49165,9 @@ function autoOptParamRows(version){
         :"Buy1／Buy2空白交AI")+
       "・下影線至少實體"+(p.bigPbShadowMult||2)+"倍",
       has("bigPullbackShape")],
+    ["0050大盤濾網","0050收盤>"+(p.market0050EmaDays||20)+
+      "日EMA才買進、跌破全部賣出・硬性濾網不計分",
+      has("market0050Ema")],
     ["波動率天數／上限",(p.lowVolDays||60)+" 日／≤"+(p.lowVolMaxPct||35)+"%",
       has("lowVol")],
     ["毛利率下限",has("grossMargin")
@@ -54693,7 +54032,8 @@ function paramTestFixedLabel(key){
     main1BreakVolMode:"大回檔突破成交量比法",
     main2BreakVolMode:"上升趨勢突破成交量比法",
     main1JudgeDays:"大回檔最底後判斷天數",
-    main2JudgeDays:"上升趨勢最底後判斷天數"};
+    main2JudgeDays:"上升趨勢最底後判斷天數",
+    market0050EmaDays:"0050大盤濾網EMA天數"};
   return labels[key]||key;
 }
 function paramTestFixedValue(baseConds,baseParams,key){
@@ -56626,7 +55966,8 @@ function mainExitTableSyntheticTest(){
       return c.id; });
   checks.techNewCardsLast=JSON.stringify(techIds)===
     JSON.stringify(["rsiStrong","volRatio","hotAmount",
-      "hotVol","hotGain","priceRange","bigPullbackShape"]);
+      "hotVol","hotGain","priceRange","bigPullbackShape",
+      "market0050Ema"]);
   var st=JSON.parse(JSON.stringify(active()||{}));
   st.params=Object.assign(defaultParams(),st.params||{});
   st.params.entryMode="twoBonus";
@@ -57117,7 +56458,9 @@ function bigPullbackShapeSyntheticTest(){
     return c.cats[0]==="技術面"; }).map(function(c){
       return c.id; });
   checks.cardLastTech=techIds[techIds.length-1]===
-    "bigPullbackShape"&&techIds.length===7;
+    "market0050Ema"&&
+    techIds[techIds.length-2]==="bigPullbackShape"&&
+    techIds.length===8;
   checks.workerHasGate=
     buildOptWorkerCode().indexOf("bigPbGate")>=0;
   var ok=Object.keys(checks).every(function(k){
@@ -57126,6 +56469,237 @@ function bigPullbackShapeSyntheticTest(){
 }
 window.__wproBigPullbackShapeTest=
   bigPullbackShapeSyntheticTest;
+
+/* 合成測試（版次 2026.12.31-01，King 指定和0050比）：
+   0050在EMA之上可買進、之下與等於不買、持有中跌破
+   EMA全部賣出、沒勾結果不變；另驗缺0050擋下、空白
+   天數進尋優軸填數字固定不進軸、遮罩與逐檔真跑同一
+   判定、背景執行緒帶得到、匯出保留固定天數、指令
+   解析、字卡技術面最後一張。只用合成資料。 */
+function market0050EmaSyntheticTest(){
+  var dates=[],d=new Date(2018,0,1);
+  while(dates.length<900){
+    if(d.getDay()!==0&&d.getDay()!==6)
+      dates.push(d.getFullYear()*10000+(d.getMonth()+1)*100+
+        d.getDate());
+    d.setDate(d.getDate()+1);
+  }
+  function mkStock(symbol,closeAt){
+    var c=[],o=[],h=[],l=[],v=[];
+    dates.forEach(function(dt,i){
+      var px=closeAt(i);
+      c.push(px); o.push(px); h.push(px); l.push(px);
+      v.push(5000000);
+    });
+    return {symbol:symbol,name:symbol,dates:dates.slice(),
+      c:c,o:o,h:h,l:l,v:v};
+  }
+  var benchAbove=mkStock("0050",function(i){
+    return i>=300?110:100; });
+  var benchBelow=mkStock("0050",function(i){
+    return i>=300?90:100; });
+  var benchFlat=mkStock("0050",function(){ return 100; });
+  var benchBelow305=mkStock("0050",function(i){
+    return i>=305?90:100; });
+  var flatStock=mkStock("1111",function(){ return 50; });
+  function sigOf(stock,condIds,paramExtra,bench){
+    var conditions=condIds.map(function(id){
+      return {id:id}; });
+    var params=Object.assign(defaultParams(),{
+      start:"",end:"",capital:10000000,holdingsCount:2,
+      rebalance:"daily",stopLoss:0,takeProfit:0,
+      stopLossNetCap:0,minClose:0},paramExtra||{});
+    var st={params:params,
+      research:{conditions:conditions,chat:[]}};
+    var cfg=btConfig(st,{conditions:conditions,
+      params:params});
+    if(bench) market0050Attach(cfg,bench);
+    return {cfg:cfg,params:params,
+      sig:stockSignalSeries(stock,cfg,dates,
+        {detail:true})};
+  }
+  var checks={},evidence={};
+  /* 情境一：0050在EMA之上可買進，理由寫實際數字 */
+  var rAbove=sigOf(flatStock,["market0050Ema"],{},
+    benchAbove);
+  evidence.above=rAbove.sig[300];
+  checks.aboveBuys=!!(rAbove.sig[300]&&
+    rAbove.sig[300].pass&&rAbove.sig[300].detail&&
+    rAbove.sig[300].detail.indexOf("0050收盤實際110元")>=0&&
+    rAbove.sig[300].detail.indexOf("20日EMA實際")>=0&&
+    rAbove.sig[300].detail.indexOf("之上才買進")>=0);
+  /* 情境二：0050在EMA之下與等於EMA都不買並記擋下 */
+  var rBelow=sigOf(flatStock,["market0050Ema"],{},
+    benchBelow);
+  var rFlat=sigOf(flatStock,["market0050Ema"],{},
+    benchFlat);
+  checks.belowNoBuy=!!(rBelow.sig[300]&&
+    !rBelow.sig[300].pass&&rBelow.sig[300].marketBlocked);
+  checks.equalNoBuy=!!(rFlat.sig[300]&&
+    !rFlat.sig[300].pass&&rFlat.sig[300].marketBlocked);
+  checks.blockedText=entryBlockedText(
+    {market0050Ema:3,examples:[]})
+    .indexOf("0050不在EMA之上大盤濾網擋下 3")>=0;
+  /* 缺0050擋下不放行 */
+  var rMissing=sigOf(flatStock,["market0050Ema"],{},null);
+  checks.missingBlocks=!!(rMissing.sig[300]&&
+    !rMissing.sig[300].pass&&
+    rMissing.sig[300].marketBlocked&&
+    market0050Text(market0050At(rMissing.cfg,dates[300]))
+      .indexOf("缺0050資料")>=0);
+  var oldDb=ui.priceDb;
+  ui.priceDb={count:10,has0050:false};
+  checks.supportMissingBlocks=
+    !condSupport("market0050Ema").ok&&
+    !skippedNonBlocking({cond:{id:"market0050Ema"}},
+      Object.assign(defaultParams(),
+        {entryMode:"twoBonus"}));
+  ui.priceDb=oldDb;
+  /* 兩種進場：主要進場成立也要0050在EMA之上、不計分 */
+  var mainStock=(function(){
+    var bars={300:{c:95,o:100,h:100,l:95},
+      301:{c:90,o:95,h:95,l:90},
+      302:{c:86,o:90,h:90,l:86},
+      303:{c:82,o:86,h:86,l:82},
+      304:{c:80,o:82,h:83,l:79},
+      305:{c:85,o:81,h:86,l:80.5,v:5000000},
+      306:{c:86,o:85,h:87,l:85}};
+    var c=[],o=[],h=[],l=[],v=[];
+    dates.forEach(function(dt,i){
+      var b=bars[i]||{c:i>=320?90:100,o:i>=320?90:100,
+        h:i>=320?90:100,l:i>=320?90:100};
+      c.push(b.c); o.push(b.o); h.push(b.h); l.push(b.l);
+      v.push(b.v||1000);
+    });
+    return {symbol:"2222",name:"2222",
+      dates:dates.slice(),c:c,o:o,h:h,l:l,v:v};
+  })();
+  var benchAbove305=mkStock("0050",function(i){
+    return i>=300?110:100; });
+  var rTwo=sigOf(mainStock,["market0050Ema"],
+    {entryMode:"twoBonus",mainFixed:{}},benchAbove305);
+  evidence.twoPass=rTwo.sig[305];
+  checks.twoEntryGatePass=!!(rTwo.sig[305]&&
+    rTwo.sig[305].pass&&rTwo.sig[305].bonus===0&&
+    rTwo.cfg.bonusTotal===0&&rTwo.sig[305].detail&&
+    rTwo.sig[305].detail.indexOf("0050大盤濾網")>=0);
+  var rTwoBlock=sigOf(mainStock,["market0050Ema"],
+    {entryMode:"twoBonus",mainFixed:{}},benchBelow305);
+  checks.twoEntryGateBlocks=!!(rTwoBlock.sig[305]&&
+    !rTwoBlock.sig[305].pass&&
+    rTwoBlock.sig[305].marketBlocked);
+  /* 情境三：持有中0050跌破EMA全部同日收盤賣出 */
+  function simOf(condIds,bench){
+    var conditions=condIds.map(function(id){
+      return {id:id}; });
+    var params=Object.assign(defaultParams(),{
+      entryMode:"",rebalance:"daily",holdingsCount:2,
+      capital:10000000,stopLoss:0,takeProfit:0,
+      stopLossNetCap:0,minClose:0,start:"",end:""});
+    var st={params:params,
+      research:{conditions:conditions,chat:[]}};
+    var cfg=btConfig(st,{conditions:conditions,
+      params:params});
+    if(bench) market0050Attach(cfg,bench);
+    var picks={};
+    picks[300]=[{symbol:"1111",name:"甲",close:50,
+        entryRank:1,detail:"合成訊號"},
+      {symbol:"3333",name:"乙",close:60,
+        entryRank:2,detail:"合成訊號"}];
+    var stockB=mkStock("3333",function(){ return 60; });
+    return simulateBacktest({dates:dates,bench:null},
+      [300],picks,{"1111":flatStock,"3333":stockB},
+      cfg,null);
+  }
+  var benchSell=mkStock("0050",function(i){
+    return i>=302?90:100; });
+  var simSell=simOf(["market0050Ema"],benchSell);
+  var sells=(simSell.trades||[]).filter(function(t){
+    return t.side==="sell"; });
+  evidence.sells=sells;
+  checks.sellAllOnBreak=sells.length===2&&
+    sells.every(function(t){
+      return t.date===intToDateStr(dates[302])&&
+        String(t.reason||"").indexOf("0050大盤濾網")>=0&&
+        String(t.reason||"").indexOf("收盤實際90元")>=0&&
+        String(t.reason||"").indexOf("20日EMA")>=0&&
+        String(t.reason||"").indexOf("實際賣出價")>=0; })&&
+    sells.some(function(t){ return t.price===50; })&&
+    sells.some(function(t){ return t.price===60; });
+  /* 情境四：沒勾這張卡結果不變（同資料不賣、照買） */
+  var simNoCard=simOf([],benchSell);
+  var sellsNo=(simNoCard.trades||[]).filter(function(t){
+    return t.side==="sell"; });
+  var buysNo=(simNoCard.trades||[]).filter(function(t){
+    return t.side==="buy"; });
+  checks.noCardUnchanged=sellsNo.length===0&&
+    buysNo.length===2&&
+    (simNoCard.holdings||[]).length===2;
+  /* 空白天數進尋優軸、填數字固定不進軸 */
+  var axes=optParamAxesInfo([{id:"market0050Ema"}],
+    Object.assign(defaultParams(),
+      {market0050EmaDays:20}));
+  var daysAxis=axes.axes.filter(function(a){
+    return a.key==="market0050EmaDays"; })[0];
+  checks.blankAxis=!!(daysAxis&&
+    JSON.stringify(daysAxis.pool)==="[5,10,20,30,60]");
+  var axesFixed=optParamAxesInfo(
+    [{id:"market0050Ema",
+      fixed:{market0050EmaDays:20}}],
+    Object.assign(defaultParams(),
+      {market0050EmaDays:20}));
+  checks.fixedNoAxis=!axesFixed.axes.some(function(a){
+    return a.key==="market0050EmaDays"; });
+  /* 遮罩與逐檔真跑同一判定、簽章記號、背景帶得到 */
+  var maskCfg=optMaskCfgFor(rAbove.cfg,
+    {id:"market0050Ema"});
+  var typed=stockSignalSeries(flatStock,maskCfg,dates,
+    {typed:true});
+  function bitAt(bits,i){ return (bits[i>>3]>>(i&7))&1; }
+  checks.maskMatchesSlow=!!(typed&&typed.passBits&&
+    bitAt(typed.passBits,300)===1&&
+    bitAt(typed.passBits,299)===0&&
+    optMaskKeyOf(rAbove.cfg,{id:"market0050Ema"})
+      .indexOf("market0050Ema1")>=0);
+  checks.signatureToken=
+    cfgSignature(rAbove.cfg)
+      .indexOf("market0050Ema1:20")>=0;
+  checks.workerHasGate=
+    buildOptWorkerCode().indexOf("market0050Attach")>=0&&
+    buildOptWorkerCode().indexOf("market0050Text")>=0;
+  /* 匯出分享保留條件與固定天數 */
+  var share=buildStrategyShare({name:"0050測試",
+    params:Object.assign(defaultParams(),
+      {market0050EmaDays:30}),
+    research:{conditions:[{id:"market0050Ema",
+      fixed:{market0050EmaDays:30}}],chat:[],
+      goal:defaultGoal()},code:""});
+  checks.shareKeepsFixed=!!(
+    share["策略"]["條件"][0]&&
+    share["策略"]["條件"][0].id==="market0050Ema"&&
+    share["策略"]["條件"][0].fixed&&
+    share["策略"]["條件"][0].fixed.market0050EmaDays===30&&
+    share["策略"]["參數"].market0050EmaDays===30);
+  /* 指令解析 */
+  var parsed=parseCommand(
+    "0050在20EMA之上才買進，跌破賣出");
+  checks.parseCommand=parsed.conds.some(function(c){
+      return c.id==="market0050Ema"; })&&
+    parsed.params.market0050EmaDays===20;
+  var parsed2=parseCommand("大盤濾網");
+  checks.parseAlias=parsed2.conds.some(function(c){
+    return c.id==="market0050Ema"; });
+  /* 字卡在技術面最後一張 */
+  var techIds=CONDITIONS.filter(function(c){
+    return c.cats[0]==="技術面"; }).map(function(c){
+      return c.id; });
+  checks.cardLastTech=techIds[techIds.length-1]==="market0050Ema"&&techIds.length===8;
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]===true; });
+  return {ok:ok,checks:checks,evidence:evidence};
+}
+window.__wproMarket0050EmaTest=
+  market0050EmaSyntheticTest;
 
 
 
@@ -59418,7 +58992,7 @@ function uptrendTemplateHTML(st){
       '：獨立的進場條件，可以單選、也可以和另一種兩個都選；'+
       '選了才進候選，沒選不進場。回檔%、進場方式、平倉方式在'+
       '下方手動輸入參數照表格調整，自訂或空白交AI；'+
-      '其他條件自己選掛加分項，股價限制例外是硬限制、範圍外不買，大回檔圖形必要條件買進前先看圖形、沒符合不買。再點一次取消這一種">'+
+      '其他條件自己選掛加分項，股價限制例外是硬限制、範圍外不買，大回檔圖形必要條件買進前先看圖形、沒符合不買，0050大盤濾網0050在EMA之上才買、跌破全部賣出。再點一次取消這一種">'+
       esc(mainScenarioName(n))+(on?" ✓ 已選":"")+'</button>';
   }
   return '<div class="cond-desc" aria-label="進場條件範本區">'+
@@ -59427,7 +59001,7 @@ function uptrendTemplateHTML(st){
     mainBtn(1)+' '+mainBtn(2)+' '+
     '大回檔進場和上升趨勢進場是兩個條件，可以只選一種、'+
     '也可以兩個都選（任一種成立進候選），沒選的那一種不進場；'+
-    '股價限制是硬限制、範圍外不買，大回檔圖形必要條件買進前先看圖形、沒符合不買；下方「手動輸入參數」'+
+    '股價限制是硬限制、範圍外不買，大回檔圖形必要條件買進前先看圖形、沒符合不買，0050大盤濾網0050在EMA之上才買、跌破全部賣出；下方「手動輸入參數」'+
     '只顯示有選的那一種照表格調整，自訂或空白交AI。'+
     '</span></div>';
 }
@@ -59484,11 +59058,14 @@ function researchHTML(st){
         '<button type="button" class="slot-name" data-slot-select="'+esc(c.id)+'" title="點選改這個條件的參數" aria-label="改參數：'+esc(condLabel(c,p))+'">'+
         '<span>'+esc(condLabel(c,p))+'</span>'+
         ((twoMode||c.id==="priceRange"||
-          c.id==="bigPullbackShape")
+          c.id==="bigPullbackShape"||
+          c.id==="market0050Ema")
           ?'<span class="slot-base">'+
           (c.id==="priceRange"?"硬限制・範圍外不買"
             :c.id==="bigPullbackShape"
               ?"必要條件・沒符合大回檔圖形不買"
+            :c.id==="market0050Ema"
+              ?"硬性大盤濾網・0050跌破EMA全部賣出"
             :isSnapshotCondId(c.id)?"快照卡・未納入回測"
             :"加分條件")+'</span>':"")+
         (c.baseFixed?'<span class="slot-base">固定基礎</span>':"")+
@@ -59517,7 +59094,7 @@ function researchHTML(st){
     return '<button type="button" data-cond-cat="'+cn+'" class="'+(cn===cat?"on":"")+'" aria-pressed="'+(cn===cat?"true":"false")+'">'+label+'</button>';
   }).join("");
   var pickedIds=r.conditions.map(function(c){return c.id;});
-  var condPriority={rsiStrong:0,volRatio:1,hotAmount:2,hotVol:3,hotGain:4,priceRange:5,bigPullbackShape:6};
+  var condPriority={rsiStrong:0,volRatio:1,hotAmount:2,hotVol:3,hotGain:4,priceRange:5,bigPullbackShape:6,market0050Ema:7};
   var visibleConds=CONDITIONS.filter(function(c){
     if(cat==="我的最愛") return favIds.indexOf(c.id)>=0;
     if(cat==="出場條件") return isExitCondId(c.id);
@@ -59538,7 +59115,7 @@ function researchHTML(st){
   var mainCards="";
   if(cat==="進場條件"){
     mainCards='<div class="cond-group-head">技術面'+
-      '<small>9 張進場條件</small></div>'+
+      '<small>10 張進場條件</small></div>'+
       [1,2].map(function(n){
         var mainOn=mainSelOf(p,n);
         return '<div class="cond-card-wrap">'+
@@ -59597,8 +59174,8 @@ function researchHTML(st){
           ?"・硬限制（自己選掛，範圍外不買、不計分）"
         :c.id==="bigPullbackShape"
           ?"・必要條件（自己選掛，買進前先看大回檔圖形、沒符合不買、不計分）"
-        :c.id==="marketTrend0050"
-          ?"・大盤濾網（0050 空頭不買新股、不計分）"
+        :c.id==="market0050Ema"
+          ?"・硬性大盤濾網（自己選掛，0050收盤在EMA之上才買、跌破全部賣出、不計分）"
         :isSnapshotCondId(c.id)
           ?"・快照卡（只有最新快照、未納入回測／尋優，不擋整組）"
         :twoMode?"・加分條件（自己選掛，符合加分、不擋進場）"
@@ -59622,7 +59199,7 @@ function researchHTML(st){
   var desc=sel?('<b>'+esc(condLabel(selCond||{id:sel.id},p))+'：</b>'+esc(sel.desc)+' <b>（'+esc(condSupport(sel.id).label)+'）</b>'):"點一張字卡看說明；再點一次取消。參數在下方「手動輸入參數」調整，填數字固定、空白交AI。" +(twoEntryModeOf(p)?"目前主要進場選了"+mainSelNames(p)+
     (mainSelCount(p)===2?"（兩個都選、任一種成立就進候選）":
       "（只選這一種、沒選的另一種不進場）")+
-    "，下面選的是加分項，股價限制例外是硬限制、範圍外不買，大回檔圖形必要條件例外是必要條件、買進前先看圖形沒符合不買（加分／硬限制／必要條件目前共 "+
+    "，下面選的是加分項，股價限制例外是硬限制、範圍外不買，大回檔圖形必要條件例外是必要條件、買進前先看圖形沒符合不買，0050在20EMA之上才買進、跌破賣出例外是硬性大盤濾網（加分／硬限制／必要條件／大盤濾網目前共 "+
     entryCondCount(r.conditions)+" 個）。":"");
   /* 手動輸入參數位置與收摺（King 指定）：面板放在條件清單
      下方、跑回測按鈕上方，平常關起來只留標題列，有需要
@@ -59638,7 +59215,7 @@ function researchHTML(st){
     /* 參數面板照進場順序排（King 2026-12-26）：先多頭
        趨勢、再回檔、再重新站上均線（直接進場或等
        確認K），其他條件照原本順序不動。 */
-    var paramOrder={rsiStrong:0,volRatio:1,hotAmount:2,hotVol:3,hotGain:4,priceRange:5,bigPullbackShape:6};
+    var paramOrder={rsiStrong:0,volRatio:1,hotAmount:2,hotVol:3,hotGain:4,priceRange:5,bigPullbackShape:6,market0050Ema:7};
     var orderedConds=r.conditions.map(function(cond,ix){
       return {cond:cond,ix:ix};
     }).sort(function(a,b){
@@ -60697,10 +60274,11 @@ function parseCommand(raw){
    ["hotGain",/漲幅排行熱門股/],
    ["priceRange",/股價限制|股價\s*\d+(?:\.\d+)?\s*(?:元)?\s*(?:以上|以下)|股價\s*\d+(?:\.\d+)?\s*(?:到|至|-|–|~)\s*\d+(?:\.\d+)?\s*元/],
    ["bigPullbackShape",/大回檔圖形|大回檔必要條件|買進前先看.*大回檔/],
-   ["marketTrend0050",/大盤濾網|0050\s*濾網|0050\s*多空|大盤多空濾網/]
+   ["market0050Ema",/0050[^，。；]{0,20}EMA|大盤濾網|0050在\d*\s*EMA之上/i]
   ].forEach(function(pair){
     if((keyCandle||maCrossUp||maKeyEntry||emaCrossEntry)&&pair[0]==="aboveQuarter") return;
     if(emaCrossEntry&&pair[0]==="emaBull"&&!/EMA多頭/i.test(t)) return;
+    if(/0050|大盤濾網/.test(t)&&pair[0]==="emaBull"&&!/EMA多頭/i.test(t)) return;
     if(pair[1].test(t)) out.conds.push({id:pair[0]}); });
   /* 合併卡舊說法轉新卡（2026-12-26 整理） */
   if(/成交量放大|量能放大/.test(t)&&
@@ -60843,6 +60421,18 @@ function parseCommand(raw){
     markFixed("priceRange","priceMax",out.params.priceMax);
     /* 最低留空白不限制，不標固定、不交 AI */
   }
+  /* 0050大盤濾網天數寫法：0050在20EMA之上才買進、
+     0050 20日EMA、大盤濾網20日EMA。寫了數字固定、
+     沒寫空白交AI尋優挑天數。 */
+  var mktDaysM=t.match(/0050[^，。；]{0,16}?(\d+)\s*(?:日)?\s*EMA/i)||
+    t.match(/大盤濾網[^，。；]{0,16}?(\d+)\s*(?:日)?\s*EMA/i);
+  if(mktDaysM&&out.conds.some(function(c){
+       return c.id==="market0050Ema"; })){
+    out.params.market0050EmaDays=parseFloat(mktDaysM[1]);
+    markFixed("market0050Ema","market0050EmaDays",
+      out.params.market0050EmaDays);
+    out.notes.push("0050大盤濾網EMA天數固定 "+out.params.market0050EmaDays+" 日（0050收盤在EMA之上才買進、跌破全部賣出，硬性濾網不計分）");
+  }
   var sortM=t.match(/近\s*(\d+)\s*月平均[^，。]*排序/);
   if(sortM){ out.params.sortMode="revYoy3m";
     out.params.sortRevMonths=parseFloat(sortM[1]); }
@@ -60931,7 +60521,7 @@ function metricsHTML(st){
 }
 function helpHTML(){
   return '<p>我能解析的指令範例（可組合在一句裡）：</p><ul>'+
-    '<li>技術面七張：RSI強勢（可寫 RSI 7日、RSI≥60）／量比區間（可寫量比0.8到2、成交量放大併入量比區間）／熱門股三種加分（成交金額熱門股近20日平均前10%或前50名、量比放大熱門股前20日1.5倍、漲幅排行熱門股近20日漲幅前10%）／股價限制硬限制（可寫股價50元以上、股價100元以下、股價50到100元，數字可自訂；股價多少以上／股價多少以下兩欄，只填一邊另一邊留空白不限制），收盤價不在範圍內直接不買、不進候選、不計分，熱門股三卡照舊加分不擋／大回檔圖形必要條件（可寫大回檔圖形必要條件、大回檔圖形、Buy1、Buy2；買進前先看大回檔圖形，判斷從最後一根開始，圖形①突破最後一根高點H、圖形②只有下影線、非綠K的長下影線（下影線低點必須比回檔前面全部K線低點都低、是回檔最低點）、圖形③站上EMA的Buy1或確認K突破關鍵K高點H的Buy2，沒符合不買）；原動能組其他卡已刪除，打舊卡名會明說已刪除、不加入</li>'+
+    '<li>技術面八張：RSI強勢（可寫 RSI 7日、RSI≥60）／量比區間（可寫量比0.8到2、成交量放大併入量比區間）／熱門股三種加分（成交金額熱門股近20日平均前10%或前50名、量比放大熱門股前20日1.5倍、漲幅排行熱門股近20日漲幅前10%）／股價限制硬限制（可寫股價50元以上、股價100元以下、股價50到100元，數字可自訂；股價多少以上／股價多少以下兩欄，只填一邊另一邊留空白不限制），收盤價不在範圍內直接不買、不進候選、不計分，熱門股三卡照舊加分不擋／大回檔圖形必要條件（可寫大回檔圖形必要條件、大回檔圖形、Buy1、Buy2；買進前先看大回檔圖形，判斷從最後一根開始，圖形①突破最後一根高點H、圖形②只有下影線、非綠K的長下影線（下影線低點必須比回檔前面全部K線低點都低、是回檔最低點）、圖形③站上EMA的Buy1或確認K突破關鍵K高點H的Buy2，沒符合不買）／0050在20EMA之上才買進、跌破賣出（可寫0050在20EMA之上才買進跌破賣出、大盤濾網；0050收盤在EMA之上才買、跌破全部賣出，硬性大盤濾網不計分，EMA天數寫數字固定、沒寫空白交AI）；原動能組其他卡已刪除，打舊卡名會明說已刪除、不加入</li>'+
     '<li>RSI強勢 營收年增&gt;20% 月增&gt;0 停損12% 移動停利20%</li>'+
     '<li>月增&gt;20%（單月營收增加比門檻拉高）</li>'+
     '<li>量比0.8到2（避開爆量與量縮）</li>'+
@@ -60945,7 +60535,7 @@ function helpHTML(){
     '<li>跑回測、看報告、說明現版策略、建立新策略、清除條件</li></ul>'+
     '<p>上方「AI 快捷選項」由 AI 依目前策略自動生成（每組含波段與趨勢），不是固定幾項：有 Gemini 金鑰時由 Gemini 生成，無金鑰或生成失敗時退回本機依目前策略生成並明說來源；按「AI 重新生成快捷選項」換一組，點任一項直接填入條件與參數，研究對話附回測按鈕。</p>'+
     '<p><b>參數規則：</b>只寫條件名、沒寫數字（例如「RSI強勢 營收年增」）＝參數空白，交給 AI 自動優化找最適值；寫了數字（例如「RSI 7日 營收年增&gt;20%」）＝輸入固定因子，AI 尋優不可改變。</p>'+
-    '<p class="small muted">「跑回測」用已匯入的資料庫真跑：股價庫可算技術面七張（RSI 強勢、量比區間上限不限就是成交量放大、成交金額熱門股／量比放大熱門股／漲幅排行熱門股三種加分排名逐訊號日用當天以前資料算全市場排名、股價限制硬限制看收盤價在股價多少以上到多少以下之間、範圍外直接不買、大回檔圖形必要條件買進前先看大回檔圖形沒符合不買）、跌破EMA關鍵K低點確認K出場、均線排列出場、EMA排列出場、低波動、成交量足夠（天數／期間都是參數，可改或由 AI 自動優化選）；歷史基本面（FinMind）匯入後可算營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高，依公布日防偷看未來（月營收次月 11 日後可用、財報公布日季底＋45 天／年報＋90 天估計）；籌碼庫匯入後可算外資／投信／法人買超（累計天數與連買天數是參數）；補充資料庫匯入後可算毛利率高／毛利率提升（比前一季高）／營業利益率高／負債比低／自由現金流為正（門檻是參數），財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日），以及融資減少／大戶持股增加（比較天數是參數，大戶以外資持股比例近似、非集保大戶分級）；大型股與董監持股高是快照卡（只有最新快照、無歷史日期，未納入歷史回測／參數測試／尋優、不擋整組，其他條件照跑，最新選股清單才用快照判定，董監比例需股本換算）；現金股利資料庫匯入後可算現金股利調高（今年已公告合計高於去年全年、依公告日判斷）。品質分數高已移除（尚無資料來源）。解析出的進場條件會填入上方空位（最多 '+MAX_CONDITIONS+' 個）、出場條件獨立填入出場列（不限個數）與參數；看不懂的句子我會直接說，不假裝理解。</p>';
+    '<p class="small muted">「跑回測」用已匯入的資料庫真跑：股價庫可算技術面八張（RSI 強勢、量比區間上限不限就是成交量放大、成交金額熱門股／量比放大熱門股／漲幅排行熱門股三種加分排名逐訊號日用當天以前資料算全市場排名、股價限制硬限制看收盤價在股價多少以上到多少以下之間、範圍外直接不買、大回檔圖形必要條件買進前先看大回檔圖形沒符合不買、0050在20EMA之上才買進跌破賣出看0050收盤與EMA、跌破全部賣出）、跌破EMA關鍵K低點確認K出場、均線排列出場、EMA排列出場、低波動、成交量足夠（天數／期間都是參數，可改或由 AI 自動優化選）；歷史基本面（FinMind）匯入後可算營收年增／月增／創新高／連續成長、獲利成長、低本益比／高殖利率／低股價淨值比、ROE 高，依公布日防偷看未來（月營收次月 11 日後可用、財報公布日季底＋45 天／年報＋90 天估計）；籌碼庫匯入後可算外資／投信／法人買超（累計天數與連買天數是參數）；補充資料庫匯入後可算毛利率高／毛利率提升（比前一季高）／營業利益率高／負債比低／自由現金流為正（門檻是參數），財報依公布期限估可用日（第 1 季 5 月 15 日、第 2 季 8 月 14 日、第 3 季 11 月 14 日、第 4 季次年 3 月 31 日），以及融資減少／大戶持股增加（比較天數是參數，大戶以外資持股比例近似、非集保大戶分級）；大型股與董監持股高是快照卡（只有最新快照、無歷史日期，未納入歷史回測／參數測試／尋優、不擋整組，其他條件照跑，最新選股清單才用快照判定，董監比例需股本換算）；現金股利資料庫匯入後可算現金股利調高（今年已公告合計高於去年全年、依公告日判斷）。品質分數高已移除（尚無資料來源）。解析出的進場條件會填入上方空位（最多 '+MAX_CONDITIONS+' 個）、出場條件獨立填入出場列（不限個數）與參數；看不懂的句子我會直接說，不假裝理解。</p>';
 }
 function explainCurrentHTML(){
   return '<p><b>現版候選策略</b>（大搜尋選出、尚未定版）：</p><ul>'+
@@ -60998,6 +60588,7 @@ function generatedCode(st){
     '    "漲幅排行熱門股": {"近幾日漲幅": '+(p.hotGainDays||20)+', "全市場排名前%": '+(p.hotGainPct||20)+'},  # 熱門股加分：近N日漲幅逐訊號日全市場排名，只用當天以前資料',
     '    "股價限制": {"股價多少以上": '+(p.priceMin!=null?p.priceMin:10)+', "股價多少以下": '+(p.priceMax||0)+'},  # 硬限制：收盤價在範圍內才買，範圍外直接不買、不進候選、不計分；數字可自訂，只填最低最高留空白不限制、只填最高最低留空白不限制，沒選這張卡不限制',
     '    "大回檔圖形必要條件": {"大回檔至少跌幅%": '+(p.bigPbDropPct||10)+', "最後一根後幾天內判斷": '+(p.bigPbJudgeDays||5)+', "圖形③站上幾日EMA": '+(p.bigPbEmaDays||20)+', "Buy1還是Buy2(0空白交AI選1或2)": '+(p.bigPbBuyMode||0)+', "圖形②下影線至少實體幾倍": '+(p.bigPbShadowMult||2)+'},  # 必要條件不計分：買進前先看大回檔圖形，判斷從最後一根開始定H/L，圖形①收盤突破H、圖形②只有下影線、非綠K的長下影線（下影線低點必須比回檔前面全部K線低點都低、是回檔最低點）、圖形③Buy1站上EMA買或Buy2確認K在關鍵K後判斷天數內突破關鍵K高點H買、過了關鍵K作廢不追、破低失效，沒符合不買不進候選；沒選這張卡不擋',
+    '"0050大盤濾網": {"EMA天數": '+(p.market0050EmaDays||20)+', "規則": "0050收盤>EMA才買進、收盤<=EMA不買不進候選不計分，持有中0050收盤<EMA全部持股同日收盤賣出，缺0050擋下明說"},  # 硬性大盤濾網，EMA天數填數字固定、空白交AI尋優',
     '    "關鍵K停損出場沿用均線": '+(p.keyExitMaDays!=null?p.keyExitMaDays:5)+', "確認K停損出場均線": '+(p.confirmExitMaDays!=null?p.confirmExitMaDays:5)+',  # 原關鍵K／確認K進場卡已刪除，這兩張出場卡只剩跌破均線出場',
     '    "主要進場選擇": "'+(twoEntryModeOf(p)?mainSelNames(p)+(mainSelCount(p)===2?"（兩個都選、任一種成立就進候選）":"（只選這一種、沒選的另一種不進場）"):"未選主要進場")+'",  # 大回檔進場與上升趨勢進場是兩個分開的條件，可單選也可兩個都選',
     (twoEntryModeOf(p)&&!mainSelOf(p,2))
@@ -61367,7 +60958,7 @@ function callGemini(userText,st){
     "一律用繁體中文回覆，台股慣例紅漲綠跌。回答要具體、白話，說明條件背後原理與風險；"+
     "不要編造回測績效、不要假裝能連線下單或看到即時行情、不要索取或假設使用者的真實持股與帳戶資料。"+
     "W Pro 資料狀態："+priceDbStatusText()+"；"+fundStatusText()+"；"+histStatusText()+"；"+chipStatusText()+"；"+extraStatusText()+"；"+capitalStatusText()+"；"+directorStatusText()+"；"+dividendStatusText()+"。"+
-    "回測引擎可真跑（股價庫）：技術面七張進場卡：RSI強勢 rsiStrong（rsiDays/rsiMin）、量比區間 volRatio、熱門股三種加分 hotAmount 成交金額熱門股（hotAmountDays/hotAmountPct/hotAmountTopN，近N日平均成交金額全市場排名前X%或前X名，有成交金額欄用該欄、沒有收盤價×成交量）、hotVol 量比放大熱門股（hotVolDays/hotVolMult，今日量÷前N日均量≥倍數）、hotGain 漲幅排行熱門股（hotGainDays/hotGainPct，近N日漲幅全市場排名前X%）、股價限制硬限制 priceRange（priceMin 股價多少以上／priceMax 股價多少以下，數字可自訂不可寫死50，收盤價在範圍內才進候選、範圍外直接不買不佔名額不計分，只填最低最高留空白不限制、只填最高最低留空白不限制，兩欄都空白才交AI且AI選的範圍也是硬限制，沒選不限制）、大回檔圖形必要條件 bigPullbackShape（bigPbDropPct／bigPbJudgeDays／bigPbEmaDays／bigPbBuyMode／bigPbShadowMult：買進前先看大回檔圖形，判斷從大回檔最後一根開始、最後一根高點H低點L先定，圖形①收盤第一次突破H、圖形②只有下影線、非綠K的長下影線（只認最後一根當天或緊接下一根、下影線低點必須比回檔前面全部K線低點都低（是回檔最低點）、實體大於0、不能有上影線、不能是綠K（收盤必須大於開盤））、圖形③第一根收盤站上EMA關鍵K的Buy1站上買或Buy2確認K在關鍵K後判斷天數內突破關鍵K高點H買、過了關鍵K作廢不追、破低失效，Buy1／Buy2設定二選一不是買兩筆、空白交AI選1或2、填1或2固定，三種任一成立才符合，沒符合不買不進候選不佔名額不計分，有選的主要進場含上升趨勢小回檔都先看，AI視覺判斷照K線圖形辨識逐根判斷只用當天以前資料）；熱門股三卡選的主要進場共用加分、符合加1分排序在前不擋進場，參數空白交AI、填數字固定、使用者選了不可拿掉，排名逐訊號日只用當天以前資料不偷看未來。原動能其他進場卡（突破高點、關鍵K突破進場、股價強勢、近60日漲幅前50%、接近高點、站上均線、突破均線進場、漲過EMA直接進場、趨勢中、回檔檢查、突破均線確認K進場、均線多頭排列、EMA多頭排列、確認K進場）已全部刪除，不可提案、不可假裝還能選；使用者要求這些時明說已刪除、技術面只剩 RSI 強勢、量比區間、熱門股三種加分、股價限制硬限制與大回檔圖形必要條件。大回檔進場與上升趨勢進場是兩個分開的條件（mainSel1／mainSel2），使用者可單選一種或兩個都選，選哪種只跑哪種、沒選的不進場、你不可拿掉使用者選的、也不可把沒選的加回來，參數在手動參數表格區設定；大回檔% main1DropPct 與小回檔% main2DropPct 各看各的、小回檔不被大回檔門檻擋住、AI不可要求小門檻小於大門檻；判斷順序寫死：大回檔進場一定要先大回檔完畢、跌到最底那根後判斷天數 main1JudgeDays 天內緊接著才判斷進場條件，上升趨勢進場先上升趨勢、再小回檔完畢、跌到最底那根後判斷天數 main2JudgeDays 天內緊接著才判斷進場條件（判斷天數預設1天只看緊接下一根照舊，填2天最底後第1、2天都判斷、第一天量不足第二天放量長陽線可進（方法三除外：關鍵K第一根站上EMA那天直接進、關鍵K就是進場根同一根沒有確認K，站上那天長陽線或量不合格後面不用方法三追進；方法四確認K才分關鍵K與確認K兩根），天數填數字固定不可改、空白交你尋優，欄位在主要進場表最後一列），過了天數沒進場這段作廢（方法四關鍵K必須在最低點後天數內第一根站上EMA、確認K必須在關鍵K後天數內收盤破關鍵K高點，過了關鍵K作廢不追；判斷天數1天就是關鍵K隔天確認），同一段只進一次、收盤破最底低點失效、漲回原高點失效兩模式都一樣（上升趨勢後面的判斷和大回檔一樣，只差前面的K線走勢：前面要趨勢排好＋小回檔%，大回檔前面不用趨勢＋大回檔%），沒有回檔完畢不判斷進場、不進場；四個進場方法：方法一長下影線（只在下跌最後一根當天或緊接下一根判斷、且緊接下一根收盤不超過最後一根高點H，收盤站上H價格已跑掉不用方法一追、下影線低點必須比回檔前面全部K線低點都低（是回檔最低點），要買走方法二突破前K；實體必須大於0、實體0不算長下影線、無下影線不算、只有下影線不能有上影線、不能是綠K（收盤必須大於開盤）、上影線大於0不算）倍數 main1ShadowMult／main2ShadowMult（另有下影線絕對下限 main1ShadowMinPct／main2ShadowMinPct：下影線還要至少股價此%，0＝不設下限，關鍵K／確認K長下影線共用判定、下限用 shadowMinPct，全部空白交你尋優、填數字固定）直接進場停損影線低點下 main1ShadowStopPct／main2ShadowStopPct%、方法二收盤突破前K高點 main1BreakPrev／main2BreakPrev（1要0不要）停損前K低點下 main1BreakPrevStopPct／main2BreakPrevStopPct%、突破進場限制（方法二、方法三站上EMA買進與方法四那根要是長陽線，方法一長下影線不加實體至少 main1BreakBodyPct／main2BreakBodyPct%（預設2%）且成交量量比至少 main1BreakVolRatio／main2BreakVolRatio 倍（預設1.5倍；成交量兩種比法使用者選一種 main1BreakVolMode／main2BreakVolMode（0和前面 main1BreakVolDays／main2BreakVolDays 天平均量比、天數預設20填數字固定空白交你尋優，1和前一根比），比法使用者選的你不可改），非長陽線或量不足不進，方法四只認第一根收盤突破關鍵K高點那根、那根不合格收盤還在高點上方後面合格根不追（等收盤跌回高點以下重新第一根突破才再判）、過了判斷天數關鍵K作廢，填數字固定不可改、空白交你尋優、填0該項不限制）、關鍵K第一根收盤站上 main1CrossDays／main2CrossDays 日EMA、方法三直接進或方法四確認K在關鍵K後判斷天數內破高進、過了關鍵K作廢不追、破低失效 main1Confirm／main2Confirm（0直接1確認K）停損關鍵K低點下 main1KeyStopPct／main2KeyStopPct%。停損／停利全部條件同時執行、任一先觸發就出場：進場方法停損與方法一（固定 mainStopFixedPct%含成本淨賠不超過該%，或買進K低點下 mainStopBuyLowPct%，mainStopBaseMode 0固定1買進K低點）一直執行、不因EMA超過買進價就關掉，mainStopEmaDays 日EMA超過買進價且買進後先收盤站上EMA（嚴格高於、等於不算；從沒站上不依EMA平倉、只用停損方法一）後再加跌破EMA平倉或關鍵K破低平倉破高續抱（mainStopKeyMode 0直接1關鍵K）；跳空開盤跌破觸發價以開盤價出場、淨賠可超過並逐筆標跳空；出場逐根K檢查，交易日曆缺某一天、持股那天有K也照樣檢查全部停損停利，不跳過那根低點拖到後面才賣。選擇與數字空白交你尋優、使用者選了或填了固定不可改。上升趨勢進場長／中／短均EMA天數 main2TrendLongDays／main2TrendMaDays／main2TrendShortDays（收盤價>短EMA>中EMA>長EMA就是上升趨勢），大回檔進場不用排好趨勢線。出場卡照舊：移動停利 exTrailing（exTrailInitStop 初始停損、exTrailArm 啟動%、exTrailStop 回檔%：買進後最高價漲到啟動%後，自買進後最高價回檔回檔%出場，盤中跌到觸發價以觸發價、跳空開盤跌破以開盤價出場）、保本停損 exBreakeven（exBeStop 初始停損、breakevenArmPct 啟動%：收盤漲到啟動%後停損移到含成本保本價，盤中跌到保本價出場、跳空以開盤價），兩卡參數空白交你尋優、填數字固定，全部停損停利同時執行任一先觸發、逐筆存觸發價與理由，不可重複新增同名卡；乖離過大回檔出場 exDeviation（exDevEmaDays 乖離看幾日EMA預設5、exDevArmPct 乖離門檻%預設15、exDevPullbackPct 回檔%預設8：收盤乖離EMA達門檻%啟動並記最大乖離%，啟動後不看均線／EMA出場（停損方法二／三、跌破EMA直接／確認K出場、均線／EMA排列出場、跌破均線出場都不看），改看自啟動後最高價回檔回檔%出場，盤中跌到觸發價以觸發價、跳空開盤跌破以開盤價，參數空白交你尋優、填數字固定，停損停利表可用要／不要用／AI選）；跌破EMA直接出場 exEmaCrossDown（不等確認K，exEmaCrossDays 預設5、空白交你尋優、填數字固定，買進後先收盤站上該EMA、之後再跌破才觸發、從沒站上不觸發）、跌破EMA關鍵K低點確認K出場 exMaKeyConfirm（exMaKeyDays 預設5、空白交你尋優、填數字固定，買進後先收盤站上該EMA、之後再跌破才形成關鍵K、從沒站上不觸發）、均線排列出場 exMaBull／EMA排列出場 exEmaBull（勾選是使用者固定設定、你不可改勾選、只能在天數空白時調天數）、關鍵K停損出場 exKeyCandleStop（原進場卡已刪、只剩沿 keyExitMaDays 日均線出場）、確認K停損出場 exConfirmKStop（只剩跌破 confirmExitMaDays 日均線出場）。另有低波動、成交量足夠；籌碼資料庫已匯入時，外資/投信/法人買超也可真跑；歷史基本面資料庫（FinMind）已匯入時，營收年增/月增/創新高/連續成長（月數是參數，次月11日後才可用）、獲利成長、低本益比/高殖利率/低股價淨值比（訊號日當日或之前最近估值）、ROE高（近四季稅後淨利/最新權益，公布日季底+45天/年報+90天估計）也可真跑，依公布日防偷看未來。"+
+    "回測引擎可真跑（股價庫）：技術面八張進場卡：RSI強勢 rsiStrong（rsiDays/rsiMin）、量比區間 volRatio、熱門股三種加分 hotAmount 成交金額熱門股（hotAmountDays/hotAmountPct/hotAmountTopN，近N日平均成交金額全市場排名前X%或前X名，有成交金額欄用該欄、沒有收盤價×成交量）、hotVol 量比放大熱門股（hotVolDays/hotVolMult，今日量÷前N日均量≥倍數）、hotGain 漲幅排行熱門股（hotGainDays/hotGainPct，近N日漲幅全市場排名前X%）、股價限制硬限制 priceRange（priceMin 股價多少以上／priceMax 股價多少以下，數字可自訂不可寫死50，收盤價在範圍內才進候選、範圍外直接不買不佔名額不計分，只填最低最高留空白不限制、只填最高最低留空白不限制，兩欄都空白才交AI且AI選的範圍也是硬限制，沒選不限制）、大回檔圖形必要條件 bigPullbackShape（bigPbDropPct／bigPbJudgeDays／bigPbEmaDays／bigPbBuyMode／bigPbShadowMult：買進前先看大回檔圖形，判斷從大回檔最後一根開始、最後一根高點H低點L先定，圖形①收盤第一次突破H、圖形②只有下影線、非綠K的長下影線（只認最後一根當天或緊接下一根、下影線低點必須比回檔前面全部K線低點都低（是回檔最低點）、實體大於0、不能有上影線、不能是綠K（收盤必須大於開盤））、圖形③第一根收盤站上EMA關鍵K的Buy1站上買或Buy2確認K在關鍵K後判斷天數內突破關鍵K高點H買、過了關鍵K作廢不追、破低失效，Buy1／Buy2設定二選一不是買兩筆、空白交AI選1或2、填1或2固定，三種任一成立才符合，沒符合不買不進候選不佔名額不計分，有選的主要進場含上升趨勢小回檔都先看，AI視覺判斷照K線圖形辨識逐根判斷只用當天以前資料）、0050在20EMA之上才買進、跌破賣出 market0050Ema（market0050EmaDays預設20、空白交AI尋優挑5／10／20／30／60、填數字固定不可改；硬性大盤濾網不計分，0050收盤>EMA才買進、收盤<=EMA不買不進候選不佔名額，持有中收盤<EMA全部持股同日收盤賣出，缺0050資料或EMA算不出來擋下明說不可默默放行，使用者選了不可拿掉）；熱門股三卡選的主要進場共用加分、符合加1分排序在前不擋進場，參數空白交AI、填數字固定、使用者選了不可拿掉，排名逐訊號日只用當天以前資料不偷看未來。原動能其他進場卡（突破高點、關鍵K突破進場、股價強勢、近60日漲幅前50%、接近高點、站上均線、突破均線進場、漲過EMA直接進場、趨勢中、回檔檢查、突破均線確認K進場、均線多頭排列、EMA多頭排列、確認K進場）已全部刪除，不可提案、不可假裝還能選；使用者要求這些時明說已刪除、技術面只剩 RSI 強勢、量比區間、熱門股三種加分、股價限制硬限制、大回檔圖形必要條件與0050大盤濾網。大回檔進場與上升趨勢進場是兩個分開的條件（mainSel1／mainSel2），使用者可單選一種或兩個都選，選哪種只跑哪種、沒選的不進場、你不可拿掉使用者選的、也不可把沒選的加回來，參數在手動參數表格區設定；大回檔% main1DropPct 與小回檔% main2DropPct 各看各的、小回檔不被大回檔門檻擋住、AI不可要求小門檻小於大門檻；判斷順序寫死：大回檔進場一定要先大回檔完畢、跌到最底那根後判斷天數 main1JudgeDays 天內緊接著才判斷進場條件，上升趨勢進場先上升趨勢、再小回檔完畢、跌到最底那根後判斷天數 main2JudgeDays 天內緊接著才判斷進場條件（判斷天數預設1天只看緊接下一根照舊，填2天最底後第1、2天都判斷、第一天量不足第二天放量長陽線可進（方法三除外：關鍵K第一根站上EMA那天直接進、關鍵K就是進場根同一根沒有確認K，站上那天長陽線或量不合格後面不用方法三追進；方法四確認K才分關鍵K與確認K兩根），天數填數字固定不可改、空白交你尋優，欄位在主要進場表最後一列），過了天數沒進場這段作廢（方法四關鍵K必須在最低點後天數內第一根站上EMA、確認K必須在關鍵K後天數內收盤破關鍵K高點，過了關鍵K作廢不追；判斷天數1天就是關鍵K隔天確認），同一段只進一次、收盤破最底低點失效、漲回原高點失效兩模式都一樣（上升趨勢後面的判斷和大回檔一樣，只差前面的K線走勢：前面要趨勢排好＋小回檔%，大回檔前面不用趨勢＋大回檔%），沒有回檔完畢不判斷進場、不進場；四個進場方法：方法一長下影線（只在下跌最後一根當天或緊接下一根判斷、且緊接下一根收盤不超過最後一根高點H，收盤站上H價格已跑掉不用方法一追、下影線低點必須比回檔前面全部K線低點都低（是回檔最低點），要買走方法二突破前K；實體必須大於0、實體0不算長下影線、無下影線不算、只有下影線不能有上影線、不能是綠K（收盤必須大於開盤）、上影線大於0不算）倍數 main1ShadowMult／main2ShadowMult（另有下影線絕對下限 main1ShadowMinPct／main2ShadowMinPct：下影線還要至少股價此%，0＝不設下限，關鍵K／確認K長下影線共用判定、下限用 shadowMinPct，全部空白交你尋優、填數字固定）直接進場停損影線低點下 main1ShadowStopPct／main2ShadowStopPct%、方法二收盤突破前K高點 main1BreakPrev／main2BreakPrev（1要0不要）停損前K低點下 main1BreakPrevStopPct／main2BreakPrevStopPct%、突破進場限制（方法二、方法三站上EMA買進與方法四那根要是長陽線，方法一長下影線不加實體至少 main1BreakBodyPct／main2BreakBodyPct%（預設2%）且成交量量比至少 main1BreakVolRatio／main2BreakVolRatio 倍（預設1.5倍；成交量兩種比法使用者選一種 main1BreakVolMode／main2BreakVolMode（0和前面 main1BreakVolDays／main2BreakVolDays 天平均量比、天數預設20填數字固定空白交你尋優，1和前一根比），比法使用者選的你不可改），非長陽線或量不足不進，方法四只認第一根收盤突破關鍵K高點那根、那根不合格收盤還在高點上方後面合格根不追（等收盤跌回高點以下重新第一根突破才再判）、過了判斷天數關鍵K作廢，填數字固定不可改、空白交你尋優、填0該項不限制）、關鍵K第一根收盤站上 main1CrossDays／main2CrossDays 日EMA、方法三直接進或方法四確認K在關鍵K後判斷天數內破高進、過了關鍵K作廢不追、破低失效 main1Confirm／main2Confirm（0直接1確認K）停損關鍵K低點下 main1KeyStopPct／main2KeyStopPct%。停損／停利全部條件同時執行、任一先觸發就出場：進場方法停損與方法一（固定 mainStopFixedPct%含成本淨賠不超過該%，或買進K低點下 mainStopBuyLowPct%，mainStopBaseMode 0固定1買進K低點）一直執行、不因EMA超過買進價就關掉，mainStopEmaDays 日EMA超過買進價且買進後先收盤站上EMA（嚴格高於、等於不算；從沒站上不依EMA平倉、只用停損方法一）後再加跌破EMA平倉或關鍵K破低平倉破高續抱（mainStopKeyMode 0直接1關鍵K）；跳空開盤跌破觸發價以開盤價出場、淨賠可超過並逐筆標跳空；出場逐根K檢查，交易日曆缺某一天、持股那天有K也照樣檢查全部停損停利，不跳過那根低點拖到後面才賣。選擇與數字空白交你尋優、使用者選了或填了固定不可改。上升趨勢進場長／中／短均EMA天數 main2TrendLongDays／main2TrendMaDays／main2TrendShortDays（收盤價>短EMA>中EMA>長EMA就是上升趨勢），大回檔進場不用排好趨勢線。出場卡照舊：移動停利 exTrailing（exTrailInitStop 初始停損、exTrailArm 啟動%、exTrailStop 回檔%：買進後最高價漲到啟動%後，自買進後最高價回檔回檔%出場，盤中跌到觸發價以觸發價、跳空開盤跌破以開盤價出場）、保本停損 exBreakeven（exBeStop 初始停損、breakevenArmPct 啟動%：收盤漲到啟動%後停損移到含成本保本價，盤中跌到保本價出場、跳空以開盤價），兩卡參數空白交你尋優、填數字固定，全部停損停利同時執行任一先觸發、逐筆存觸發價與理由，不可重複新增同名卡；乖離過大回檔出場 exDeviation（exDevEmaDays 乖離看幾日EMA預設5、exDevArmPct 乖離門檻%預設15、exDevPullbackPct 回檔%預設8：收盤乖離EMA達門檻%啟動並記最大乖離%，啟動後不看均線／EMA出場（停損方法二／三、跌破EMA直接／確認K出場、均線／EMA排列出場、跌破均線出場都不看），改看自啟動後最高價回檔回檔%出場，盤中跌到觸發價以觸發價、跳空開盤跌破以開盤價，參數空白交你尋優、填數字固定，停損停利表可用要／不要用／AI選）；跌破EMA直接出場 exEmaCrossDown（不等確認K，exEmaCrossDays 預設5、空白交你尋優、填數字固定，買進後先收盤站上該EMA、之後再跌破才觸發、從沒站上不觸發）、跌破EMA關鍵K低點確認K出場 exMaKeyConfirm（exMaKeyDays 預設5、空白交你尋優、填數字固定，買進後先收盤站上該EMA、之後再跌破才形成關鍵K、從沒站上不觸發）、均線排列出場 exMaBull／EMA排列出場 exEmaBull（勾選是使用者固定設定、你不可改勾選、只能在天數空白時調天數）、關鍵K停損出場 exKeyCandleStop（原進場卡已刪、只剩沿 keyExitMaDays 日均線出場）、確認K停損出場 exConfirmKStop（只剩跌破 confirmExitMaDays 日均線出場）。另有低波動、成交量足夠；籌碼資料庫已匯入時，外資/投信/法人買超也可真跑；歷史基本面資料庫（FinMind）已匯入時，營收年增/月增/創新高/連續成長（月數是參數，次月11日後才可用）、獲利成長、低本益比/高殖利率/低股價淨值比（訊號日當日或之前最近估值）、ROE高（近四季稅後淨利/最新權益，公布日季底+45天/年報+90天估計）也可真跑，依公布日防偷看未來。"+
     "補充資料庫已匯入時，毛利率高（最近一季毛利率30%以上）/毛利率提升（比前一季高）/營業利益率高（15%以上）/負債比低（不到50%）/自由現金流為正（營運現金流減資本支出絕對值）也可真跑，財報依公布期限估可用日（第1季5/15、第2季8/14、第3季11/14、第4季次年3/31）防偷看未來；融資減少/大戶持股增加與20個交易日前比較，大戶以外資持股比例近似、非集保大戶分級，必須標明近似。大型股與董監持股高是快照卡：只有最新快照、無歷史日期，未納入歷史回測／參數測試／尋優、不擋整組，其他條件照樣真跑，必須明說未納入、數字不含這兩張卡，最新選股清單才用快照判定（市值近似=實收資本額/10×股價，董監比例需股本換算），不可拿今天快照回推過去。"+
     "未匯入對應資料庫時，相關條件回測未納入，必須明說需先匯入哪個資料庫（基本面快照只有最新一期、無歷史，只能做最新選股清單，不可拿快照值回測過去）；現金股利資料庫已匯入時，現金股利調高（今年已公告合計高於去年全年、依公告日判斷、最近公告 400 天內）可真跑；品質分數高已移除（尚無資料來源），不可提案、不可假裝已算；獲利品質改用 ROE高／毛利率高／營業利益率高。使用者要求跑回測時 action 用 backtest，系統會真跑並回報。"+
     "另有新條件：營業利益成長（最近一季營業利益比去年同季成長，可帶門檻如>10%，需補充資料庫，未匯入明說未納入）、稅後淨利成長（需歷史基本面）、成交量放大已併入量比區間 volRatio（上限0不限）、流動性門檻只有 liquidityTop50 一張（value為前百分之幾、嚴寬同一張）、排序在排序列（params.sortMode 空字串依漲幅／revYoy依營收年增／revYoy3m依近sortRevMonths月平均營收年增／priceHigh股價高優先，不占進場名額）、風報比已併入固定停損停利 exFixed、跌破均線出場已併入均線排列出場 exMaBull 只勾收盤跌破短均線。兩版預設：成長股波段正式版（流動性門檻前70%、收盤>10元、營收年增>20%、稅後淨利成長>0、排序列依平均營收年增近3月取前20檔、每訊號買1,000股、每月換股、無停損）與未命名1最佳候選（四碼普通股、流動性門檻前50%、營業利益成長>0、排序列依營收年增、均線排列出場只勾跌破短均線）。生成流程：描述想法讓AI生成/把想法整理成規則→研究目標面板（可控因子：研究方向、目標年化、可接受回撤、持股上限、成本滑價等，也是自動優化邊界）→查資料欄位→第一版回測→條件組合優化（AI研究：原本條件固定、把其他條件以不同子集加進來，給方向不用先套用、方向只引導挑組合，找到比原本更高的組合就顯示出來並KEEP住，不停下來、繼續跑找最高報酬組合，使用者隨時可終止尋優（沒套用也留著，停下後再按尋優以目前最高年化為最低要求接續，後面都沒有更高的可按「回到KEEP住的這一組」回到那一組；同期0050只作對照）；AI優化頁「讓AI自動優化」是條件下參數排列組合：條件整組固定不增減、只重組條件底下的空白參數，固定因子與持股／出場／換股不改；兩者挑組合都用貝氏＋遺傳混合引擎：貝氏推測依過去每組單利平均好壞推測、遺傳演化把好組合交叉變異、少量隨機探索，試過的組合與年化都記住不重跑，單利平均高於上次最佳才留下）→四指標（年化/夏普/最大回撤/平均持有）對照、最穩版本一鍵套用。不要自己編組合績效。"+
@@ -61384,7 +60975,7 @@ function callGemini(userText,st){
       ?"換股方式是獨立條件且已鎖定為 "+freqSwap(p.rebalance)+"：使用者這次沒明說要改換股方式時 frequency 必須是 null，不可自己改成固定換股；使用者明說改哪種才填該值。":"")+
     "params 可用欄位：stopLoss（停損%）、trailingStop（移動停利回檔%）、trailingArm（買進後最高價漲到+%後啟動）、exTrailArm／exTrailStop／exTrailInitStop（移動停利卡啟動%／回檔%／初始停損%）、breakevenArmPct／exBeStop（保本停損卡啟動%／初始停損%，停損移到含成本保本價）、exDevEmaDays／exDevArmPct／exDevPullbackPct（乖離過大回檔出場卡：乖離看幾日EMA／乖離門檻%／自最高價回檔%）、main1ShadowMinPct／main2ShadowMinPct／shadowMinPct（下影線絕對下限股價%，0＝不設）、takeProfit（停利%）、timeStopDays＋timeStopReturn（時損：持有達天數且報酬低於此%出場）、maxHoldDays（最長持有上限天數）、slowDays＋slowGainMax＋slowTrailingStop（慢牛收緊停利）、feeRate／feeDiscount／taxRate／slippage（成本參數，買＝手續費×折扣＋滑價、賣再加證交稅）、"+
     "holdingsCount（持股檔數）、keyExitMaDays（關鍵K停損出場沿用均線天數）、confirmExitMaDays（確認K停損出場均線天數）、revenueYoyMin、revenueMomMin、"+
-    "volRatioMin、volRatioMax、capital（資金元）、rsiDays、rsiMin、liquidityDays、exMaBullShort（跌破均線出場天數，配合出場條件 exMaBull 只勾收盤跌破短均線）、sortMode（空字串／revYoy／revYoy3m／priceHigh）、sortRevMonths、rankDays等天數參數。使用者說加跌破均線出場時 conditions 給 exMaBull、params 給 exMaBullShort 天數（沒寫天數不要給，沿用目前天數），不要用 exitBelowQuarter。action 只能是 null、\"backtest\"（跑回測）、\"create\"（建立新策略）、\"clear\"（清除條件）、\"report\"（看報告）。"+
+    "volRatioMin、volRatioMax、capital（資金元）、rsiDays、rsiMin、market0050EmaDays（0050大盤濾網EMA天數）、liquidityDays、exMaBullShort（跌破均線出場天數，配合出場條件 exMaBull 只勾收盤跌破短均線）、sortMode（空字串／revYoy／revYoy3m／priceHigh）、sortRevMonths、rankDays等天數參數。使用者說加跌破均線出場時 conditions 給 exMaBull、params 給 exMaBullShort 天數（沒寫天數不要給，沿用目前天數），不要用 exitBelowQuarter。action 只能是 null、\"backtest\"（跑回測）、\"create\"（建立新策略）、\"clear\"（清除條件）、\"report\"（看報告）。"+
     "JSON 區塊之外不要再提 JSON 的存在。\n"+context;
   var history=r.chat.slice(-8).map(function(m){
     var txt=m.role==="user"?m.text:String(m.html||"").replace(/<[^>]+>/g," ").replace(/\s+/g," ").slice(0,600);
@@ -61744,6 +61335,10 @@ function bindResearch(st){
           ?"已掛上必要條件「"+condLabel(c,st2.params)+
            "」：買進前先看大回檔圖形，沒符合不買、"+
            "不進候選、不計分"
+          :id==="market0050Ema"
+          ?"已掛上硬性大盤濾網「"+condLabel(c,st2.params)+
+           "」：0050收盤在EMA之上才買進、跌破EMA全部賣出、"+
+           "不進候選、不計分；舊報告舊尋優要重跑"
           :id==="priceRange"
           ?"已掛上硬限制「"+condLabel(c,st2.params)+
            "」：範圍外不買、不進候選、不計分，數字可自訂"
@@ -62529,7 +62124,7 @@ var COND_KIND={
   rsiStrong:"price",
   volRatio:"price", lowVol:"price", volEnough:"price",
   hotAmount:"price", hotVol:"price", hotGain:"price",
-  priceRange:"price", bigPullbackShape:"price", marketTrend0050:"price",
+  priceRange:"price", bigPullbackShape:"price", market0050Ema:"price",
   revYoy:"hist", revMom:"hist", revNewHigh:"hist", revStreak:"hist",
   epsGrowth:"hist", lowPE:"hist", yield:"hist", lowPB:"hist", roe:"hist",
   foreignBuy:"chip", trustBuy:"chip", instBuy:"chip",
@@ -62550,6 +62145,12 @@ var COND_KIND={
 };
 var COND_NEED={};
 function condSupport(id){
+  if(id==="market0050Ema"){
+    if(ui.priceDb&&ui.priceDb.count&&!ui.priceDb.has0050)
+      return {ok:false,kind:"price",label:"缺0050資料・擋下",
+        reason:"股價資料庫缺0050日K，0050大盤濾網無法判定，本次回測擋下不跑、不默默放行買進；請先匯入含0050的股價資料庫"};
+    return {ok:true,kind:"price",label:"可回測（股價庫0050）"};
+  }
   var kind=COND_KIND[id]||"none";
   if(kind==="price") return {ok:true,kind:kind,label:"可回測（股價庫）"};
   if(kind==="chip"){
@@ -68574,7 +68175,7 @@ function btConfig(st,overrides){
       isFinite(+p.bigPbBuyMode))
       ?Math.min(2,Math.max(0,Math.round(+p.bigPbBuyMode))):0,
     bigPbShadowMult:num(p.bigPbShadowMult,2,0.5,10,false),
-    marketEmaDays:num(p.marketEmaDays,60,5,250,true),
+    market0050EmaDays:num(p.market0050EmaDays,20,2,250,true),
     volEnoughDays:num(p.volEnoughDays,20,3,120,true),
     volEnoughMin:(p.volEnoughMin!=null&&isFinite(+p.volEnoughMin)&&+p.volEnoughMin>=0)
       ?+p.volEnoughMin:500000,
@@ -68871,7 +68472,9 @@ function btConfig(st,overrides){
   cfg.bonusTotal=cfg.twoEntry?cfg.bonusIds.filter(
     function(id){ return id!=="confirmKEntry"&&
       id!=="priceRange"&&id!=="bigPullbackShape"&&
-      id!=="marketTrend0050"; }).length:0;
+      id!=="market0050Ema"; }).length:0;
+  cfg.market0050On=conds.some(function(c){
+    return c.id==="market0050Ema"; });
   cfg.crossIds=["liquidityTop50","peRankLow","momRankTop",
     "hotAmount","hotGain"]
     .filter(function(id){ return ids.indexOf(id)>=0; });
@@ -68906,8 +68509,6 @@ function btConfig(st,overrides){
     cfg.lookback=Math.max(cfg.lookback,cfg.maCrossDays+1);
   if(ids.indexOf("emaCrossUp")>=0)
     cfg.lookback=Math.max(cfg.lookback,cfg.emaCrossDays+1);
-  if(ids.indexOf("marketTrend0050")>=0)
-    cfg.lookback=Math.max(cfg.lookback,cfg.marketEmaDays);
   if(ids.indexOf("maPullback")>=0){
     var pbUsed=null;
     split.used.forEach(function(c){
@@ -68969,6 +68570,9 @@ function btConfig(st,overrides){
   if(ids.indexOf("bigPullbackShape")>=0)
     cfg.lookback=Math.max(cfg.lookback,
       61+(cfg.bigPbJudgeDays||5),(cfg.bigPbEmaDays||20)+1);
+  if(cfg.market0050On)
+    cfg.lookback=Math.max(cfg.lookback,
+      (cfg.market0050EmaDays||20)+1);
   cfg.rankByVol=ids.some(function(id){return id==="lowVol"||id==="volRatio";})&&
     ids.every(function(id){return id==="lowVol"||id==="volRatio"||
       isExitCondId(id);});
@@ -68984,7 +68588,8 @@ function btDefinitions(cfg){
   if(cfg.twoEntry){
     var bonusNames=cfg.used.filter(function(c){
       return !isExitCondId(c.id)&&c.id!=="confirmKEntry"&&
-        c.id!=="priceRange"&&c.id!=="bigPullbackShape";
+        c.id!=="priceRange"&&c.id!=="bigPullbackShape"&&
+        c.id!=="market0050Ema";
     }).map(function(c){ return condLabel(c,cfg.params); })
       .join("、")||"（還沒掛加分項）";
     defs.push("主要進場條件（"+
@@ -69089,6 +68694,8 @@ function btDefinitions(cfg){
          "符合才做買進判斷，沒符合直接不買、不進"+
          "候選、不佔持股名額，上升趨勢小回檔成立也"+
          "一樣先看。":"")+
+      (cfg.market0050On
+        ?"0050大盤濾網是硬性濾網、不計加分：訊號日0050收盤價大於0050的"+cfg.market0050EmaDays+"日EMA才買進，收盤小於或等於EMA不買、不進候選、不佔持股名額；持有中0050收盤跌到EMA之下全部持股同日收盤賣出，全部停損停利同時盯任一先觸發（盤中停損先觸發照實際價、理由附0050同日跌破）。EMA天數填數字固定、空白交AI尋優；缺0050資料或EMA算不出來擋下明說、不默默放行。":"")+
       "重複的條件只留一張、只算一次分；趨勢中／回檔"+
       "檢查／突破均線／突破均線確認K 已併入主要"+
       "進場，不在加分區重複出現。"+
@@ -69168,6 +68775,7 @@ function btDefinitions(cfg){
         :"不限制")+
       "才進候選（股價多少以上／股價多少以下兩欄，數字可自訂，只填最低、最高留空白不限制只看價格以上，只填最高、最低留空白不限制只看價格以下，兩欄都空白交AI選範圍、填數字固定 AI 不可改，沒選這張卡就不限制）。硬限制：收盤價不在範圍內直接不買、不進候選、不佔持股名額，不計加分分數；熱門股三卡照舊加分不擋。進場理由寫明當時股價與限制範圍，沒買原因可查股價不符合硬限制擋下幾次");
     if(c.id==="bigPullbackShape") defs.push("大回檔圖形必要條件（買進前先看大回檔圖形）：判斷從大回檔最後一根開始——前面60個交易日最高收盤跌到最後一根最低收盤至少 "+cfg.bigPbDropPct+"%（最後一根是這段最低收盤、之後收盤破它低點這段失效、漲回原高點不追），最後一根高點H、低點L先定，最後一根後 "+cfg.bigPbJudgeDays+" 天內三種圖形任一成立才符合：圖形①收盤第一次突破最後一根高點H；圖形②只有下影線、非綠K的長下影線（只認最後一根當天或緊接下一根、且緊接下一根收盤不超過最後一根高點H，收盤站上H價格已跑掉不算圖形②、下影線低點必須比回檔前面全部K線低點都低（是回檔最低點）；實體大於0、實體0不算，下影線至少實體 "+cfg.bigPbShadowMult+" 倍、不能有上影線、不能是綠K（收盤必須大於開盤））；圖形③第一根收盤站上 "+cfg.bigPbEmaDays+" 日EMA是關鍵K，"+(cfg.bigPbBuyMode===1?"只用Buy1：站上那根買":cfg.bigPbBuyMode===2?"只用Buy2：等後面收盤突破關鍵K高點H才買、確認K必須在關鍵K後判斷天數內突破、過了關鍵K作廢不追、收盤跌破關鍵K低點L失效":"Buy1／Buy2空白交AI調整選1或2（直接跑報告任一成立都算、理由明寫），Buy1站上那根買、Buy2等確認K在關鍵K後判斷天數內突破關鍵K高點H買、過了關鍵K作廢不追、破低失效")+"。AI視覺判斷照K線圖形辨識在引擎逐根判斷、只用當天以前資料。選了就是必要條件不計加分，沒符合不買不進候選不佔名額；參數空白交AI、填數字固定");
+    if(c.id==="market0050Ema") defs.push("0050大盤濾網（硬性濾網、不計加分）：訊號日0050收盤價大於0050的 "+cfg.market0050EmaDays+" 日EMA才買進，收盤小於或等於EMA不買、不進候選、不佔持股名額（等於EMA也不買）；持有中0050收盤跌到EMA之下全部持股同日以各自收盤價賣出（照既有收盤出場口徑），全部停損停利同時盯任一先觸發、盤中停損先觸發照觸發價或開盤價賣且理由附0050同日跌破實際數字。EMA以前N根收盤簡單平均當種子、之後指數平滑，只用訊號日當天以前含當天收盤的0050日K、不偷看未來，分割連續收盤算EMA；缺0050資料、當天缺0050或天數不足算不出EMA擋下明說、不默默放行。EMA天數填數字固定AI不可改、空白交AI尋優挑5／10／20／30／60日");
     if(c.id==="insider") defs.push("董監持股高：董監持股比例 ≥ "+cfg.insiderMin+"%，比例＝最新月份董事／監察人持股股數（本人＋配偶／未成年子女／利用他人名義，同一法人重複列示只算一次，不含經理人與大股東）÷（實收資本額÷10）（董監目前只有最新月份快照、無歷史日期，未納入歷史回測、不擋整組）");
     if(c.id==="dividendUp") defs.push("現金股利調高：訊號日當下，今年已公告的現金股利合計（盈餘分配＋法定盈餘公積，依公告日累計）已高於去年全年合計，且最近一次公告在 400 天內（現金股利資料庫；公告日之後才可用，不偷看未來；季配息公司要累計超過去年才算調高）");
   });
@@ -69421,6 +69029,88 @@ function splitAdjClose(stock){
   for(var i=0;i<n;i++) out[i]=(stock.c[i]||0)*cum[i];
   stock._cAdj=out;
   return out;
+}
+/* 0050大盤濾網（King 2026-12-31 指定和0050比）：
+   勾選後是硬性大盤濾網、不是加分項。訊號日0050收盤
+   大於0050的EMA（預設20日）才買進，小於或等於不買；
+   持有中0050收盤跌到EMA之下全部賣出。0050資料來自
+   股價資料庫0050日K，只用當天以前含當天收盤算EMA
+   （前N根簡單平均當種子、之後指數平滑，與既有EMA
+   同算法），不偷看未來；分割連續收盤算EMA避免分割
+   假跌，理由的EMA換回當日實際價格尺度。缺0050、
+   當天缺資料或天數不足算不出EMA回 ok:false，進場
+   擋下明說、不默默放行。序列以不可列舉屬性掛 cfg，
+   不進存檔與背景傳輸；背景執行緒用自己的0050重掛。 */
+function market0050Attach(cfg,benchStock){
+  if(!cfg) return cfg;
+  var days=Math.min(250,Math.max(2,Math.round(
+    cfg.market0050EmaDays||20)));
+  cfg.market0050EmaDays=days;
+  var data=null;
+  if(cfg.market0050On&&benchStock&&benchStock.dates&&
+      benchStock.c&&benchStock.dates.length){
+    var adj=splitAdjClose(benchStock);
+    var cum=splitCumOf(benchStock);
+    var ema=emaBullSeries(adj,days);
+    var byDate={};
+    for(var i=0;i<benchStock.dates.length;i++){
+      var raw=+benchStock.c[i];
+      if(!(raw>0)||!isFinite(ema[i])) continue;
+      byDate[benchStock.dates[i]]={
+        ok:true,dateInt:benchStock.dates[i],days:days,
+        close:raw,ema:ema[i]/(cum[i]||1),
+        above:adj[i]>ema[i],below:adj[i]<ema[i]};
+    }
+    data={days:days,byDate:byDate,
+      count:Object.keys(byDate).length};
+  }
+  try{
+    Object.defineProperty(cfg,"_market0050",{
+      value:data,writable:true,configurable:true,
+      enumerable:false});
+  }catch(e){ cfg._market0050=data; }
+  return cfg;
+}
+function market0050CopyCfg(from,to){
+  if(from&&to&&from._market0050!==undefined){
+    try{
+      Object.defineProperty(to,"_market0050",{
+        value:from._market0050,writable:true,
+        configurable:true,enumerable:false});
+    }catch(e){ to._market0050=from._market0050; }
+  }
+  return to;
+}
+function market0050At(cfg,dateInt){
+  if(!cfg||!cfg.market0050On) return null;
+  var days=cfg.market0050EmaDays||20;
+  var m=cfg._market0050;
+  if(!m||!m.byDate||!m.count)
+    return {ok:false,missing:true,days:days,
+      dateInt:dateInt};
+  return m.byDate[dateInt]||{ok:false,missing:true,
+    days:days,dateInt:dateInt};
+}
+function market0050Text(info,mode){
+  function f2(v){ return Math.round(v*100)/100; }
+  if(!info||!info.ok)
+    return "0050大盤濾網擋下："+
+      (info&&info.dateInt?intToDateStr(info.dateInt):"訊號日")+
+      "缺0050資料或"+((info&&info.days)||20)+
+      "日EMA算不出來，不買（不默默放行）";
+  var base="0050大盤濾網："+intToDateStr(info.dateInt)+
+    " 0050收盤實際"+f2(info.close)+"元";
+  if(mode==="sell")
+    return base+"跌到"+info.days+"日EMA實際"+
+      f2(info.ema)+"元之下，全部賣出（條件收盤<"+
+      info.days+"日EMA，同日收盤賣出）";
+  if(info.above)
+    return base+"在"+info.days+"日EMA實際"+
+      f2(info.ema)+"元之上才買進（條件收盤>"+
+      info.days+"日EMA）";
+  return base+"不在"+info.days+"日EMA實際"+
+    f2(info.ema)+"元之上，不買（條件收盤>"+
+    info.days+"日EMA才買進）";
 }
 function stockSignalSeries(stock,cfg,rebDatesInt,opts){
   var d=stock.dates, rawC=stock.c, c=splitAdjClose(stock),
@@ -69965,6 +69655,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
       var id=cond.id, t=null;
       if(isExitCondId(id)) return; /* 出場條件不算進場理由 */
       if(info&&id!=="priceRange"&&id!=="bigPullbackShape"&&
+          id!=="market0050Ema"&&
           info.bonusMetIds.indexOf(id)<0) return;
       try{
       if(id==="breakout") t="收盤突破"+cfg.breakoutDays+"日最高收盤價";
@@ -70099,9 +69790,6 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
         var bpGate=bigPbGate(ptr);
         t=bpGate?bpGate.text:
           "大回檔圖形必要條件符合（買進前先看大回檔圖形）"; }
-      else if(id==="marketTrend0050")
-        t="0050 大盤多空濾網符合（訊號日 0050 收盤 > "+
-          (cfg.marketEmaDays||60)+"日EMA）";
       else if(id==="priceRange")
         t="股價限制硬限制符合（收盤價實際"+f2(rawC[ptr])+"元，條件限制"+
           ((cfg.priceMin>0&&cfg.priceMax>0)
@@ -70109,6 +69797,8 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
             :(cfg.priceMin>0)?(cfg.priceMin+"元以上")
             :(cfg.priceMax>0)?(cfg.priceMax+"元以下")
             :"不限制")+"，範圍外不買）";
+      else if(id==="market0050Ema")
+        t=market0050Text(market0050At(cfg,rd),"buy");
       }catch(e){ t=null; }
       if(!t) t=condLabel(cond,cfg.params)+"符合";
       parts.push(t);
@@ -71341,6 +71031,10 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
         (!(cfg.priceMax>0)||rawC[ptr]<=cfg.priceMax);
     if(id==="bigPullbackShape")
       return needDetail?!!bigPbGate(ptr):bigPbGateFast(ptr);
+    if(id==="market0050Ema"){
+      var miB=market0050At(cfg,rd);
+      return !!(miB&&miB.ok&&miB.above);
+    }
     if(id==="keyCandle"){
       /* 加分判定同進場卡：關鍵K取高低點，收盤突破高點
          符合，收盤跌破低點失效，沒有窗口 */
@@ -71348,7 +71042,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
         (keyKeyQuery("all").query(ptr,c[ptr],c[ptr-1])>=0||
          keyKeyQuery("all").longAt(ptr)>=0);
     }
-    if(id==="confirmKEntry"||id==="marketTrend0050") return true; /* 只改時機或大盤總開關、不計分 */
+    if(id==="confirmKEntry") return true; /* 只改時機、不計分 */
     return false;
   }
   var minPtr=Math.max(126,cfg.rankDays||126);
@@ -71399,6 +71093,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
       if(!typed) out[k]=null; continue; }
     var pass=true, keyStopPrice=null, keyDateInt=null;
     var priceBlocked=false, bigPbBlocked=false;
+    var marketBlocked=false;
     var keyFound=false, mkFound=false;
     detailKeyLong=false; detailMkLong=false;
     var keyPbOk=false, mkPbOk=false;
@@ -71435,7 +71130,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
         if(isExitCondId(cond.id)||cond.id==="confirmKEntry"||
             cond.id==="priceRange"||
             cond.id==="bigPullbackShape"||
-            cond.id==="marketTrend0050")
+            cond.id==="market0050Ema")
           return;
         var okB=bonusCondOk(cond.id,ptr,rd);
         if(cfg.crossIds.indexOf(cond.id)>=0){
@@ -71459,6 +71154,14 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
       if(pass&&has.bigPullbackShape&&
           !(needDetail?bigPbGate(ptr):bigPbGateFast(ptr))){
         pass=false; bigPbBlocked=true; }
+      /* 0050大盤濾網（King 2026-12-31）：主要進場
+         成立也要0050收盤在EMA之上，否則不買不進
+         候選不佔名額不計分；缺0050擋下不放行 */
+      if(pass&&has.market0050Ema){
+        var miTwo=market0050At(cfg,rd);
+        if(!(miTwo&&miTwo.ok&&miTwo.above)){
+          pass=false; marketBlocked=true; }
+      }
       if(cfg.minClose&&!(rawC[ptr]>cfg.minClose)) pass=false;
       if(cfg.rankByRevYoy&&revYoyValue()==null) pass=false;
       if(cfg.rankByRevYoy3m&&revYoy3mValue()==null) pass=false;
@@ -71830,6 +71533,11 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
     if(pass&&has.bigPullbackShape&&
         !(needDetail?bigPbGate(ptr):bigPbGateFast(ptr))){
       pass=false; bigPbBlocked=true; }
+    if(pass&&has.market0050Ema){
+      var miNorm=market0050At(cfg,rd);
+      if(!(miNorm&&miNorm.ok&&miNorm.above)){
+        pass=false; marketBlocked=true; }
+    }
     if(pass&&cfg.needsCb&&!cbPass(rd)) pass=false;
     }
     var score=needScore
@@ -71875,6 +71583,7 @@ function stockSignalSeries(stock,cfg,rebDatesInt,opts){
         pe:peVal,mom:momVal,hotAmt:hotAmtVal,hotGain:hotGainVal,
         priceBlocked:priceBlocked,
         bigPbBlocked:bigPbBlocked,
+        marketBlocked:marketBlocked,
         bonus:twoInfo?twoInfo.bonus:0,
         bonusTotal:twoInfo?twoInfo.bonusTotal:0,
         scenario:twoInfo?twoInfo.scenario:0,
@@ -72141,10 +71850,11 @@ function entryBlockedText(blocked){
     fmtNum(blocked.bigPullbackShape)+
     " 候選日次（買進前先看大回檔圖形，沒符合不買、"+
     "不進候選、不佔持股名額）");
-  if(blocked.marketTrend0050) parts.push(
-    "0050 大盤多空濾網擋下 "+
-    fmtNum(blocked.marketTrend0050)+
-    " 個空頭訊號日（0050 收盤低於均線不開新倉）");
+  if(blocked.market0050Ema) parts.push(
+    "0050不在EMA之上大盤濾網擋下 "+
+    fmtNum(blocked.market0050Ema)+
+    " 候選日次（0050收盤在EMA之上才買進，之下或等於不買、"
+    +"不進候選、不佔持股名額；缺0050也擋下不放行）");
   if(!parts.length) return "";
   var ex=(blocked.examples||[]).slice(-6).map(function(x){
     return x.date+" "+(x.symbol||"")+
@@ -73098,6 +72808,12 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
   }
   function checkPositionsAtDate(dateInt,dayIdx,dateStr,curDayNum,exitedToday){
     if(!posCount) return;
+    /* 0050大盤濾網出場：當天0050收盤跌到EMA之下
+       全部持股同日收盤賣出；當天缺0050或EMA算不
+       出來不憑舊資料賣（整體缺0050回測開始前擋下） */
+    var mktInfo=cfg.market0050On
+      ?market0050At(cfg,dateInt):null;
+    var mktBelow=!!(mktInfo&&mktInfo.ok&&mktInfo.below);
     Object.keys(positions).slice().forEach(function(sym){
       var pos=positions[sym];
       if(!pos||pos.entryDateInt>=dateInt) return;
@@ -73472,6 +73188,14 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
          全部停損停利同時盯、任一先觸發出場；盤中已跌到
          停損觸發價就以觸發價賣，不被收盤排列出場蓋掉
          賣在收盤價） */
+      /* 0050收盤跌破EMA全部賣出排其他收盤出場前：
+         同日收盤類出場同時成立理由寫0050那條；
+         盤中／開盤停損已先觸發照實際價，理由在
+         賣出前附0050同日跌破數字 */
+      if(!reason&&hasBar&&mktBelow)
+        closeExit(null,lite?"mkt0050":
+          market0050Text(mktInfo,"sell")+
+          "，實際賣出價"+(Math.round(price*100)/100)+"元");
         if(!reason&&hasBar&&cfg.exitSet.maBullExit&&!devArmedPrev){
         /* 均線排列出場（King 2026-12-25）：進場勾選的鏡像，
            勾哪個、全部符合才出場；均線算不出來（資料太短）
@@ -73903,7 +73627,7 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
       if(!reason&&cfg.exitSet.adam&&pos.adamTarget!=null&&
          price>=pos.adamTarget)
         closeExit(pos.adamTarget,"翻亞當目標價停利");
-      if(partialOpenPrice!=null&&positions[sym]&&!pos.partialDone){
+      if(partialOpenPrice!=null&&positions[sym]&&!pos.partialDone&&!mktBelow){
         pos.partialDone=true;
         /* 分批停利照設定最低單位賣（版次 -35）：整張賣
            整數張、只持有 1 張時不賣零股整張續抱；零股
@@ -73920,6 +73644,11 @@ function simulateBacktest(cal,rebIdxList,picksByReb,seriesMap,cfg,simOpts){
         if(!positions[sym]){ exitedToday[sym]=true; return; }
       }
       if(reason){ exitedToday[sym]=true;
+        if(mktBelow&&!lite&&
+            reason.indexOf("0050大盤濾網")<0)
+          reason+="；同日"+market0050Text(mktInfo,"sell")+
+            "，實際賣出價"+(Math.round(exitPrice*100)/100)+
+            "元（先觸發的出場照實際價賣，不改成收盤價假裝成交）";
         if(reason.indexOf("時損")===0||reason==="最長持有到期")
           timeStopBan[sym]=true;
         sellShares(pos,pos.shares,exitPrice,dateStr,reason,
@@ -74322,7 +74051,7 @@ var OPT_MASK_FIELDS={
   priceRange:["priceMin","priceMax"],
   bigPullbackShape:["bigPbDropPct","bigPbJudgeDays",
     "bigPbEmaDays","bigPbBuyMode","bigPbShadowMult"],
-  marketTrend0050:[],
+  market0050Ema:["market0050EmaDays"],
   volEnough:["volEnoughDays","volEnoughMin"],
   rsiStrong:["rsiDays","rsiMin"],
   lowVol:["lowVolDays","lowVolMax"],
@@ -74377,6 +74106,8 @@ function optMaskKeyOf(cfg,cond){
   var parts=[cond.id,cond.value==null?"":cond.value];
   if(cond.id==="bigPullbackShape")
     parts.push("bigPullbackShape11");
+  if(cond.id==="market0050Ema")
+    parts.push("market0050Ema1");
   if(["maPullback","maKeyConfirmEntry","keyCandle",
       "trendIn"].indexOf(cond.id)>=0)
     /* 窗口拿掉改破低失效（2026-12-27）；趨勢改收盤價>
@@ -74397,6 +74128,7 @@ function optMaskKeyOf(cfg,cond){
 }
 function optMaskCfgFor(cfg,cond){
   var c1=Object.assign({},cfg);
+  market0050CopyCfg(cfg,c1);
   c1.ids=[cond.id]; c1.used=[cond];
   c1._maskOnlyId=null;
   /* 遮罩只算這一張卡過不過；兩種進場的任一成立與
@@ -74580,9 +74312,6 @@ function optMaskEnsure(cfg,cond,onProgress){
   if(isExitCondId(cond.id))
     return Promise.resolve({passBits:null,passCount:0,
       bytes:0,exitOnly:true});
-  if(cond.id==="marketTrend0050")
-    return Promise.resolve({passBits:null,passCount:Infinity,
-      bytes:0,marketOnly:true});
   var hit=cache.masks[key];
   if(hit){
     cache.stats.hits++;
@@ -75134,6 +74863,7 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
     }
     var cfgY=Object.assign({},cfg,{capital:CAPITAL,
       start:intToDateStr(calDates[cohortStartIdx])});
+    market0050CopyCfg(cfg,cfgY);
     var simY=simulateBacktest(calShared,rebY,picksY,seriesMap,cfgY,
       {lite:!!lite,calEndIdx:yEndIdx,
        indCache:simCache.indCache,
@@ -75225,6 +74955,7 @@ function yearlyMillionCohorts(calDates,rebIdxList,picksByReb,
       compMaxHoldings=mainMaxHoldings!=null?mainMaxHoldings:null;
     }else{
       var cfgC=Object.assign({},cfg,{capital:CAPITAL});
+      market0050CopyCfg(cfg,cfgC);
       var calC={dates:calDates.slice(0,endIdx+1),
         bench:bench?bench.slice(0,endIdx+1):null};
       var simC=simulateBacktest(calC,rebIdxList,picksByReb,
@@ -75414,6 +75145,10 @@ function runBacktestCore(opts){
       benchStock._alignedCal=calStock;
     }
   }
+  if(cfg.market0050On&&!benchStock)
+    return Promise.reject(new Error(
+      "0050大盤濾網擋下：股價資料庫缺0050日K，無法判定0050收盤與EMA，本次回測不跑、不默默放行買進；請先匯入含0050的股價資料庫"));
+  market0050Attach(cfg,benchStock);
   var startInt=cfg.start?ymdIntFromStr(cfg.start):null;
   var endInt=cfg.end?ymdIntFromStr(cfg.end):null;
   var startIdx=0, endIdx=calDates.length-1;
@@ -75452,40 +75187,6 @@ function runBacktestCore(opts){
      路徑）；快路徑在交集時已套快取門檻。 */
   function finishWithCandidates(candidates,scanned,liqValues,rankValues,
       eligibleOverride,presorted,priceBlockedInfo){
-    /* 0050 大盤多空濾網（2026.12.31-01）：訊號日 0050 基準收盤必須大於
-       0050 的 N 日 EMA（純因果、只用當日以前資料）才允許開新倉；
-       快路徑與逐檔路徑共用這一份判定。 */
-    var marketBlockedDays=0, marketBlockedExamples=[];
-    if(cfg.ids&&cfg.ids.indexOf("marketTrend0050")>=0&&bench&&bench.length){
-      var mEmaDays=cfg.marketEmaDays||60;
-      var benchForEma=new Float64Array(bench.length);
-      var lastB=0;
-      for(var mbi=0;mbi<bench.length;mbi++){
-        var bv=bench[mbi];
-        if(bv!=null&&isFinite(bv)&&bv>0) lastB=bv;
-        benchForEma[mbi]=lastB;
-      }
-      var benchEma=emaBullSeries(benchForEma,mEmaDays);
-      for(var mk=0;mk<rebIdxList.length;mk++){
-        var mdi=rebIdxList[mk];
-        var bNow=bench[mdi];
-        var beNow=benchEma[mdi];
-        if(bNow!=null&&isFinite(bNow)&&isFinite(beNow)&&!(bNow>beNow)){
-          if(candidates[mk]&&candidates[mk].length){
-            candidates[mk]=[];
-            if(eligibleOverride) eligibleOverride[mk]=0;
-          }
-          marketBlockedDays++;
-          if(marketBlockedExamples.length<6)
-            marketBlockedExamples.push({
-              date:intToDateStr(calDates[mdi]),
-              symbol:"0050",name:"0050 大盤",rank:null,
-              reason:"收盤"+(Math.round(bNow*100)/100)+"≤"+mEmaDays+
-                "日EMA "+(Math.round(beNow*100)/100)+"（空頭不開新倉）"
-            });
-        }
-      }
-    }
     /* 全市場排名條件（本益比前%低／漲幅前%）：舊路徑用
        rankValues 的全市場原始值算百分位門檻再篩；快路徑
        已用遮罩門檻篩過、rankValues 為空不重複篩 */
@@ -76130,22 +75831,24 @@ function runBacktestCore(opts){
          但收盤價不在範圍內、不進候選，報告查得到。 */
       var entryBlockedMerged=sim.entryBlocked
         ?Object.assign({},sim.entryBlocked):null;
-      if((priceBlockedInfo&&(priceBlockedInfo.count>0||
-          priceBlockedInfo.bigPbCount>0))||marketBlockedDays>0){
+      if(priceBlockedInfo&&(priceBlockedInfo.count>0||
+          priceBlockedInfo.bigPbCount>0||
+          priceBlockedInfo.marketCount>0)){
         if(!entryBlockedMerged)
           entryBlockedMerged={examples:[]};
-        if(priceBlockedInfo&&priceBlockedInfo.count>0)
+        if(priceBlockedInfo.count>0)
           entryBlockedMerged.priceRange=priceBlockedInfo.count;
-        if(priceBlockedInfo&&priceBlockedInfo.bigPbCount>0)
+        if(priceBlockedInfo.bigPbCount>0)
           entryBlockedMerged.bigPullbackShape=
             priceBlockedInfo.bigPbCount;
-        if(marketBlockedDays>0)
-          entryBlockedMerged.marketTrend0050=marketBlockedDays;
+        if(priceBlockedInfo.marketCount>0)
+          entryBlockedMerged.market0050Ema=
+            priceBlockedInfo.marketCount;
         entryBlockedMerged.examples=
           (entryBlockedMerged.examples||[])
-          .concat((priceBlockedInfo&&priceBlockedInfo.examples)||[],
-            (priceBlockedInfo&&priceBlockedInfo.bigPbExamples)||[],
-            marketBlockedExamples).slice(-24);
+          .concat(priceBlockedInfo.examples||[],
+            priceBlockedInfo.bigPbExamples||[],
+            priceBlockedInfo.marketExamples||[]).slice(-24);
       }
       var result={ equity:sim.equity,trades:sim.trades,holdings:sim.holdings,
         meta:{ ranAt:new Date().toISOString(), priceBasis:"raw",
@@ -76308,18 +76011,21 @@ function runBacktestCore(opts){
            股價限制是硬限制、不計分：它的遮罩（收盤價
            在自訂範圍內）直接 AND 進通過位元，範圍外
            不進候選、不佔名額，與逐檔真跑同一判定。 */
-        var bonusMaskList=[], priceMask=null, bigPbMask=null;
+        var bonusMaskList=[], priceMask=null, bigPbMask=null,
+          marketMask=null;
         if(cfg.twoEntry){
           cfg.used.forEach(function(cond,i){
             if(cond.id==="priceRange"&&masks[i]&&
                 masks[i].passBits) priceMask=masks[i];
             if(cond.id==="bigPullbackShape"&&masks[i]&&
                 masks[i].passBits) bigPbMask=masks[i];
+            if(cond.id==="market0050Ema"&&masks[i]&&
+                masks[i].passBits) marketMask=masks[i];
             if(isExitCondId(cond.id)||
                cond.id==="confirmKEntry"||
                cond.id==="priceRange"||
                cond.id==="bigPullbackShape"||
-               cond.id==="marketTrend0050"||
+               cond.id==="market0050Ema"||
                cfg.crossIds.indexOf(cond.id)>=0) return;
             if(masks[i]&&masks[i].passBits)
               bonusMaskList.push(masks[i].passBits);
@@ -76360,6 +76066,13 @@ function runBacktestCore(opts){
             for(var cb4=0;cb4<combBits.length;cb4++)
               combBits[cb4]&=bpBits[cb4];
           }
+          /* 0050大盤濾網遮罩直接 AND：0050不在EMA
+             之上不進候選、不計分 */
+          if(marketMask){
+            var mkBits=marketMask.passBits;
+            for(var cb5=0;cb5<combBits.length;cb5++)
+              combBits[cb5]&=mkBits[cb5];
+          }
         }else{
           for(var mi2=0;mi2<checkBits.length;mi2++){
             var bits2=checkBits[mi2];
@@ -76371,9 +76084,10 @@ function runBacktestCore(opts){
            擋下幾次（正式報告才計，尋優不拖慢） */
         var priceBlockedInfo=null;
         if(opts.wantReasons&&cfg.twoEntry&&
-            (priceMask||bigPbMask)){
+            (priceMask||bigPbMask||marketMask)){
           var pbCount=0,pbExamples=[];
           var bpCount=0,bpExamples=[];
+          var mkCount=0,mkExamples=[];
           var pbLim=(cfg.priceMin>0&&cfg.priceMax>0)
             ?(cfg.priceMin+"–"+cfg.priceMax+"元")
             :(cfg.priceMin>0)?(cfg.priceMin+"元以上")
@@ -76411,12 +76125,26 @@ function runBacktestCore(opts){
                     reason:"不符合大回檔圖形必要條件"+
                       "（買進前先看大回檔圖形，沒符合不買）"});
               }
+              if(scenOk&&marketMask&&
+                  !((marketMask.passBits[pi3>>3]>>(pi3&7))&1)){
+                mkCount++;
+                if(mkExamples.length<6)
+                  mkExamples.push({
+                    date:intToDateStr(
+                      cache.gridDates[gridKs[pk]]),
+                    symbol:cache.stocks[ps].symbol,
+                    name:cache.stocks[ps].name||"",
+                    reason:"0050不在EMA之上大盤濾網擋下"+
+                      "（0050收盤在EMA之上才買進，不買）"});
+              }
             }
           }
-          if(pbCount>0||bpCount>0)
+          if(pbCount>0||bpCount>0||mkCount>0)
             priceBlockedInfo={count:pbCount,
               examples:pbExamples,bigPbCount:bpCount,
-              bigPbExamples:bpExamples};
+              bigPbExamples:bpExamples,
+              marketCount:mkCount,
+              marketExamples:mkExamples};
         }
         var rebKOfGrid=new Int32Array(gridLen);
         for(var rg=0;rg<gridLen;rg++) rebKOfGrid[rg]=-1;
@@ -76583,6 +76311,23 @@ function runBacktestCore(opts){
             symbol:stock.symbol,name:stock.name||"",
             reason:"不符合大回檔圖形必要條件"+
               "（買進前先看大回檔圖形，沒符合不買）"});
+        }
+      }
+      if(opts.wantReasons&&sig[k]&&sig[k].marketBlocked){
+        if(!priceBlockedSlow)
+          priceBlockedSlow={count:0,examples:[],
+            bigPbCount:0,bigPbExamples:[],
+            marketCount:0,marketExamples:[]};
+        priceBlockedSlow.marketCount=
+          (priceBlockedSlow.marketCount||0)+1;
+        if((priceBlockedSlow.marketExamples||[]).length<6){
+          if(!priceBlockedSlow.marketExamples)
+            priceBlockedSlow.marketExamples=[];
+          priceBlockedSlow.marketExamples.push({
+            date:intToDateStr(rebDatesInt[k]),
+            symbol:stock.symbol,name:stock.name||"",
+            reason:"0050不在EMA之上大盤濾網擋下"+
+              "（0050收盤在EMA之上才買進，不買）"});
         }
       }
       if(opts.wantReasons&&sig[k]&&sig[k].priceBlocked){
@@ -81389,8 +81134,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
-    ["2026.12.31-01","賺賠拆解診斷報告＋0050 大盤多空濾網＋不偷看答案 AI Purged Walk-Forward 滾動訓練驗證（以 2026.12.30-02 合併版為唯一基底）",
-    ["一、新增「賺賠拆解診斷報告」（報告頁籤，零額外回測耗時）：直接從已平倉交易與 0050 基準（純因果 60EMA）自動拆出五大維度——① 大盤多頭 vs 空頭、② 進場模式與方法（方法一～四）、③ 出場原因歸類、④ 持有天數區間（1–5天／6–10天／11–30天／31–60天／61天以上）、⑤ 買進股價區間；並產生白話對症改善建議，偵測到空頭虧損時提供「一鍵加入 0050 大盤多空濾網並試跑比較」按鈕。二、新增「0050 大盤多空濾網」條件卡（marketTrend0050，風險分類最後一張，預設 60 日 EMA，可自訂或空白交 AI 挑 20／40／60／90／120 日）：訊號日 0050 收盤 ≤ N 日 EMA 時不開新倉（快路徑與逐檔路徑共用判定、僅用當日以前 0050 收盤、0 未來洩漏），既有持股照原停損停利規則續抱出場，不計加分；沒選這張卡時所有既有回測結果與 2026.12.30-02 100% 逐筆一致。三、新增「AI 不偷看答案：Purged Walk-Forward 滾動訓練與樣本外驗證」（報告頁籤按鈕觸發）：嚴格遵守 4 條防偷看鐵律——① 預測第 Y 年時只用 Y/1/1 前已平倉交易訓練（跨年底未平倉排除）；② 所有特徵（9 維完整／4 維基礎）嚴格只用買進日當日以前資料；③ 標準化均值／標準差只用訓練期計算；④ 只顯示樣本外（OOS）年份對比結果與最新期特徵影響力；並新增 marketTrend0050SyntheticTest 與 walkForwardNoLeakSyntheticTest 數學防洩漏驗證。"]],
+    ["2026.12.31-01","新增技術面字卡「0050在20EMA之上才買進、跌破賣出」加在技術面最後一張：0050收盤在EMA之上才買進、跌破EMA全部賣出（King 2026-12-31 指定和0050比）",
+    ["先找全部要改的地方算清、一次補齊，其他地方不動。共幾處：新增技術面字卡 market0050Ema「0050在20EMA之上才買進、跌破賣出」加在技術面最後一張（大回檔圖形必要條件後面，照定版新加字卡一律加在最後一個，技術面10張進場條件、條件共61進場37出場24）；條件角色／分組白話／已選格／字卡副標／參數順序／加卡提示／白話規則／參數對照列／參數測試固定標籤；參數預設 market0050EmaDays 20日、條件參數1欄、白話摘要、AI尋優軸檔位5／10／20／30／60與範圍與整數參數與參數對應條件、方向偏好（技術面／0050／大盤）、資料種類與缺0050擋下、缺資料不擋整組例外；引擎 btConfig 參數與回看天數、加分總數排除、回測定義；0050序列 market0050Attach／market0050At／market0050Text 共用判定（報告、AI研究條件組合、AI優化單利／複利／直接複利、逐年單利、參數測試、遮罩快路徑與背景尋優同一支判定全部一起，背景執行緒帶得到 helper、逐年與遮罩 cfg 明確帶入不漏）；進場判定兩種進場硬濾網擋下、非兩種進場必要條件、進場理由、沒買原因計數（逐檔與快路徑兩處）；逐日模擬全部賣出（收盤出場排其他收盤出場前、盤中停損先觸發照實際價並在理由附0050同日跌破、分批停利同日不先賣一部分）；遮罩欄位與遮罩記號 market0050Ema1、尋優簽章記號（勾了才加、沒勾簽章不變）；指令解析（0050在20EMA之上才買進跌破賣出／大盤濾網、天數固定）、產生程式碼、AI說明兩處、說明文字、匯出匯入白名單（條件與固定天數保留）；合成測試四情境1組＋舊測試張數同步。做法：一、勾選後是硬性大盤濾網、不是加分項：訊號日0050收盤價大於0050的EMA（預設20日）才允許新買進，收盤小於或等於EMA不買、不進候選、不佔持股名額、不計分，等於EMA也不買；兩種主要進場成立也要先過這條，沒選主要進場時是一般必要條件、單選這張卡0050在EMA之上就給買進訊號。二、持有中某日0050收盤跌到EMA之下，全部持股同日以各自收盤價賣出（照既有收盤出場口徑、理由寫清同日收盤賣出與實際賣出價）；全部停損停利照舊同時盯、任一先觸發出場，盤中停損先觸發照觸發價／開盤價賣、理由附0050同日收盤跌破EMA的實際收盤與EMA值，不改成收盤價假裝成交；買進當天不檢查出場、最快隔一交易日跌破才賣。三、EMA天數預設20、可填數字固定AI不可改、空白交AI尋優挑5／10／20／30／60日；0050資料來自股價資料庫0050日K、只用訊號日當天以前含當天收盤算EMA不偷看未來，分割連續收盤算EMA避免分割假跌、理由EMA換回當日實際價格尺度；缺0050資料、訊號日當天缺0050或天數不足算不出EMA時擋下明說、不默默放行買進。四、進場理由寫0050日期、實際收盤價、EMA天數與EMA值；出場理由寫訊號日期、0050實際收盤、EMA天數與值、全部賣出與該股實際賣出價；沒買原因明說0050不在EMA之上擋下幾候選日次。五、合成實跑驗證四情境：0050在EMA之上可買進且理由數字對、0050在EMA之下與等於EMA都不買並記擋下、持有中0050跌破EMA兩檔全部同日收盤賣出且理由寫實際收盤EMA與賣出價、沒勾這張卡同資料不賣結果不變；另驗缺0050擋下、空白天數進尋優軸填數字固定不進軸、遮罩與逐檔真跑同一判定、背景執行緒帶得到、匯出分享保留條件與固定天數、字卡技術面最後一張。版次徽章桌機／手機、APP_VERSION與更新紀錄同步2026.12.31-01。先給King看、未推GitHub，King本機真資料尚未驗證；舊策略沒勾這張卡完全不變、舊報告不用重跑，勾了這張卡舊報告舊尋優要重跑才是新判定。要用先在技術面最後一張勾「0050在20EMA之上才買進、跌破賣出」，EMA天數填數字固定、空白交AI尋優。"]],
     ["2026.12.30-02","合併版：-16 深度加速與 AI 學習模型＋-01 確認K只認第一根突破，兩邊功能都在（King 2026-12-30 同意合併後推上 GitHub，不蓋掉 -16）",
     ["2026.12.30-01 是從 2026.12.29-15 改的確認K查修，推上 GitHub 時蓋掉了 2026.12.29-16 的深度回測加速、低報酬提前避開與 AI 高報酬參數代理學習模型。本版以 -15 為共同基底三方合併 -16 與 -01：-16 的加速與學習模型全部保留，-01 的確認K只認第一根收盤突破關鍵K高點那根、不合格不追、跌回高點下重新突破才再判也全部保留，更新紀錄兩版都留。舊報告與舊尋優要重跑才是新判定，King 本機真資料尚未驗證。"]],
     ["2026.12.30-01","確認K進場位置查修：只認第一根突破關鍵K高點那根，不合格不拖到後面追高（King 2026-12-30 山富2743截圖問這進場位置正確嗎：關鍵K 2025-06-26高點120、低點114，確認K拖到關鍵K後第4天、2025-07-02收128才買，助理回不正確、已高出關鍵K高點6.7%。先給 King 看、未推 GitHub）",
@@ -82934,23 +82679,6 @@ function bindContent(st){
   if(proBtn) proBtn.addEventListener("click",function(){
     ui.reportPro=!ui.reportPro; renderContent();
   });
-  var diagFilterBtn=document.getElementById("diagAddMarketFilter");
-  if(diagFilterBtn) diagFilterBtn.addEventListener("click",function(){
-    var r=researchOf(st);
-    if(!r.conditions.some(function(c){ return c.id==="marketTrend0050"; })){
-      r.conditions.push({id:"marketTrend0050"});
-      save();
-      toast("已加入「0050 大盤多空濾網」，開始試跑比較效果…",4000);
-    }
-    runBacktestFlow(st,{manual:true,trialOnly:true}).then(function(html){
-      if(html){ toast("試跑完成，請查看報告比較差異",4000); }
-      renderContent();
-    });
-  });
-  var wfBtn=document.getElementById("runWfAiBtn");
-  if(wfBtn) wfBtn.addEventListener("click",function(){
-    runWalkForwardAiTrain(st);
-  });
 
   /* 淨值圖拖曳看任一天 */
   var hit=document.getElementById("heroHit"), svg=document.getElementById("heroSvg");
@@ -83283,6 +83011,20 @@ function shareConditions(conds,params){
     var item={id:c.id};
     Object.keys(c).forEach(function(k){
       if(k!=="id"&&sharePrimitive(c[k])) item[k]=c[k];
+      /* 固定參數 fixed 只收這張卡參數規格內的數字，
+         分享檔不可漏掉固定值（例0050大盤濾網EMA天數
+         填數字固定，匯入後AI不可改） */
+      else if(k==="fixed"&&c[k]&&typeof c[k]==="object"&&
+          !Array.isArray(c[k])){
+        var fx={}, specKeys=condParamSpecs(c.id).map(
+          function(sp){ return sp.key; });
+        Object.keys(c[k]).forEach(function(fk){
+          if(specKeys.indexOf(fk)>=0&&
+              typeof c[k][fk]==="number"&&isFinite(c[k][fk]))
+            fx[fk]=c[k][fk];
+        });
+        if(Object.keys(fx).length) item.fixed=fx;
+      }
     });
     out.push(item);
   });
