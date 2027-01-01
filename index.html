@@ -3,11 +3,16 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="color-scheme" content="light" />
+<meta name="color-scheme" content="only light" />
 <link rel="icon" href="data:," />
 <title>W Pro 交易系統</title>
 <style>
 :root{
+  /* 本站照淺色底設計（K線圖白底、標籤深色字）：鎖定
+     only light，不讓手機強制深色把底變深、把紅K
+     襯成深淺不一（King 2027-01-01 13:32 手機截圖
+     圖表深色底、一支紅K特別深紅、其他紅K淺粉紅） */
+  color-scheme:only light;
   --red:#E5484D; --red-dark:#C93A3F; --red-soft:#FDECEC;
   --green:#0E9F6E; --green-dark:#0B7A55; --green-soft:#E4F5EE;
   --ink:#1c1e1c; --muted:#6f756f; --faint:#9aa09a;
@@ -3155,7 +3160,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <aside class="sidebar">
     <div class="side-head">
       <!-- 版次進版定義：年.月.日-當天第幾次推送；每次推 GitHub 序號加 1，換日從 01 開始。改版時電腦版與手機版兩處版次要同步改。 -->
-      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2027.01.01-04（K線圖查詢當筆買進／賣出標籤不描邊、不放大，手機桌機都與一般標籤同款；舊報告不用重跑）" aria-label="版次 2027.01.01-04">2027.01.01-04</span></div>
+      <div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2027.01.01-05（K線圖紅K顏色一致：買進那根沒有特殊色，實體加寬、量柱不透明不重疊、圖底鎖定白底不被手機強制深色改色；配對交易清單移到未買進下面、K線詳細說明在清單下面；舊報告不用重跑）" aria-label="版次 2027.01.01-05">2027.01.01-05</span></div>
     </div>
     <div class="strategy-search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>
@@ -3189,7 +3194,7 @@ body.tab-current-strategy .mobile-strategies .mstrat-head .head-report{display:i
   <!-- 主內容 -->
   <div class="main">
     <header class="topbar">
-      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2027.01.01-04（K線圖查詢當筆買進／賣出標籤不描邊、不放大，手機桌機都與一般標籤同款；舊報告不用重跑）" aria-label="版次 2027.01.01-04">2027.01.01-04</span></div></div>
+      <div class="mobile-brand"><div class="brand"><span>W <span class="pro">Pro</span> 交易系統</span><span class="version-badge" title="版次 2027.01.01-05（K線圖紅K顏色一致：買進那根沒有特殊色，實體加寬、量柱不透明不重疊、圖底鎖定白底不被手機強制深色改色；配對交易清單移到未買進下面、K線詳細說明在清單下面；舊報告不用重跑）" aria-label="版次 2027.01.01-05">2027.01.01-05</span></div></div>
       <div class="title" id="strategyTitle">—</div>
       <nav class="tabs" id="strategyTabs" aria-label="策略頁籤">
         <button type="button" data-tab="holdings">
@@ -15926,6 +15931,9 @@ function spLegendHTML(){
     '淺色＝曾經進出（查詢日前後都算）</span>'+
     '<span><span class="sw" style="background:#ffffff"></span>'+
     '白色＝目前查詢這一筆的進場與平倉</span>'+
+    '<span><span class="sw" style="background:#E5484D"></span>'+
+    '深紅／深綠虛線＝查詢這一筆賺／賠，淺色虛線＝曾經進出；'+
+    '紅K本身全部同色、買進那根沒有特殊色</span>'+
     '<span><span class="sw" style="background:#2b7fff"></span>'+
     '藍色＝符合進場條件但沒買進，理由緊接在下方</span>'+
     '</div>';
@@ -15966,57 +15974,21 @@ function spMissedHTML(tinfo){
       ?'<p class="sp-note">未買進紀錄太多、只保存前面一部分，'+
        '後面的沒存下來；縮短回測期間重跑可看完整段。</p>':"");
 }
-function spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,chartStats){
+/* 配對交易清單（King 2027-01-01 13:36 追加、
+   同版 -05：截圖圈起配對清單與上方長段詳細說明，
+   要求配對清單移到K線圖下方、K線詳細資訊移到
+   未買進下面）：順序改為K線圖→圖例→未買進資訊
+   （緊接圖下照舊）→配對交易清單→K線詳細說明
+   長文字（關鍵K說明、座標查詢、縮放區間、資料
+   缺口、回顧圖與藍色陰影說明）。清單與長說明拆
+   兩支函式，四條顯示路徑（主圖／TradingView／
+   無股價／盤中時框）都照此順序，清單內容與點按
+   切換查詢不變。 */
+function spTradeListHTML(tinfo,focus,lastC,lastDateStr){
   var pairs=tinfo.pairs;
-  if(!pairs.length){
-    /* 未買進資訊由 spPriceSectionHTML 緊接 K 線圖下方
-       圖例之後先出，這裡只出其他說明，不重複 */
-    return '<p class="sp-note">目前策略'+
-      (tinfo.strategyName?'「'+esc(tinfo.strategyName)+'」':"")+
-      '沒有這檔的買賣配對，圖上沒有買賣標記；切換到有交易這檔的策略後再點開即可看到。</p>';
-  }
-  var html="";
-  if(chartStats){
-    html+='<p class="sp-note">'+
-      (chartStats.pending>0
-        ?'<b>有 '+fmtNum(chartStats.pending)+' 筆買／賣當天的 K 線'+
-          '還沒匯入（股價資料最新到'+(lastDateStr?" "+esc(fmtShortDate(lastDateStr)):"")+
-          '），箭頭先標在最接近的一根 K 線上並註明'+
-          '「待更新K線」；匯入新股價資料後，標記會移到買／賣'+
-          '當天那根 K 線。</b>'
-        :"")+
-      '這張 K 線圖是往回看的回顧圖：從今天往前，同一檔在這個'+
-      '策略曾經全部進場／平倉都標在同一張圖上，查詢日之前、'+
-      '之後都標；但交易判定本身不偷看未來，買賣訊號照舊只用'+
-      '當天以前的資料，圖上看得到後面的進出不代表當時知道。'+
-      '</p><p class="sp-note">'+
-      '藍色陰影是查詢這一筆的持有區間，'+
-      '白色箭頭標幾月幾號買進、幾月幾號賣出，買進價到賣出價之間加虛線連起來，'+
-      '虛線紅色是賺錢、綠色是賠錢，持有中的虛線連到現價；'+
-      '其他曾經進出是淺色小箭頭加淡虛線，點下方清單切換查詢這一筆。'+
-      '放大或平移後買／賣不在畫面內時，藍色陰影與虛線會延伸到'+
-      '畫面邊緣，邊緣標示買賣日期，不會整筆消失。'+
-      '這檔共 '+fmtNum(pairs.length)+' 筆配對交易，圖內顯示 '+
-      fmtNum(chartStats.inside)+' 筆'+
-      (chartStats.outside>0?'，另有 '+fmtNum(chartStats.outside)+
-        ' 筆不在目前顯示區間內，縮小看更長區間或點下方清單任一筆查看':"")+
-      (chartStats.incomplete>0?'，'+fmtNum(chartStats.incomplete)+
-        ' 筆缺買入日無法標記':"")+
-      (chartStats.missedInside!=null
-        ?'；藍色未買進標記圖內 '+fmtNum(chartStats.missedInside)+
-         ' 筆'+(chartStats.missedOutside>0
-           ?'，另有 '+fmtNum(chartStats.missedOutside)+
-            ' 筆不在目前顯示區間內，縮小看更長區間':''):"")+
-      '。</p>';
-  }else if(stockPanelState.chartMode==="tv"){
-    html+='<p class="sp-note">TradingView 嵌入圖畫不了本策略的買賣標記，'+
-      '持有陰影、買賣箭頭與紅賺綠賠虛線請看「買賣標記」圖；點下方任一筆會切回標記圖並對準該筆交易。</p>';
-  }else{
-    html+='<p class="sp-note">匯入股價資料庫後，「買賣標記」圖會以藍色陰影標持有區間、'+
-      '箭頭標買進與賣出日期，買進價到賣出價之間加紅賺綠賠虛線，並可移動查詢；點下方任一筆可先選定要看的那筆交易。</p>';
-  }
+  if(!pairs.length) return "";
   var recent=pairs.slice(-10).reverse();
-  html+='<div class="sp-trade-list" aria-label="這檔的買賣配對清單">'+
+  return '<div class="sp-trade-list" aria-label="這檔的買賣配對清單">'+
     recent.map(function(x){
       var r=spPairRet(x,lastC);
       var on=focus&&x===focus;
@@ -16049,6 +16021,56 @@ function spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,chartStats){
     }).join("")+'</div>'+
     (pairs.length>10?'<p class="sp-note">清單顯示最近 10 筆，共 '+
       fmtNum(pairs.length)+' 筆。</p>':"");
+}
+function spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,chartStats){
+  var pairs=tinfo.pairs;
+  if(!pairs.length){
+    /* 未買進資訊由 spPriceSectionHTML 緊接 K 線圖下方
+       圖例之後先出，這裡只出其他說明，不重複 */
+    return '<p class="sp-note">目前策略'+
+      (tinfo.strategyName?'「'+esc(tinfo.strategyName)+'」':"")+
+      '沒有這檔的買賣配對，圖上沒有買賣標記；切換到有交易這檔的策略後再點開即可看到。</p>';
+  }
+  var html="";
+  if(chartStats){
+    html+='<p class="sp-note">'+
+      (chartStats.pending>0
+        ?'<b>有 '+fmtNum(chartStats.pending)+' 筆買／賣當天的 K 線'+
+          '還沒匯入（股價資料最新到'+(lastDateStr?" "+esc(fmtShortDate(lastDateStr)):"")+
+          '），箭頭先標在最接近的一根 K 線上並註明'+
+          '「待更新K線」；匯入新股價資料後，標記會移到買／賣'+
+          '當天那根 K 線。</b>'
+        :"")+
+      '這張 K 線圖是往回看的回顧圖：從今天往前，同一檔在這個'+
+      '策略曾經全部進場／平倉都標在同一張圖上，查詢日之前、'+
+      '之後都標；但交易判定本身不偷看未來，買賣訊號照舊只用'+
+      '當天以前的資料，圖上看得到後面的進出不代表當時知道。'+
+      '</p><p class="sp-note">'+
+      '藍色陰影是查詢這一筆的持有區間，'+
+      '白色箭頭標幾月幾號買進、幾月幾號賣出，買進價到賣出價之間加虛線連起來，'+
+      '虛線紅色是賺錢、綠色是賠錢，持有中的虛線連到現價；'+
+      '其他曾經進出是淺色小箭頭加淡虛線，點上方清單切換查詢這一筆。'+
+      '放大或平移後買／賣不在畫面內時，藍色陰影與虛線會延伸到'+
+      '畫面邊緣，邊緣標示買賣日期，不會整筆消失。'+
+      '這檔共 '+fmtNum(pairs.length)+' 筆配對交易，圖內顯示 '+
+      fmtNum(chartStats.inside)+' 筆'+
+      (chartStats.outside>0?'，另有 '+fmtNum(chartStats.outside)+
+        ' 筆不在目前顯示區間內，縮小看更長區間或點上方清單任一筆查看':"")+
+      (chartStats.incomplete>0?'，'+fmtNum(chartStats.incomplete)+
+        ' 筆缺買入日無法標記':"")+
+      (chartStats.missedInside!=null
+        ?'；藍色未買進標記圖內 '+fmtNum(chartStats.missedInside)+
+         ' 筆'+(chartStats.missedOutside>0
+           ?'，另有 '+fmtNum(chartStats.missedOutside)+
+            ' 筆不在目前顯示區間內，縮小看更長區間':''):"")+
+      '。</p>';
+  }else if(stockPanelState.chartMode==="tv"){
+    html+='<p class="sp-note">TradingView 嵌入圖畫不了本策略的買賣標記，'+
+      '持有陰影、買賣箭頭與紅賺綠賠虛線請看「買賣標記」圖；點上方任一筆會切回標記圖並對準該筆交易。</p>';
+  }else{
+    html+='<p class="sp-note">匯入股價資料庫後，「買賣標記」圖會以藍色陰影標持有區間、'+
+      '箭頭標買進與賣出日期，買進價到賣出價之間加紅賺綠賠虛線，並可移動查詢；點上方任一筆可先選定要看的那筆交易。</p>';
+  }
   return html;
 }
 function spTvSectionHTML(){
@@ -16155,6 +16177,7 @@ function spPriceSectionHTML(price){
     return priceRow+spChartTabsHTML()+
       spTradeHeadHTML(focus,lastC,lastDateStr)+spTvSectionHTML()+
       spMissedHTML(tinfo)+
+      spTradeListHTML(tinfo,focus,lastC,lastDateStr)+
       spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,null);
   }
   if(!hasPrice){
@@ -16165,6 +16188,7 @@ function spPriceSectionHTML(price){
       '匯入全市場日K；已匯入仍查無，代表這檔不在匯入範圍內。'+
       'TradingView 是次要分頁，台股嵌入常不可用，原因與開啟連結在該分頁。</div>'+
       spMissedHTML(tinfo)+
+      spTradeListHTML(tinfo,focus,lastC,lastDateStr)+
       spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,null);
   }
   var tf=stockPanelState.tf||"D";
@@ -16181,6 +16205,7 @@ function spPriceSectionHTML(price){
       '<br><button type="button" class="btn primary" data-sp-tf="D" '+
       'style="margin-top:10px">回到日K</button></div>'+
       spMissedHTML(tinfo)+
+      spTradeListHTML(tinfo,focus,lastC,lastDateStr)+
       spTradeInfoHTML(tinfo,focus,lastC,lastDateStr,null);
   }
   var n=price.dates.length;
@@ -16413,7 +16438,19 @@ function spPriceSectionHTML(price){
   var W=364,plotL=4,plotR=308,plotT=26,plotB=158,
     volT=plotB+labelBand,volB=volT+34,H=volB+32;
   var step=(plotR-plotL)/bars.length;
-  var bodyW=Math.max(1,Math.min(7,step*0.62));
+  /* K棒實體寬（版次 2027.01.01-05，King 2027-01-01
+     13:32 手機截圖問一支紅K特別深紅、其他紅K淺
+     粉紅）：所有紅K本來同色 #E5484D 不透明、買進
+     K沒有特殊色也沒有被重繪疊加；看起來深淺不同
+     是實體太窄（近6月126根時只有1.5px），手機
+     縮放抗鋸齒把小實體混到背景變粉紅，買進那支
+     長紅K實體高、整段實色就顯得深。實體改根距夠
+     時至少2px、最多不超過根距85%不疊鄰根，長
+     區間根距小照根距縮、不重疊蓋鄰根；影線同理
+     不超過根距。 */
+  var bodyW=Math.min(7,Math.max(step*0.62,
+    Math.min(2,step*0.85)));
+  var wickW=Math.min(1,Math.max(0.6,step*0.5));
   function X(idx){ return plotL+step*(idx+0.5); }
   function Y(v){ return plotT+(max-v)/(max-min)*(plotB-plotT); }
   /* 進場／平倉箭頭不擋K棒（King 2026-12-28 版次 -25）：
@@ -16456,7 +16493,14 @@ function spPriceSectionHTML(price){
   })();
   function dec(v){ return v<10?2:(v<100?1:0); }
   var svg='<svg class="sp-chart" viewBox="0 0 '+W+' '+H+'" role="img" '+
-    'aria-label="互動 K 線圖：橫軸日期，右側縱軸股價（元），下方柱子成交量（紅漲綠跌，淡黃色背景為回檔區段（高點到最底那根），藍色陰影為查詢這一筆持有區間，白色箭頭是查詢這一筆買進與賣出，淺色箭頭是曾經全部進出，藍色菱形是符合條件但沒買進，買進價到賣出價之間有直的虛線，紅色賺錢、綠色賠錢，持有中虛線連到現價，可移動查詢、放大縮小）">'+
+    'aria-label="互動 K 線圖：橫軸日期，右側縱軸股價（元），下方柱子成交量（紅漲綠跌，淡黃色背景為回檔區段（高點到最底那根），藍色陰影為查詢這一筆持有區間，白色箭頭是查詢這一筆買進與賣出，淺色箭頭是曾經全部進出，藍色菱形是符合條件但沒買進，買進價到賣出價之間有直的虛線，紅色賺錢、綠色賠錢，持有中虛線連到現價，可移動查詢、放大縮小）">';
+  /* 圖底明寫白色（版次 2027.01.01-05）：K線圖照白底
+     設計，底色不靠外層面板，手機強制深色或外層
+     底色改變時圖內仍是白底，紅K不被深底襯成
+     深淺不一；畫在縱軸標題、格線、回檔淡黃、
+     持有陰影與K棒之前，只當底不擋任何東西 */
+  svg+='<rect data-sp-chart-bg="1" x="0" y="0" width="'+W+
+    '" height="'+H+'" fill="#ffffff"/>'+
     '<text x="'+(W-2)+'" y="13" font-size="10.5" font-weight="700" fill="#555b55" '+
     'text-anchor="end">縱軸：股價（元）</text>';
   for(var g=0;g<=4;g++){
@@ -16527,7 +16571,8 @@ function spPriceSectionHTML(price){
         '" data-y-open="'+Y(b.o).toFixed(1)+
         '" data-y-close="'+Y(b.c).toFixed(1)+
         '" data-body-y1="'+Y(b.c).toFixed(1)+
-        '" data-body-y2="'+Y(b.c).toFixed(1)+'">'+
+        '" data-body-y2="'+Y(b.c).toFixed(1)+
+        '" data-fill="'+col+'">'+
         '<line x1="'+(x-tw/2).toFixed(1)+'" y1="'+Y(b.c).toFixed(1)+
         '" x2="'+(x+tw/2).toFixed(1)+'" y2="'+Y(b.c).toFixed(1)+
         '" stroke="'+col+'" stroke-width="2.2" stroke-linecap="round"/>'+
@@ -16555,24 +16600,32 @@ function spPriceSectionHTML(price){
         '" data-y-open="'+Y(b.o).toFixed(1)+
         '" data-y-close="'+Y(b.c).toFixed(1)+
         '" data-body-y1="'+y1.toFixed(1)+
-        '" data-body-y2="'+y2.toFixed(1)+'">'+
+        '" data-body-y2="'+y2.toFixed(1)+
+        '" data-fill="'+col+'">'+
         '<line x1="'+x.toFixed(1)+'" y1="'+Y(b.h).toFixed(1)+'" x2="'+
         x.toFixed(1)+'" y2="'+Y(b.l).toFixed(1)+'" stroke="'+col+
-        '" stroke-width="1"/>'+
-        '<rect x="'+(x-bodyW/2).toFixed(1)+'" y="'+y1.toFixed(1)+
+        '" stroke-width="'+wickW.toFixed(2)+'"/>'+
+        '<rect data-sp-candle-body="1" x="'+(x-bodyW/2).toFixed(1)+'" y="'+y1.toFixed(1)+
         '" width="'+bodyW.toFixed(1)+'" height="'+Math.max(1.4,y2-y1).toFixed(1)+
         '" fill="'+col+'"/></g>';
     }
-    /* 成交量（King 2026-12-24：量幾乎不見）：柱寬至少
-       1.8px、高度至少 2px（有量就看得到，不被最大量那根
-       壓到消失），不透明度提高；已知價插點量待匯入（v=0）
-       在量區底部畫空心小 tick 明說待匯入，不假裝有量。 */
-    var volW=Math.max(1.8,Math.min(7,step*0.8));
+    /* 成交量（King 2026-12-24：量幾乎不見）：高度至少
+       2px（有量就看得到，不被最大量那根壓到消失）；
+       已知價插點量待匯入（v=0）在量區底部畫空心小
+       tick 明說待匯入，不假裝有量。版次 2027.01.01-05
+       改不透明、柱寬不超過根距80%：以前半透明0.6
+       又最少1.8px寬，根距小於1.8px時鄰柱重疊、半
+       透明疊加變深，疊在回檔淡黃＋持有藍陰影上
+       又比疊在白底深，量大的那根（例量比7.12倍）
+       又高又窄看起來特別深紅；改與K棒同色不透明、
+       不重疊，每根濃度都一樣。 */
+    var volW=Math.min(7,step*0.8);
     if(maxV>0&&b.v>0){
       var vh=Math.max(2,(volB-volT)*b.v/maxV);
-      svg+='<rect x="'+(x-volW/2).toFixed(1)+'" y="'+(volB-vh).toFixed(1)+
+      svg+='<rect data-sp-volume="1" data-fill="'+col+
+        '" x="'+(x-volW/2).toFixed(1)+'" y="'+(volB-vh).toFixed(1)+
         '" width="'+volW.toFixed(1)+'" height="'+vh.toFixed(1)+
-        '" fill="'+col+'" opacity="0.6"/>';
+        '" fill="'+col+'"/>';
     }else if(b.live){
       svg+='<rect x="'+(x-volW/2).toFixed(1)+'" y="'+(volB-3)+
         '" width="'+volW.toFixed(1)+'" height="3" fill="none" stroke="'+
@@ -17167,7 +17220,8 @@ function spPriceSectionHTML(price){
     spTradeHeadHTML(focus,lastC,lastDateStr)+spTfRowHTML()+emaRow+
     '<div class="sp-chart-wrap" tabindex="0" role="img" '+
     'aria-label="互動 K 線查詢區，點一下查詢，左右拖曳平移，滾輪或雙指放大縮小，左右方向鍵逐根移動">'+
-    svg+"</div>"+spLegendHTML()+spMissedHTML(tinfo)+keyNote+
+    svg+"</div>"+spLegendHTML()+spMissedHTML(tinfo)+
+    spTradeListHTML(tinfo,focus,lastC,lastDateStr)+keyNote+
     '<div class="sp-readout num" aria-live="polite">'+
     spReadoutHTML(bars[bars.length-1])+
     '<br><span style="color:var(--faint)">座標：橫軸是日期（左舊右新），右側縱軸是股價（元），下方柱子是成交量。淡黃色背景是回檔區段（高點到最底那根，大回檔與小回檔都標）。點一下查詢那一根；左右拖曳平移看前後 K 線（手機單指左右滑），上下滑捲動頁面；滾輪／雙指放大縮小，雙擊回預設；均線只顯示 5EMA、20EMA、60EMA，條件參數中關鍵K的 EMA 另外標明關鍵K一起顯示，其他 EMA／MA 不顯示。</span></div>'+
@@ -19406,7 +19460,7 @@ renderContent(); renderSidebar();
    約每 10–30 秒跟著更新，不是逐秒。前提：電腦頁面開著且
    橋接連線中、兩台都設定同一組共用資料庫。超過 180 秒沒有
    新快照或電腦已斷線，畫面明說停在最後報價時刻。 */
-var APP_VERSION="2027.01.01-04";
+var APP_VERSION="2027.01.01-05";
 /* 全市場股價庫檔數下限（King 2026-12-23 手機 -35 尋優沒
    開始查修）：電腦抓取工具股票清單只剩 0050 一檔時，把
    股價資料庫換成 1 檔再同步到手機，全市場只剩 1 檔、
@@ -35620,10 +35674,12 @@ function spMissedMarksSyntheticTest(){
       html.indexOf("現金不足買滿買進單位")>=0&&
       html.indexOf(fmtFullDate(ds(100)))>=0&&
       html.indexOf(fmtFullDate(ds(200)))>=0;
-    /* 位置順序（King 2027-01-01 12:12 指定）：K線圖→
-       圖例→未買進資訊（標題＋逐筆黃框）→其他說明，
-       中間不隔關鍵K說明、座標說明、縮放／區間按鈕與
-       回顧說明；圖例與未買進清單各只出現一次 */
+    /* 位置順序（King 2027-01-01 12:12 指定未買進緊接
+       圖下、13:36 追加配對清單移到未買進下面、K線
+       詳細資訊移到清單下面）：K線圖→圖例→未買進
+       資訊（標題＋逐筆清單）→配對交易清單→詳細
+       說明（座標、回顧圖、藍色陰影等長文字），
+       圖例、未買進清單、配對清單各只出現一次 */
     function idx(s){ return html.indexOf(s); }
     checks.missedRightUnderChart=
       idx('class="sp-chart-wrap"')>=0&&
@@ -35632,12 +35688,15 @@ function spMissedMarksSyntheticTest(){
         idx("符合條件但沒買進（藍色標記）共")&&
       idx("符合條件但沒買進（藍色標記）共")<
         idx('class="sp-missed-list"')&&
-      idx('class="sp-missed-list"')<idx("座標：橫軸是日期")&&
-      idx('class="sp-missed-list"')<idx("往回看的回顧圖")&&
       idx('class="sp-missed-list"')<
         idx('class="sp-trade-list"')&&
+      idx('class="sp-trade-list"')<idx("座標：橫軸是日期")&&
+      idx('class="sp-trade-list"')<idx("往回看的回顧圖")&&
+      idx('class="sp-trade-list"')<
+        idx("藍色陰影是查詢這一筆的持有區間")&&
       count(/class="sp-legend"/g)===1&&
-      count(/class="sp-missed-list"/g)===1;
+      count(/class="sp-missed-list"/g)===1&&
+      count(/class="sp-trade-list"/g)===1;
     /* 舊報告：entryBlocked 沒有 missed 清單 */
     if(st) st.backtestMeta={entryBlocked:{cash:3,
       examples:[]}};
@@ -35653,6 +35712,8 @@ function spMissedMarksSyntheticTest(){
       htmlOld.indexOf('class="sp-legend"')<
         htmlOld.indexOf("未買進紀錄：舊報告沒有存")&&
       htmlOld.indexOf("未買進紀錄：舊報告沒有存")<
+        htmlOld.indexOf('class="sp-trade-list"')&&
+      htmlOld.indexOf('class="sp-trade-list"')<
         htmlOld.indexOf("往回看的回顧圖");
     /* 共用 K 圖其他路徑位置一致：TradingView 分頁、
        無股價資料、盤中時框無資料，未買進資訊都在
@@ -35665,17 +35726,24 @@ function spMissedMarksSyntheticTest(){
       l:l,c:c,v:v});
     checks.missedOrderTv=
       htmlTv.indexOf("符合條件但沒買進（藍色標記）共")>=0&&
-      htmlTv.indexOf("符合條件但沒買進（藍色標記）共")<
+      htmlTv.indexOf('class="sp-missed-list"')<
+        htmlTv.indexOf('class="sp-trade-list"')&&
+      htmlTv.indexOf('class="sp-trade-list"')<
         htmlTv.indexOf("TradingView 嵌入圖畫不了")&&
-      (htmlTv.match(/class="sp-missed-list"/g)||[]).length===1;
+      (htmlTv.match(/class="sp-missed-list"/g)||[]).length===1&&
+      (htmlTv.match(/class="sp-trade-list"/g)||[]).length===1;
     stockPanelState.chartMode="marks";
     var htmlNoPrice=spPriceSectionHTML(null);
     checks.missedOrderNoPrice=
       htmlNoPrice.indexOf("股價資料庫查無此檔")<
         htmlNoPrice.indexOf("符合條件但沒買進（藍色標記）共")&&
-      htmlNoPrice.indexOf("符合條件但沒買進（藍色標記）共")<
+      htmlNoPrice.indexOf('class="sp-missed-list"')<
+        htmlNoPrice.indexOf('class="sp-trade-list"')&&
+      htmlNoPrice.indexOf('class="sp-trade-list"')<
         htmlNoPrice.indexOf("匯入股價資料庫後")&&
       (htmlNoPrice.match(/class="sp-missed-list"/g)||[])
+        .length===1&&
+      (htmlNoPrice.match(/class="sp-trade-list"/g)||[])
         .length===1;
     stockPanelState.tf="4H";
     var htmlTf=spPriceSectionHTML({dates:dates,o:o,h:h,
@@ -35683,9 +35751,12 @@ function spMissedMarksSyntheticTest(){
     checks.missedOrderIntraday=
       htmlTf.indexOf("沒有資料")<
         htmlTf.indexOf("符合條件但沒買進（藍色標記）共")&&
-      htmlTf.indexOf("符合條件但沒買進（藍色標記）共")<
+      htmlTf.indexOf('class="sp-missed-list"')<
+        htmlTf.indexOf('class="sp-trade-list"')&&
+      htmlTf.indexOf('class="sp-trade-list"')<
         htmlTf.indexOf("匯入股價資料庫後")&&
-      (htmlTf.match(/class="sp-missed-list"/g)||[]).length===1;
+      (htmlTf.match(/class="sp-missed-list"/g)||[]).length===1&&
+      (htmlTf.match(/class="sp-trade-list"/g)||[]).length===1;
     stockPanelState.tf="D";
     /* 點未買進一筆跳轉（King 2027-01-01 12:17 追加）：
        清單每筆是可點按鈕；點下去切回買賣標記日K、圖
@@ -58027,6 +58098,154 @@ function spCandleCoordSyntheticTest(){
   return {ok:ok,checks:checks};
 }
 window.__wproSpCandleCoordTest=spCandleCoordSyntheticTest;
+/* 合成測試（版次 2027.01.01-05，King 2027-01-01
+   13:32 手機截圖：圖表深色底、回檔淡黃＋持有陰影，
+   圈起持有區間左緣一支又高又窄的深紅K、其他紅K
+   淺粉紅，進場價約65元、量比7.12倍、保本停損
+   出場）：照該情境真畫合成K線，驗全部紅K同色
+   不透明、買進K沒有特殊色、量柱同色不透明且
+   不重疊鄰柱、實體不重疊、圖底白色在回檔／
+   持有陰影與K棒之前、圖例寫清深色虛線是查詢
+   當筆賺賠、頁面鎖定 only light 不被強制深色
+   改色；長區間（300根、根距約1px）再驗一次
+   不重疊。 */
+function spCandleColorSyntheticTest(){
+  var checks={};
+  var st=(typeof active==="function")?active():null;
+  var savedTrades=st?st.trades:null;
+  var saved={sym:stockPanelState.sym,tf:stockPanelState.tf,
+    range:stockPanelState.range,win:stockPanelState.win,
+    view:stockPanelState.view,
+    chartMode:stockPanelState.chartMode,
+    focusBuy:stockPanelState.focusBuy,
+    focusSell:stockPanelState.focusSell,
+    emaDefs:stockPanelState.emaDefs,
+    chart:stockPanelState.chart,
+    queryIdx:stockPanelState.queryIdx,
+    queryPinned:stockPanelState.queryPinned};
+  function candlesOf(html){
+    var out=[],re=/data-sp-candle="(\d+)"[^>]*data-o="([\d.]+)"[^>]*data-c="([\d.]+)"[^>]*data-fill="([^"]+)"/g,m;
+    while((m=re.exec(html)))
+      out.push({d:+m[1],o:+m[2],c:+m[3],fill:m[4]});
+    return out;
+  }
+  function rectsOf(html,attr){
+    var out=[],re=new RegExp('<rect '+attr+
+      '[^>]* x="([\\d.]+)" y="[\\d.]+" width="([\\d.]+)"[^>]*fill="([^"]+)"([^>]*)/>','g'),m;
+    while((m=re.exec(html)))
+      out.push({x:+m[1],w:+m[2],fill:m[3],rest:m[4]});
+    return out;
+  }
+  function noOverlap(rs){
+    if(rs.length<5) return false;
+    for(var i=1;i<rs.length;i++)
+      if(rs[i-1].x+rs[i-1].w>rs[i].x+0.11) return false;
+    return true;
+  }
+  try{
+    var dates=[],o=[],h=[],l=[],c=[],v=[],
+      dt=new Date(2025,0,1);
+    while(dates.length<300){
+      if(dt.getDay()!==0&&dt.getDay()!==6){
+        dates.push(dt.getFullYear()*10000+
+          (dt.getMonth()+1)*100+dt.getDate());
+        var px=60+Math.sin(dates.length/9)*1.5;
+        o.push(px-0.2); h.push(px+0.6);
+        l.push(px-0.6); c.push(px); v.push(1000000);
+      }
+      dt.setDate(dt.getDate()+1);
+    }
+    /* 買進K：長紅K收65、量712萬股＝量比7.12倍；
+       賣出保本停損、賣價貼近買價 */
+    o[180]=60; h[180]=65.4; l[180]=59.6; c[180]=65;
+    v[180]=7120000;
+    o[200]=65.2; h[200]=65.6; l[200]=64.8; c[200]=65.1;
+    function ds(i){ return intToDateStr(dates[i]); }
+    stockPanelState.sym="__COLOR_TEST__";
+    stockPanelState.tf="D"; stockPanelState.range=126;
+    stockPanelState.win=null; stockPanelState.view=null;
+    stockPanelState.chartMode="marks";
+    stockPanelState.focusBuy=ds(180);
+    stockPanelState.focusSell=ds(200);
+    stockPanelState.queryIdx=null;
+    stockPanelState.queryPinned=false;
+    if(st) st.trades=[
+      {date:ds(180),symbol:"__COLOR_TEST__",name:"合成",
+       side:"buy",qty:1000,price:65,pnl:null,
+       signalDate:ds(180),mainMethod:3,
+       entryKeyDate:ds(180),entryKeyHigh:65.4,
+       entryKeyLow:59.6,entryKeyEmaDays:20,
+       entryReason:"進場方法三：關鍵K收盤站上20日EMA"+
+         "直接進場（條件20日EMA），量比實際7.12倍"+
+         "（條件至少1.5倍）"},
+      {date:ds(200),symbol:"__COLOR_TEST__",name:"合成",
+       side:"sell",qty:1000,price:65.1,pnl:100,
+       buyDate:ds(180),buyPrice:65,signalDate:ds(180),
+       mainMethod:3,entryKeyDate:ds(180),
+       entryKeyHigh:65.4,entryKeyLow:59.6,
+       entryKeyEmaDays:20,
+       reason:"保本停損出場（漲到實際啟動後回檔到"+
+         "含成本保本價出場）"}];
+    var html=spPriceSectionHTML({dates:dates,o:o,h:h,l:l,
+      c:c,v:v});
+    var cs=candlesOf(html);
+    var buyC=cs.filter(function(b){
+      return b.d===dates[180]; })[0];
+    checks.allCandlesSameTwoColors=cs.length===126&&
+      cs.every(function(b){
+        return b.fill===(b.c>=b.o?"#E5484D":"#0E9F6E"); });
+    checks.buyCandleNoSpecialColor=!!buyC&&
+      buyC.fill==="#E5484D";
+    var vols=rectsOf(html,'data-sp-volume="1"');
+    checks.volumeOpaqueSameColor=vols.length===126&&
+      vols.every(function(r){
+        return (r.fill==="#E5484D"||r.fill==="#0E9F6E")&&
+          r.rest.indexOf("opacity")<0; });
+    checks.volumeNoOverlap=noOverlap(vols);
+    var bodies=rectsOf(html,'data-sp-candle-body="1"');
+    checks.bodyNoOverlap=noOverlap(bodies)&&
+      bodies.every(function(r){ return r.w>=1.9; });
+    var bgAt=html.indexOf('data-sp-chart-bg="1"');
+    checks.chartBgWhiteBehind=bgAt>0&&
+      html.indexOf('fill="#ffffff"',bgAt)>bgAt&&
+      bgAt<html.indexOf('縱軸：股價（元）')&&
+      bgAt<html.indexOf('data-sp-candle="')&&
+      (html.indexOf('fill="#bcd6f7"')<0||
+       bgAt<html.indexOf('fill="#bcd6f7"'))&&
+      (html.indexOf('data-sp-pullback-seg="')<0||
+       bgAt<html.indexOf('data-sp-pullback-seg="'));
+    checks.legendDeepLine=
+      html.indexOf("深紅／深綠虛線＝查詢這一筆賺／賠")>=0&&
+      html.indexOf("紅K本身全部同色、買進那根沒有特殊色")>=0;
+    var meta=document.querySelector(
+      'meta[name="color-scheme"]');
+    checks.onlyLightLocked=!!meta&&
+      meta.getAttribute("content")==="only light"&&
+      Array.prototype.some.call(
+        document.querySelectorAll("style"),function(el){
+          return el.textContent.indexOf(
+            "color-scheme:only light")>=0; });
+    /* 長區間300根：根距約1px，以前量柱最少1.8px
+       半透明重疊疊深，現在不重疊、實體也不重疊 */
+    stockPanelState.range=0;
+    var htmlL=spPriceSectionHTML({dates:dates,o:o,h:h,
+      l:l,c:c,v:v});
+    var volsL=rectsOf(htmlL,'data-sp-volume="1"');
+    var bodiesL=rectsOf(htmlL,'data-sp-candle-body="1"');
+    checks.longRangeNoOverlap=volsL.length===300&&
+      noOverlap(volsL)&&noOverlap(bodiesL)&&
+      volsL.every(function(r){
+        return r.rest.indexOf("opacity")<0; });
+  }finally{
+    if(st) st.trades=savedTrades;
+    Object.keys(saved).forEach(function(k){
+      stockPanelState[k]=saved[k]; });
+  }
+  var ok=Object.keys(checks).every(function(k){
+    return checks[k]===true; });
+  return {ok:ok,checks:checks};
+}
+window.__wproSpCandleColorTest=spCandleColorSyntheticTest;
 /* 合成測試（版次 2026.12.28-25，King 截圖持股檔數
    改 1、排序依漲幅，按一鍵跑參數測試結果不變）：
    參數測試照畫面目前設定跑，持股 1 檔與 5 檔真跑
@@ -82033,6 +82252,8 @@ function serviceStatusHTML(){
     '<div class="svc-rows" id="svcStatus">'+rows+'</div></section>'+modules;
 }
 var CHANGELOG=[
+    ["2027.01.01-05","K線圖一支紅K特別深紅查修：紅K全部同色、買進那根沒有特殊色（King 2027-01-01 13:32 手機截圖：圖表深色底、回檔淡黃背景＋持有區間陰影，圈起持有區間左緣一支又高又窄的深紅K、其他紅K淺粉紅，進場價約65元、量比7.12倍、保本停損出場，問為什麼顏色不一樣）",
+    ["先找全部要改的地方算清、一次補齊，其他地方不動。查清根源：程式裡所有紅K本來同色 #E5484D 不透明、綠K #0E9F6E，漲停／關鍵K／買進K都沒有特殊色，買進K沒有被重繪疊加，箭頭在K棒外、查詢十字是灰色虛線、聚合合併K不疊色。看起來深淺不一是三件事疊在一起：一、實體太窄，近6月126根時實體只有1.5px，手機縮放抗鋸齒把小紅K混到背景變淺粉紅，買進那支長紅K實體高、整段實色就顯得深。二、成交量柱半透明0.6又最少1.8px寬，根距小於1.8px時鄰柱重疊、半透明疊加變深，疊在回檔淡黃＋持有藍陰影上又比疊在白底深，量比7.12倍那根量柱又高又窄特別深。三、圖本來白底設計，手機強制深色把底變深、顏色被系統改過，深淺更明顯；另外查詢這一筆賺賠虛線本來就刻意深紅／深綠、曾經進出淺色，圖例以前沒寫清。共幾處：頁面鎖定 only light 2處（meta與CSS）、K線圖明寫白色圖底1處、實體與影線寬1處、量柱寬與不透明1處、圖例補深色虛線說明1處、合成測試1組、版次徽章桌機／手機、APP_VERSION與更新紀錄。修法：一、實體根距夠時至少2px、最多不超過根距85%不疊鄰根，影線不超過根距，長區間照根距縮。二、量柱改與K棒同色不透明、柱寬不超過根距80%不重疊，每根濃度一樣，不再疊底色疊鄰柱變深。三、圖底明寫白色畫在格線／回檔／持有陰影／K棒之前，頁面鎖定 only light 不讓手機強制深色改色，圖照設計白底顯示。四、圖例補「深紅／深綠虛線＝查詢這一筆賺／賠，淺色虛線＝曾經進出；紅K本身全部同色、買進那根沒有特殊色」。合成實跑驗證照截圖情境（持有左緣長紅K收65、量比7.12倍、保本停損出場）：126根紅K／綠K全部同兩色、買進K同色、量柱不透明不重疊、實體至少1.9px不重疊、白底在陰影與K棒之前、圖例與 only light 都在；300根長區間量柱與實體也不重疊。同版追加（King 2027-01-01 13:36 截圖圈起配對交易清單與上方長段K線詳細說明，要求這移到K線圖下圖、把K線的詳細資訊移到未買進的下面）：順序改為K線圖→圖例→未買進資訊（緊接圖下照舊）→配對交易清單→K線詳細說明長文字（關鍵K說明、座標查詢說明、縮放／區間、資料缺口、回顧圖說明、藍色陰影說明都在清單下面）；清單與長說明拆兩支函式，主圖／TradingView／無股價／盤中時框四條路徑同順序，長說明裡點下方清單改點上方清單，清單內容與點按切換查詢不變，合成驗證四條路徑順序與各清單只出現一次。先給King看、未推GitHub，King真機尚未驗證；舊報告不用重跑，進出場判定不變。"]],
     ["2027.01.01-04","K線圖查詢當筆買進／賣出標籤不描邊不放大：手機桌機都與一般標籤同款（King 2027-01-01 13:19 鈦昇8027手機截圖質問白色字仍巨大描邊、我有說手機版的要描邊嗎）",
     ["先找全部要改的地方算清、一次補齊，其他地方不動。共幾處：標籤產生函式 arrowLabel 1處（查詢當筆買進／賣出／持有中標籤）、標籤 CSS 1處、合成測試檢查1處、版次徽章桌機／手機、APP_VERSION與更新紀錄；畫面外買進／賣出標籤、關鍵K／確認K標籤本來就深色無描邊不動，白色箭頭加深色外框不動。根源哪裡漏改：-03 只在手機寬度（680以下）用 CSS 蓋掉描邊，產生標籤的程式沒改，輸出的仍是白字＋粗體700＋描邊3.2＋paint-order，畫面寬度超過680（預覽／橫向／桌機）描邊大字就回來；而且白字拿掉描邊在白底圖上根本看不見，只蓋 CSS 本來就不對。修法：一、產生標籤時直接不輸出 stroke 與 paint-order，字改深色、字重400、字級11.5，與一般標籤完全同款，手機桌機都不描邊不放大不遮K棒，白色只留箭頭本身。二、CSS 改不分寬度再擋一次描邊與陰影。三、合成測試改驗產生的標籤本身不帶 stroke／paint-order、深色字重400字級11.5。先給King看、未推GitHub，King真機尚未驗證；舊報告不用重跑。"]],
     ["2027.01.01-03","未買進資訊緊接K線圖正下方＋點一筆跳到K線圖那個點＋手機版白色字不描框、菱形改藍色（King 2027-01-01 12:12 指定資訊緊接K線圖下面、12:15「手機版白色的字不描框，黃色菱形換成藍色」、12:17「這個點他也要跳轉到K線圖的那個點」）",
